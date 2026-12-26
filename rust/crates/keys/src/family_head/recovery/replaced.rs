@@ -21,6 +21,11 @@ use uuid::Uuid;
 
 use super::{cose::{array, fixed, list, uuid}, fault};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replaced_step;
+use replaced_step::{self as step, DecisionForm};
+
 /// A lost Cell a fork family was imported from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplacedRegion {
@@ -36,7 +41,7 @@ impl ReplacedRegion {
     /// certified cut the family was imported at: the last time the region is known to have answered. `images_end` is when
     /// the last recovery image of the family in that cut ends, after which nobody imports another database of it.
     pub fn new(cell: &str, loss: Uuid, region: &str, since: Timestamp, images_end: Timestamp) -> Result<Self> {
-        if cell.is_empty() || loss.is_nil() || region.is_empty() {
+        if !step::names_loss(cell.len(), loss.is_nil(), region.len()) {
             return Err(fault("A replaced region requires its name, its Cell and its declared loss"));
         }
         Ok(Self { cell: cell.to_owned(), loss, region: region.to_owned(), since, images_end })
@@ -63,11 +68,13 @@ impl ReplacedRegions {
     pub fn iter(&self) -> std::slice::Iter<'_, ReplacedRegion> { self.0.iter() }
 
     /// When the last recovery image of the family ends, over every loss. `None` for a family founded here.
-    pub fn images_end(&self) -> Option<Timestamp> { self.0.iter().map(|lost| lost.images_end).max() }
+    pub fn images_end(&self) -> Option<Timestamp> {
+        self.0.iter().fold(None, |held, lost| Some(step::later_end(held, lost.images_end.0))).map(Timestamp)
+    }
 
     /// The place of the one loss `destroyed` speaks of.
     fn place_of(&self, destroyed: &DestroyedRegion) -> Option<usize> {
-        self.0.iter().position(|lost| lost.loss == destroyed.loss && lost.cell == destroyed.source_cell)
+        self.0.iter().position(|lost| step::speaks_of(lost.loss == destroyed.loss, lost.cell == destroyed.source_cell))
     }
 
     /// Whether each statement is complete, speaks of a region of this list, and follows the list's order.
@@ -76,7 +83,7 @@ impl ReplacedRegions {
             stated.check().ok()?;
             self.place_of(stated)
         }).collect();
-        places.is_some_and(|places| places.is_sorted_by(|a, b| a < b))
+        places.is_some_and(|places| step::places_ascend(&places))
     }
 
     /// Whether both lists name the same losses. The certified cuts of two databases of one family differ, so `since` does
@@ -86,7 +93,7 @@ impl ReplacedRegions {
     }
 
     fn distinct(&self) -> bool {
-        self.0.iter().enumerate().all(|(at, lost)| self.0.iter().take(at).all(|held| held.loss != lost.loss && held.cell != lost.cell))
+        self.0.iter().enumerate().all(|(at, lost)| self.0.iter().take(at).all(|held| step::are_apart(held.loss == lost.loss, held.cell == lost.cell)))
     }
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Writer::new();
@@ -141,8 +148,8 @@ pub enum RegionHoldDecision {
 impl RegionHoldDecision {
     fn check(&self) -> Result<()> {
         let named = match self {
-            Self::NoneStands { readings, .. } => *readings != [0; 32],
-            Self::Released { statement } => *statement != [0; 32],
+            Self::NoneStands { readings, .. } => step::names_digest(readings),
+            Self::Released { statement } => step::names_digest(statement),
             Self::NoInstallation => true,
         };
         if named { Ok(()) } else { Err(invalid("The decision about legal holds names what it rests on by a digest")) }
@@ -152,28 +159,37 @@ impl RegionHoldDecision {
     /// the replacement. The custodian answers for the databases of other families, whose cuts are not known here.
     pub fn read_after(&self, lost: &ReplacedRegion) -> Result<()> {
         match self {
-            Self::NoneStands { read_at, .. } if *read_at <= lost.since =>
+            Self::NoneStands { read_at, .. } if step::read_too_early(read_at.0, lost.since.0) =>
                 Err(invalid("The holds were read before the certified cut of the lost Cell")),
             Self::NoneStands { .. } | Self::Released { .. } | Self::NoInstallation => Ok(()),
         }
     }
 
-    fn write(&self, out: &mut Writer) {
+    fn form(&self) -> DecisionForm {
         match self {
-            Self::NoneStands { readings, read_at } => { out.array(3).u8(0).bytes(readings).i64(read_at.0); }
-            Self::Released { statement } => { out.array(2).u8(1).bytes(statement); }
-            Self::NoInstallation => { out.array(1).u8(2); }
+            Self::NoneStands { .. } => DecisionForm::NoneStands,
+            Self::Released { .. } => DecisionForm::Released,
+            Self::NoInstallation => DecisionForm::NoInstallation,
+        }
+    }
+
+    fn write(&self, out: &mut Writer) {
+        let form = self.form();
+        out.array(step::decision_fields(form)).u8(step::decision_tag(form));
+        match self {
+            Self::NoneStands { readings, read_at } => { out.bytes(readings).i64(read_at.0); }
+            Self::Released { statement } => { out.bytes(statement); }
+            Self::NoInstallation => {}
         }
     }
 
     fn read(input: &mut Reader<'_>) -> Option<Self> {
         let fields = input.array()?;
-        match (input.u8()?, fields) {
-            (0, 3) => Some(Self::NoneStands { readings: fixed(input)?, read_at: Timestamp(input.i64()?) }),
-            (1, 2) => Some(Self::Released { statement: fixed(input)? }),
-            (2, 1) => Some(Self::NoInstallation),
-            _ => None,
-        }
+        Some(match step::decision_form(input.u8()?, fields)? {
+            DecisionForm::NoneStands => Self::NoneStands { readings: fixed(input)?, read_at: Timestamp(input.i64()?) },
+            DecisionForm::Released => Self::Released { statement: fixed(input)? },
+            DecisionForm::NoInstallation => Self::NoInstallation,
+        })
     }
 }
 
@@ -207,16 +223,24 @@ impl DestroyedRegion {
     }
 
     pub fn check(&self) -> Result<()> {
-        if self.source_cell.is_empty() || self.loss.is_nil() || self.replacement_cell.is_empty()
-            || self.source_cell == self.replacement_cell || self.statement.trim().is_empty()
-            || self.carried_from.as_ref().is_some_and(|cell| cell.is_empty() || *cell == self.replacement_cell)
-            || self.statement.len() > MAX_DESTROYED_REGION_STATEMENT
+        if !step::states_destruction(self.parts(), self.statement.len(), MAX_DESTROYED_REGION_STATEMENT)
+            || self.carried_from.as_ref().is_some_and(|cell| !step::carried_from_another(cell.is_empty(), *cell == self.replacement_cell))
         {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), format!(
                 "The record of a destroyed region names the lost Cell and its declared loss, and says in at most \
                  {MAX_DESTROYED_REGION_STATEMENT} bytes how its storage is known to be destroyed")));
         }
         self.holds.check()
+    }
+
+    fn parts(&self) -> step::StatementParts {
+        step::StatementParts {
+            unnamed_source: self.source_cell.is_empty(),
+            unnamed_loss: self.loss.is_nil(),
+            unnamed_replacement: self.replacement_cell.is_empty(),
+            replaces_itself: self.source_cell == self.replacement_cell,
+            blank: self.statement.trim().is_empty(),
+        }
     }
 
     /// `control` names `signer` by the trust history of the replacement Cell.

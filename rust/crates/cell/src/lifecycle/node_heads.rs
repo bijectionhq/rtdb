@@ -36,13 +36,18 @@ use rtdb_cell_records::records::{
 use rtdb_cell_records::standing::Standing;
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed};
 
+#[path = "node_heads_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_heads_step;
+use node_heads_step as step;
+
 /// How long one birth attempt may write. Its fork edge and its unbound timer end later ([`super::seats::BIRTH_BOUND`]),
 /// which leaves a request it sent last the time to land.
 const BIRTH_ATTEMPT: Duration = super::seats::BIRTH_BOUND.saturating_sub(super::seats::BIRTH_IN_FLIGHT);
 
 /// The evidence that `db` may be created again must be about `db`.
 fn require_source(source: Rebuildable, db: Db) -> Result<()> {
-    if source.db() != db {
+    if !step::is_about(source.db().0.as_u128(), db.0.as_u128()) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("The rebuild of {db} was admitted for {}", source.db())));
     }
     Ok(())
@@ -365,7 +370,8 @@ impl HeadAuthority for NodeHeads {
         use super::pool_heads::BirthSlot;
 
         // Nothing was signed under a free or fenced slot, and a finished disposal took the birth with the log.
-        if matches!(self.heads.birth_slot(child).await?, BirthSlot::Free | BirthSlot::Fenced) || self.seats.lineage_spent(child).await? {
+        let slot = self.heads.birth_slot(child).await?;
+        if step::never_signed(matches!(slot, BirthSlot::Free), matches!(slot, BirthSlot::Fenced)) || self.seats.lineage_spent(child).await? {
             return Ok(None);
         }
         self.seats.signed_source(child).await
@@ -440,10 +446,11 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn basis_view(&self, db: Db) -> Result<Option<HeadView>> {
-        match self.head_view(db).await {
-            Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => self.seats.restore_basis(db).await.map(Some),
-            read => read,
+        let read = self.head_view(db).await;
+        if step::reads_basis(read.as_ref().err().map(|error| error.code == rtdb_log::errors::REFUSED_BUSY)) {
+            return self.seats.restore_basis(db).await.map(Some);
         }
+        read
     }
 
     async fn head_for_attach(&self, db: Db) -> Result<Option<HeadView>> {

@@ -23,6 +23,10 @@ use super::due_page::due_page;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadlines_step;
+use row_deadlines_step::{CursorRoot, DeadlineHead};
+
 /// Where a pending-dues page left off: the fired root, cut and writer epoch it was read at, and the fired key
 /// (row, then firing) of its last due.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -152,7 +156,7 @@ fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAdd
     if rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some() {
         return Ok(0);
     }
-    Ok(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate().unwrap_or(0))
+    Ok(row_deadlines_step::coordinate_or_home(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate()))
 }
 
 
@@ -322,26 +326,30 @@ impl HeadAccess {
         let pool = Pool::new(pool);
         // The index is counted before its entries are verified: a spurious one takes a place, so fewer than `limit`
         // dues do not mean that the index ended.
-        let mut listed = match self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await {
+        match self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await {
             Err(error) if matches!(after_error(&error, 0, 0), AfterRefusal::Names { .. }) => {
                 unread_fired(db, &error);
-                return Ok(DatabaseFiredDues { dues: Vec::new(), clipped: true, silent: false });
+                Ok(DatabaseFiredDues { dues: Vec::new(), clipped: true, silent: false })
             }
-            listed => listed?,
-        };
+            listed => self.judge_listed(&pool, listed?, limit).await,
+        }
+    }
+
+    /// Judges the first `limit` of the entries that the index lists for one database.
+    async fn judge_listed(&self, pool: &Pool, mut listed: Vec<FiredDue>, limit: usize) -> Result<DatabaseFiredDues> {
         let (kept, mut clipped) = due_page(listed.len(), limit);
         listed.truncate(kept);
         let mut dues = Vec::new();
         let mut silent = SILENT_DATABASES;
         for due in listed {
-            match self.judged_fired(&pool, due, &mut silent).await? {
+            match self.judged_fired(pool, due, &mut silent).await? {
                 JudgedFired::Listed(due) => dues.push(due),
                 JudgedFired::Nothing => {}
                 JudgedFired::Unjudged => clipped = true,
             }
-            if silent < SILENT_DATABASES { break; }
+            if row_deadlines_step::gave_no_answer(silent, SILENT_DATABASES) { break; }
         }
-        Ok(DatabaseFiredDues { dues, clipped, silent: silent < SILENT_DATABASES })
+        Ok(DatabaseFiredDues { dues, clipped, silent: row_deadlines_step::gave_no_answer(silent, SILENT_DATABASES) })
     }
 
     /// [`Self::verified_fired`], where a database that cannot be read is not judged and ends no page. `silent` counts how many
@@ -399,10 +407,13 @@ impl HeadAccess {
             let routed_away = route.is_some_and(|route| route.value.pool != *pool);
             return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Elsewhere { routed_away })));
         }
-        let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
-            RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Ended))),
-        };
+        let read = log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)?;
+        let Some((_, roots)) = readable_roots(read, false) else { return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Ended))) };
+        self.slot_standing(&observed, roots, due).await
+    }
+
+    /// What the slots of an open head say of `due`.
+    async fn slot_standing(&self, observed: &HeadObservation, roots: RowDeadlineRoots, due: &FiredDue) -> Result<FiredStanding> {
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, self.cell.as_str(), due.db);
         Ok(match index.named_slot(roots, due.timer.id).await? {
@@ -418,23 +429,13 @@ impl HeadAccess {
     ) -> std::result::Result<RowDeadlineRead, SealedChangesError> {
         let database = admitted.uuid();
         if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
-        let records = self.registers.control_records();
         self.require_unquarantined(reader.views.pool(), Db(database)).await?;
         let log = self.logs.of(reader.views.pool()).await?.database(database);
-        let observed = match log.observe_head().await {
-            Ok(observed) => observed,
-            Err(Refusal::NotFound) => {
-                return Err(SealedChangesError::Gone(head_evidence::headless(&records, &self.cell, Db(database)).await?));
-            }
-            Err(error) => return Err(keeper_refusal(error).into()),
-        };
+        let observed = self.observed_or_gone(&log, database).await?;
         let read = log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)?;
-        let (terminal, roots) = match read {
-            RowDeadlineHead::Open(roots) => (false, roots),
-            RowDeadlineHead::Frozen { fired, .. } if admit_terminal => (true, RowDeadlineRoots { slots: None, fired }),
-            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => {
-                return Err(SealedChangesError::Gone(head_evidence::ended(&records, &self.cell, Db(database), &observed.head.value).await?));
-            }
+        let Some((terminal, roots)) = readable_roots(read, admit_terminal) else {
+            let records = self.registers.control_records();
+            return Err(SealedChangesError::Gone(head_evidence::ended(&records, &self.cell, Db(database), &observed.head.value).await?));
         };
         let db_id = rtdb_value::coord::DatabaseId::from(database);
         let selector = if terminal {
@@ -448,6 +449,17 @@ impl HeadAccess {
         let view = reader.views.open_cut_view(db_id, selector).await
             .map_err(|error| if error.code == rtdb_log::errors::HEAD_MOVED { changed() } else { error })?;
         Ok(RowDeadlineRead { log, observed, view, terminal, roots })
+    }
+
+    async fn observed_or_gone(&self, log: &DatabaseLog, database: Uuid) -> std::result::Result<HeadObservation, SealedChangesError> {
+        match log.observe_head().await {
+            Ok(observed) => Ok(observed),
+            Err(Refusal::NotFound) => {
+                let records = self.registers.control_records();
+                Err(SealedChangesError::Gone(head_evidence::headless(&records, &self.cell, Db(database)).await?))
+            }
+            Err(error) => Err(keeper_refusal(error).into()),
+        }
     }
 
     pub async fn pending_row_dues(
@@ -541,7 +553,7 @@ impl PendingDuesRead<'_> {
     pub async fn page(
         &self, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
-        if !(1..=128).contains(&limit) {
+        if !row_deadlines_step::page_size(limit) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
         let Self { access, reader, database, scope, read, head, suspended, .. } = self;
@@ -560,7 +572,7 @@ impl PendingDuesRead<'_> {
             RestoreCoverage::None => None,
         };
         // A restore marker advances paging before the next row batch advances the exactly sealed data cut.
-        let progress = last_restore.map_or(cut, |mark| cut.max(mark.at.0));
+        let progress = row_deadlines_step::progress(cut, last_restore.map(|mark| mark.at.0));
         let home_roots = scope.admits_home().then_some(read.roots);
         // A continuation is bound to the roots of the owners in its scope alone (SHARD-v2 R78): another owner's commit
         // leaves it valid.
@@ -581,7 +593,9 @@ impl PendingDuesRead<'_> {
             return Err(PendingRowDuesError::Restored(raw_progress.then_some(mark)));
         }
         if raw_progress && let Some(PendingResume::Cursor(position)) = &resume
-            && (Some(position.root) != cursor_root || position.cut != progress || position.writer_epoch != writer_epoch || position.terminal != read.terminal)
+            && !row_deadlines_step::cursor_stands(
+                Some(position.root) == cursor_root, position.cut, progress, position.writer_epoch == writer_epoch, position.terminal == read.terminal,
+            )
         {
             return Err(PendingRowDuesError::CursorExpired { last_restore });
         }
@@ -661,21 +675,21 @@ impl PendingDuesRead<'_> {
         };
         // Every continuation and watermark carries the real read position inside its sealed token, which a restricted
         // page never discloses otherwise, so a later resume is judged against the restore lineage as a raw one is.
-        let resume = if rows.len() > limit {
+        let resume = if row_deadlines_step::goes_on(rows.len(), limit) {
             rows.pop();
             root.zip(rows.last()).map(|(root, last)| PendingRowPosition {
                 root, cut: progress, writer_epoch: epoch, terminal, after: last.row.key(),
             })
         } else { None };
         let watermark = rows.last().map(|last| PendingWatermark { cut: progress, after: last.row.key() });
-        let opening = if !raw_progress || cut == 0 { None } else {
+        let opening = if row_deadlines_step::needs_opening(raw_progress, cut) {
             let opening = read.view.handle().read_parked_cut_opening(cut, &read.log).await?;
             Some(opening.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FRAME_UNAVAILABLE, "The pending due cut has no Exact frame"))?)
-        };
+        } else { None };
         self.clear(()).await.map(drop)?;
-        let sealed_position = if raw_progress { cut } else { 0 };
+        let sealed_position = row_deadlines_step::told_cut(raw_progress, cut);
         Ok(PendingRowDues {
-            writer_epoch, lineage, cut: sealed_position, time_micros: (sealed_position > 0).then_some(head.cut().system_time.0),
+            writer_epoch, lineage, cut: sealed_position, time_micros: row_deadlines_step::told_time(sealed_position, head.cut().system_time.0),
             terminal, opening, last_restore: last_restore.filter(|_| raw_progress),
             inherited_restore: head.state().meta.inherited_restore().filter(|_| raw_progress), rows, resume, watermark,
         })
@@ -690,6 +704,21 @@ impl RowDeadlineRead {
 }
 
 
+/// The roots that a reader takes from a head, and whether they are those of an ended database. Only a reader that admits a
+/// terminal image reads the fired deadlines that a frozen head keeps.
+fn readable_roots(read: RowDeadlineHead, admit_terminal: bool) -> Option<(bool, RowDeadlineRoots)> {
+    let (open, frozen, roots) = match read {
+        RowDeadlineHead::Open(roots) => (true, false, roots),
+        RowDeadlineHead::Frozen { fired, .. } => (false, true, RowDeadlineRoots { slots: None, fired }),
+        RowDeadlineHead::Gone => (false, false, RowDeadlineRoots::default()),
+    };
+    match row_deadlines_step::deadline_head(open, frozen, admit_terminal) {
+        DeadlineHead::Live => Some((false, roots)),
+        DeadlineHead::Terminal => Some((true, roots)),
+        DeadlineHead::Ended => None,
+    }
+}
+
 /// Tells the operator which database cannot be read. Its deadlines are not judged.
 pub(super) fn unread_fired(db: Db, error: &Anomaly) -> JudgedFired {
     tracing::warn!(database = %db, code = %error.code.name, "The fired deadlines of a database cannot be read");
@@ -697,12 +726,15 @@ pub(super) fn unread_fired(db: Db, error: &Anomaly) -> JudgedFired {
 }
 
 fn home_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]> {
-    if !suspended {
-        return roots.fired;
+    match row_deadlines_step::cursor_root(suspended, roots.fired.is_some(), roots.slots.is_some()) {
+        CursorRoot::Fired => roots.fired,
+        CursorRoot::Nothing => None,
+        CursorRoot::Both => Some(suspended_root(roots)),
     }
-    if roots.fired.is_none() && roots.slots.is_none() {
-        return None;
-    }
+}
+
+/// Binds the fired and the armed root, each with whether it is there.
+fn suspended_root(roots: RowDeadlineRoots) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.cell/pending-row-dues-suspended\0");
     for root in [roots.fired, roots.slots] {
@@ -714,7 +746,7 @@ fn home_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]
             None => digest.update([0]),
         }
     }
-    Some(digest.finalize().into())
+    digest.finalize().into()
 }
 
 fn changed() -> Anomaly {
@@ -729,20 +761,23 @@ async fn row_is_visible(
     row: &RowAddress,
     scope: Option<&ReaderScope>,
 ) -> Result<bool> {
+    row_event_stands(head, storage, row, |event| {
+        scope.is_none_or(|scope| rtdb_database::visibility::readable_row_image(head, &row.table, event, scope))
+            && puts_typed_row(&event.operation)
+    }).await
+}
+
+fn puts_typed_row(operation: &rtdb_format::event::StoredOperation) -> bool {
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
-    row_event_stands(head, storage, row, |event| {
-        scope.is_none_or(|scope| rtdb_database::visibility::readable_row_image(head, &row.table, event, scope))
-            && matches!(
-                &event.operation,
-                StoredOperation::Put(cells)
-                    if matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_)))
-                        || matches!(cells.get(PLACE), Some(Value::Binary(_)))
-                        || matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. }))
-            )
-    }).await
+    let StoredOperation::Put(cells) = operation else { return false };
+    row_deadlines_step::typed_row(
+        matches!(cells.get(COUNTER_FIELD), Some(Value::I64(_))),
+        matches!(cells.get(PLACE), Some(Value::Binary(_))),
+        matches!(cells.get(EXPIRES), Some(Value::Timestamp { .. })),
+    )
 }
 
 /// Whether the row's current version under this head's masks is one `admits` takes. A row whose version was deleted,
@@ -778,38 +813,64 @@ pub(super) async fn deadline_has_ended(
     storage: &rtdb_database::read_files::DatabaseFiles,
     row: &RowAddress, role: &str, seen_at: i64, asked: &WholeHeads, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
-    use rtdb_history::row_deadline::{armings::{SlotWrite, armed_times, live_folded_slots}, ended_slot::has_ended};
-    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, folded_row_ranges, row_deadlines_table};
+    use rtdb_history::row_deadline::ended_slot::has_ended;
 
     let whole = asked.of(head.state(), &row.table, memory).await?;
     let state = whole.as_deref().unwrap_or(head.state());
     let Some(folded) = state.erased_deadline_row(row)? else { return Ok(false) };
     let current = head.cut();
     let mut budget = rtdb_database::read_files::ReadBudget::new(ROW_DEADLINE_VISIBILITY_READ_BYTES)?;
-    let table = row_deadlines_table();
-    let ranges = folded_row_ranges(&folded);
-    let bounds = ranges.clone().map(|(lo, hi)| (lo, Some(hi)));
-    let deadlines = storage.range_histories(head, current, &table, &bounds, &mut budget).await?;
-    let mut entries = Vec::new();
-    for (lo, hi) in &ranges {
-        for (_, events) in deadlines.range(&table, lo, hi)? {
-            let Some(event) = head.visible_event(&table, events, current.system_time) else { continue };
-            let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { continue };
-            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
-            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
-        }
-    }
-    let armed_at = armed_times(&entries);
+    let entries = folded_entries(head, storage, &folded, &mut budget).await?;
     // The folded table holds every arm that stands.
-    let Some(armed_at) = live_folded_slots(entries).get(&folded).and_then(|slots| slots.get(role))
-        .and_then(|armed| armed_at.get(&armed.event_id)).copied()
-        else { return Ok(true) };
+    let Some(armed_at) = armed_instant(entries, &folded, role) else { return Ok(true) };
     let mut through = row.row_key.clone();
     through.push(0);
     let histories = storage.range_histories(head, current, &row.table, &[(row.row_key.clone(), Some(through.clone()))], &mut budget).await?;
     let events = histories.range(&row.table, &row.row_key, &through)?.iter().find(|(key, _)| *key == row.row_key)
         .map_or(&[][..], |(_, events)| events.as_slice());
-    Ok(has_ended(armed_at, seen_at.max(current.system_time.0), &state.row_slices(&row.table, events, current)))
+    Ok(has_ended(armed_at, row_deadlines_step::judged_at(seen_at, current.system_time.0), &state.row_slices(&row.table, events, current)))
+}
+
+type FoldedEntry = (rtdb_history::row_deadline::armings::SlotWrite, rtdb_history::row_deadline::armings::FoldedRowDeadline);
+
+/// The entries of the folded deadline table that say what became of the slots of `folded`.
+async fn folded_entries(
+    head: &rtdb_database::read_capture::CapturedHead,
+    storage: &rtdb_database::read_files::DatabaseFiles,
+    folded: &rtdb_history::row_deadline::armings::FoldedRow, budget: &mut rtdb_database::read_files::ReadBudget,
+) -> Result<Vec<FoldedEntry>> {
+    let table = rtdb_row_deadlines::row_deadlines_table();
+    let ranges = rtdb_row_deadlines::folded_row_ranges(folded);
+    let bounds = ranges.clone().map(|(lo, hi)| (lo, Some(hi)));
+    let histories = storage.range_histories(head, head.cut(), &table, &bounds, budget).await?;
+    let mut entries = Vec::new();
+    for (lo, hi) in &ranges {
+        for (_, events) in histories.range(&table, lo, hi)? {
+            entries.extend(folded_entry(head, &table, events)?);
+        }
+    }
+    Ok(entries)
+}
+
+/// What the event of one key says at this head. A key without a visible put says nothing.
+fn folded_entry(
+    head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, events: &[rtdb_format::event::StoredEvent],
+) -> Result<Option<FoldedEntry>> {
+    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
+
+    let Some(event) = head.visible_event(table, events, head.cut().system_time) else { return Ok(None) };
+    let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
+    let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(None) };
+    Ok(Some((event.header().into(), decode_folded_row_deadline(bytes)?)))
+}
+
+/// When the arm that stands for `role` was made, or `None` where none stands.
+fn armed_instant(entries: Vec<FoldedEntry>, folded: &rtdb_history::row_deadline::armings::FoldedRow, role: &str) -> Option<i64> {
+    use rtdb_history::row_deadline::armings::{armed_times, live_folded_slots};
+
+    let armed_at = armed_times(&entries);
+    let slots = live_folded_slots(entries);
+    armed_at.get(&slots.get(folded)?.get(role)?.event_id).copied()
 }
 
 #[cfg(test)]

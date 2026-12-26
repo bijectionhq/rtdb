@@ -74,6 +74,8 @@ pub struct Restored {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attempt_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expose_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
@@ -958,11 +960,7 @@ impl Forks<'_> {
         };
         let rtdb_log::CommittedRestore { retry, predecessor_epoch, base, working, claim, .. } = committed;
         // The record names the target, the times and the kept fork. The exposure compares the rest with it.
-        let scope = RestoreScopeChange {
-            database: log.database().into_bytes(), retry_digest: retry, predecessor_epoch,
-            successor_epoch: successor_epoch(base.version)?, pool: log.db.pool.name.as_str().into(),
-            cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None, kept_database: None,
-        };
+        let scope = committed_scope(log, retry, predecessor_epoch, base.version)?;
         let (to, custody_edep) = match (left, &saved) {
             (LeftOrder::Rewind, Some(SavedRestore::Rewind(recorded))) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
             // Its head is parked, and its exposure compares only the epochs.
@@ -1040,7 +1038,7 @@ impl Forks<'_> {
                 return self.shown_restore(log, saved).await.map_err(Anomaly::with_prior_use_unknown);
             }
             let head = log.head().await.map_err(log_anomaly)?;
-            if head.version != expected { return Err(head_moved()); }
+            if !evidence_step::unmoved(head.version.0, expected.0) { return Err(head_moved()); }
             self.settle_restore_base(log, &head).await?;
             (head.clone(), head, None)
         };
@@ -1102,7 +1100,7 @@ impl Forks<'_> {
             word: SavedRestore::word(saved.as_ref()),
         });
         // The record is committed and parked. This attempt stands, and only its exposure is left.
-        if matches!(resume, Resume::Show) {
+        if let Resume::Show = resume {
             return self.expose_parked_restore(log, base, working, to, scope, saved).await
                 .map_err(Anomaly::with_prior_use_unknown);
         }
@@ -1350,7 +1348,7 @@ impl Forks<'_> {
                     _ => time,
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
-                let cap_time = cap.unwrap_or(Timestamp::MIN);
+                let cap_time = Timestamp(evidence_step::cap_time(cap.map(|time| time.0)));
                 let version = self.database.require_prefix()?.stream.version(at)?;
                 let erased = self.database.erasure_reader.require_reading()?.erasures().latest_inherited();
                 let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
@@ -1554,6 +1552,17 @@ impl Forks<'_> {
         })
     }
 
+    /// The chain that a stamp goes on from: that of the published root, else that of the imported birth, else a new one.
+    fn stamped_chain(
+        log: &DatabaseLog, parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, cold: &ColdRoot, through: Lsn,
+    ) -> rtdb_tx::replay::FrameChain {
+        match (parked, cold.imported()) {
+            (Some(root), _) => rtdb_tx::replay::published_chain(&root.root_publish),
+            (None, Some(imported)) => rtdb_tx::replay::published_chain(&imported.root_publish),
+            (None, None) => rtdb_tx::replay::seeded_chain(log.database(), through),
+        }
+    }
+
     /// Parks and exposes the head whose stamp record is committed.
     async fn expose_appended_stamp(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, (hot, closed): attempt::Landed, stamp: PreparedStamp,
@@ -1562,11 +1571,7 @@ impl Forks<'_> {
         let PreparedStamp { placed: Placed { scope, epoch, at, .. }, admission, parked, cold, cut, time, accepted, digest } = stamp;
         let Head::Cold(cold_head) = &base.value else { return Err(invalid_restore()) };
         let through = cold_head.cut.through;
-        let basis = match (parked, cold.imported()) {
-            (Some(root), _) => rtdb_tx::replay::published_chain(&root.root_publish),
-            (None, Some(imported)) => rtdb_tx::replay::published_chain(&imported.root_publish),
-            (None, None) => rtdb_tx::replay::seeded_chain(log.database(), through),
-        };
+        let basis = Self::stamped_chain(log, parked.as_ref(), &cold, through);
         let Some((end, seal)) = log.restored_end(&segment, through, at, keeper_chain).await.map_err(log_anomaly)? else {
             return Err(invalid_restore());
         };
@@ -1587,19 +1592,10 @@ impl Forks<'_> {
             time_micros: time.map(|time| time.0), frame_digest: digest, publication_epoch: scope.successor_epoch,
             serving_epoch: scope.predecessor_epoch,
         };
-        let port = StampPort {
+        StampPort {
             forks: &*self, log, hot: &hot, epoch, publication, root: &root, segment: &segment, end, seal, opening: &opening,
             recorded: &recorded, admission: Some(admission), sealed: None,
-        };
-        let Ok((shown, port)) = drive(lent(stamp_run::begin(), port), |(ask, mut port)| async move {
-            let told = port.answer(ask).await.unwrap_or_else(stamp_run::Told::Failed);
-            Ok::<_, Infallible>((told, port))
-        }).await;
-        shown.map_err(|refusal| match refusal {
-            stamp_run::Refusal::Failed(error) => error,
-            stamp_run::Refusal::Stray => invalid_restore(),
-        })?;
-        port.sealed.ok_or_else(invalid_restore)
+        }.run().await
     }
 
     async fn expose_stamped_head(
@@ -2012,6 +2008,20 @@ struct StampPort<'r, 'a> {
 }
 
 impl StampPort<'_, '_> {
+    /// Parks and shows the stamped head, and gives it.
+    async fn run(self) -> Result<Versioned<Head>> {
+        let port = self;
+        let Ok((shown, port)) = drive(lent(stamp_run::begin(), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(stamp_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        shown.map_err(|refusal| match refusal {
+            stamp_run::Refusal::Failed(error) => error,
+            stamp_run::Refusal::Stray => invalid_restore(),
+        })?;
+        port.sealed.ok_or_else(invalid_restore)
+    }
+
     async fn answer(&mut self, ask: stamp_run::Ask) -> Result<stamp_run::Told<Anomaly>> {
         use stamp_run::{Ask, Told};
 
@@ -2305,7 +2315,7 @@ impl RecordedRestore {
         let sealed_restore = rtdb_log::sealed_frame::SealedRestore::decode_with_replication(&recorded.sealed_restore, facts, replication).map_err(restore_proof_error)?;
         let at = sealed_restore.marker_position();
         let expected_cap_time = record_step::expected_cap(recorded.restore.position, scope.cut_time_micros);
-        if scope.database != database.into_bytes() || scope.retry_digest != retry
+        if !plan_step::receipt_identity_matches(scope.database == database.into_bytes(), scope.retry_digest == retry)
             || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || next(Lsn(recorded.restore.through)).map_err(|_| invalid_restore())? != at
             || sealed_restore.sealed != seal || sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest
@@ -2314,7 +2324,7 @@ impl RecordedRestore {
             || sealed_restore.cap_position().0 != recorded.restore.position
             || sealed_restore.cap_time_micros() != expected_cap_time
             || sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)
-            || sealed_restore.previous_marker().map(|version| version.0) != recorded.restore.previous_marker
+            || !evidence_step::follows_same(sealed_restore.previous_marker().map(|version| version.0), recorded.restore.previous_marker)
         {
             return Err(invalid_restore());
         }
@@ -2336,6 +2346,15 @@ fn matches_restore(scope: &RestoreScopeChange, to: TerminalCut, position: u64, b
         && record_step::keeps_fork(
             scope.kept_database.map(u128::from_be_bytes), bound.kept_database.map(u128::from_be_bytes),
         )
+}
+
+/// What a committed restore says of itself before its record is read.
+fn committed_scope(log: &DatabaseLog, retry_digest: [u8; 32], predecessor_epoch: u64, base: HeadVersion) -> Result<RestoreScopeChange> {
+    Ok(RestoreScopeChange {
+        database: log.database().into_bytes(), retry_digest, predecessor_epoch, successor_epoch: successor_epoch(base)?,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
+        cut_time_micros: None, proof: None, kept_database: None,
+    })
 }
 
 /// Refuses a restore to `position` once the restorable floor stands above it.
@@ -2419,7 +2438,7 @@ impl ForkHistory<'_> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
         let meta = &self.database.require_prefix()?.transactions.head().meta;
         let root_lsn = meta.birth_root_lsn().map(|root| Lsn(root.0));
-        let unwoken = root_lsn.map(|root| self.unwoken_birth(observed, root)).transpose()?.unwrap_or(false);
+        let unwoken = evidence_step::stands_unwoken(root_lsn.map(|root| self.unwoken_birth(observed, root)).transpose()?);
         Ok(match floor_step::source(floor.position, meta.succeeds_loss().is_some(), root_lsn.is_some(), unwoken) {
             FloorSource::Head | FloorSource::Beginning => (floor, None),
             FloorSource::Loss => {
@@ -3144,7 +3163,7 @@ impl HiddenPort<'_, '_> {
             // A head in the register is hidden by the mark. Without one, the bare head can still have moved.
             Ask::Keep { position } => if log.scoped_heads.is_none() {
                 let current = log.head().await.map_err(log_anomaly)?;
-                if current.version != self.working { return Err(head_moved()); }
+                if !evidence_step::unmoved(current.version.0, self.working.0) { return Err(head_moved()); }
                 require_kept_basis(RestorableFloor::from_head(&current).map_err(log_anomaly)?.position, position)?;
             },
             Ask::Place => return Ok(Told::Stands { last: forks.database.require_prefix()?.head.0, at: self.at.0 }),

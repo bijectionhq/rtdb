@@ -5,6 +5,8 @@ mod attach_turns;
 #[allow(clippy::arithmetic_side_effects, reason = "Verus proves that nothing here overflows.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod balance_rest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod balancer_step;
 mod pressure;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +24,7 @@ use rtdb_cell_records::records::{ControlFamily, ForkPublication, MoveAuthority, 
 use rtdb_cell_records::records::move_claim::{LeftMove, left_move};
 
 use attach_turns::{AttachTurns, PoolNews, StartScan};
+use balancer_step as step;
 pub(super) use balance_rest::GivenBack;
 use pressure::{JournalWindow, PoolPressure};
 
@@ -59,6 +62,18 @@ impl<T: Clone + PartialEq> Waiting<T> {
         if ended { self.before = std::mem::take(&mut self.now); }
         again
     }
+
+    /// Whether the scan before this one or this one so far found work of `db`.
+    fn finds(&self, db: &Db) -> bool { step::still_waits(self.before.contains_key(db), self.now.contains_key(db)) }
+}
+
+/// Notes that the work of `db` failed at `now`, and says whether an operator hears of it: it failed for `after` milliseconds
+/// since it began, or since the last report.
+fn failed_for(failing: &mut BTreeMap<Db, i64>, db: Db, now: i64, after: i64) -> bool {
+    let since = failing.entry(db).or_insert(now);
+    let told = step::is_overdue(*since, now, after);
+    if told { *since = now; }
+    told
 }
 
 /// Where the scan of one pool's fork attaches stands.
@@ -84,7 +99,7 @@ struct MembershipBalance<'a> {
 
 impl Job for MembershipBalance<'_> {
     async fn due(&mut self) -> Due {
-        if !std::mem::replace(&mut self.seen, true) { return Due::Pass; }
+        if step::first_look(std::mem::replace(&mut self.seen, true)) { return Due::Pass; }
         if self.changes.changed().await.is_err() { Due::Over } else { Due::Pass }
     }
 
@@ -115,6 +130,29 @@ struct MoveRecovery<'a> {
     failing: BTreeMap<Db, i64>,
 }
 
+impl MoveRecovery<'_> {
+    /// Notes how the recovery of one Move ended.
+    fn note_ended(&mut self, found: &UnfinishedMove, ended: Result<bool>) {
+        let db = found.source.database;
+        let error = match ended {
+            Ok(finished) => {
+                if finished { tracing::info!(database = %db, "Ended a Move that its control process left"); }
+                self.failing.remove(&db);
+                return;
+            }
+            Err(error) => error,
+        };
+        tracing::warn!(database = %db, code = %error.code, "Could not finish a Move yet");
+        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
+        if failed_for(&mut self.failing, db, now, MOVE_UNFINISHED_AFTER_MILLIS) {
+            tracing::error!(target: "rtdb::incident", database = %db, pool = found.source.pool.as_str(),
+                destination = found.to.as_str(), code = error.code.name,
+                "A Move is unfinished for an hour more. Once its source fenced the database, nobody serves it. The source takes \
+                 it back only while the destination has not adopted it, so both pools need a live node");
+        }
+    }
+}
+
 impl Job for MoveRecovery<'_> {
     async fn due(&mut self) -> Due {
         self.recovery.tick().await;
@@ -142,30 +180,10 @@ impl Job for MoveRecovery<'_> {
             };
             (found, ended)
         }).buffer_unordered(RECOVERED_MOVES);
-        while let Some((found, ended)) = finished.next().await {
-            let db = found.source.database;
-            let error = match ended {
-                Ok(finished) => {
-                    if finished { tracing::info!(database = %db, "Ended a Move that its control process left"); }
-                    self.failing.remove(&db);
-                    continue;
-                }
-                Err(error) => error,
-            };
-            tracing::warn!(database = %db, code = %error.code, "Could not finish a Move yet");
-            let now = rtdb_cell_records::timing::wall_millis(plane.wall.as_ref());
-            let since = self.failing.entry(db).or_insert(now);
-            if now.saturating_sub(*since) >= MOVE_UNFINISHED_AFTER_MILLIS {
-                *since = now;
-                tracing::error!(target: "rtdb::incident", database = %db, pool = found.source.pool.as_str(),
-                    destination = found.to.as_str(), code = error.code.name,
-                    "A Move is unfinished for an hour more. Once its source fenced the database, nobody serves it. The source takes \
-                     it back only while the destination has not adopted it, so both pools need a live node");
-            }
-        }
+        while let Some((found, ended)) = finished.next().await { self.note_ended(&found, ended); }
         drop(finished);
         let open = &self.waiting;
-        self.failing.retain(|db, _| open.before.contains_key(db) || open.now.contains_key(db));
+        self.failing.retain(|db, _| open.finds(db));
     }
 }
 
@@ -196,13 +214,16 @@ struct BalanceMove {
 }
 
 impl BalanceWork {
-    /// Whether this work carries on the move of `order`.
-    fn names(&self, order: Uuid) -> bool {
+    /// The move that this work orders.
+    fn order(&self) -> Option<Uuid> {
         match self {
-            Self::Move(plan) | Self::Publish(plan) => plan.order == order,
-            Self::Retire(_) => false,
+            Self::Move(plan) | Self::Publish(plan) => Some(plan.order),
+            Self::Retire(_) => None,
         }
     }
+
+    /// Whether this work carries on the move of `order`.
+    fn names(&self, order: Uuid) -> bool { step::carries_on(self.order().map(|named| named.as_u128()), order.as_u128()) }
 }
 
 /// What the recovery does with the move `order` that the route showed, by the class record `held` that was read after it.
@@ -274,59 +295,57 @@ impl ControlPlane {
         let page = self.desk.records().open_attaches_page(pool, scan.after.as_deref()).await?;
         let stopped = scan.waiting.observe(page.attaching, page.next.is_none());
         scan.after = page.next;
-        for child in page.ended {
-            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-            if let Err(error) = self.desk.records().forget_ended_attach(self.desk.cell(), pool, child, now).await {
-                tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet");
-            }
-        }
+        for child in page.ended { self.forget_ended(pool, child).await; }
         let mut finished = stream::iter(stopped).map(|(child, _)| async move {
             let budget = &DispatchBudget::standard(self.dialer.monotonic());
             (child, self.desk.complete_attach(pool, child, budget).await)
         }).buffer_unordered(RECOVERED_MOVES);
         while let Some((child, attach)) = finished.next().await {
-            let code = match attach {
-                Ok(AttachEnd::Published(LifecycleOutcome::Created { .. })) => {
-                    tracing::info!(database = %child, "Finished a fork attach that its client left");
-                    scan.failing.remove(&child);
-                    continue;
-                }
-                Ok(AttachEnd::Published(_)) => None,
-                Ok(AttachEnd::Nothing(error)) => Some(error.code),
-                Err(error) => Some(error.into_anomaly().code),
-            };
-            let code = code.as_ref().map_or("not-published", |code| code.name);
-            tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");
-            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-            let since = scan.failing.entry(child).or_insert(now);
-            if now.saturating_sub(*since) >= ATTACH_UNFINISHED_AFTER_MILLIS {
-                *since = now;
-                tracing::error!(target: "rtdb::incident", database = %child, pool = pool.as_str(), code,
-                    "A fork attach is unfinished for an hour more. The fork is not published, and every erase that reaches it waits. \
-                     A pool without a live node needs one, or its forks stay");
-            }
+            self.note_attach(pool, scan, child, attach);
         }
         let open = &scan.waiting;
-        scan.failing.retain(|child, _| open.before.contains_key(child) || open.now.contains_key(child));
+        scan.failing.retain(|child, _| open.finds(child));
         Ok(())
+    }
+
+    async fn forget_ended(&self, pool: &Pool, child: Db) {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        if let Err(error) = self.desk.records().forget_ended_attach(self.desk.cell(), pool, child, now).await {
+            tracing::warn!(database = %child, code = %error.code, "Could not forget an ended fork attach yet");
+        }
+    }
+
+    /// Notes how the attempt to finish the attach of `child` ended.
+    fn note_attach(&self, pool: &Pool, scan: &mut AttachScan, child: Db, attach: AfterApply<AttachEnd>) {
+        let code = match attach {
+            Ok(AttachEnd::Published(LifecycleOutcome::Created { .. })) => {
+                tracing::info!(database = %child, "Finished a fork attach that its client left");
+                scan.failing.remove(&child);
+                return;
+            }
+            Ok(AttachEnd::Published(_)) => None,
+            Ok(AttachEnd::Nothing(error)) => Some(error.code),
+            Err(error) => Some(error.into_anomaly().code),
+        };
+        let code = code.as_ref().map_or("not-published", |code| code.name);
+        tracing::warn!(database = %child, code, "Could not finish a stopped fork attach yet");
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        if failed_for(&mut scan.failing, child, now, ATTACH_UNFINISHED_AFTER_MILLIS) {
+            tracing::error!(target: "rtdb::incident", database = %child, pool = pool.as_str(), code,
+                "A fork attach is unfinished for an hour more. The fork is not published, and every erase that reaches it waits. \
+                 A pool without a live node needs one, or its forks stay");
+        }
     }
 
     /// Takes one step for each class, and answers why the step of a class failed.
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<BTreeMap<PoolClass, Anomaly>> {
         let records = self.desk.records();
-        let cell = self.desk.cell();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
         let mut pressure = BTreeMap::new();
         for (pool, _) in self.membership().pool_views() {
             if let Some(class) = records.pool_class(&pool).await? {
-                let journal = journals.entry(pool.clone()).or_default();
-                if let Err(error) = journal.refresh(records, cell, &pool, now).await {
-                    tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
-                }
-                let observed_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                let observed = self.membership().pool(&pool)
-                    .map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at));
+                let observed = self.pool_pressure(&pool, journals.entry(pool.clone()).or_default(), now).await;
                 pressure.insert(pool.clone(), observed);
                 classes.entry(class).or_default().push(pool);
             }
@@ -347,43 +366,42 @@ impl ControlPlane {
         Ok(failed)
     }
 
+    /// The load of `pool`, with the rate of its journal if that can be read.
+    async fn pool_pressure(&self, pool: &Pool, journal: &mut JournalWindow, now: i64) -> PoolPressure {
+        if let Err(error) = journal.refresh(self.desk.records(), self.desk.cell(), pool, now).await {
+            tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
+        }
+        let observed_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        self.membership().pool(pool).map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at))
+    }
+
     fn class_tenures(&self) -> Register<ClassTenure> {
         self.desk.records().store().family(ControlFamily::PoolClassBalance.declaration())
     }
 
     async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>) -> Result<()> {
+        let Some(held) = self.lead_class(class).await? else { return Ok(()) };
+        self.advance_class(held, class, pools, pressure).await
+    }
+
+    /// The class record in the name of this process, if it is the one that balances the class.
+    async fn lead_class(&self, class: &PoolClass) -> Result<Option<Tagged<ClassTenure>>> {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
-        let first = Membership::resolve_control(
-            self.desk.records(), self.wall.as_ref(), ControlQuery::Ranked(ControlRank::ClassBalance(class.as_str())),
-        ).await?.into_iter().next();
-        let own_node = self.dialer.identity().node().to_string();
-        if !first.is_some_and(|member| member.instance() == self.instance
-            && member.node().as_str() == own_node.as_str())
-        {
-            return Ok(());
-        }
-        let held = match observed {
-            Some(held) if held.value.holder == self.instance => held,
-            previous => {
-                let value = ClassTenure {
-                    holder: self.instance,
-                    work: previous.as_ref().and_then(|record| record.value.work.clone()),
-                };
-                let tag = previous.as_ref().map(|record| &record.tag);
-                let Some(tag) = tenures.cas(Expected::at(&key, tag)?, &value).await?.applied() else { return Ok(()) };
-                Tagged { tag, value }
-            }
-        };
+        if !self.leads_class(class).await? { return Ok(None); }
+        self.take_class(key, observed).await
+    }
+
+    /// Carries out the work that the record `held` of the class names, or finds the next.
+    async fn advance_class(
+        &self, held: Tagged<ClassTenure>, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>,
+    ) -> Result<()> {
+        let tenures = self.class_tenures();
         let work = match held.value.work {
             Some(work) => Tagged { tag: held.tag, value: work },
             None => {
-                let available = match self.find_drain_work(class, pools).await? {
-                    Some(work) => Some(work),
-                    None => self.find_pressure_work(pools, pressure).await?,
-                };
-                let Some(work) = available else { return Ok(()) };
+                let Some(work) = self.find_work(class, pools, pressure).await? else { return Ok(()) };
                 let value = ClassTenure { holder: self.instance, work: Some(work.clone()) };
                 let Some(tag) = tenures.cas(Expected::held(&held.tag), &value).await?.applied() else { return Ok(()) };
                 Tagged { tag, value: work }
@@ -399,44 +417,61 @@ impl ControlPlane {
                 self.desk.settle_route(Settled::Moved, &plan.from, plan.name, plan.db, &plan.to, &order, budget).await?;
                 None
             }
-            BalanceWork::Retire(pool) => {
-                match self.desk.records().retire_route_pool(self.desk.cell(), &pool).await {
-                    Ok(_) => {}
-                    Err(error) if error.code == rtdb_cell_records::errors::POOL_NOT_EMPTY => {}
-                    Err(error) => return Err(error),
-                }
-                None
-            }
+            BalanceWork::Retire(pool) => self.retire_if_empty(&pool).await?,
         };
         tenures.cas(Expected::held(&work.tag), &ClassTenure { holder: self.instance, work: next }).await?;
         Ok(())
+    }
+
+    /// Whether this process is the first of the ranked members for the class.
+    async fn leads_class(&self, class: &PoolClass) -> Result<bool> {
+        let first = Membership::resolve_control(
+            self.desk.records(), self.wall.as_ref(), ControlQuery::Ranked(ControlRank::ClassBalance(class.as_str())),
+        ).await?.into_iter().next();
+        let own_node = self.dialer.identity().node().to_string();
+        Ok(first.is_some_and(|member| step::leads(member.instance() == self.instance, member.node().as_str() == own_node.as_str())))
+    }
+
+    /// The class record in the name of this process, with the work that `previous` left. `None` where another write came first.
+    async fn take_class(
+        &self, key: rtdb_store::register::RegisterKey, previous: Option<Tagged<ClassTenure>>,
+    ) -> Result<Option<Tagged<ClassTenure>>> {
+        let holder = previous.as_ref().map(|record| record.value.holder.as_u128());
+        if step::holds_class(holder, self.instance.as_u128()) { return Ok(previous); }
+        let tenures = self.class_tenures();
+        let value = ClassTenure {
+            holder: self.instance,
+            work: previous.as_ref().and_then(|record| record.value.work.clone()),
+        };
+        let tag = previous.as_ref().map(|record| &record.tag);
+        let taken = tenures.cas(Expected::at(&key, tag)?, &value).await?.applied();
+        Ok(taken.map(|tag| Tagged { tag, value }))
+    }
+
+    /// Retires a pool that holds nothing any more. No work is left either way.
+    async fn retire_if_empty(&self, pool: &Pool) -> Result<Option<BalanceWork>> {
+        match self.desk.records().retire_route_pool(self.desk.cell(), pool).await {
+            Err(error) if error.code != rtdb_cell_records::errors::POOL_NOT_EMPTY => Err(error),
+            Ok(_) | Err(_) => Ok(None),
+        }
+    }
+
+    async fn find_work(
+        &self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>,
+    ) -> Result<Option<BalanceWork>> {
+        if let Some(work) = self.find_drain_work(class, pools).await? { return Ok(Some(work)); }
+        self.find_pressure_work(pools, pressure).await
     }
 
     async fn find_drain_work(&self, class: &PoolClass, pools: &[Pool]) -> Result<Option<BalanceWork>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
         for pool in pools {
-            if records.route_pool_draining(cell, pool).await?.is_none() || records.route_pool_retired(cell, pool).await?.is_some() {
-                continue;
-            }
+            let draining = records.route_pool_draining(cell, pool).await?.is_some();
+            let retired = draining && records.route_pool_retired(cell, pool).await?.is_some();
+            if !step::drains(draining, retired) { continue; }
             let Some(domain) = records.pool_domain(pool).await? else { continue };
-            let mut cursor = None;
-            loop {
-                let snapshot = records.route_snapshot(cell, pool, cursor, 128).await?;
-                // The pool stays while it is not known where such a database is: `pool_still_needed` names it.
-                for unread in &snapshot.unread { self.passes_over(unread.database, pool); }
-                for route in snapshot.routes {
-                    let wanted = PoolWanted {
-                        class, domain: Some(&domain), cover: &PoolCeiling::CellWide, exclude: Some(pool), holds_range: None,
-                    };
-                    let Some(to) = self.choose_pool(&wanted, route.database).await? else { break };
-                    if let Some(work) = self.plan_or_pass_over(route, to).await? {
-                        return Ok(Some(work));
-                    }
-                }
-                let Some(after) = snapshot.after else { break };
-                cursor = Some((snapshot.position, after));
-            }
+            if let Some(work) = self.move_out(class, pool, &domain).await? { return Ok(Some(work)); }
             // A pool that a node still has work in cannot retire yet, and other work goes first.
             if records.pool_still_needed(cell, pool).await?.is_none() {
                 return Ok(Some(BalanceWork::Retire(pool.clone())));
@@ -445,9 +480,42 @@ impl ControlPlane {
         Ok(None)
     }
 
+    /// The first move of a database out of the draining `pool` that another pool of its class takes.
+    async fn move_out(&self, class: &PoolClass, pool: &Pool, domain: &PoolDomainRecord) -> Result<Option<BalanceWork>> {
+        let records = self.desk.records();
+        let cell = self.desk.cell();
+        let mut cursor = None;
+        loop {
+            let snapshot = records.route_snapshot(cell, pool, cursor, 128).await?;
+            // The pool stays while it is not known where such a database is: `pool_still_needed` names it.
+            for unread in &snapshot.unread { self.passes_over(unread.database, pool); }
+            for route in snapshot.routes {
+                let wanted = PoolWanted {
+                    class, domain: Some(domain), cover: &PoolCeiling::CellWide, exclude: Some(pool), holds_range: None,
+                };
+                let Some(to) = self.choose_pool(&wanted, route.database).await? else { break };
+                if let Some(work) = self.plan_or_pass_over(route, to).await? {
+                    return Ok(Some(work));
+                }
+            }
+            let Some(after) = snapshot.after else { return Ok(None) };
+            cursor = Some((snapshot.position, after));
+        }
+    }
+
     async fn find_pressure_work(
         &self, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>,
     ) -> Result<Option<BalanceWork>> {
+        let open = self.open_pools(pools).await?;
+        for (source, domain) in &open {
+            let Some(source_load) = pressure.get(source) else { continue };
+            if let Some(work) = self.relieve(source, domain, source_load, &open, pressure).await? { return Ok(Some(work)); }
+        }
+        Ok(None)
+    }
+
+    /// The pools that take a move, each with its domain.
+    async fn open_pools(&self, pools: &[Pool]) -> Result<BTreeMap<Pool, PoolDomainRecord>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let mut open = BTreeMap::new();
@@ -461,36 +529,53 @@ impl ControlPlane {
                 open.insert(pool.clone(), domain);
             }
         }
-        for (source, domain) in &open {
-            let Some(source_load) = pressure.get(source) else { continue };
-            for database in source_load.hot_databases() {
-                let route = match records.read_route(cell, database).await {
-                    Ok(Some(route)) => route,
-                    Ok(None) => continue,
-                    Err(error) if undecoded(&error).is_some() => {
-                        self.passes_over(database, source);
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                if route.value.pool != *source { continue; }
-                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-                let candidates = open.iter().filter_map(|(pool, candidate_domain)| {
-                    let PlacementCapacity::Available(weight) = self.membership().placement_capacity(pool, now) else {
-                        return None;
-                    };
-                    (pool != source && candidate_domain == domain
-                        && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database)))
-                        .then(|| (pool.clone(), weight))
-                }).collect();
-                if let Some(destination) = placement_pool(database, candidates)
-                    && let Some(work) = self.plan_or_pass_over(route.value, destination).await?
-                {
-                    return Ok(Some(work));
-                }
-            }
+        Ok(open)
+    }
+
+    /// The first move of a hot database out of `source` that a pool of `open` takes.
+    async fn relieve(
+        &self, source: &Pool, domain: &PoolDomainRecord, source_load: &PoolPressure,
+        open: &BTreeMap<Pool, PoolDomainRecord>, pressure: &BTreeMap<Pool, PoolPressure>,
+    ) -> Result<Option<BalanceWork>> {
+        for database in source_load.hot_databases() {
+            let Some(route) = self.decoded_route(database, source).await? else { continue };
+            if route.value.pool != *source { continue; }
+            let candidates = self.takers(source, domain, source_load, database, open, pressure);
+            let Some(destination) = placement_pool(database, candidates) else { continue };
+            if let Some(work) = self.plan_or_pass_over(route.value, destination).await? { return Ok(Some(work)); }
         }
         Ok(None)
+    }
+
+    /// The pools of `open` that can take `database` from `source`, each with its free weight.
+    fn takers(
+        &self, source: &Pool, domain: &PoolDomainRecord, source_load: &PoolPressure, database: Db,
+        open: &BTreeMap<Pool, PoolDomainRecord>, pressure: &BTreeMap<Pool, PoolPressure>,
+    ) -> Vec<(Pool, f64)> {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        open.iter().filter_map(|(pool, candidate_domain)| {
+            let takes = pool != source && candidate_domain == domain
+                        && pressure.get(pool).is_some_and(|load| load.accepts(source_load, database));
+            if takes { Some((pool.clone(), self.free_weight(pool, now)?)) } else { None }
+        }).collect()
+    }
+
+    fn free_weight(&self, pool: &Pool, now: i64) -> Option<f64> {
+        match self.membership().placement_capacity(pool, now) {
+            PlacementCapacity::Available(weight) => Some(weight),
+            _ => None,
+        }
+    }
+
+    /// The route of `database`, which `source` counts among its hot ones. One that does not decode is passed over.
+    async fn decoded_route(&self, database: Db, source: &Pool) -> Result<Option<Tagged<RouteRecord>>> {
+        match self.desk.records().read_route(self.desk.cell(), database).await {
+            Err(error) if undecoded(&error).is_some() => {
+                self.passes_over(database, source);
+                Ok(None)
+            }
+            route => route,
+        }
     }
 
     /// A record of one database that does not decode holds back only that database.
@@ -514,7 +599,7 @@ impl ControlPlane {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let Some(binding) = records.binding(cell, route.database).await? else { return Ok(None) };
-        if (binding.birth.fork_reservation_pool.is_some() && binding.access.is_hidden())
+        if step::is_unborn_fork(binding.birth.fork_reservation_pool.is_some(), binding.access.is_hidden())
             || !self.desk.may_balance(&route.pool, route.database).await?
         {
             return Ok(None);
@@ -522,9 +607,7 @@ impl ControlPlane {
         if self.waits_after_return(route.database, &to) { return Ok(None); }
         let name = self.routed_name(route.database, binding.birth.name).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
-            return Ok(None);
-        }
+        if self.free_weight(&to, now).is_none() { return Ok(None); }
         Ok(Some(BalanceWork::Move(BalanceMove {
             db: route.database, name, from: route.pool, to, generation: route.generation,
             order: crate::fresh_uuid(self.desk.entropy())?,
@@ -535,10 +618,8 @@ impl ControlPlane {
     async fn routed_name(&self, db: Db, name: Option<String>) -> Result<Option<DatabaseName>> {
         let Some(name) = name else { return Ok(None) };
         let routed = self.desk.records().read_named_route(self.desk.cell(), &name).await?;
-        Ok(match routed {
-            Some(bound) if bound.value.database == db => Some(DatabaseName::parse(&name)?),
-            _ => None,
-        })
+        if !step::leads_to(routed.map(|bound| bound.value.database.0.as_u128()), db.0.as_u128()) { return Ok(None); }
+        Ok(Some(DatabaseName::parse(&name)?))
     }
 
     /// Ends a balance move that the route holds and that no class work names ([`left_move`]), and says whether it did. A
@@ -583,32 +664,38 @@ impl ControlPlane {
             all.insert((work.db, work.to.clone()), next);
             next
         };
-        if next.times >= balance_rest::TOLD_AFTER {
+        if step::is_told(next.times, balance_rest::TOLD_AFTER) {
             tracing::error!(target: "rtdb::incident", database = %work.db, pool = work.from.as_str(), destination = work.to.as_str(),
                 times = next.times, "The balancer could not move a database to another pool, several times in a row. Its source keeps \
                  it. The destination adopts no database, or the database is quarantined or ended");
         }
     }
 
-    async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
-        let budget = &DispatchBudget::standard(self.dialer.monotonic());
+    /// Reserves the move of `work` in the route. `None` where the pool closed or another order came first.
+    async fn reserve_balance(&self, work: &BalanceMove) -> Result<Option<MoveAuthority>> {
+        use rtdb_cell_records::records::{MoveAdmission, MoveReservation};
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);
-        use rtdb_cell_records::records::{MoveAdmission, MoveReservation};
         let source = match records.reserve_route_move(
             cell, &work.from, &work.to, work.db, work.generation, &owner, MoveAdmission::Order { name: None },
         ).await {
             Ok(MoveReservation::Selected(source)) => source,
-            Ok(MoveReservation::Lost) => return Ok(false),
+            Ok(MoveReservation::Lost) => return Ok(None),
             Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED
                 && !records.holds_move_reservation(cell, work.db, &owner).await? =>
             {
-                return Ok(false);
+                return Ok(None);
             }
             Err(error) => return Err(error),
         };
-        let authority = MoveAuthority::Route(source);
+        Ok(Some(MoveAuthority::Route(source)))
+    }
+
+    async fn execute_balance_move(&self, work: &BalanceMove) -> Result<bool> {
+        let budget = &DispatchBudget::standard(self.dialer.monotonic());
+        let owner = Relocation::Balance(work.order);
+        let Some(authority) = self.reserve_balance(work).await? else { return Ok(false) };
         match self.desk.carry_move(&work.from, work.name.clone(), work.db, &work.to, &authority, Judge::Always, budget).await? {
             LifecycleOutcome::PoolMoved { .. } => {
                 self.given_back.lock().remove(&(work.db, work.to.clone()));

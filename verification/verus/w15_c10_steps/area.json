@@ -1,0 +1,1101 @@
+{
+  "summary": "Pure decisions of read tokens, label scopes, ids, submissions, argument memory and table statistics.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/crypt/tokens.rs",
+    "rust/crates/value/src/labels.rs",
+    "rust/crates/value/src/id.rs",
+    "rust/crates/adapter-api/src/typed/submit.rs",
+    "rust/crates/tx/src/values.rs",
+    "rust/crates/typed-memory/src/memory/stats.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::tokens_step::wrapped_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::payload_fits": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::behind": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::room_for": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::joined": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::enveloped": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::reading_identity": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::export_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::erasure_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::tokens_step::page_width": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+    "proof::labels_step::named": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::admits_write": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::restricts": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::wants_label": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::hides": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::reader_tag": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::kept_slot": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::labels_step::first_half": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::id_step::name_start": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::keyword_spelled": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::at_most_once": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::part_spelled": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::seed_word": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::seed_half": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::low_word": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::keys_alike": "rust/crates/value/src/id/id_step.rs",
+    "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
+    "proof::submit_step::same_log": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::key_sized": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::all_distinct": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::put_ordinal": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::vector_dims": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::units_fit": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::condition_count": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::valid_start": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::held_through": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::values_step::grown": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::slots": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::slots_beyond": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::text_bytes": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::table_bytes": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::same_width": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::one_row": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::capacity_after": "rust/crates/tx/src/values/values_step.rs",
+    "proof::values_step::shortfall": "rust/crates/tx/src/values/values_step.rs",
+    "proof::stats_step::added": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::taken": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::spills": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::left_after": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::estimated": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::sketch_word": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::tracked": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::disclosed": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::canonical_float": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::mean_bytes": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::selected": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::id_fanout": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::stats_step::composite": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+    "proof::laws::joined_payload_begins_with_its_domain": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::one_payload_stands_behind_a_domain": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::scoped_page_names_no_database": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::readers_of_two_kinds_have_two_tags": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::two_spelled_parts_hold_one_mark": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::one_word_states_a_count": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::vector_dimensions_fit_an_ordinal": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::budget_counts_agree": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::row_that_goes_leaves_the_total_of_before": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::estimate_of_a_filled_table_is_a_key_count": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::sized_key_fits_a_wrapped_one": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::restricted_reader_asks_for_labels_or_sees_nothing": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::only_label_scopes_have_no_kept_digest": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::names_of_a_table_cost_the_same_in_any_order": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::list_with_room_keeps_its_capacity": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::first_row_of_a_key_is_its_last": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::disclosed_tables_are_unrestricted": "verification/verus/w15_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w15_c10_tokens_step_wrapped_fits": {
+      "defect": "Admits an empty wrapped key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "length > 0 && length <= most",
+          "replace": "length <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "wrapped_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_payload_fits": {
+      "defect": "Refuses a payload at the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "{\n    length <= most\n}",
+          "replace": "{\n    length < most\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "payload_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_behind": {
+      "defect": "Finds no payload behind its own prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "Some(&bytes[prefix.len()..])",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "behind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_room_for": {
+      "defect": "Leaves no room for the second part.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "{ head + body } else { head }",
+          "replace": "{ head } else { head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "room_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_joined": {
+      "defect": "Returns nothing of the two parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "proof! { assert(bytes@ =~= head@ + body@); }\n    bytes\n",
+          "replace": "proof! { assert(bytes@ =~= head@ + body@); }\n    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_enveloped": {
+      "defect": "Returns nothing of a stored key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    bytes\n",
+          "replace": "proof! { assert(bytes@ =~= format@ + (generation@ + wrapped@)); }\n    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "enveloped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_reading_identity": {
+      "defect": "Seals a scoped page for the whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "        Some(namespace) => namespace,\n",
+          "replace": "        Some(_) => database,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "reading_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_export_width": {
+      "defect": "Leaves out half of the manifest digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "    cut + 16 + 32\n",
+          "replace": "    cut + 16 + 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "export_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_erasure_width": {
+      "defect": "Leaves out one word of the evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "    export_width(cut) + 24\n",
+          "replace": "    export_width(cut) + 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "erasure_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_tokens_step_page_width": {
+      "defect": "Leaves out the expiry of a page.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "find": "    cut + 8 + 8 + 32 + 32 + 32 + 8\n",
+          "replace": "    cut + 8 + 8 + 32 + 32 + 32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/tokens/tokens_step.rs",
+          "function": "page_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_named": {
+      "defect": "Takes an empty label for a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "        Some(length) => length > 0,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_admits_write": {
+      "defect": "Refuses a label that the scope lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    every || listed\n",
+          "replace": "    every\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "admits_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_restricts": {
+      "defect": "Restricts a reader of everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    governed && !everything\n}",
+          "replace": "    governed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "restricts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_wants_label": {
+      "defect": "Asks for the label of a row without one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    scoped && governed\n",
+          "replace": "    scoped\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "wants_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_hides": {
+      "defect": "Hides a table from a reader of some labels.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    governed && !everything && !scoped\n",
+          "replace": "    governed && !everything\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "hides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_reader_tag": {
+      "defect": "Gives two kinds of reader one tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    if scoped {\n        2\n",
+          "replace": "    if scoped {\n        1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "reader_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_kept_slot": {
+      "defect": "Keeps no digest of a reader of everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    if tag < 2 { Some(tag as usize)",
+          "replace": "    if tag < 1 { Some(tag as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "kept_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_labels_step_first_half": {
+      "defect": "Gives each digest one identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "find": "    half\n}",
+          "replace": "    [0u8; 16]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/labels_step.rs",
+          "function": "first_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_name_start": {
+      "defect": "Keeps the leading colon in the name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "{ 1 } else { 0 }",
+          "replace": "{ 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "name_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_keyword_spelled": {
+      "defect": "Admits white space in a keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "name.len() > 0 && name[0] != 58 && !spaced",
+          "replace": "name.len() > 0 && name[0] != 58"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "keyword_spelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_at_most_once": {
+      "defect": "Refuses a text that holds the mark once.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "        at += 1;\n    }\n    true\n}",
+          "replace": "        at += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "at_most_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_part_spelled": {
+      "defect": "Admits an empty part.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "    bytes.len() > 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "part_spelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_seed_word": {
+      "defect": "Gives each seed one word.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "    word\n}",
+          "replace": "    [0u8; 8]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "seed_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_seed_half": {
+      "defect": "Gives each seed one half word.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "    half\n}",
+          "replace": "    [0u8; 4]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "seed_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_low_word": {
+      "defect": "Takes the high word of a hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "(hash % 0x1_0000_0000) as u32",
+          "replace": "(hash / 0x1_0000_0000) as u32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "low_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_keys_alike": {
+      "defect": "Keeps one shared keying apart from itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "    same_table && (same_instance || same_key)\n",
+          "replace": "    same_table && same_key\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "keys_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_id_step_uuid_bytes": {
+      "defect": "Refuses sixteen bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "find": "    Some(uuid)\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/id_step.rs",
+          "function": "uuid_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_same_log": {
+      "defect": "Refuses the log that a submission is routed to.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "proof! { assert(bound@ =~= routed@); }\n    true\n",
+          "replace": "proof! { assert(bound@ =~= routed@); }\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "same_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_key_sized": {
+      "defect": "Admits an empty key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    length > 0 && length <= most\n",
+          "replace": "    length <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "key_sized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_all_distinct": {
+      "defect": "Admits a place named twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    kept == stated\n}",
+          "replace": "    kept <= stated\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "all_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_put_ordinal": {
+      "defect": "Gives every put the first ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "{ Some(rows as u32) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "put_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_vector_dims": {
+      "defect": "Gives a vector no dimension.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "{ Some(components as u16) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "vector_dims",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_units_fit": {
+      "defect": "Refuses as many units as a row may have.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    units <= most\n}",
+          "replace": "    units < most\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "units_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_condition_count": {
+      "defect": "Leaves out the globals.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    guards as u64 + globals as u64\n",
+          "replace": "    guards as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "condition_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_cell_fits": {
+      "defect": "Refuses a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    null || admitted\n",
+          "replace": "    admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "cell_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_valid_start": {
+      "defect": "Drops the time that a put states.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "        Some(from) => from,",
+          "replace": "        Some(_) => always,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "valid_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_submit_step_held_through": {
+      "defect": "Drops the position that evidence states.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "        Some(through) => through,",
+          "replace": "        Some(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "function": "held_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_grown": {
+      "defect": "Does not count what is added.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "    bytes.checked_add(more)\n}",
+          "replace": "    Some(bytes)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_slots": {
+      "defect": "Counts one byte for each slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "    count.checked_mul(each)\n}",
+          "replace": "    Some(count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_slots_beyond": {
+      "defect": "Leaves out the bytes in front of the slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "        Some(more) => bytes.checked_add(more),",
+          "replace": "        Some(more) => Some(more),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "slots_beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_text_bytes": {
+      "defect": "Leaves out what holds the text.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "        Some(held) => held.checked_add(64),",
+          "replace": "        Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "text_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_table_bytes": {
+      "defect": "Leaves out the second name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "        Some(held) => text_bytes(held, table),",
+          "replace": "        Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "table_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_same_width": {
+      "defect": "Admits a row that is too short.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "same_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_one_row": {
+      "defect": "Takes no row for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "    rows == 1\n}",
+          "replace": "    rows <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "one_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_capacity_after": {
+      "defect": "Gives room back.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "{ needed } else { capacity }",
+          "replace": "{ needed } else { needed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "capacity_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_values_step_shortfall": {
+      "defect": "Counts the entries held as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "find": "{ Some(needed - held) }",
+          "replace": "{ Some(needed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/values/values_step.rs",
+          "function": "shortfall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_added": {
+      "defect": "Does not count what no word can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "{ u64::MAX } else { total + by }",
+          "replace": "{ total } else { total + by }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_taken": {
+      "defect": "Keeps a total from which more is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "-> u64 {\n    if total < by { 0 }",
+          "replace": "-> u64 {\n    if total < by { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_spills": {
+      "defect": "Spills on a key that is counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    count == 0 && keys >= most\n}",
+          "replace": "    keys >= most\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "spills",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_left_after": {
+      "defect": "Keeps a count from which one went.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "Some(count - 1)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "left_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_estimated": {
+      "defect": "Estimates more keys than rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "{ Some(live_rows) } else { Some(some) }",
+          "replace": "{ Some(some) } else { Some(some) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "estimated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_sketch_word": {
+      "defect": "Registers one word for each key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    (key / 0x1_0000_0000_0000_0000_0000_0000) as u32\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "sketch_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_tracked": {
+      "defect": "Counts the rows of a governed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    !valid_time && !expires && !governed\n",
+          "replace": "    !valid_time && !expires\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "tracked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_disclosed": {
+      "defect": "Discloses a table outside the scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    admitted && !governed && in_scope\n",
+          "replace": "    admitted && !governed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "disclosed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_canonical_float": {
+      "defect": "Keeps the two zeros apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    } else if zero {\n        0\n",
+          "replace": "    } else if zero {\n        bits\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "canonical_float",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_mean_bytes": {
+      "defect": "Gives the total for the mean.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "Some(bytes / rows)",
+          "replace": "Some(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "mean_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_selected": {
+      "defect": "Lets a key select nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    if even < 1 {\n        Some(1)\n",
+          "replace": "    if even < 1 {\n        Some(0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_id_fanout": {
+      "defect": "Gives an id no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "{ Some(1) }",
+          "replace": "{ Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "id_fanout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c10_stats_step_composite": {
+      "defect": "Takes one column for a composite.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "find": "    columns >= 2\n",
+          "replace": "    columns >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/stats/stats_step.rs",
+          "function": "composite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

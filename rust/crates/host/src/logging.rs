@@ -17,6 +17,10 @@ pub(crate) enum LogFormat { Text, Json }
 pub enum LogOutput { Stdout, Stderr }
 
 mod template;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod logging_step;
+use logging_step::{self as step, LevelScope, LineForm, Setting, TargetForm};
 pub(crate) use template::{DEFAULT_TEMPLATE_URI, JsonTemplate};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +37,7 @@ impl LogLevels {
     /// The configured logger that best matches `logger`, as its name's length and level.
     fn configured(&self, logger: &str) -> Option<(usize, LevelFilter)> {
         self.loggers.iter()
-            .find(|(name, _)| logger.strip_prefix(name.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
+            .find(|(name, _)| step::holds_for(name.as_bytes(), logger.as_bytes()))
             .map(|(name, level)| (name.len(), *level))
     }
     /// The level of a target named `logger`.
@@ -56,16 +60,12 @@ impl LogConfig {
         let mut format = LogFormat::Text;
         let mut template_uri = None;
         for (name, value) in variables {
-            if name == "RTDB_LOG_JSON_TEMPLATE" {
-                if !value.is_empty() { template_uri = Some(value); }
-            } else if name == "RTDB_LOG_FORMAT" {
-                format = match value.as_str() {
-                    "text" => LogFormat::Text,
-                    "json" => LogFormat::Json,
-                    _ => return Err(Anomaly::from_code(crate::errors::FORMAT, format!("RTDB_LOG_FORMAT must be text or json, not {value:?}"))),
-                };
-            } else if let Some(logger) = logger_of_variable(&name) {
-                levels.set(logger, parse_level(&name, &value)?);
+            let logger = logger_of_variable(&name);
+            match step::setting(name == "RTDB_LOG_JSON_TEMPLATE", value.is_empty(), name == "RTDB_LOG_FORMAT", logger.is_some()) {
+                Setting::Template => template_uri = Some(value),
+                Setting::Format => format = parse_format(&value)?,
+                Setting::Level => if let Some(logger) = logger { levels.set(logger, parse_level(&name, &value)?); },
+                Setting::Nothing => {}
             }
         }
         let json_template = JsonTemplate::load(template_uri.as_deref().unwrap_or(DEFAULT_TEMPLATE_URI))?;
@@ -81,10 +81,25 @@ impl LogConfig {
 fn logger_of_variable(name: &str) -> Option<String> {
     let name = name.to_ascii_lowercase();
     let rest = name.strip_prefix("rtdb_logging_level")?;
-    if rest.is_empty() { return Some("rtdb".into()); }
-    let components = rest.strip_prefix('_')?.split('_').collect::<Vec<_>>();
-    if components.iter().any(|component| component.is_empty() || !component.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')) { return None; }
-    Some(std::iter::once("rtdb").chain(components).collect::<Vec<_>>().join("."))
+    match step::level_scope(rest.as_bytes()) {
+        LevelScope::All => Some("rtdb".into()),
+        LevelScope::Named => named_logger(rest.strip_prefix('_')?),
+        LevelScope::Unknown => None,
+    }
+}
+
+fn named_logger(components: &str) -> Option<String> {
+    let components = components.split('_').collect::<Vec<_>>();
+    components.iter().all(|component| step::is_component(component.as_bytes()))
+        .then(|| std::iter::once("rtdb").chain(components.iter().copied()).collect::<Vec<_>>().join("."))
+}
+
+fn parse_format(value: &str) -> Result<LogFormat> {
+    match step::line_form(value.as_bytes()) {
+        Some(LineForm::Text) => Ok(LogFormat::Text),
+        Some(LineForm::Json) => Ok(LogFormat::Json),
+        None => Err(Anomaly::from_code(crate::errors::FORMAT, format!("RTDB_LOG_FORMAT must be text or json, not {value:?}"))),
+    }
 }
 
 /// log4j2's level names, case-insensitively; FATAL has no `tracing` counterpart and maps to ERROR, as ALL does to TRACE.
@@ -102,16 +117,22 @@ fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
 
 /// `rtdb_unit_store::disk_cache` becomes `rtdb.unit-store.disk-cache`, and the `rtdb` binary's own target `rtdb`.
 pub(crate) fn logger_name(target: &str) -> String {
-    let rest = match target.strip_prefix("rtdb") {
-        Some("") => return "rtdb".into(),
-        Some(rest) if rest.starts_with("::") => rest,
-        Some(rest) => match rest.strip_prefix('_') { Some(rest) => rest, None => return target.replace("::", ".") },
-        None => return target.replace("::", "."),
+    let rest = target.strip_prefix("rtdb");
+    let path = match step::target_form(rest.map(str::as_bytes)) {
+        TargetForm::Root => Some(""),
+        TargetForm::Module => rest,
+        TargetForm::Crate => rest.and_then(|rest| rest.strip_prefix('_')),
+        TargetForm::Foreign => None,
     };
+    path.map_or_else(|| target.replace("::", "."), rtdb_logger)
+}
+
+/// The logger of the module path `path` of RTDB.
+fn rtdb_logger(path: &str) -> String {
     let mut name = String::from("rtdb");
-    for component in rest.split("::").filter(|component| !component.is_empty()) {
+    for component in path.split("::").filter(|component| !component.is_empty()) {
         name.push('.');
-        name.extend(component.chars().map(|c| if c == '_' { '-' } else { c }));
+        name.extend(component.chars().map(step::logger_char));
     }
     name
 }
@@ -126,7 +147,7 @@ static INCIDENT_LINES: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn incident_lines() -> u64 { INCIDENT_LINES.load(Ordering::Relaxed) }
 
 fn is_incident(metadata: &Metadata<'_>) -> bool {
-    metadata.is_event() && metadata.target() == INCIDENT_TARGET && *metadata.level() == Level::ERROR
+    step::is_incident(metadata.is_event(), metadata.target() == INCIDENT_TARGET, *metadata.level() == Level::ERROR)
 }
 
 enum Sink { Stdout, Stderr, #[cfg(test)] Buffer(std::sync::Arc<parking_lot::Mutex<Vec<u8>>>) }
@@ -151,35 +172,38 @@ impl Logger {
         let mut fields = Fields::default();
         event.record(&mut fields);
         let logger = logger_name(metadata.target());
-        match self.config.format {
-            LogFormat::Text => {
-                let mut line = format!("{} | {:<5} {logger} | {}", chrono::Local::now().format("%H:%M:%S"), metadata.level().as_str(), fields.message);
-                for (name, value) in &fields.context { let _ = write!(line, " {name}={value}"); }
-                line.push('\n');
-                line
-            }
-            LogFormat::Json => {
-                let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
-                let template = &self.config.json_template;
-                let counter = if template.uses_counter() { self.inserted.fetch_add(1, Ordering::Relaxed) } else { 0 };
-                let event = template::Event {
-                    timestamp: chrono::Utc::now(), level: *metadata.level(), logger: &logger, message: &fields.message, thread: &thread,
-                    context: &fields.context, file: metadata.file(), line: metadata.line(), module: metadata.module_path(), counter,
-                };
-                let mut line = template.render(&event).to_string();
-                line.push('\n');
-                line
-            }
-        }
+        let mut line = match self.config.format {
+            LogFormat::Text => text_line(metadata, &logger, &fields),
+            LogFormat::Json => self.json_line(metadata, &logger, &fields),
+        };
+        line.push('\n');
+        line
+    }
+
+    fn json_line(&self, metadata: &Metadata<'_>, logger: &str, fields: &Fields) -> String {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+        let template = &self.config.json_template;
+        let counter = if template.uses_counter() { self.inserted.fetch_add(1, Ordering::Relaxed) } else { 0 };
+        template.render(&template::Event {
+            timestamp: chrono::Utc::now(), level: *metadata.level(), logger, message: &fields.message, thread: &thread,
+            context: &fields.context, file: metadata.file(), line: metadata.line(), module: metadata.module_path(), counter,
+        }).to_string()
     }
 }
+
+fn text_line(metadata: &Metadata<'_>, logger: &str, fields: &Fields) -> String {
+    let mut line = format!("{} | {:<5} {logger} | {}", chrono::Local::now().format("%H:%M:%S"), metadata.level().as_str(), fields.message);
+    for (name, value) in &fields.context { let _ = write!(line, " {name}={value}"); }
+    line
+}
+
 impl Subscriber for Logger {
     fn register_callsite(&self, metadata: &'static Metadata<'static>) -> Interest {
         if self.enabled(metadata) { Interest::always() } else { Interest::never() }
     }
     fn max_level_hint(&self) -> Option<LevelFilter> { Some(self.config.levels.most_verbose().max(LevelFilter::ERROR)) }
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        is_incident(metadata) || metadata.is_event() && self.config.enabled(metadata.target(), *metadata.level())
+        step::is_written(is_incident(metadata), metadata.is_event(), self.config.enabled(metadata.target(), *metadata.level()))
     }
     fn new_span(&self, _: &span::Attributes<'_>) -> span::Id { span::Id::from_u64(1) }
     fn record(&self, _: &span::Id, _: &span::Record<'_>) {}

@@ -10,6 +10,8 @@ mod code;
 pub use code::Code;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod diagnostics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod carriage_step;
 pub use diagnostics::Diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kind;
@@ -341,8 +343,8 @@ impl fmt::Display for Code {
 impl Serialize for Diagnostics {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let carry_prior = !serializer.is_human_readable() || self.prior_use_unknown;
-        let mut fields = serializer.serialize_struct("Diagnostics", 1 + usize::from(carry_prior))?;
+        let carry_prior = carriage_step::carries_doubt(serializer.is_human_readable(), self.prior_use_unknown);
+        let mut fields = serializer.serialize_struct("Diagnostics", carriage_step::diagnostic_fields(carry_prior))?;
         fields.serialize_field("retry_after", &self.retry_after)?;
         if carry_prior {
             fields.serialize_field("prior_use_unknown", &self.prior_use_unknown)?;
@@ -354,7 +356,7 @@ impl Serialize for Diagnostics {
 impl Diagnostics {
     /// Heap bytes held by the diagnostic payload.
     pub fn retained_bytes(&self) -> usize {
-        self.busy_code.as_ref().map_or(0, String::capacity)
+        carriage_step::name_bytes(self.busy_code.as_ref().map(String::capacity))
     }
 }
 
@@ -455,12 +457,12 @@ mod context {
     use std::collections::BTreeMap;
 
     pub fn serialize<S: Serializer>(context: &BTreeMap<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
-        if serializer.is_human_readable() { return context.serialize(serializer); }
+        if !super::carriage_step::context_as_text(serializer.is_human_readable()) { return context.serialize(serializer); }
         serializer.collect_map(context.iter().map(|(key, value)| (key, value.to_string())))
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<BTreeMap<String, Value>, D::Error> {
-        if deserializer.is_human_readable() { return BTreeMap::deserialize(deserializer); }
+        if !super::carriage_step::context_as_text(deserializer.is_human_readable()) { return BTreeMap::deserialize(deserializer); }
         BTreeMap::<String, String>::deserialize(deserializer)?.into_iter()
             .map(|(key, text)| serde_json::from_str(&text).map(|value| (key, value)).map_err(D::Error::custom))
             .collect()

@@ -18,11 +18,15 @@ use rtdb_value::{
     value::Value,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod common_step;
+use common_step::{self as step, FixedForm};
+
 pub(crate) fn declarations<'a>(
     context: &'a ClaimContext<'_>, kind: KindId,
 ) -> impl Iterator<Item = &'a IndexDeclaration> {
     context.declarations.iter().filter(move |declaration| {
-        declaration.kind == kind && declaration.table == context.table.name.table
+        step::declares(declaration.kind == kind, declaration.table == context.table.name.table)
     })
 }
 
@@ -69,25 +73,24 @@ pub(crate) fn fixed_operand<T>(expr: &Expr, literal: impl FnOnce(&Value) -> Opti
 pub(crate) fn encode_fixed<T>(fixed: &Fixed<T>, out: &mut Vec<u8>, literal: impl FnOnce(&T, &mut Vec<u8>)) {
     match fixed {
         Fixed::Literal(value) => {
-            out.push(0);
+            out.push(step::fixed_tag(FixedForm::Literal));
             literal(value, out);
         }
         Fixed::Parameter(index) => {
-            out.push(1);
-            out.extend_from_slice(&(index.0 as u64).to_be_bytes());
+            out.push(step::fixed_tag(FixedForm::Parameter));
+            out.extend_from_slice(&step::parameter_word(index.0).to_be_bytes());
         }
     }
 }
 
 pub(crate) fn decode_fixed<T>(bytes: &mut &[u8], literal: impl FnOnce(&mut &[u8]) -> Result<T>) -> Result<Fixed<T>> {
-    match read_array::<1>(bytes)? {
-        [0] => literal(bytes).map(Fixed::Literal),
-        [1] => {
-            let index = u64::from_be_bytes(read_array(bytes)?);
-            let index = usize::try_from(index).map_err(|_| invalid_claim())?;
-            Ok(Fixed::Parameter(ParameterIndex(index)))
+    let [tag] = read_array::<1>(bytes)?;
+    match step::fixed_form(tag).ok_or_else(invalid_claim)? {
+        FixedForm::Literal => literal(bytes).map(Fixed::Literal),
+        FixedForm::Parameter => {
+            let word = u64::from_be_bytes(read_array(bytes)?);
+            step::parameter_index(word).map(|index| Fixed::Parameter(ParameterIndex(index))).ok_or_else(invalid_claim)
         }
-        _ => Err(invalid_claim()),
     }
 }
 
@@ -98,13 +101,14 @@ pub(crate) fn read_array<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
 }
 
 pub(crate) fn write_bytes(bytes: &[u8], out: &mut Vec<u8>) {
-    out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    out.extend_from_slice(&step::length_word(bytes.len()).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
 pub(crate) fn read_bytes<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let len = u32::from_be_bytes(read_array(bytes)?) as usize;
-    let (value, rest) = bytes.split_at_checked(len).ok_or_else(invalid_claim)?;
+    let word = u32::from_be_bytes(read_array(bytes)?);
+    let len = step::run_length(word, bytes.len()).ok_or_else(invalid_claim)?;
+    let (value, rest) = bytes.split_at(len);
     *bytes = rest;
     Ok(value)
 }
@@ -222,15 +226,15 @@ impl OrderedCandidates {
     pub(crate) fn insert(&mut self, iid: Iid, key: OwnedOrderKey, key_bytes: u64) -> Result<bool> {
         match self.keys.entry(iid) {
             Entry::Vacant(slot) => {
-                self.admission.charge((4 * size_of::<OrderedEntry>()) as u64 + key_bytes)?;
+                self.admission.charge(step::nomination_bytes(step::row_bytes(size_of::<OrderedEntry>()), key_bytes))?;
                 slot.insert((key, key_bytes));
                 Ok(true)
             }
             Entry::Occupied(mut slot) => {
                 let (prior, prior_bytes) = slot.get();
                 if self.direction.compare_key(&key, prior).is_lt() {
-                    self.admission.charge(key_bytes.saturating_sub(*prior_bytes))?;
-                    self.admission.release(prior_bytes.saturating_sub(key_bytes));
+                    self.admission.charge(step::growth(key_bytes, *prior_bytes))?;
+                    self.admission.release(step::growth(*prior_bytes, key_bytes));
                     slot.insert((key, key_bytes));
                 }
                 Ok(false)

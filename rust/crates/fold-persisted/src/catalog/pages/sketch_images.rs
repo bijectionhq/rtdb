@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drop_list;
+#[path = "sketch_images_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sketch_images_step;
+use sketch_images_step::{Holding, Renaming};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, encoded, page_key};
 use rtdb_catalog::TableCatalog;
@@ -42,8 +46,30 @@ impl SketchImage {
             Self::Unsealed { .. } => None,
         }
     }
-    fn readable(&self) -> bool { matches!(self, Self::Held { .. } | Self::Unsealed { bytes: Some(_), .. }) }
-    fn pending(&self) -> bool { matches!(self, Self::Unsealed { bytes: None, .. }) }
+    fn holding(&self) -> Holding {
+        match self {
+            Self::Held { .. } => Holding::Stored,
+            Self::Punctured(_) => Holding::Punctured,
+            Self::Unsealed { bytes: Some(_), .. } => Holding::Named,
+            Self::Unsealed { bytes: None, .. } => Holding::Unencodable,
+        }
+    }
+    fn name(&self) -> ObjectName {
+        match self {
+            Self::Held { page, .. } | Self::Punctured(page) => page.name,
+            Self::Unsealed { name, .. } => *name,
+        }
+    }
+    /// What the registry's sketches of the table encode to, where this replica can read them.
+    fn plaintext(&self) -> Option<Bytes> {
+        match self {
+            Self::Held { bytes, .. } => Some(bytes.clone()),
+            Self::Punctured(_) => None,
+            Self::Unsealed { bytes, .. } => bytes.clone(),
+        }
+    }
+    fn readable(&self) -> bool { sketch_images_step::is_readable(self.holding()) }
+    fn pending(&self) -> bool { sketch_images_step::is_pending(self.holding()) }
 }
 
 /// Every table holding sketches or whose sketches this replica cannot read, with its sketch page.
@@ -78,40 +104,54 @@ impl SketchImages {
     /// unsealed, so a root names the sketches the registry still holds and every replica names the same page.
     pub(super) fn rename(&mut self, previous: &TableCatalog, registry: &TableCatalog, root: &mut RootImage) -> PageAllocation<Option<TableCatalog>> {
         let mut schema: Option<TableCatalog> = None;
-        for entry in registry.entries() {
-            let Some(was) = previous.entry(&entry.table).map(|held| held.oid).filter(|was| *was != entry.oid) else { continue };
-            if let Some(image) = self.remove(&was) { self.insert(entry.oid, image); }
-        }
-        let counted: BTreeSet<u32> = registry.entries().filter(|entry| registry.metadata(&entry.table).is_some())
-            .map(|entry| entry.oid).collect();
-        self.retain(|oid| counted.contains(&oid));
+        self.carry_renewed(previous, registry);
+        self.keep_counted(registry);
         for entry in registry.entries() {
             let (oid, table) = (entry.oid, &entry.table);
             let Some(meta) = registry.metadata(table) else { continue };
             let before = previous.metadata(table).map(|meta| meta.sketched).unwrap_or_default();
-            let unreadable = self.0.get(&oid).is_some_and(|image| !image.readable());
-            if meta.sketched == before {
-                if unreadable && !meta.hlls.is_empty() {
-                    schema.get_or_insert_with(|| (*registry).clone()).set_hlls(table, BTreeMap::new());
-                }
-                continue;
-            }
-            if unreadable && !meta.sketched.cleared_since(before) {
-                let name = root.next_name()?;
-                self.insert(oid, SketchImage::Unsealed { name, bytes: None });
-                if !meta.hlls.is_empty() {
-                    schema.get_or_insert_with(|| (*registry).clone()).set_hlls(table, BTreeMap::new());
-                }
-            } else if meta.hlls.is_empty() {
-                self.remove(&oid);
-            } else {
-                let bytes = encoded(encode(&SketchPage { hlls: meta.hlls.clone() }));
-                let name = root.next_name()?;
-                self.insert(oid, SketchImage::Unsealed { name, bytes: Some(bytes) });
+            let (changed, cleared) = (meta.sketched != before, meta.sketched.cleared_since(before));
+            let (unreadable, empty) = (self.is_unreadable(oid), meta.hlls.is_empty());
+            self.rename_page(oid, sketch_images_step::renaming(changed, unreadable, cleared, empty), &meta.hlls, root)?;
+            if sketch_images_step::forgets(changed, unreadable, cleared, empty) {
+                schema.get_or_insert_with(|| (*registry).clone()).set_hlls(table, BTreeMap::new());
             }
         }
         Ok(schema)
     }
+
+    /// Takes the page of each table whose oid was renewed since `previous` across to the new oid.
+    fn carry_renewed(&mut self, previous: &TableCatalog, registry: &TableCatalog) {
+        for entry in registry.entries() {
+            let held = previous.entry(&entry.table).map(|held| held.oid);
+            let Some(was) = sketch_images_step::renewed_from(held, entry.oid) else { continue };
+            if let Some(image) = self.remove(&was) { self.insert(entry.oid, image); }
+        }
+    }
+
+    /// Drops the page of each table that `registry` counts nothing of.
+    fn keep_counted(&mut self, registry: &TableCatalog) {
+        let counted: BTreeSet<u32> = registry.entries().filter(|entry| registry.metadata(&entry.table).is_some())
+            .map(|entry| entry.oid).collect();
+        self.retain(|oid| counted.contains(&oid));
+    }
+
+    fn rename_page(
+        &mut self, oid: u32, renaming: Renaming, hlls: &BTreeMap<String, Vec<u8>>, root: &mut RootImage,
+    ) -> PageAllocation<()> {
+        match renaming {
+            Renaming::Keep => {}
+            Renaming::Drop => { self.remove(&oid); }
+            Renaming::Blank => self.insert(oid, SketchImage::Unsealed { name: root.next_name()?, bytes: None }),
+            Renaming::Encode => {
+                let bytes = encoded(encode(&SketchPage { hlls: hlls.clone() }));
+                self.insert(oid, SketchImage::Unsealed { name: root.next_name()?, bytes: Some(bytes) });
+            }
+        }
+        Ok(())
+    }
+
+    fn is_unreadable(&self, oid: u32) -> bool { self.0.get(&oid).is_some_and(|image| !image.readable()) }
 
     #[cfg(test)]
     pub(super) fn get(&self, oid: &u32) -> Option<&SketchImage> { self.0.get(oid) }
@@ -126,15 +166,10 @@ impl SketchImages {
     }
 
     pub(super) fn localize(&mut self, root: &mut RootImage) -> PageAllocation<()> {
-        let inherited: Vec<_> = self.0.iter().filter_map(|(&oid, image)| {
-            let page = image.page()?;
-            if page.name.space == ObjectSpace::from(root.database_id) { return None; }
-            let bytes = match image {
-                SketchImage::Held { bytes, .. } => Some(bytes.clone()),
-                _ => None,
-            };
-            Some((oid, bytes))
-        }).collect();
+        let own = ObjectSpace::from(root.database_id);
+        let inherited: Vec<_> = self.0.iter()
+            .filter(|(_, image)| sketch_images_step::differs(image.page().map(|page| page.name.space == own)))
+            .map(|(&oid, image)| (oid, image.plaintext())).collect();
         for (oid, bytes) in inherited {
             self.insert(oid, SketchImage::Unsealed { name: root.next_name()?, bytes });
         }
@@ -148,17 +183,11 @@ impl SketchImages {
     ) -> Result<Self> {
         let mut next = Self::default();
         for (&oid, image) in self.0.iter() {
-            let shifted = match image {
-                SketchImage::Unsealed { name, bytes } if is_fresh(name) => {
-                    SketchImage::Unsealed { name: shift_name(*name)?, bytes: bytes.clone() }
-                }
-                SketchImage::Held { page, bytes } if is_fresh(&page.name) => {
-                    SketchImage::Unsealed { name: shift_name(page.name)?, bytes: Some(bytes.clone()) }
-                }
-                SketchImage::Punctured(page) if is_fresh(&page.name) => {
-                    SketchImage::Unsealed { name: shift_name(page.name)?, bytes: None }
-                }
-                _ => image.clone(),
+            let name = image.name();
+            let shifted = if is_fresh(&name) {
+                SketchImage::Unsealed { name: shift_name(name)?, bytes: image.plaintext() }
+            } else {
+                image.clone()
             };
             next.insert(oid, shifted);
         }
@@ -176,7 +205,7 @@ impl SketchImages {
     }
 
     /// Whether any page is not held as stored: named since the last root, or punctured.
-    pub(super) fn adopts(&self) -> bool { self.0.values().any(|image| !matches!(image, SketchImage::Held { .. })) }
+    pub(super) fn adopts(&self) -> bool { self.0.values().any(|image| sketch_images_step::awaits_root(image.holding())) }
 
     /// The tables whose sketches changed since their page was punctured, which this replica cannot encode.
     pub(super) fn pending(&self) -> impl Iterator<Item = u32> + '_ {
@@ -216,14 +245,10 @@ impl SketchImages {
         let mut hlls_by_oid = Vec::new();
         for (oid, image) in self.0.iter() {
             let Some(page) = named.get(oid).copied() else { continue };
-            let held = match image {
-                SketchImage::Held { .. } => continue,
-                SketchImage::Punctured(held) if *held == page => None,
-                SketchImage::Unsealed { name, bytes } if *name == page.name => bytes.as_ref(),
-                SketchImage::Punctured(_) | SketchImage::Unsealed { .. } => continue,
-            };
+            if !sketch_images_step::takes_page(image.holding(), image.page() == Some(page), image.name() == page.name) { continue; }
             let (adopted, hlls) = read_sketch_page(store, page).await?;
-            if let (Some(held), SketchImage::Held { bytes, .. }) = (held, &adopted) && held != bytes { continue; }
+            let same = image.plaintext().zip(adopted.plaintext()).map(|(held, read)| held == read);
+            if sketch_images_step::differs(same) { continue; }
             hlls_by_oid.push((*oid, hlls));
             next.0.insert(*oid, adopted);
         }
@@ -264,12 +289,9 @@ impl crate::sketch::SketchCatalog for BoundedCatalog {
         &self, table: &TableRef, issuer: rtdb_value::coord::SpaceId, position: rtdb_value::coord::Version, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {
         let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
-        let undropped = if self.database_id() != issuer {
-            self.undropped_oids(std::slice::from_ref(table), t_e).contains(&oid)
-        } else {
-            self.at() < position
-        };
-        if !undropped { return Ok(None); }
+        let own = self.database_id() == issuer;
+        let undropped = self.undropped_oids(std::slice::from_ref(table), t_e).contains(&oid);
+        if !sketch_images_step::may_hold_erased(own, self.at() < position, undropped) { return Ok(None); }
         self.sketch_page_key(oid)
     }
 }
@@ -332,17 +354,21 @@ impl BoundedCatalog {
         };
         let mut next = self.with_shifted_fresh_pages(base, shift)?;
         next.root.salt = top.salt;
-        if next.adopts_sketches() {
-            let (sketches, adopted) = next.sketches.adopted(&next.store, top.sketches).await?;
-            let schema = Arc::make_mut(&mut next.schema);
-            for (oid, hlls) in adopted {
-                if let Some(table) = schema.table_of(oid).cloned() {
-                    schema.set_hlls(&table, hlls);
-                }
-            }
-            next.sketches = sketches;
-        }
+        if next.adopts_sketches() { next = next.with_adopted_sketches(top.sketches).await?; }
         Ok(Some(next))
+    }
+
+    /// This image with each page not held as stored taken from `pages`, and the sketches that those pages hold.
+    async fn with_adopted_sketches(mut self, pages: Vec<TopSketch>) -> Result<Self> {
+        let (sketches, adopted) = self.sketches.adopted(&self.store, pages).await?;
+        let schema = Arc::make_mut(&mut self.schema);
+        for (oid, hlls) in adopted {
+            if let Some(table) = schema.table_of(oid).cloned() {
+                schema.set_hlls(&table, hlls);
+            }
+        }
+        self.sketches = sketches;
+        Ok(self)
     }
 
     /// Whether this replica folded a change of a table's sketches since their page was punctured, whose page it cannot
@@ -366,7 +392,8 @@ impl BoundedCatalog {
     pub fn undropped_oids(&self, tables: &[TableRef], t_e: Timestamp) -> BTreeSet<u32> {
         tables.iter().filter_map(|table| {
             let entry = self.schema.entry(table)?;
-            self.schema.metadata(table).is_none_or(|meta| meta.sketches_predate(t_e)).then_some(entry.oid)
+            let predate = self.schema.metadata(table).map(|meta| meta.sketches_predate(t_e));
+            sketch_images_step::sketched_before(predate).then_some(entry.oid)
         }).collect()
     }
 }

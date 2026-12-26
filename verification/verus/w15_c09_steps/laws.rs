@@ -1,0 +1,108 @@
+//! Composition laws for the decisions used by the six production callers.
+
+use crate::{carriage_step, desk_step, due_step, routers_step, snapshot_step, vector_step};
+use vstd::prelude::*;
+
+verus! {
+
+/// A marker names one restore, so a list that holds has no marker twice.
+proof fn a_marker_names_one_restore(restores: Seq<(u64, u64)>, birth: u64, head: u64, i: int, j: int)
+    requires
+        snapshot_step::restores_hold(restores, birth, head),
+        0 <= i < restores.len(),
+        0 <= j < restores.len(),
+        restores[i].1 == restores[j].1,
+    ensures
+        i == j,
+{
+    if i < j {
+        assert(restores[i].1 < restores[j].1);
+    } else if j < i {
+        assert(restores[j].1 < restores[i].1);
+    }
+}
+
+/// The order of cut times goes one way: no cut comes before itself, and an earlier one stays earlier.
+proof fn cut_times_are_ordered(one: Option<i64>, two: Option<i64>, three: Option<i64>)
+    ensures
+        !snapshot_step::earlier(one, one),
+        snapshot_step::earlier(one, two) && snapshot_step::earlier(two, three) ==> snapshot_step::earlier(one, three),
+{
+}
+
+/// An event that a cut holds is also held by each later cut.
+proof fn a_later_cut_keeps_an_event(at: u64, cut: u64, later: u64, last: Option<u64>)
+    requires
+        snapshot_step::placed(at, cut, last),
+        cut <= later,
+    ensures
+        snapshot_step::placed(at, later, last),
+{
+}
+
+/// Requests of two kinds never share a retry key by their tag.
+proof fn a_tag_names_one_kind(one: routers_step::ChangeKind, other: routers_step::ChangeKind)
+    ensures
+        routers_step::tag(one) == routers_step::tag(other) ==> one == other,
+{
+}
+
+/// An activation is always a move of the readers, at the same version.
+proof fn an_activation_moves_readers(phase: routers_step::Phase, at: u64)
+    ensures
+        routers_step::activated(phase, at) is Some ==> routers_step::moved(phase, at) == routers_step::activated(phase, at),
+{
+}
+
+/// The id of a deeper path begins later, so no path overlaps the id after it.
+proof fn a_deeper_path_ends_later(depth: int, deeper: int)
+    requires
+        0 <= depth < deeper,
+    ensures
+        vector_step::after_path(depth) + 4 <= vector_step::after_path(deeper),
+{
+}
+
+/// One count of bytes holds the bits of a code.
+proof fn a_code_has_one_size(one: int, other: int, dimensions: int)
+    requires
+        vector_step::holds_bits(one, dimensions),
+        vector_step::holds_bits(other, dimensions),
+    ensures
+        one == other,
+{
+}
+
+/// A request that takes no approximate answer never gets one.
+proof fn an_exact_request_is_exact_or_refused(excluded: bool, certified: bool)
+    ensures
+        vector_step::ends(excluded, certified, false) is Exact || vector_step::ends(excluded, certified, false) is Refused,
+{
+}
+
+/// A doubt that stands is told in every form.
+proof fn a_doubt_is_always_told(names_fields: bool)
+    ensures
+        carriage_step::told(names_fields, true),
+{
+}
+
+/// A deadline that comes later is never told as an earlier one.
+proof fn told_times_keep_their_order(one: int, other: int)
+    requires
+        one <= other,
+    ensures
+        due_step::clamped(one) <= due_step::clamped(other),
+{
+}
+
+/// A head never goes back behind the time beside its witness, nor behind the witness.
+proof fn a_head_keeps_both_times(witnessed: i64, beside: i64)
+    ensures
+        desk_step::later(Some(witnessed), beside) >= witnessed,
+        desk_step::later(Some(witnessed), beside) >= beside,
+        desk_step::later(None, beside) == beside,
+{
+}
+
+}

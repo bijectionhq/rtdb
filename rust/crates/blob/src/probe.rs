@@ -24,6 +24,15 @@ use crate::{
     store::{BlobRetirement, BlobStore},
 };
 
+#[path = "probe_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod probe_step;
+use probe_step::{self as step, WriteStep};
+
+/// Whether the stored key of an object contains `needle`.
+fn mentions(key: &ObjectKey, needle: &str) -> bool { step::mentions(key.as_str().as_bytes(), needle.as_bytes()) }
+
 /// What another party does while a caller waits for the store.
 type Interposed = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -94,7 +103,7 @@ impl Probe {
 
     /// How many reads have reached the store, found or not, for stored keys under `directory`.
     pub fn reads_under(&self, directory: &ObjectKey) -> u64 {
-        self.reads.lock().iter().filter(|(key, _)| key.is_under(directory)).map(|(_, count)| count).sum()
+        self.reads.lock().iter().fold(0, |total, (key, count)| step::add_under(total, *count, key.is_under(directory)))
     }
 
     /// The range of every read of the stored key `key` that reached the store, in order; `None` is a whole read.
@@ -104,29 +113,47 @@ impl Probe {
 
     /// How many listings of exactly `prefix` have started at the store (a listing's later pages are not counted).
     pub fn lists_of(&self, prefix: &ObjectKey) -> u64 {
-        self.lists.lock().get(&Some(prefix.clone())).copied().unwrap_or_default()
+        step::seen_so_far(self.lists.lock().get(&Some(prefix.clone())).copied())
     }
 
     fn write(&self, key: &ObjectKey) -> Result<()> {
-        let mut armed = self.armed.lock();
-        if armed.as_deref().is_some_and(|needle| key.as_str().contains(needle)) {
-            *armed = None;
-            self.failures.fetch_add(1, Ordering::SeqCst);
-            return Err(Error::Remote { key: key.to_string(), message: "The store failed this write once".into() });
+        let (mut armed, mut left) = (self.armed.lock(), self.left.lock());
+        match step::write_step(step::goes_off(armed.as_deref().map(|needle| mentions(key, needle))), *left) {
+            WriteStep::Fail => {
+                *armed = None;
+                Err(self.failed(key, "The store failed this write once"))
+            }
+            WriteStep::Stop => Err(self.failed(key, "The store takes no more writes")),
+            WriteStep::Pass(after) => {
+                *left = after;
+                Ok(())
+            }
         }
-        if let Some(left) = self.left.lock().as_mut() {
-            let Some(after) = left.checked_sub(1) else {
-                self.failures.fetch_add(1, Ordering::SeqCst);
-                return Err(Error::Remote { key: key.to_string(), message: "The store takes no more writes".into() });
-            };
-            *left = after;
-        }
-        Ok(())
+    }
+
+    /// Counts a failed write and answers it as an unreachable provider would.
+    fn failed(&self, key: &ObjectKey, message: &str) -> Error {
+        self.failures.fetch_add(1, Ordering::SeqCst);
+        Error::Remote { key: key.to_string(), message: message.into() }
+    }
+
+    fn count_read(&self, key: &ObjectKey) {
+        let mut reads = self.reads.lock();
+        let count = reads.entry(key.clone()).or_default();
+        *count = step::add_count(*count, 1);
+    }
+
+    /// Counts a listing of `prefix` at its first page. One that `continues` was counted there.
+    fn count_listing(&self, prefix: Option<&ObjectKey>, continues: bool) {
+        if !step::begins_listing(continues) { return; }
+        let mut lists = self.lists.lock();
+        let count = lists.entry(prefix.cloned()).or_default();
+        *count = step::add_count(*count, 1);
     }
 
     fn read(&self, key: &ObjectKey) -> Result<()> {
-        *self.reads.lock().entry(key.clone()).or_default() += 1;
-        match self.unread.lock().take_if(|(needle, _)| key.as_str().contains(needle.as_str())) {
+        self.count_read(key);
+        match self.unread.lock().take_if(|(needle, _)| mentions(key, needle)) {
             Some((_, error)) => Err(error),
             None => Ok(()),
         }
@@ -167,10 +194,10 @@ impl BlobStore for Probed {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let due = self.probe.before.lock().take_if(|(needle, _)| key.as_str().contains(needle.as_str()));
+        let due = self.probe.before.lock().take_if(|(needle, _)| mentions(key, needle));
         if let Some((_, act)) = due { act.await; }
         self.probe.write(key)?;
-        let lost = self.probe.unanswered.lock().take_if(|needle| key.as_str().contains(needle.as_str())).is_some();
+        let lost = self.probe.unanswered.lock().take_if(|needle| mentions(key, needle)).is_some();
         let created = self.inner.create(key, bytes).await?;
         if lost { return Err(Error::Remote { key: key.to_string(), message: "The reply to this write was lost".into() }); }
         Ok(created)
@@ -207,18 +234,14 @@ impl BlobStore for Probed {
     async fn list_page(
         &self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext,
     ) -> Result<ListPage> {
-        if continuation.is_none() {
-            *self.probe.lists.lock().entry(prefix.cloned()).or_default() += 1;
-        }
+        self.probe.count_listing(prefix, continuation.is_some());
         self.inner.list_page(prefix, continuation, limit, ctx).await
     }
 
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
-        if request.cursor.is_none() {
-            *self.probe.lists.lock().entry(Some(prefix.clone())).or_default() += 1;
-        }
+        self.probe.count_listing(Some(prefix), request.cursor.is_some());
         self.inner.list_children(prefix, request, ctx).await
     }
 

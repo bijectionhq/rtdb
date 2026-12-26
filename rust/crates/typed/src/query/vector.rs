@@ -10,6 +10,10 @@ use rtdb_index::{derive::sliced_entry_key, projection::VersionId, ranked_section
 use super::{Answer, Nearness, RankedPageMeta, RankedWindow, ReadFootprint, Staged, VectorServed};
 use rtdb_index::router::{CosineProbe, RouterCalibration, RouterCell};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector_step;
+use vector_step::Finish;
+
 impl Nearness {
     pub(crate) fn resolve(request: Option<Self>, declared: Option<F64>) -> Self {
         request.unwrap_or(Self::Approximate { recall: declared.unwrap_or(F64(0.95)) })
@@ -44,10 +48,8 @@ pub struct VectorStatistics {
 
 impl VectorStatistics {
     pub fn combine(self, local: Self) -> Result<Self> {
-        let inspected = self.inspected.saturating_add(local.inspected);
-        if inspected > MAX_SECTION_CANDIDATES {
-            return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit"));
-        }
+        let inspected = vector_step::inspected_total(self.inspected, local.inspected, MAX_SECTION_CANDIDATES)
+            .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit"))?;
         Ok(Self { inspected, covered_candidates: self.covered_candidates + local.covered_candidates })
     }
 }
@@ -66,7 +68,7 @@ impl<'q> VectorCandidates<'q> {
             filter: CoveredFilter::new(filter_fields, predicate.row_filter()),
             window: predicate.valid.section_window(),
             now,
-            code_bytes: dimensions.div_ceil(8),
+            code_bytes: vector_step::code_bytes(dimensions),
             staged,
         }
     }
@@ -78,7 +80,7 @@ impl<'q> VectorCandidates<'q> {
         let range = prefix_range(vector_cell_prefix(source.place(), generation, path));
         source.sections().scan_valid_slices(&range, self.window, self.now).filter_map(move |entry| {
             let candidate = self.candidate(entry).and_then(|candidate| {
-                *inspected = inspected.combine(VectorStatistics { inspected: 1, covered_candidates: candidate.is_some() as usize })?;
+                *inspected = inspected.combine(VectorStatistics { inspected: 1, covered_candidates: vector_step::covered_count(candidate.is_some()) })?;
                 Ok(candidate)
             });
             candidate.transpose()
@@ -88,7 +90,7 @@ impl<'q> VectorCandidates<'q> {
     pub fn statistics(&self, source: &impl RankedSectionSource) -> Result<VectorStatistics> {
         let mut statistics = VectorStatistics::default();
         for candidate in self.inspect(source) {
-            let covered_candidates = usize::from(candidate?.is_some());
+            let covered_candidates = vector_step::covered_count(candidate?.is_some());
             statistics = statistics.combine(VectorStatistics { inspected: 1, covered_candidates })?;
         }
         Ok(statistics)
@@ -103,7 +105,7 @@ impl<'q> VectorCandidates<'q> {
         while let Some(source) = sources.get(index) {
             let local = self.statistics(source)?;
             total = total.combine(local)?;
-            if local.covered_candidates != 0 {
+            if vector_step::source_kept(local.covered_candidates) {
                 sources.swap(kept, index);
                 kept += 1;
             }
@@ -132,11 +134,11 @@ impl<'q> VectorCandidates<'q> {
         let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
         let (_, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
         let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
-        let depth = usize::from(*rest.get(8).ok_or_else(corrupt)?);
-        let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;
-        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+        let depth = *rest.get(8).ok_or_else(corrupt)?;
+        let (id, rest) = rest.get(vector_step::id_start(depth)..).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        if !vector_step::entry_named(id.len(), rest.len()) { return Err(corrupt()); }
         let key = row_key(&place, &id);
-        let covered = entry.payload.len().checked_sub(self.code_bytes + 8)
+        let covered = vector_step::covered_end(entry.payload.len(), self.code_bytes)
             .and_then(|end| entry.payload.get(..end)).ok_or_else(corrupt)?;
         let passes = self.filter.matches(&id, covered).ok_or_else(corrupt)?;
         Ok((passes && !self.staged.edits(&key)).then_some(VectorCandidate { key, version: entry.version, slice }))
@@ -206,33 +208,37 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// The same retained hits must certify both the probe stop and the served page.
     pub fn certifies_page(&self, omitted_bound: f64) -> bool {
         let Nearness::Approximate { recall } = self.mode else { return false; };
-        matches!(self.budget, VectorBudget::Calibrated)
-            && (0.0..=2.0).contains(&omitted_bound)
+        vector_step::may_certify(matches!(self.budget, VectorBudget::Calibrated), (0.0..=2.0).contains(&omitted_bound))
             && self.window.certifies_recall(omitted_bound, recall.0)
     }
 
-    pub fn passed_small_population_bound(&self) -> bool { self.examined > FLAT_CANDIDATES }
+    pub fn passed_small_population_bound(&self) -> bool { vector_step::past_limit(self.examined, FLAT_CANDIDATES) }
 
     /// Marks the most candidates a small place can contribute to an otherwise calibrated ranking.
-    pub fn flat_place_limit(&self) -> u64 { self.examined.saturating_add(FLAT_CANDIDATES) }
+    pub fn flat_place_limit(&self) -> u64 { vector_step::flat_place_limit(self.examined, FLAT_CANDIDATES) }
 
     pub fn require_flat_place_limit(&self, limit: u64) -> Result<()> {
-        if self.examined > limit {
+        if vector_step::past_limit(self.examined, limit) {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "A selected place without a learned router exceeds the flat ranking bound"));
         }
         Ok(())
     }
 
-    pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>, budget: &mut impl Admission) -> Result<()> {
-        if !self.predicate.matches(row) { return Ok(()); }
-        let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
+    /// The checked distance of a row that the predicate keeps and that has a vector.
+    fn distance(&self, row: &Row) -> Result<Option<F64>> {
+        if !self.predicate.matches(row) { return Ok(None); }
+        let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(None) };
         let components = || stored.iter().map(|value| value.0);
         let distance = self.probe.distance(components()).ok_or_else(|| self.probe.no_distance(components()))?;
         if !(0.0..=2.0).contains(&distance) {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance"));
         }
-        let distance = F64(distance);
-        if matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
+        Ok(Some(F64(distance)))
+    }
+
+    pub fn add(&mut self, row: &Row, extra: &R, version: Option<(Version, u64)>, budget: &mut impl Admission) -> Result<()> {
+        let Some(distance) = self.distance(row)? else { return Ok(()) };
+        if vector_step::population_full(matches!(self.budget, VectorBudget::Flat), self.examined, FLAT_CANDIDATES) {
             return Err(Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
@@ -285,21 +291,24 @@ impl<R: Clone> VectorRanking<'_, R> {
         if !(0.0..=2.0).contains(&bound) {
             return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid cosine distance bound"));
         }
-        if self.excludes_omitted(bound) {
-            let served = self.served(true, bound);
-            return Ok(Answer::Nearest { page: self.window.finish_bounded(None, footprint, meta, side)?, served });
+        let excluded = self.excludes_omitted(bound);
+        let certified = !excluded && self.certifies_page(bound);
+        let served = self.served(excluded, bound);
+        match vector_step::finish(excluded, certified, matches!(self.mode, Nearness::Approximate { .. })) {
+            Finish::Exact => {}
+            Finish::Approximate => self.window.mark_approximate(),
+            Finish::Refused | Finish::Uncertified => return Err(self.uncertified()),
         }
-        let uncertified = || Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
-        let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
-        if !self.certifies_page(bound) {
-            let error = uncertified();
-            return Err(match self.window.required_distance_bound(recall.0) {
-                Some(required) => error.with_expected_calibration_bound(required),
-                None => error,
-            });
-        }
-        let served = self.served(false, bound);
-        self.window.mark_approximate();
         Ok(Answer::Nearest { page: self.window.finish_bounded(None, footprint, meta, side)?, served })
+    }
+
+    /// The refusal of a page that the open cells do not certify, with the bound that would have, where one exists.
+    fn uncertified(&self) -> Anomaly {
+        let error = Anomaly::from_code(rtdb_index::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
+        let Nearness::Approximate { recall } = self.mode else { return error; };
+        match self.window.required_distance_bound(recall.0) {
+            Some(required) => error.with_expected_calibration_bound(required),
+            None => error,
+        }
     }
 }

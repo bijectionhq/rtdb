@@ -25,6 +25,10 @@ use rtdb_read_tiers::cache_step::{Brought, Found, keeps, serves};
 use rtdb_store::sha256;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod plaintext_cache_step;
+use plaintext_cache_step::{self as step, Held};
+
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EntryTag {
@@ -93,34 +97,34 @@ enum PlaintextAllocation {
 }
 
 /// Advise only whole pages owned by this allocation. Advice is best effort.
+#[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
 fn advise_hugepage(bytes: &mut [u8]) {
-    #[cfg(target_os = "linux")]
+    if !step::holds_hugepage(bytes.len())
+        || std::env::var_os("RTDB_HUGEPAGES").as_deref() != Some(std::ffi::OsStr::new("1"))
     {
-        if bytes.len() < 2 * 1024 * 1024
-            || std::env::var_os("RTDB_HUGEPAGES").as_deref() != Some(std::ffi::OsStr::new("1"))
-        {
-            return;
-        }
-        // SAFETY: sysconf takes no pointers.
-        let Ok(page) = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }) else {
-            return;
-        };
-        if !page.is_power_of_two() {
-            return;
-        }
-        let offset = bytes.as_ptr().align_offset(page);
-        let Some(tail) = bytes.get_mut(offset..) else { return };
-        let len = tail.len() / page * page;
-        if len != 0 {
-            // SAFETY: the aligned region is wholly inside the live exclusive slice.
-            // MADV_HUGEPAGE changes mapping policy and preserves contents.
-            unsafe { libc::madvise(tail.as_mut_ptr().cast(), len, libc::MADV_HUGEPAGE) };
-        }
+        return;
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = bytes;
+    // SAFETY: sysconf takes no pointers.
+    let Ok(page) = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }) else {
+        return;
+    };
+    if !page.is_power_of_two() {
+        return;
+    }
+    let offset = bytes.as_ptr().align_offset(page);
+    let Some(tail) = bytes.get_mut(offset..) else { return };
+    let len = step::whole_pages(tail.len(), page);
+    if len != 0 {
+        // SAFETY: the aligned region is wholly inside the live exclusive slice.
+        // MADV_HUGEPAGE changes mapping policy and preserves contents.
+        unsafe { libc::madvise(tail.as_mut_ptr().cast(), len, libc::MADV_HUGEPAGE) };
+    }
 }
+
+/// No other platform takes the advice.
+#[cfg(not(target_os = "linux"))]
+fn advise_hugepage(_: &mut [u8]) {}
 
 #[test]
 fn hugepage_advice_preserves_all_bytes() {
@@ -145,28 +149,36 @@ fn page_size() -> usize {
     4096
 }
 
+impl PlaintextAllocation {
+    /// The bytes that an allocation takes from the budget. A lock covers whole pages.
+    fn extent(length: usize, lock: Option<&Arc<dyn PageLock>>) -> Option<usize> {
+        match lock {
+            Some(_) => step::locked_extent(length, page_size()),
+            None => Some(length),
+        }
+    }
+
+    fn locked(extent: usize, lock: &Arc<dyn PageLock>) -> Option<Self> {
+        let mut mapping = MmapMut::map_anon(extent).ok()?;
+        advise_hugepage(&mut mapping);
+        lock.lock(&mapping).ok()?;
+        Some(Self::Locked { mapping, lock: Arc::clone(lock) })
+    }
+
+    fn encrypted_swap(length: usize) -> Self {
+        let mut bytes = vec![0; length].into_boxed_slice();
+        advise_hugepage(&mut bytes);
+        Self::EncryptedSwap(bytes)
+    }
+}
+
 impl Plaintext {
     fn allocate(length: usize, memory: &Arc<MemoryBudget>, lock: Option<&Arc<dyn PageLock>>) -> Option<Self> {
-        let extent = match lock {
-            Some(_) => {
-                let page = page_size();
-                length.max(1).div_ceil(page).checked_mul(page)?
-            }
-            None => length,
-        };
+        let extent = PlaintextAllocation::extent(length, lock)?;
         let charge = memory.reserve(extent).ok()?;
         let allocation = match lock {
-            Some(lock) => {
-                let mut mapping = MmapMut::map_anon(extent).ok()?;
-                advise_hugepage(&mut mapping);
-                lock.lock(&mapping).ok()?;
-                PlaintextAllocation::Locked { mapping, lock: Arc::clone(lock) }
-            }
-            None => {
-                let mut bytes = vec![0; length].into_boxed_slice();
-                advise_hugepage(&mut bytes);
-                PlaintextAllocation::EncryptedSwap(bytes)
-            }
+            Some(lock) => PlaintextAllocation::locked(extent, lock)?,
+            None => PlaintextAllocation::encrypted_swap(length),
         };
         Some(Self { allocation, length, _charge: charge })
     }
@@ -220,6 +232,11 @@ impl Evidence {
             unrevoked,
         })
     }
+
+    /// What such a reader gets of the entry, which it has just found.
+    fn held(&self, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> Held {
+        step::held(self.lease.live(), self.admits(expected, lineage, true))
+    }
 }
 
 struct Entry {
@@ -254,14 +271,14 @@ impl<V> Recency<V> {
     fn touch(&mut self, key: &ObjectKey) -> Option<&V> {
         let (age, value) = self.entries.get_mut(key)?;
         self.order.remove(age);
-        self.clock += 1;
+        self.clock = step::next_age(self.clock);
         *age = self.clock;
         self.order.insert(*age, key.clone());
         Some(value)
     }
 
     fn insert(&mut self, key: ObjectKey, value: V) {
-        self.clock += 1;
+        self.clock = step::next_age(self.clock);
         self.order.insert(self.clock, key.clone());
         assert!(self.entries.insert(key, (self.clock, value)).is_none());
     }
@@ -289,8 +306,27 @@ struct State {
 
 impl State {
     fn remove_resident(&mut self, key: &ObjectKey) {
-        if let Some(entry) = self.entries.remove(key) { self.resident -= entry.plaintext.len(); }
+        if let Some(entry) = self.entries.remove(key) { self.resident = step::released(self.resident, entry.plaintext.len()); }
     }
+
+    /// Takes out the coldest entries until the others hold at most `room` bytes. Resident bytes always have an entry. Without
+    /// one there is no room to make, and the answer is `None`.
+    fn make_room(&mut self, room: usize) -> Option<Vec<(ObjectKey, Entry)>> {
+        let mut evicted = Vec::new();
+        while step::crowded(self.resident, room) {
+            let (coldest, entry) = self.entries.pop_oldest()?;
+            self.resident = step::released(self.resident, entry.plaintext.len());
+            evicted.push((coldest, entry));
+        }
+        Some(evicted)
+    }
+}
+
+/// What a reader found under a key.
+enum Hit {
+    Resident(Bytes),
+    /// The spilled entry, and the revocation that stood when it was found.
+    Spilled(Arc<Spilled>, Arc<()>),
 }
 
 /// A pending cache insertion observed before leasing the key that opens the unit.
@@ -341,22 +377,7 @@ impl PlaintextCache {
             tracing::warn!(%error, "Core dumps cannot be turned off; the plaintext cache stays off");
             return Ok(None);
         }
-        let probe = MmapMut::map_anon(page_size()).and_then(|mapping| {
-            lock.lock(&mapping)?;
-            lock.unlock(&mapping);
-            Ok(())
-        });
-        let lock = match probe {
-            Ok(()) => Some(lock),
-            Err(error) if config.swap_encrypted => {
-                tracing::warn!(%error, "The plaintext cache cannot lock pages; it runs unlocked over the declared encrypted swap");
-                None
-            }
-            Err(error) => {
-                tracing::warn!(%error, "The plaintext cache cannot lock pages and swap is not declared encrypted; it stays off");
-                return Ok(None);
-            }
-        };
+        let Some(lock) = usable_lock(lock, config.swap_encrypted) else { return Ok(None) };
         let spill = config
             .spill
             .as_ref()
@@ -377,45 +398,67 @@ impl PlaintextCache {
         if rtdb_effects::buggify!("cache.plaintext.bypass_hit", 120_000) {
             return None;
         }
-        let (spilled, revocation) = {
-            let mut state = self.state.lock();
-            if let Some(entry) = state.entries.touch(key) {
-                if !entry.evidence.lease.live() {
+        match self.find(key, expected.as_ref(), lineage)? {
+            Hit::Resident(plaintext) => matches_plaintext(&plaintext, expected.as_ref()).then_some(plaintext),
+            Hit::Spilled(spilled, revocation) => self.read_spilled(key, expected.as_ref(), lineage, spilled, &revocation),
+        }
+    }
+
+    /// The entry of `key` that the reader may have. One whose lease ended goes.
+    fn find(&self, key: &ObjectKey, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>) -> Option<Hit> {
+        let mut state = self.state.lock();
+        if let Some(entry) = state.entries.touch(key) {
+            return match entry.evidence.held(expected, lineage) {
+                Held::Ended => {
                     state.remove_resident(key);
-                    return None;
+                    None
                 }
-                if !entry.evidence.admits(expected.as_ref(), lineage, true) { return None; }
-                let plaintext = entry.plaintext.clone();
-                drop(state);
-                return matches_plaintext(&plaintext, expected.as_ref()).then_some(plaintext);
-            }
-            let spilled = Arc::clone(state.spilled.touch(key)?);
-            if !spilled.evidence.lease.live() {
+                Held::Withheld => None,
+                Held::Serves => Some(Hit::Resident(entry.plaintext.clone())),
+            };
+        }
+        let spilled = Arc::clone(state.spilled.touch(key)?);
+        match spilled.evidence.held(expected, lineage) {
+            Held::Ended => {
                 state.spilled.remove(key);
+                // The last holder unlinks the file, outside the lock.
                 drop(state);
-                return None;
+                None
             }
-            if !spilled.evidence.admits(expected.as_ref(), lineage, true) { return None; }
-            (spilled, Arc::clone(&state.revocation))
-        };
+            Held::Withheld => None,
+            Held::Serves => Some(Hit::Spilled(spilled, Arc::clone(&state.revocation))),
+        }
+    }
+
+    /// Opens a spilled entry again, and serves it only if nothing was erased and the entry not replaced meanwhile.
+    fn read_spilled(
+        &self, key: &ObjectKey, expected: Option<&ExpectedDigest<'_>>, lineage: Option<LineageId>, spilled: Arc<Spilled>,
+        revocation: &Arc<()>,
+    ) -> Option<Bytes> {
         let length = usize::try_from(spilled.file.len()).ok()?;
         let mut plaintext = Plaintext::allocate(length, &self.memory, self.lock.as_ref())?;
         if spilled.file.open().and_then(|mut reader| reader.read_exact(plaintext.bytes_mut())).is_err() {
-            let retired = {
-                let mut state = self.state.lock();
-                if state.spilled.get(key).is_some_and(|entry| Arc::ptr_eq(entry, &spilled)) {
-                    state.spilled.remove(key)
-                } else { None }
-            };
-            drop(retired);
+            self.retire_unread(key, &spilled);
             return None;
         }
         let plaintext = Bytes::from_owner(plaintext);
-        if !matches_plaintext(&plaintext, expected.as_ref()) { return None; }
+        if !matches_plaintext(&plaintext, expected) { return None; }
         let state = self.state.lock();
-        let unrevoked = Arc::ptr_eq(&state.revocation, &revocation)
-            && state.spilled.get(key).is_some_and(|entry| Arc::ptr_eq(entry, &spilled));
-        spilled.evidence.admits(expected.as_ref(), lineage, unrevoked).then_some(plaintext)
+        let unrevoked = step::still_spilled(
+            Arc::ptr_eq(&state.revocation, revocation), state.spilled.get(key).map(|entry| Arc::ptr_eq(entry, &spilled)),
+        );
+        spilled.evidence.admits(expected, lineage, unrevoked).then_some(plaintext)
+    }
+
+    /// Drops the spilled entry whose file could not be read, unless another took its place.
+    fn retire_unread(&self, key: &ObjectKey, spilled: &Arc<Spilled>) {
+        let retired = {
+            let mut state = self.state.lock();
+            if step::still_spilled(true, state.spilled.get(key).map(|entry| Arc::ptr_eq(entry, spilled))) {
+                state.spilled.remove(key)
+            } else { None }
+        };
+        drop(retired);
     }
 
     pub(super) fn insertion(&self) -> CacheInsertion {
@@ -436,22 +479,8 @@ impl PlaintextCache {
         if rtdb_effects::buggify!("cache.plaintext.skip_insert", 120_000) {
             return;
         }
-        let Some(room) = self.capacity.checked_sub(plaintext.len()) else { return };
-        let (spilled, evicted) = {
-            let mut state = self.state.lock();
-            if !Arc::ptr_eq(&state.revocation, &insertion.0) { return; }
-            let spilled = state.spilled.remove(key);
-            state.remove_resident(key);
-            let mut evicted = Vec::new();
-            while state.resident > room {
-                // Resident bytes always have an entry. Without one there is no room to make, so the cache keeps nothing.
-                let Some((coldest, entry)) = state.entries.pop_oldest() else { return };
-                state.resident -= entry.plaintext.len();
-                evicted.push((coldest, entry));
-            }
-            (spilled, evicted)
-        };
-        drop(spilled);
+        let Some(room) = step::room_beside(self.capacity, plaintext.len()) else { return };
+        let Some(evicted) = self.replace(insertion, key, room) else { return };
         for (coldest, entry) in evicted {
             self.spill_entry(insertion, coldest, entry);
         }
@@ -464,15 +493,33 @@ impl PlaintextCache {
         });
         // Registered before the entry is visible, and outside the lock its eviction takes.
         if !lease.on_expiry(&evict) { return; }
-        let evidence = Evidence { tag, sealed_digest, lease, evict };
+        self.keep(insertion, key, room, Evidence { tag, sealed_digest, lease, evict }, plaintext);
+    }
+
+    /// Drops the earlier entry of `key`, resident or spilled, and takes out the coldest ones past `room`, which may still
+    /// spill. `None` where the insertion was invalidated or no room can be made: the cache then keeps nothing.
+    fn replace(&self, insertion: &CacheInsertion, key: &ObjectKey, room: usize) -> Option<Vec<(ObjectKey, Entry)>> {
+        let (spilled, evicted) = {
+            let mut state = self.state.lock();
+            if !Arc::ptr_eq(&state.revocation, &insertion.0) { return None; }
+            let spilled = state.spilled.remove(key);
+            state.remove_resident(key);
+            (spilled, state.make_room(room)?)
+        };
+        drop(spilled);
+        Some(evicted)
+    }
+
+    /// Makes an opened entry visible, if its lease still runs and nothing was erased since its key was leased.
+    fn keep(&self, insertion: &CacheInsertion, key: &ObjectKey, room: usize, evidence: Evidence, plaintext: Bytes) {
         let retired = {
             let mut state = self.state.lock();
             let brought = Brought {
                 live: evidence.lease.live(), unrevoked: Arc::ptr_eq(&state.revocation, &insertion.0), vacant: state.entries.get(key).is_none(),
             };
-            if !keeps(brought) || state.resident > room { return; }
+            if !keeps(brought) || step::crowded(state.resident, room) { return; }
             let retired = state.spilled.remove(key);
-            state.resident += plaintext.len();
+            state.resident = step::charged(state.resident, plaintext.len());
             state.entries.insert(key.clone(), Entry { evidence, plaintext });
             retired
         };
@@ -495,8 +542,8 @@ impl PlaintextCache {
     /// Drops the entry of `key`, resident or spilled, whose lease has ended. One inserted since under a later lease stays.
     fn drop_ended(&self, key: &ObjectKey) {
         let mut state = self.state.lock();
-        if state.entries.get(key).is_some_and(|entry| !entry.evidence.lease.live()) { state.remove_resident(key); }
-        let retired = if state.spilled.get(key).is_some_and(|entry| !entry.evidence.lease.live()) {
+        if step::retires(state.entries.get(key).map(|entry| entry.evidence.lease.live())) { state.remove_resident(key); }
+        let retired = if step::retires(state.spilled.get(key).map(|entry| entry.evidence.lease.live())) {
             state.spilled.remove(key)
         } else { None };
         drop(state);
@@ -509,12 +556,7 @@ impl PlaintextCache {
     fn spill_entry(&self, insertion: &CacheInsertion, key: ObjectKey, entry: Entry) {
         let Some(spill) = &self.spill else { return };
         let Some(length) = ScratchRegion::sealed_size_for(entry.plaintext.len() as u64) else { return };
-        if length > spill.limit_bytes() { return; }
-        while length > spill.limit_bytes().saturating_sub(spill.retained_bytes()) {
-            let retired = self.state.lock().spilled.pop_oldest();
-            if retired.is_none() { return; }
-            drop(retired);
-        }
+        if !self.clear_spill(spill, length) { return; }
         let Ok(file) = spill.seal_bytes(&entry.plaintext) else { return; };
         let spilled = Arc::new(Spilled { evidence: entry.evidence, file });
         let mut state = self.state.lock();
@@ -524,6 +566,38 @@ impl PlaintextCache {
             vacant: state.entries.get(&key).is_none() && state.spilled.get(&key).is_none(),
         };
         if keeps(brought) { state.spilled.insert(key, spilled); }
+    }
+
+    /// Drops the coldest spilled entries until `length` more bytes fit. Whether they do.
+    fn clear_spill(&self, spill: &ScratchRegion, length: u64) -> bool {
+        if !step::spills(length, spill.limit_bytes()) { return false; }
+        while step::spill_crowded(length, spill.limit_bytes(), spill.retained_bytes()) {
+            let retired = self.state.lock().spilled.pop_oldest();
+            if retired.is_none() { return false; }
+            drop(retired);
+        }
+        true
+    }
+}
+
+/// The lock that the cache runs with: `Some(None)` where it runs unlocked, over a swap that is declared encrypted, and `None`
+/// where it may not run.
+fn usable_lock(lock: Arc<dyn PageLock>, swap_encrypted: bool) -> Option<Option<Arc<dyn PageLock>>> {
+    let probe = MmapMut::map_anon(page_size()).and_then(|mapping| {
+        lock.lock(&mapping)?;
+        lock.unlock(&mapping);
+        Ok(())
+    });
+    match probe {
+        Ok(()) => Some(Some(lock)),
+        Err(error) if swap_encrypted => {
+            tracing::warn!(%error, "The plaintext cache cannot lock pages; it runs unlocked over the declared encrypted swap");
+            Some(None)
+        }
+        Err(error) => {
+            tracing::warn!(%error, "The plaintext cache cannot lock pages and swap is not declared encrypted; it stays off");
+            None
+        }
     }
 }
 

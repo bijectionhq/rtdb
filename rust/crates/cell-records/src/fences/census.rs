@@ -18,6 +18,10 @@ use uuid::Uuid;
 use super::{change, disposal_step::{Act, Blocked, Stage, disposing}, invalid_record, read_error, registers_unavailable, set_aside::{Place, disposable}};
 use crate::records::ControlFamily;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_step;
+use census_step as step;
+
 const CENSUS: &str = "census";
 const HEAD: &str = "head";
 const TAKE: &str = "take";
@@ -158,7 +162,7 @@ impl MemberDisposal {
             Self::Pending => Stage::Pending,
             Self::Disposing { .. } => Stage::Disposing,
             Self::Frozen(frozen) => {
-                Stage::Frozen { same_epoch: epoch == Some(frozen.writer_epoch), ordered: frozen.drop_issued_at_millis.is_some() }
+                Stage::Frozen { same_epoch: step::names_epoch(epoch, frozen.writer_epoch), ordered: frozen.drop_issued_at_millis.is_some() }
             }
             Self::Disposed(_) => Stage::Disposed,
         }
@@ -281,16 +285,17 @@ impl FenceCensus {
         let mut count = 0u64;
         let mut previous = None;
         for member in members {
-            if previous.is_some_and(|previous| previous >= member.database) || member.disposal != MemberDisposal::Pending {
+            let next = ordinal(member.database);
+            if !step::joins_take(previous, next, member.disposal == MemberDisposal::Pending) {
                 return Err(invalid_record());
             }
-            previous = Some(member.database);
+            previous = Some(next);
             let member_key = self.member_key(identity.rebuild, claimed.take, member.database)?;
             change(&self.members, &member_key, Attempts::Unbounded, |held| match held {
                 None => Ruling::Write(member.clone()),
                 Some(_) => Ruling::Refuse(invalid_record()),
             }).await?;
-            count += 1;
+            count = step::one_more(count);
         }
         // Each claim has a number of its own, so a head at this take is the one that this call claimed. A take that lost its
         // claim succeeds only if another take froze the same identity.
@@ -312,7 +317,7 @@ impl FenceCensus {
         let CensusState::Frozen { .. } = held.state else {
             return Ok(CensusPage { identity: held.identity, state: held.state, members: Vec::new(), next_after: None });
         };
-        let limit = limit.clamp(1, MAX_CENSUS_PAGE);
+        let limit = step::page_limit(limit, MAX_CENSUS_PAGE);
         let prefix = self.take_prefix(rebuild, held.take)?;
         let after = after.map(|after| self.member_key(rebuild, held.take, after)).transpose()?;
         let listed = self.members.list_page(&prefix, after.as_ref().map(|key| key.as_str()), limit).await.map_err(read_error)?;
@@ -325,7 +330,7 @@ impl FenceCensus {
             let database = database_of(&key)?;
             let member = self.members.read(&self.member_key(rebuild, held.take, database)?).await.map_err(read_error)?
                 .ok_or_else(invalid_record)?.value;
-            if member.database != database { return Err(invalid_record()); }
+            if !step::is_listed_member(ordinal(database), ordinal(member.database)) { return Err(invalid_record()); }
             members.push(member);
         }
         Ok(CensusPage { identity: held.identity, state: held.state, members, next_after })
@@ -397,7 +402,7 @@ impl FenceCensus {
     ) -> Result<i64> {
         let member = self.advance_disposal(rebuild, database, caller_label, Some(writer_epoch), Act::OrderDrop, |held| match held {
             MemberDisposal::Frozen(frozen) => {
-                MemberDisposal::Frozen(FrozenMember { drop_issued_at_millis: Some(now_millis), ..frozen.clone() })
+                MemberDisposal::Frozen(FrozenMember { drop_issued_at_millis: Some(step::issued_at(frozen.drop_issued_at_millis, now_millis)), ..frozen.clone() })
             }
             MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Disposed(_) => held.clone(),
         }).await?;
@@ -414,6 +419,9 @@ impl FenceCensus {
         self.advance_disposal(rebuild, database, &receipt.caller_label, None, Act::Settle, |_| MemberDisposal::Disposed(receipt.clone())).await
     }
 }
+
+/// The place of a database in the order of a census, which is that of its bytes.
+fn ordinal(database: DatabaseId) -> u128 { u128::from_be_bytes(database.0) }
 
 fn another_lineage() -> Anomaly { rebuild_conflict("The rebuild identity names another fence lineage") }
 

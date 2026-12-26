@@ -20,7 +20,12 @@ use rtdb_index::{router::{invalid_record as invalid_router_record, CommittedRout
 use rtdb_typed::{index_projection::section_keys, filter::ValidSelect, model::{Defined, UNITS, Value}};
 use {rtdb_value::unit_digest::UnitDigest, crate::record_effect::whole_table};
 
-use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS, vector_flat_range}, router::FLAT_POPULATION, section::{EraseMask, IndexRead, SectionKey}};
+use rtdb_index::{projection::{Kind, SQL_VECTOR_EXCEPTIONS, vector_flat_range}, router::FLAT_POPULATION, section::{EraseMask, IndexRead, Section, SectionKey, ValidSlice}};
+#[path = "router_maintenance_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod router_maintenance_step;
+use router_maintenance_step::{self as step, EntryKind, Phase, SampleStep, StagedStep};
+
 const SAMPLE_LIMIT: usize = 4096;
 /// How many models one record erases. Its decision reads each of them, some 40 kB at 1,536 dimensions and 32 B for each unit
 /// that trained it, so a record needs a few megabytes, less than one training.
@@ -39,19 +44,19 @@ struct Population {
 
 impl Population {
     fn add(&mut self, version: VersionId, limit: usize, admission: &mut Admission) -> Result<()> {
-        self.rows += 1;
-        let priority = Sha256::new_with_prefix(b"rtdb.router.training-sample.v1\0")
+        self.rows = step::count_row(self.rows);
+        let priority: [u8; 32] = Sha256::new_with_prefix(b"rtdb.router.training-sample.v1\0")
             .chain_update(version.iid)
             .finalize()
             .into();
         let point = (priority, version);
-        if self.sample.len() < limit {
-            admission.charge(2 * std::mem::size_of_val(&point) as u64)?;
-            self.sample.push(point);
-        } else if let Some(mut worst) = self.sample.peek_mut()
-            && point < *worst
-        {
-            *worst = point;
+        match step::sample_step(self.sample.len(), limit, self.sample.peek().is_some_and(|worst| point < *worst)) {
+            SampleStep::Take => {
+                admission.charge(2 * std::mem::size_of_val(&point) as u64)?;
+                self.sample.push(point);
+            }
+            SampleStep::Replace => if let Some(mut worst) = self.sample.peek_mut() { *worst = point; },
+            SampleStep::Leave => {}
         }
         Ok(())
     }
@@ -136,7 +141,7 @@ impl RouterProgress {
 
     /// The places that have a model or will have one. A generation that no pass has read yet counts as serving.
     pub fn maintained(&self, places: &RouterPlaces) -> BTreeSet<RouterScope> {
-        places.standing.keys().filter(|id| self.read.get(*id).is_none_or(|serves| *serves)).map(|id| id.scope.clone()).collect()
+        places.standing.keys().filter(|id| step::may_serve(self.read.get(*id).copied())).map(|id| id.scope.clone()).collect()
     }
 }
 
@@ -196,6 +201,19 @@ enum CalibrationSource {
 }
 
 impl CalibrationSource {
+    /// `definition` is that of a typed index, and `None` for one of SQL.
+    fn of(definition: Option<Defined>, sql: SqlDerivation, cut_time: Timestamp) -> Self {
+        match definition {
+            Some(definition) => Self::Typed {
+                derivation: TypedDerivation {
+                    cut_time, definitions: BTreeMap::from([(definition.def.table.clone(), definition.clone())]),
+                },
+                definition,
+            },
+            None => Self::Sql(sql),
+        }
+    }
+
     fn parts(&self) -> (&dyn SectionDerivation, SampleImage<'_>) {
         match self {
             Self::Typed { definition, derivation } => (derivation, SampleImage::Typed(definition)),
@@ -219,7 +237,9 @@ struct VectorProjection<'a> {
 
 impl VectorProjection<'_> {
     fn matches(&self, scope: &RouterScope) -> bool {
-        self.section.table == scope.table && self.section.identity == scope.projection && self.section.generation == scope.table_generation
+        step::same_section(
+            self.section.table == scope.table, self.section.identity == scope.projection, self.section.generation, scope.table_generation,
+        )
     }
 }
 
@@ -259,8 +279,7 @@ impl CalibrationTarget {
         let key = rtdb_index::section::SectionKey {
             table: id.scope.table.clone(), identity: id.scope.projection, generation: id.scope.table_generation,
         };
-        let missing = head.unresident([&key.table]);
-        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+        let resident = resident_at(head, &key.table).await?;
         let range = rtdb_index::projection::vector_flat_range(&id.scope.place);
         let (derivation, image) = self.source.parts();
         let held = repaired_sections_at(
@@ -291,12 +310,40 @@ impl CalibrationTarget {
     }
 }
 
+/// `head` with every file of `table` in memory.
+async fn resident_at(head: &HeadState, table: &TableRef) -> Result<HeadState> {
+    let missing = head.unresident([table]);
+    if missing.is_empty() { Ok(head.clone()) } else { head.make_resident(&missing).await }
+}
+
 /// The next step of the generation `id`: its activation once every file holds its section, and then the calibration at the
 /// activation cut. It loads the model of this generation and no other.
 pub async fn generation_step(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, id: &RouterGenerationId,
 ) -> Result<GenerationStep> {
-    let (snapshot, cut, scope) = (head.snapshot(), head.cut(), &id.scope);
+    let cut = head.cut();
+    let Some(router) = committed_router(head, buffers, memory, id).await? else { return Ok(GenerationStep::Spent) };
+    let activated_at = router.activation();
+    // A calibration that another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 section 3).
+    let own = router.calibrated_by(cut.basis.database_id());
+    let lost = activated_at.is_some_and(|at| activation_retired(head, &router, at));
+    match step::phase(own, lost, router.calibration.is_some()) {
+        Phase::Finished => return Ok(GenerationStep::Finished),
+        Phase::Spent => return Ok(GenerationStep::Spent),
+        Phase::Open => {}
+    }
+    let indexes = VectorIndexes::at(head, buffers, memory).await?;
+    let Some((column, definition)) = calibrated_column(head, &indexes, &id.scope)? else { return Ok(GenerationStep::Waits) };
+    let Some(activated_at) = activated_at else { return staged_generation_step(head, id, &router).await };
+    let source = CalibrationSource::of(definition, indexes.sql, cut.system_time);
+    Ok(GenerationStep::Calibrate(Box::new(CalibrationTarget { router, activated_at, source, column })))
+}
+
+/// The generation `id` with its model, unless one of them is gone.
+async fn committed_router(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, id: &RouterGenerationId,
+) -> Result<Option<CommittedRouter>> {
+    let snapshot = head.snapshot();
     let (lifecycle, models) = (router_generations_table(), router_models_table());
     let row = router_row_id(id)?;
     let (phase, model) = (snapshot.iids(&lifecycle).of(&row), snapshot.iids(&models).of(&row));
@@ -304,44 +351,35 @@ pub async fn generation_step(
         ReadKey::Point { table: lifecycle.clone(), iid: phase }, ReadKey::Point { table: models.clone(), iid: model },
     ]);
     let mut admission = Admission::read(memory)?;
-    let reads = prefetch(head, buffers, &keys, cut, &mut admission).await?;
-    let routers = committed_routers(&[reads.point(&lifecycle, phase)?], &[reads.point(&models, model)?], snapshot)?;
-    let Some(router) = routers.into_iter().next() else { return Ok(GenerationStep::Spent) };
-    // A calibration that another owner measured is a seed here: this owner measures its own (SHARD-v2 R57 section 3).
-    if router.calibrated_by(cut.basis.database_id()) { return Ok(GenerationStep::Finished); }
-    let activated_at = router.activation();
-    if activated_at.is_some_and(|at| activation_retired(head, &router, at)) {
-        return Ok(if router.calibration.is_none() { GenerationStep::Spent } else { GenerationStep::Finished });
-    }
-    let indexes = VectorIndexes::at(head, buffers, memory).await?;
-    let projections = indexes.projections(head)?;
-    let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { return Ok(GenerationStep::Waits) };
-    let Some(activated_at) = activated_at else {
-        let missing = head.unresident([&scope.table]);
-        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
-        let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().basis.position()).counts();
-        if coverage.complete() {
-            return Ok(GenerationStep::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Activate { id: id.clone(), coverage } }));
-        }
-        let unflushed = [&lifecycle, &scope.table].into_iter().any(|table| snapshot.iter_segments(table).next().is_some());
-        return Ok(if unflushed { GenerationStep::AwaitingFlush } else { GenerationStep::Waits });
-    };
-    let column = projection.column.clone();
-    let typed = match projection.image {
-        SampleImage::Typed(defined) => Some(defined.clone()),
-        SampleImage::Sql => None,
-    };
-    drop(projections);
-    let source = match typed {
-        Some(definition) => CalibrationSource::Typed {
-            derivation: TypedDerivation {
-                cut_time: cut.system_time, definitions: BTreeMap::from([(definition.def.table.clone(), definition.clone())]),
-            },
-            definition,
-        },
-        None => CalibrationSource::Sql(indexes.sql),
-    };
-    Ok(GenerationStep::Calibrate(Box::new(CalibrationTarget { router, activated_at, source, column })))
+    let reads = prefetch(head, buffers, &keys, head.cut(), &mut admission).await?;
+    Ok(committed_routers(&[reads.point(&lifecycle, phase)?], &[reads.point(&models, model)?], snapshot)?.into_iter().next())
+}
+
+/// The vector column that `scope` is about, with the definition of its table where that is typed.
+fn calibrated_column(head: &HeadState, indexes: &VectorIndexes, scope: &RouterScope) -> Result<Option<(String, Option<Defined>)>> {
+    let projection = indexes.projections(head)?.into_iter().find(|projection| projection.matches(scope));
+    Ok(projection.map(|projection| {
+        let definition = match projection.image {
+            SampleImage::Typed(defined) => Some(defined.clone()),
+            SampleImage::Sql => None,
+        };
+        (projection.column, definition)
+    }))
+}
+
+/// The next step of a generation that is not active yet.
+async fn staged_generation_step(head: &HeadState, id: &RouterGenerationId, router: &CommittedRouter) -> Result<GenerationStep> {
+    let (lifecycle, table) = (router_generations_table(), &id.scope.table);
+    let resident = resident_at(head, table).await?;
+    let coverage = section_coverage(resident.snapshot(), &router.key, resident.cut().basis.position()).counts();
+    let unflushed = [&lifecycle, table].into_iter().any(|table| head.snapshot().iter_segments(table).next().is_some());
+    Ok(match step::staged_step(coverage.complete(), unflushed) {
+        StagedStep::Activate => GenerationStep::Commit(RouterCommit {
+            basis: head.cut().basis, change: RouterChange::Activate { id: id.clone(), coverage },
+        }),
+        StagedStep::AwaitFlush => GenerationStep::AwaitingFlush,
+        StagedStep::Wait => GenerationStep::Waits,
+    })
 }
 
 /// The places that hold more vectors than a flat search reads and have no model, except `maintained`. A place whose model
@@ -366,54 +404,71 @@ pub async fn untrained_places(
                 continue;
             }
         };
-        let section = &projection.section;
-        for (place, rows) in populations {
-            if rows <= FLAT_POPULATION as i128 { continue; }
-            let scope = RouterScope {
-                table: section.table.clone(), projection: section.identity, table_generation: section.generation, place,
-            };
-            if maintained.contains(&scope)
-                || !activation_step::trains_again(now, places.taken.get(&scope).copied(), RETRAIN_PAUSE_MICROS) { continue; }
-            untrained.push(scope);
-        }
+        untrained.extend(large_places(&projection.section, populations).filter(|scope| {
+            let rested = activation_step::trains_again(now, places.taken.get(scope).copied(), RETRAIN_PAUSE_MICROS);
+            step::needs_model(maintained.contains(scope), rested)
+        }));
     }
     Ok((untrained, failed))
+}
+
+/// The places of `section` that hold more vectors than a flat search reads.
+fn large_places(section: &SectionKey, populations: BTreeMap<Vec<u8>, i128>) -> impl Iterator<Item = RouterScope> + '_ {
+    populations.into_iter().filter(|(_, rows)| !step::searched_flat(*rows, FLAT_POPULATION)).map(move |(place, _)| RouterScope {
+        table: section.table.clone(), projection: section.identity, table_generation: section.generation, place,
+    })
 }
 
 /// How many vectors each place of `projection` holds now. Each section adds what it asserts and takes what it retracts.
 async fn populations(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, indexes: &VectorIndexes, projection: &VectorProjection<'_>,
 ) -> Result<BTreeMap<Vec<u8>, i128>> {
-    let (table, cut) = (&projection.section.table, head.cut());
-    let missing = head.unresident([table]);
-    let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
-    let (position, now) = (cut.basis.position(), cut.system_time.0);
-    let window = ValidSelect::At(now).section_window();
-    let unmasked = EraseMask::default();
+    let cut = head.cut();
+    let resident = resident_at(head, &projection.section.table).await?;
+    let now = cut.system_time.0;
+    let counted = CountedAt { position: cut.basis.position(), window: ValidSelect::At(now).section_window(), now };
     let mut places: BTreeMap<Vec<u8>, i128> = BTreeMap::new();
     let mut admission = Admission::read(memory)?;
     let repair = Repair { memory, derivation: indexes.derivation(projection.image) };
-    visit_sections(resident.snapshot(), buffers, &projection.section, position, repair, |section| {
-        let read = IndexRead::new(std::slice::from_ref(section), position, &unmasked);
-        let mut rest = section.entries();
-        while let Some(first) = rest.first() {
-            let mut seen = 1;
-            if let Some(place) = training_place(&first.key)? {
-                let range = vector_flat_range(&place);
-                seen = section.in_range(&range).len().max(1);
-                let rows = read.summary_valid(&range, window, now).rows;
-                if let Some(held) = places.get_mut(&place) {
-                    *held += rows;
-                } else {
-                    admission.charge(place.len() as u64 + PLACE_BYTES)?;
-                    places.insert(place, rows);
-                }
-            }
-            rest = rest.get(seen..).unwrap_or_default();
-        }
-        Ok(())
+    visit_sections(resident.snapshot(), buffers, &projection.section, counted.position, repair, |section| {
+        count_places(section, counted, &mut places, &mut admission)
     }).await?;
     Ok(places)
+}
+
+/// The cut and the time at which the vectors of the places are counted.
+#[derive(Clone, Copy)]
+struct CountedAt {
+    position: u64,
+    window: ValidSlice,
+    now: i64,
+}
+
+/// Adds the vectors of one section to those of its places.
+fn count_places(section: &Section, at: CountedAt, places: &mut BTreeMap<Vec<u8>, i128>, admission: &mut Admission) -> Result<()> {
+    let unmasked = EraseMask::default();
+    let read = IndexRead::new(std::slice::from_ref(section), at.position, &unmasked);
+    let mut rest = section.entries();
+    while let Some(first) = rest.first() {
+        let mut seen = 1;
+        if let Some(place) = training_place(&first.key)? {
+            let range = vector_flat_range(&place);
+            seen = step::entries_seen(section.in_range(&range).len());
+            add_place(places, admission, place, read.summary_valid(&range, at.window, at.now).rows)?;
+        }
+        rest = rest.get(seen..).unwrap_or_default();
+    }
+    Ok(())
+}
+
+fn add_place(places: &mut BTreeMap<Vec<u8>, i128>, admission: &mut Admission, place: Vec<u8>, rows: i128) -> Result<()> {
+    if let Some(held) = places.get_mut(&place) {
+        *held += rows;
+    } else {
+        admission.charge(step::place_bytes(place.len() as u64, PLACE_BYTES))?;
+        places.insert(place, rows);
+    }
+    Ok(())
 }
 
 /// Trains a model for `scope` from the vectors that its place holds at `head`.
@@ -425,8 +480,22 @@ pub async fn training_step(
     let projections = indexes.projections(head)?;
     let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { return Ok(TrainingStep::Flat) };
     if head.snapshot().iter_segments(table).next().is_some() { return Ok(TrainingStep::AwaitingFlush); }
-    let missing = head.unresident([table]);
-    let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+    let resident = resident_at(head, table).await?;
+    let Some(population) = population_at(&resident, cut, buffers, memory, &indexes, projection, scope, &cancelled).await? else {
+        return Ok(TrainingStep::Flat);
+    };
+    if step::searched_flat(population.rows as i128, FLAT_POPULATION) { return Ok(TrainingStep::Flat); }
+    let training = train_population(&resident, buffers, memory, projection, population, &cancelled).await?;
+    Ok(training.map_or(TrainingStep::Flat, |training| {
+        TrainingStep::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Stage { scope: scope.clone(), training } })
+    }))
+}
+
+/// The vectors that the place of `scope` holds at `cut`, with a sample of them. `None` once `cancelled` says so.
+async fn population_at(
+    resident: &HeadState, cut: TimedCut, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, indexes: &VectorIndexes,
+    projection: &VectorProjection<'_>, scope: &RouterScope, cancelled: &impl Fn() -> bool,
+) -> Result<Option<Population>> {
     let range = vector_flat_range(&scope.place);
     let repair = Repair { memory, derivation: indexes.derivation(projection.image) };
     let held = repaired_sections_at(resident.snapshot(), buffers, &projection.section, &range, cut.basis.position(), repair).await?;
@@ -434,15 +503,10 @@ pub async fn training_step(
     let mut sample_memory = Admission::read(memory)?;
     let window = ValidSelect::At(cut.system_time.0).section_window();
     for entry in held.read().scan_valid(&range, window, cut.system_time.0) {
-        if cancelled() { return Ok(TrainingStep::Flat); }
+        if cancelled() { return Ok(None); }
         population.add(entry.version, SAMPLE_LIMIT, &mut sample_memory)?;
     }
-    if population.rows <= FLAT_POPULATION { return Ok(TrainingStep::Flat); }
-    drop(held);
-    let training = train_population(&resident, buffers, memory, projection, population, &cancelled).await?;
-    Ok(training.map_or(TrainingStep::Flat, |training| {
-        TrainingStep::Commit(RouterCommit { basis: cut.basis, change: RouterChange::Stage { scope: scope.clone(), training } })
-    }))
+    Ok(Some(population))
 }
 
 /// The models that can hold a row which the history no longer keeps, [`MODELS_AT_ONCE`] of them at most.
@@ -455,19 +519,28 @@ pub async fn outlived_models(
 ) -> Result<BTreeSet<RouterGenerationId>> {
     if !head.snapshot().contains_table(&router_generations_table()) { return Ok(BTreeSet::new()); }
     let raised = head.meta.floor_version();
-    let floor = head.catalog().fold().read_floor();
-    let reached = if floor == Timestamp::MIN { Version(0) } else {
-        first_surviving_version_at_or_after(head, buffers, floor).await?.unwrap_or(head.cut().basis.version())
-    };
+    let reached = reached_by_floor(head, buffers).await?;
     standing_models(head, buffers, memory, |id| {
         if failed.contains(id) { return false; }
-        let (table, staged) = (&id.scope.table, id.staged_at);
-        let stands = head.meta.table(table).is_some_and(|definition| {
-            !definition.dropped && definition.generation == id.scope.table_generation
-        });
-        let changed = !stands || head.may_have_written_since(table, staged);
-        activation_step::outlives_rows(staged.0, raised.0, reached.0, changed)
+        activation_step::outlives_rows(id.staged_at.0, raised.0, reached.0, table_changed(head, id))
     }).await
+}
+
+/// The first version from the time on that the floor follows the window to.
+async fn reached_by_floor(head: &HeadState, buffers: &Arc<BufferPool>) -> Result<Version> {
+    let floor = head.catalog().fold().read_floor();
+    if floor == Timestamp::MIN { return Ok(Version(0)); }
+    let survivor = first_surviving_version_at_or_after(head, buffers, floor).await?;
+    Ok(survivor.unwrap_or(head.cut().basis.version()))
+}
+
+/// Whether the table of a model was written since the model was staged, or is gone.
+fn table_changed(head: &HeadState, id: &RouterGenerationId) -> bool {
+    let table = &id.scope.table;
+    let stands = head.meta.table(table).is_some_and(|definition| {
+        step::table_stands(definition.dropped, definition.generation, id.scope.table_generation)
+    });
+    !stands || head.may_have_written_since(table, id.staged_at)
 }
 
 /// The models that can hold a row which `masks` take, [`MODELS_AT_ONCE`] of them at most. The erases of `masks` are of other
@@ -499,7 +572,7 @@ async fn standing_models(
         let iid = iids.of(&router_row_id(id)?);
         if masked.contains(&router_section_identity(iid)) && !stores_model(head, buffers, memory, iid).await? { continue; }
         standing.insert(id.clone());
-        if standing.len() == MODELS_AT_ONCE { break; }
+        if step::names_enough(standing.len(), MODELS_AT_ONCE) { break; }
     }
     Ok(standing)
 }
@@ -535,18 +608,17 @@ async fn lifecycles(head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<Me
 fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
     let (place, body) = sliced_entry_key(key).and_then(split_ordered_place).ok_or_else(invalid_router_record)?;
     let generation = body.first_chunk::<8>().copied().map(u64::from_be_bytes).ok_or_else(invalid_router_record)?;
-    match generation {
-        0 => Ok(Some(place)),
-        SQL_VECTOR_EXCEPTIONS => Ok(None),
-        _ => Err(invalid_router_record()),
+    match step::entry_kind(generation, SQL_VECTOR_EXCEPTIONS) {
+        EntryKind::Vector => Ok(Some(place)),
+        EntryKind::Exception => Ok(None),
+        EntryKind::Invalid => Err(invalid_router_record()),
     }
 }
 
 fn activation_retired(
     head: &HeadState, router: &CommittedRouter, at: rtdb_value::coord::Version,
 ) -> bool {
-    router.lifecycle_time < head.catalog().fold().read_floor()
-        || at < head.meta.floor_version()
+    step::activation_lost(router.lifecycle_time.0, head.catalog().fold().read_floor().0, at.0, head.meta.floor_version().0)
 }
 
 async fn train_population(
@@ -582,10 +654,7 @@ async fn sample_rows(
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<Vec<SampledVector>>> {
     let points = population.sample.into_sorted_vec();
-    let retained = (points.len() as u64)
-        .saturating_mul(dimensions as u64)
-        .saturating_mul(24);
-    admission.charge(retained)?;
+    admission.charge(step::sample_bytes(points.len() as u64, dimensions as u64))?;
     let mut held = Vec::new();
     for batch in points.chunks(32) {
         if cancelled() {
@@ -608,7 +677,7 @@ async fn sample_rows(
                 .ok_or_else(invalid_router_record)?;
             let (components, units) = image.sample(event, column)?;
             if components.len() != dimensions { return Err(invalid_router_record()); }
-            admission.charge((units.len() as u64).saturating_mul(64))?;
+            admission.charge(step::unit_bytes(units.len() as u64))?;
             held.push((components, units));
         }
     }

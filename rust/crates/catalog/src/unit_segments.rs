@@ -22,6 +22,11 @@ use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{Obje
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_step;
+use segment_step as step;
+
 const MAGIC: &[u8; 4] = b"RSI1";
 
 fn corrupt(message: &str) -> Anomaly {
@@ -35,7 +40,7 @@ pub struct SegmentSet(BTreeMap<ObjectSpace, UnitSegmentBitmap>);
 impl SegmentSet {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub fn len(&self) -> u128 { self.0.values().map(UnitSegmentBitmap::len).sum() }
+    pub fn len(&self) -> u128 { self.0.values().map(UnitSegmentBitmap::len).fold(0, step::grown_count) }
 
     pub fn contains(&self, segment: &ObjectName) -> bool { self.0.get(&segment.space).is_some_and(|seqs| seqs.contains(segment.seq)) }
 
@@ -84,13 +89,13 @@ impl SegmentSet {
         let count = varint::read(input, corrupt)?;
         let count = Stated::new(count).items(input.len(), 33).map_err(|_| corrupt("a segment set's space count exceeds its bytes"))?;
         let mut spaces = BTreeMap::new();
-        let mut previous = None;
+        let mut previous: Option<[u8; 32]> = None;
         for _ in 0..count {
             let (space, rest) = input.split_first_chunk::<32>().ok_or_else(|| corrupt("an object space is truncated"))?;
             *input = rest;
+            if previous.is_some_and(|previous| !step::space_ascends(&previous, space)) { return Err(corrupt("object spaces do not ascend")); }
+            previous = Some(*space);
             let space = ObjectSpace::from_bytes(*space);
-            if previous.is_some_and(|previous| previous >= space) { return Err(corrupt("object spaces do not ascend")); }
-            previous = Some(space);
             let seqs = UnitSegmentBitmap::decode_from(input).map_err(|error| corrupt(error.message.as_deref().unwrap_or("a bitmap is malformed")))?;
             if seqs.is_empty() { return Err(corrupt("an object space holds no segment")); }
             spaces.insert(space, seqs);
@@ -172,7 +177,7 @@ impl UnitSegmentIndex {
         varint::append(&mut out, self.units.len() as u64);
         let mut previous = None::<u64>;
         for (&fingerprint, segments) in &self.units {
-            varint::append(&mut out, previous.map_or(fingerprint, |previous| fingerprint - previous - 1));
+            varint::append(&mut out, step::gap_after(previous, fingerprint));
             previous = Some(fingerprint);
             segments.encode_into(&mut out);
         }
@@ -182,7 +187,7 @@ impl UnitSegmentIndex {
     /// The index `bytes` encodes. Refuses [`crate::errors::UNIT_SEGMENT_INDEX`] for a wrong magic, a non-canonical form, a
     /// unit held by an unregistered segment or a trailing byte.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
+        let mut rest = bytes.get(MAGIC.len()..).filter(|_| step::begins_with_magic(bytes)).ok_or_else(|| corrupt("it does not begin with its magic"))?;
         let registered = SegmentSet::decode_from(&mut rest)?;
         let count = varint::read(&mut rest, corrupt)?;
         let count = Stated::new(count).items(rest.len(), 2).map_err(|_| corrupt("its unit count exceeds its bytes"))?;
@@ -191,10 +196,7 @@ impl UnitSegmentIndex {
         let mut previous = None::<u64>;
         for _ in 0..count {
             let value = varint::read(&mut rest, corrupt)?;
-            let fingerprint = match previous {
-                None => value,
-                Some(previous) => previous.checked_add(1).and_then(|next| next.checked_add(value)).ok_or_else(|| corrupt("a distance overflows"))?,
-            };
+            let fingerprint = step::number_after(previous, value).ok_or_else(|| corrupt("a distance overflows"))?;
             previous = Some(fingerprint);
             let segments = SegmentSet::decode_from(&mut rest)?;
             if segments.is_empty() { return Err(corrupt("a unit resolves to no segment")); }
@@ -221,10 +223,11 @@ pub enum FailSafe {
 impl FailSafe {
     /// Whether the file may hold one of `units`.
     pub fn may_hold(&self, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
-        match self {
-            Self::Filter(filter) => super::unit_filter::may_contain_units(Some(filter.as_ref()), units),
-            Self::Unbounded => Ok(units.into_iter().next().is_some()),
-        }
+        let (passes, asked) = match self {
+            Self::Filter(filter) => (Some(super::unit_filter::may_contain_units(Some(filter.as_ref()), units)?), false),
+            Self::Unbounded => (None, units.into_iter().next().is_some()),
+        };
+        Ok(step::may_hold_unit(passes, asked))
     }
 }
 
@@ -243,10 +246,8 @@ impl publication::File {
     /// What this descriptor offers the segment index.
     pub fn segment_evidence(&self) -> Result<SegmentEvidence> {
         if let Some(set) = PublishedUnitSet::of(self)? { return Ok(SegmentEvidence::Exact(set)); }
-        match self.unit_filter.as_deref() {
-            Some(filter) if super::unit_filter::holds_no_unit(filter)? => Ok(SegmentEvidence::Empty),
-            _ => Ok(SegmentEvidence::Unindexed(self.fail_safe())),
-        }
+        let blank = self.unit_filter.as_deref().map(super::unit_filter::holds_no_unit).transpose()?;
+        Ok(if step::is_known_empty(blank) { SegmentEvidence::Empty } else { SegmentEvidence::Unindexed(self.fail_safe()) })
     }
 
     /// The evidence this file is judged by where its exact set cannot be read.
@@ -256,8 +257,10 @@ impl publication::File {
 
     /// Whether `other` offers the same segment evidence as this descriptor: the same exact set, or with none, the same filter.
     pub fn same_unit_evidence(&self, other: &Self) -> bool {
-        self.unit_set == other.unit_set && self.unit_count == other.unit_count
-            && (self.unit_set.is_some() || self.unit_filter == other.unit_filter)
+        step::same_offer(
+            self.unit_set == other.unit_set, self.unit_count == other.unit_count,
+            self.unit_set.is_some(), self.unit_filter == other.unit_filter,
+        )
     }
 }
 

@@ -14,7 +14,9 @@ mod distinct;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restored;
-use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{current_may_need, kept}};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
+use {asked::{Asked, asked, concerns}, counted::CountedBatches, distinct::distinct, super::file_choice::{current_may_need, kept}, window_step as step};
 
 /// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
 /// entries count, or to its end without.
@@ -165,7 +167,7 @@ pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     let mut charge = Charge { admission, bytes: 0 };
     reader.seek_projecting_with_zone_map(
         table, seeks, counts, SeekVersions::VisibleWithin(valid), allowance, &open, zone_map, stats,
-        &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes))),
+        &mut |event| charge.hold(step::event_charge(EVENT_OVERHEAD, event.put.as_ref().map(&retained_bytes))),
     ).await
 }
 
@@ -243,7 +245,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     let mut charge = Charge { admission, bytes: 0 };
     let scratch_per_key = size_of::<usize>() + size_of::<Iid>() + 2 * size_of::<Vec<ProjectedEvent<T>>>();
     let scratch = if !iids.is_sorted_by(|left, right| left < right) {
-        Some(reader.memory.reserve(iids.len().saturating_mul(scratch_per_key))?)
+        Some(reader.memory.reserve(step::capped_product(iids.len(), scratch_per_key))?)
     } else {
         None
     };
@@ -255,7 +257,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     } else {
         iids
     };
-    let size = |event: &ProjectedEvent<T>| EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes));
+    let size = |event: &ProjectedEvent<T>| step::event_charge(EVENT_OVERHEAD, event.put.as_ref().map(&retained_bytes));
     let (histories, work) = reader.seek_iids_projecting_with_zone_map(
         table, probes, put_columns, SeekVersions::VisibleWithin(valid), &open, zone_map, stats,
         &mut |event| charge.hold(size(event)),
@@ -294,20 +296,28 @@ pub struct IidWindow<T> {
     pub next: Option<u64>,
 }
 
-/// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
-pub async fn seek_iid_window<T: Send>(
-    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
-    valid_from: Timestamp, cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
-    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
-) -> Result<IidWindow<T>> {
-    const MAX_CELL_ROWS: usize = 4096;
-    if target.get() > MAX_CELL_ROWS { return Err(row_window_exhausted()); }
+/// The most rows of one cell, which no page can split.
+const MAX_CELL_ROWS: usize = 4096;
+
+/// Refuses a window that is wider than one cell may be, a cut that a restore undid, and a table that is not resident.
+fn admit_iid_window(head: &impl ReadBasis, table: &TableRef, at: Cut, target: usize) -> Result<()> {
+    if step::past_cell_rows(target, MAX_CELL_ROWS) { return Err(row_window_exhausted()); }
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::from_code(crate::errors::RANGE_SEEK_UNRESIDENT, "An IID window needs a resident table"));
     }
+    Ok(())
+}
+
+/// Resolves a physical-IID prefix at one retained cut, without splitting any cell.
+pub async fn seek_iid_window<T: Send>(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut,
+    valid_from: Timestamp, cells: rtdb_domain::cell::CellRange, target: std::num::NonZeroUsize, admission: &mut Admission,
+    project: impl Fn(&EventRef<'_>) -> Result<Option<T>> + Send + Sync, retained_bytes: impl Fn(&T) -> usize + Send + Sync,
+) -> Result<IidWindow<T>> {
+    admit_iid_window(head, table, at, target.get())?;
     let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?
         .showing_from(head.shown_from(table, at)).from_valid(valid_from);
     let (lo, hi) = feed::spans::cells(cells.start, cells.end_wide());
@@ -317,17 +327,17 @@ pub async fn seek_iid_window<T: Send>(
     }).collect();
     let mut keyed = reader.open_history_files(table, &tries).await?;
 
-    let wanted = target.get() + 1;
+    let wanted = step::probed_ids(target.get());
     let mut iids = reader.iid_prefix(table, (lo, hi), &tries, &mut keyed, wanted).await?;
     let next = if let (Some(first), Some(boundary)) = (iids.first(), iids.get(target.get())) {
         let (first, boundary) = (first.cell(), boundary.cell());
-        if first == boundary {
+        if step::one_dense_cell(first, boundary) {
             // A dense first cell is indivisible, even when the caller's target is one.
-            iids = reader.iid_prefix(table, feed::spans::cells(first, u128::from(first) + 1), &tries, &mut keyed, MAX_CELL_ROWS + 1).await?;
-            if iids.len() > MAX_CELL_ROWS {
+            iids = reader.iid_prefix(table, feed::spans::cells(first, u128::from(first) + 1), &tries, &mut keyed, step::probed_ids(MAX_CELL_ROWS)).await?;
+            if step::past_cell_rows(iids.len(), MAX_CELL_ROWS) {
                 return Err(row_window_exhausted());
             }
-            first.checked_add(1).filter(|next| u128::from(*next) < cells.end_wide())
+            step::next_cell(first, cells.end_wide())
         } else {
             iids.truncate(iids.partition_point(|iid| iid.cell() < boundary));
             Some(boundary)
@@ -340,7 +350,7 @@ pub async fn seek_iid_window<T: Send>(
     let mut charge = Charge { admission, bytes: 0 };
     let open = reader.projection(table, &project);
     let histories = reader.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, SeekVersions::Visible,
-        None, &open, &mut |event| charge.hold(EVENT_OVERHEAD.saturating_add(event.put.as_ref().map_or(0, &retained_bytes)))).await?;
+        None, &open, &mut |event| charge.hold(step::event_charge(EVENT_OVERHEAD, event.put.as_ref().map(&retained_bytes)))).await?;
     Ok(IidWindow { histories: iids.into_iter().zip(histories).collect(), next })
 }
 
@@ -416,7 +426,7 @@ impl RowWindowAllowance {
     pub(super) fn spent(&self) -> bool { self.over }
 
     /// Whether the window ends before its limit.
-    pub(super) fn ended(&self) -> bool { self.gave && self.over }
+    pub(super) fn ended(&self) -> bool { step::window_ended(self.gave, self.over) }
 
     /// Charges live keys that were nominated.
     pub(super) fn read(&mut self, rows: usize) { self.over |= !self.live_rows.spend(rows as u64); }
@@ -460,7 +470,7 @@ fn seek_reader<'a>(
 pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, bool)> {
     let position = cut.basis.version().tx_id()
         .ok_or_else(|| Anomaly::from_code(crate::errors::QUERY_BASIS, "SQL does not support this log position"))?.0;
-    let at_head = head.snapshot().tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
+    let at_head = step::covers_head(position, head.snapshot().tx_basis().map(|basis| basis.tx_id.0));
     let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };
     Ok((snapshot, at_head))
 }
@@ -522,8 +532,10 @@ pub async fn projected_basis(
 ) -> Result<u64> {
     let through = cut.basis.position();
     let restored = head.restored_by(through);
-    let first = if restored == 0 { 0 } else { restored.saturating_add(1) };
-    let seen = if first > through { 0 } else { counted_batches(head, storage, memory, cut, first..=through, scope).await?.meeting };
+    let seen = match step::first_counted(restored, through) {
+        Some(first) => counted_batches(head, storage, memory, cut, first..=through, scope).await?.meeting,
+        None => 0,
+    };
     Ok(rtdb_typed::changes::scoped_number(restored, seen))
 }
 
@@ -532,7 +544,7 @@ pub async fn batch_names(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, position: u64, scope: &LabelScope,
 ) -> Result<Option<bool>> {
     let counted = counted_batches(head, storage, memory, head.cut(), position..=position, scope).await?;
-    Ok((counted.held > 0).then_some(counted.meeting > 0))
+    Ok(step::any_named(counted.held, counted.meeting))
 }
 
 /// Whether a batch that the live index holds names a label of `scope`.
@@ -557,7 +569,7 @@ async fn counted_batches(
     let live = reader.snapshot.live().batches();
     let mut counted = CountedBatches::default();
     for (&position, batch) in live.range(positions.clone()) {
-        if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t) {
+        if step::stands_by(batch.t.0, cut.system_time.0) && reader.snapshot.admits_index_version(position, batch.t) {
             counted.add(live_batch_names(batch, &scope));
         }
     }

@@ -13,8 +13,14 @@ use tonic::Status;
 
 use crate::{carried, data::v1 as proto, status::{field_refused, invalid_request_status}, told::{field::present, reach::Reach}};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_step;
+use fences_step::ToldValue;
+
 fn fixed<const N: usize>(encoded: &[u8]) -> Result<[u8; N], Status> {
-    encoded.try_into().map_err(|_| invalid_request_status("Invalid tenure fence field width"))
+    encoded.first_chunk().copied().filter(|_| fences_step::exact_width(encoded.len(), N))
+        .ok_or_else(|| invalid_request_status("Invalid tenure fence field width"))
 }
 
 fn invalid() -> Status {
@@ -75,10 +81,15 @@ pub fn submit_premises(
 
 pub fn value(wire: Option<&proto::FenceValue>) -> Result<FenceValue, Status> {
     use proto::fence_value::V;
-    match wire.and_then(|wire| wire.v.as_ref()) {
-        Some(V::At(at)) => FenceValue::at(*at).ok_or_else(invalid),
-        Some(V::Sealed(_)) => Ok(FenceValue::Sealed),
-        None => Err(invalid()),
+    let (at, sealed) = match wire.and_then(|wire| wire.v.as_ref()) {
+        Some(V::At(at)) => (Some(*at), false),
+        Some(V::Sealed(_)) => (None, true),
+        None => (None, false),
+    };
+    match fences_step::told_value(at, sealed) {
+        ToldValue::At(at) => FenceValue::at(at).ok_or_else(invalid),
+        ToldValue::Sealed => Ok(FenceValue::Sealed),
+        ToldValue::Refused => Err(invalid()),
     }
 }
 
@@ -94,7 +105,7 @@ pub fn state(wire: &proto::FenceState) -> Result<FenceState, Status> {
     Ok(FenceState {
         fence: id(wire.fence.as_ref())?,
         value: value(wire.value.as_ref())?,
-        raised_at: Version(NonZeroU64::new(wire.raised_at).ok_or_else(invalid)?.get()),
+        raised_at: Version(fences_step::positive(wire.raised_at).ok_or_else(invalid)?),
     })
 }
 
@@ -108,7 +119,7 @@ pub fn state_to_wire(state: FenceState) -> proto::FenceState {
 
 pub fn ledger_ids(wire: &[Bytes]) -> Result<BTreeSet<DatabaseId>, Status> {
     let ids = wire.iter().map(|id| fixed(id).map(DatabaseId)).collect::<Result<BTreeSet<_>, _>>()?;
-    if ids.len() != wire.len() {
+    if !fences_step::none_repeated(ids.len(), wire.len()) {
         return Err(invalid());
     }
     Ok(ids)
@@ -156,13 +167,17 @@ pub fn seal(wire: &proto::SealFenceRange) -> Result<FenceWrite, Status> {
     })
 }
 
+/// The bytes of a span's end, or `None` where it goes on to the end of the identifiers.
+fn upper_bytes(upper: FenceUpper) -> Option<[u8; 28]> {
+    match upper {
+        FenceUpper::To(to) => Some(to.bytes()),
+        FenceUpper::IdEnd => None,
+    }
+}
+
 pub fn confirm(wire: &proto::ConfirmFences) -> Result<FenceWrite, Status> {
     let from = lineage(&wire.from)?;
-    let end = match from.upper() {
-        FenceUpper::To(to) => wire.to.as_ref() == to.bytes().as_slice(),
-        FenceUpper::IdEnd => wire.to.is_empty(),
-    };
-    if !end {
+    if !fences_step::confirms_end(upper_bytes(from.upper()).as_ref().map(<[u8; 28]>::as_slice), &wire.to) {
         return Err(invalid());
     }
     Ok(FenceWrite::Confirm { lineage: from, issued_under: issuer(wire.issued_under.as_ref())? })
@@ -186,10 +201,7 @@ pub fn mutation_to_wire(write: &FenceWrite) -> proto::mutation::Op {
         }),
         FenceWrite::Confirm { lineage, issued_under } => Op::ConfirmFences(proto::ConfirmFences {
             from: Bytes::copy_from_slice(&lineage.bytes()),
-            to: match lineage.upper() {
-                FenceUpper::To(to) => Bytes::copy_from_slice(&to.bytes()),
-                FenceUpper::IdEnd => Bytes::new(),
-            },
+            to: Bytes::from(fences_step::written_end(upper_bytes(lineage.upper()).as_ref().map(<[u8; 28]>::as_slice))),
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
         FenceWrite::Stamp { stamp, ledger } => Op::LineageStamp(stamp_to_wire(stamp, *ledger)),

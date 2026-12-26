@@ -13,6 +13,11 @@ use rtdb_log::keeper::Zones;
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod deployment_step;
+use deployment_step::{self as step, Alphabet};
+
 /// The media of one cell's processes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -76,8 +81,8 @@ impl TryFrom<String> for RetiredAt {
 
     fn try_from(text: String) -> std::result::Result<Self, String> {
         rtdb_value::instant_text::Instant::parse_iso(&text).and_then(|at| at.as_micros()).ok()
-            .and_then(|at| u64::try_from(at.0).ok())
-            .map(|micros| Self(micros / 1_000))
+            .and_then(|at| step::epoch_millis(at.0))
+            .map(Self)
             .ok_or_else(|| format!("{text:?} is not a time after 1970 with an offset, such as 2026-03-01T12:00:00Z"))
     }
 }
@@ -156,9 +161,8 @@ pub struct RecoveryShipping {
 
 impl RecoveryShipping {
     fn validate(&self) -> Result<()> {
-        if self.pool.is_empty() || self.class.is_empty() || self.history_root.is_empty() || self.history_root.ends_with('/')
-            || [self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds].contains(&0)
-            || self.window_seconds < self.width_seconds
+        if !step::shipping_named(self.pool.len(), self.class.len(), self.history_root.len(), self.history_root.ends_with('/'))
+            || !step::periods_hold(self.width_seconds, self.window_seconds, self.shipper_period_seconds, self.bucket_period_seconds)
         {
             return Err(invalid("recoveryShipping needs its designated pool, a class, a history root, positive periods and a window at least its width"));
         }
@@ -197,16 +201,16 @@ impl RecoveryPartner {
         if cloud.recovery_shipping.is_none() {
             return Err(invalid("recoveryPartner needs recoveryShipping, whose designated node bears the replacements"));
         }
-        if self.source_cell.is_empty() || self.source_domain.is_empty()
-            || self.source_history_bucket.is_empty() || self.source_replica_key_bucket.is_empty()
-            || self.source_trust_pem.is_empty() || !self.reader_role_arn.contains(":role/rtdb-loss/")
+        if !step::source_named(
+            self.source_cell.len(), self.source_domain.len(), self.source_history_bucket.len(), self.source_replica_key_bucket.len(),
+        ) || self.source_trust_pem.is_empty() || !self.reader_role_arn.contains(":role/rtdb-loss/")
         {
             return Err(invalid("recoveryPartner names the source Cell, its media, trust and dedicated reader role"));
         }
         if self.source_replica_kms_key_arn.region() != region {
             return Err(invalid("recoveryPartner reads the source's media in this Cell's own region"));
         }
-        if self.source_domain == cloud.domain || self.source_witness.table == cloud.recovery_witness.table {
+        if !step::another_cell(self.source_domain == cloud.domain, self.source_witness.table == cloud.recovery_witness.table) {
             return Err(invalid("recoveryPartner names another Cell's domain and witness"));
         }
         no_retired_ca("recoveryPartner.sourceRetiredTrust", &self.source_retired_trust)?;
@@ -230,12 +234,8 @@ impl TryFrom<String> for MetricNamespace {
     type Error = String;
 
     fn try_from(namespace: String) -> std::result::Result<Self, String> {
-        if namespace.trim().is_empty()
-            || namespace.len() > 255
-            || namespace.starts_with(':')
-            || namespace.starts_with("AWS/")
-            || !namespace.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-_/#: ".contains(&byte))
-        {
+        let custom = step::custom_namespace(namespace.trim().is_empty(), namespace.starts_with(':'), namespace.starts_with("AWS/"));
+        if !custom || !step::spells(Alphabet::Namespace, namespace.as_bytes(), 1, 255) {
             return Err(format!("Invalid custom CloudWatch namespace {namespace:?}"));
         }
         Ok(Self(namespace))
@@ -386,7 +386,7 @@ impl TryFrom<String> for KmsKeyArn {
     fn try_from(arn: String) -> std::result::Result<Self, String> {
         let region = match arn.splitn(6, ':').collect::<Vec<_>>().as_slice() {
             ["arn", partition, "kms", region, account, resource]
-                if !partition.is_empty() && !region.is_empty() && !account.is_empty() && resource.len() > "key/".len() && resource.starts_with("key/") =>
+                if step::names_key(partition.len(), region.len(), account.len(), resource.len(), resource.starts_with("key/")) =>
                 (*region).to_owned(),
             _ => return Err(format!("{arn} is not a KMS key ARN naming its region: arn:<partition>:kms:<region>:<account>:key/<id>")),
         };
@@ -400,11 +400,46 @@ impl CloudObjects {
         let (Self::S3(S3Location { prefix, .. }) | Self::Azure { prefix, .. } | Self::Gcs { prefix, .. }) = self;
         prefix.as_deref().filter(|prefix| !prefix.is_empty())
     }
+
+    /// The S3 bucket that holds the objects. Azure and Google keep their buckets under names of their own.
+    fn s3_bucket(&self) -> Option<&str> {
+        if let Self::S3(s3) = self { Some(&s3.bucket) } else { None }
+    }
+
+    /// Refuses a provider outside AWS without what a process needs to reach it.
+    fn reached(&self) -> Result<()> {
+        let (reached, needs) = match self {
+            Self::S3(_) => return Ok(()),
+            Self::Azure { storage_account, container, token_file, ca_certificate, .. } => (
+                step::provider_reached(
+                    step::spells(Alphabet::Account, storage_account.as_bytes(), 3, 24), provider_name(container),
+                    token_file.is_absolute(), ca_certificate.trim().is_empty(),
+                ),
+                "Azure needs an account, a container in lowercase, an absolute token file and a CA bundle",
+            ),
+            Self::Gcs { project_id, bucket, token_file, ca_certificate, .. } => (
+                step::provider_reached(
+                    !project_id.is_empty(), provider_name(bucket), token_file.is_absolute(), ca_certificate.trim().is_empty(),
+                ),
+                "GCS needs a project, a bucket in lowercase, an absolute token file and a CA bundle",
+            ),
+        };
+        if reached { Ok(()) } else { Err(invalid(needs)) }
+    }
+
+    fn validate(&self) -> Result<()> {
+        self.reached()?;
+        if let Some(prefix) = self.prefix() {
+            rtdb_blob::ObjectKey::new(prefix).map_err(|_| invalid(format!(
+                "The object prefix {prefix} must be a key without a slash at either end")))?;
+        }
+        Ok(())
+    }
 }
 
 /// Whether `name` is spelled as Azure and GCS spell a container or a bucket. They hold none in another spelling.
 fn provider_name(name: &str) -> bool {
-    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_.".contains(&byte))
+    step::spells(Alphabet::Bucket, name.as_bytes(), 1, usize::MAX)
 }
 
 /// The one name of the absolute `path`: every link on the way is followed, as the process that opens it would. The part
@@ -434,65 +469,59 @@ impl KmsKeyArn {
     pub fn region(&self) -> &str { &self.region }
 }
 
+impl Cloud {
+    /// The buckets of the document, each with the field that names it.
+    fn bucket_roles(&self) -> Vec<(&'static str, &str)> {
+        let mut roles = vec![
+            ("registers.bucket", self.registers.bucket.as_str()),
+            ("keys.primaryBucket", self.keys.primary_bucket.as_str()),
+            ("keys.replicaBucket", self.keys.replica_bucket.as_str()),
+            ("recoveryHistoryBucket", self.recovery_history_bucket.as_str()),
+        ];
+        roles.extend(self.objects.s3_bucket().map(|bucket| ("objects.s3.bucket", bucket)));
+        roles.extend(self.recovery_shipping.as_ref().map(|shipping| ("recoveryShipping.servingBucket", shipping.serving_bucket.as_str())));
+        roles
+    }
+
+    fn validate(&self) -> Result<()> {
+        self.objects.validate()?;
+        own_buckets(&self.bucket_roles())?;
+        no_retired_ca("deployment.cloud.retiredTrust", &self.retired_trust)?;
+        self.recovery_witness.validate()?;
+        if let Some(shipping) = &self.recovery_shipping {
+            shipping.validate()?;
+        }
+        if let Some(partner) = &self.recovery_partner {
+            partner.validate(self)?;
+        }
+        Ok(())
+    }
+}
+
+impl Local {
+    fn validate(&self) -> Result<()> {
+        for (field, path) in [
+            ("deployment.local.directory", &self.directory),
+            ("deployment.local.keys.directory", &self.keys.directory),
+            ("deployment.local.trust", &self.trust),
+            ("deployment.local.identity.certificate", &self.identity.certificate),
+            ("deployment.local.identity.privateKey", &self.identity.private_key),
+        ] {
+            if !path.is_absolute() {
+                return Err(invalid(format!("{field} must be an absolute path")));
+            }
+        }
+        Ok(())
+    }
+}
 
 impl Deployment {
     /// The checks the field types cannot carry: a local deployment's directories are absolute, a cloud key home is not
     /// its objects' bucket, and keepers have a positive `q` and enough distinct zones for the deployment.
     pub fn validate(&self) -> Result<()> {
         match self {
-            Self::Cloud(cloud) => {
-                let objects = match &cloud.objects {
-                    CloudObjects::S3(s3) => Some(&s3.bucket),
-                    CloudObjects::Azure { storage_account, container, token_file, ca_certificate, .. } => {
-                        if !(3..=24).contains(&storage_account.len()) || !storage_account.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-                            || !provider_name(container) || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
-                            return Err(invalid("Azure needs an account, a container in lowercase, an absolute token file and a CA bundle"));
-                        }
-                        None
-                    }
-                    CloudObjects::Gcs { project_id, bucket, token_file, ca_certificate, .. } => {
-                        if project_id.is_empty() || !provider_name(bucket) || !token_file.is_absolute() || ca_certificate.trim().is_empty() {
-                            return Err(invalid("GCS needs a project, a bucket in lowercase, an absolute token file and a CA bundle"));
-                        }
-                        None
-                    }
-                };
-                if let Some(prefix) = cloud.objects.prefix() {
-                    rtdb_blob::ObjectKey::new(prefix).map_err(|_| invalid(format!(
-                        "The object prefix {prefix} must be a key without a slash at either end")))?;
-                }
-                let mut roles = vec![
-                    ("registers.bucket", cloud.registers.bucket.as_str()),
-                    ("keys.primaryBucket", cloud.keys.primary_bucket.as_str()),
-                    ("keys.replicaBucket", cloud.keys.replica_bucket.as_str()),
-                    ("recoveryHistoryBucket", cloud.recovery_history_bucket.as_str()),
-                ];
-                // Azure and Google keep their buckets under names of their own.
-                roles.extend(objects.map(|bucket| ("objects.s3.bucket", bucket.as_str())));
-                roles.extend(cloud.recovery_shipping.as_ref().map(|shipping| ("recoveryShipping.servingBucket", shipping.serving_bucket.as_str())));
-                own_buckets(&roles)?;
-                no_retired_ca("deployment.cloud.retiredTrust", &cloud.retired_trust)?;
-                cloud.recovery_witness.validate()?;
-                if let Some(shipping) = &cloud.recovery_shipping {
-                    shipping.validate()?;
-                }
-                if let Some(partner) = &cloud.recovery_partner {
-                    partner.validate(cloud)?;
-                }
-            }
-            Self::Local(local) => {
-                for (field, path) in [
-                    ("deployment.local.directory", &local.directory),
-                    ("deployment.local.keys.directory", &local.keys.directory),
-                    ("deployment.local.trust", &local.trust),
-                    ("deployment.local.identity.certificate", &local.identity.certificate),
-                    ("deployment.local.identity.privateKey", &local.identity.private_key),
-                ] {
-                    if !path.is_absolute() {
-                        return Err(invalid(format!("{field} must be an absolute path")));
-                    }
-                }
-            }
+            Self::Cloud(cloud) => cloud.validate()?,
+            Self::Local(local) => local.validate()?,
         }
         self.keeper_topology().map(|_| ())
     }
@@ -579,14 +608,15 @@ impl Deployment {
         }
         rtdb_cell::decide::QuietWindow::admit(std::time::Duration::from_millis(keepers.quiet_ms))
             .map_err(|refusal| invalid(format!("keepers.quietMs: {}", refusal.message.unwrap_or_default())))?;
-        let _ = keepers.resolved_clock_bounds()?;
-        let replication = match self {
-            Self::Local(_) if keepers.zones.len() == 1 => Replication::LocalSingleKeeper,
-            Self::Local(_) | Self::Cloud(_) => Replication::Standard,
+        keepers.resolved_clock_bounds()?;
+        let replication = if step::single_keeper(matches!(self, Self::Local(_)), keepers.zones.len()) {
+            Replication::LocalSingleKeeper
+        } else {
+            Replication::Standard
         };
         let zones = crate::providers::keeper_zones(keepers.zones.iter().cloned())?;
         let minimum_zones = replication.members();
-        if zones.names().len() < minimum_zones {
+        if !step::zones_suffice(zones.names().len(), minimum_zones) {
             return Err(invalid(format!("keepers.zones must name at least {minimum_zones} distinct zones")));
         }
         Ok((zones, replication))
@@ -596,9 +626,7 @@ impl Deployment {
 impl RecoveryWitnessTable {
     fn validate(&self) -> Result<()> {
         let table = &self.table;
-        if table.len() < 3 || table.len() > 255
-            || !table.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-        {
+        if !step::spells(Alphabet::Table, table.as_bytes(), 3, 255) {
             return Err(invalid("recoveryWitness.table must be a DynamoDB table name"));
         }
         if self.clock_error_bound_ms == 0 {

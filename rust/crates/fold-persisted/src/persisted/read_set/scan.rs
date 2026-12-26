@@ -4,9 +4,14 @@ use super::*;
 use crate::unread_cell::{judged_row, told, whole_row};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
-use rtdb_fold_core::erasure::Slot;
+use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
 use rtdb_value::{coord::Version, error::FaultKind};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_step;
+
+use scan_step::{self as step, GroupNext, GroupRead};
 
 /// A table whose rows a census counts.
 struct CountedTable<'a> {
@@ -19,9 +24,8 @@ struct CountedTable<'a> {
 impl<'a> CountedTable<'a> {
     /// How the census of `head` at `cut` counts `table`, or none where it counts no row of it.
     fn at(head: &'a crate::HeadState, table: &TableRef, cut: Cut) -> Option<Self> {
-        if !crate::census::includes(table) { return None; }
         let definition = head.meta.definition_at_version(table, cut.basis.version());
-        if definition.is_some_and(|definition| definition.dropped) { return None; }
+        if !step::counts_table(crate::census::includes(table), definition.map(|definition| definition.dropped)) { return None; }
         let generation = definition.map_or(0, |definition| definition.generation);
         // No restore undoes a row of such a table, so a census at its cut counts every one that the head reads.
         let last = if rtdb_value::id::survives_restore(table) { head.cut() } else { cut };
@@ -59,107 +63,178 @@ pub async fn count_rows_erased_after(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, parent: [u8; 16],
     census: &mut crate::census::CensusFold,
 ) -> Result<BTreeMap<TableRef, u64>> {
-    use crate::census::{NewestImage, Returned, newest_image, returned};
-
     let mut gone = BTreeMap::new();
-    // Another erase can hide such a row too, so the masks are asked whole. The rows are read only where an erase above the cut
-    // names one.
-    let (cut_at, held) = (cut.basis.position(), crate::read::masks(head));
-    let left_above = held.left_out(None).iter().any(|&(issuer, position)| issuer == parent && position > cut_at);
-    if !left_above && held.without_rows_erased_above(parent, cut_at).is_none() { return Ok(gone); }
-    let (masks, _left) = head.snapshot().whole_masks(None, memory).await?;
-    let Some((others, erased)) = masks.without_rows_erased_above(parent, cut_at) else { return Ok(gone) };
-    let others = head.meta.source_erasures(&others).into_owned();
-    let open = head.without_masks();
+    let Some(ErasedAbove { others, erased, _left }) = rows_erased_above(head, memory, cut.basis.position(), parent).await? else {
+        return Ok(gone);
+    };
+    let hidden = HiddenRows { head, open: head.without_masks(), storage, memory, others, cut };
     for (table, iids) in erased {
-        let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, &table, cut) else { continue };
-        let resident = open.make_resident(std::slice::from_ref(&table)).await?;
-        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-        let table_id = crate::census::table_id(head.snapshot().lineage_keys(), &table);
-        for iid in iids {
-            let hidden = |event: &StoredEvent| {
-                let version = event.header().version();
-                others.slot(&table, iid, event.system_from, version.transaction_version().0, version.ordinal())
-            };
-            let mut events = Vec::new();
-            let mut held = 4096_usize;
-            let mut scratch = memory.reserve(held)?;
-            let read = reader.visit(&table, (iid, iid), &mut |mut event| {
-                let slot = hidden(&event);
-                match returned(weighed(&event, last)?, generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
-                    Returned::Out => return Ok(()),
-                    Returned::Removal => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
-                    Returned::Whole => {}
-                }
-                held = held.saturating_add(event_bytes(&event)?);
-                grow(&mut scratch, held)?;
-                events.push(event);
-                Ok(())
-            }).await;
-            if read.as_ref().is_err_and(|error| error.is(&Kind::Fault(FaultKind::KeyLost))) {
-                *gone.entry(table.clone()).or_default() += 1;
-                continue;
-            }
-            told(&table, read)?;
-            events.sort_unstable_by_key(|event| event.header().precedence());
-            let Some(newest) = events.last() else { continue };
-            let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted);
-            match newest_image(emptied, hidden(newest).is_some()) {
-                NewestImage::Held => {}
-                NewestImage::Ended => continue,
-                NewestImage::Lost => {
-                    *gone.entry(table.clone()).or_default() += 1;
-                    continue;
-                }
-            }
-            census.erase((table_id, iid))?;
-            for event in events { census.apply_event(&table, definition, table_id, cut.system_time, event)?; }
-        }
+        let lost = hidden.count_in(&table, iids, census).await?;
+        if lost > 0 { gone.insert(table, lost); }
     }
     Ok(gone)
+}
+
+/// What [`rows_erased_above`] found in the masks.
+struct ErasedAbove {
+    /// The erases that hide a row beside those of the parent.
+    others: LineageErasures,
+    erased: BTreeMap<TableRef, BTreeSet<Iid>>,
+    /// The memory that the whole masks were read under. It is held as long as the answer.
+    _left: Option<crate::snapshot::LeftRows>,
+}
+
+/// The rows that `parent` erased above the position `cut`, and the erases that hide a row whether those stand or not.
+///
+/// Another erase can hide such a row too, so the masks are asked whole. They are read only where an erase above the cut names a
+/// row.
+async fn rows_erased_above(
+    head: &crate::HeadState, memory: &Arc<MemoryBudget>, cut: u64, parent: [u8; 16],
+) -> Result<Option<ErasedAbove>> {
+    let held = crate::read::masks(head);
+    let left_above = held.left_out(None).iter().any(|&(issuer, position)| step::erased_above(issuer == parent, position, cut));
+    if !left_above && held.without_rows_erased_above(parent, cut).is_none() { return Ok(None); }
+    let (masks, _left) = head.snapshot().whole_masks(None, memory).await?;
+    let Some((others, erased)) = masks.without_rows_erased_above(parent, cut) else { return Ok(None) };
+    Ok(Some(ErasedAbove { others: head.meta.source_erasures(&others).into_owned(), erased, _left }))
+}
+
+/// What a fork's census takes back of a row that its parent erased after the cut.
+enum HiddenRow {
+    /// Its versions, oldest first, under the memory that holds them.
+    Counted(Vec<StoredEvent>, Arc<MemoryReservation>),
+    Uncounted,
+    /// The row has no image left.
+    Lost,
+}
+
+/// The rows that a parent erased after the cut of its fork, as the history without that erase holds them.
+struct HiddenRows<'a> {
+    head: &'a crate::HeadState,
+    open: crate::HeadState,
+    storage: &'a Arc<BufferPool>,
+    memory: &'a Arc<MemoryBudget>,
+    /// The erases that hide a row beside those of the parent.
+    others: LineageErasures,
+    cut: Cut,
+}
+
+impl HiddenRows<'_> {
+    /// Counts the rows `iids` of `table`, and gives how many of them have no image left.
+    async fn count_in(&self, table: &TableRef, iids: BTreeSet<Iid>, census: &mut crate::census::CensusFold) -> Result<u64> {
+        let mut lost = 0;
+        let Some(counted) = CountedTable::at(self.head, table, self.cut) else { return Ok(lost) };
+        let resident = self.open.make_resident(std::slice::from_ref(table)).await?;
+        let reader = Reader::history(&resident, self.storage, Arc::clone(self.memory))?;
+        let table_id = crate::census::table_id(self.head.snapshot().lineage_keys(), table);
+        for iid in iids {
+            match self.row(&reader, table, iid, &counted).await? {
+                HiddenRow::Uncounted => {}
+                HiddenRow::Lost => lost += 1,
+                HiddenRow::Counted(events, _charge) => {
+                    census.erase((table_id, iid))?;
+                    for event in events { census.apply_event(table, counted.definition, table_id, self.cut.system_time, event)?; }
+                }
+            }
+        }
+        Ok(lost)
+    }
+
+    async fn row(&self, reader: &Reader<'_>, table: &TableRef, iid: Iid, counted: &CountedTable<'_>) -> Result<HiddenRow> {
+        use crate::census::{NewestImage, newest_image};
+
+        let Some((mut events, charge)) = self.returned(reader, table, iid, counted).await? else { return Ok(HiddenRow::Lost) };
+        events.sort_unstable_by_key(|event| event.header().precedence());
+        let Some(newest) = events.last() else { return Ok(HiddenRow::Uncounted) };
+        let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted);
+        Ok(match newest_image(emptied, self.slot(table, newest).is_some()) {
+            NewestImage::Held => HiddenRow::Counted(events, charge),
+            NewestImage::Ended => HiddenRow::Uncounted,
+            NewestImage::Lost => HiddenRow::Lost,
+        })
+    }
+
+    /// The versions of a row that return to the census, or none where the key of the row is lost.
+    async fn returned(
+        &self, reader: &Reader<'_>, table: &TableRef, iid: Iid, counted: &CountedTable<'_>,
+    ) -> Result<Option<(Vec<StoredEvent>, Arc<MemoryReservation>)>> {
+        use crate::census::{Returned, returned};
+
+        let mut events = Vec::new();
+        let mut held = 4096_usize;
+        let mut scratch = self.memory.reserve(held)?;
+        let read = reader.visit(table, (iid, iid), &mut |mut event| {
+            let slot = self.slot(table, &event);
+            let weighed = weighed(&event, counted.last)?;
+            match returned(weighed, counted.generation, slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)) {
+                Returned::Out => return Ok(()),
+                Returned::Removal => event = StoredEvent { admission: None, operation: StoredOperation::DELETE, ..event },
+                Returned::Whole => {}
+            }
+            held = step::grown(held, event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            events.push(event);
+            Ok(())
+        }).await;
+        if read.as_ref().is_err_and(|error| error.is(&Kind::Fault(FaultKind::KeyLost))) { return Ok(None); }
+        told(table, read)?;
+        Ok(Some((events, scratch)))
+    }
+
+    /// How another erase than the parent's hides `event`.
+    fn slot(&self, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
+        let version = event.header().version();
+        self.others.slot(table, event.iid, event.system_from, version.transaction_version().0, version.ordinal())
+    }
 }
 
 pub async fn rebuild_census(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     cut: Cut, register: rtdb_format::census::CensusRegister,
 ) -> Result<crate::census::CensusFold> {
-    use crate::{census};
-
-    let mut census = census::CensusFold::empty(register);
+    let mut census = crate::census::CensusFold::empty(register);
     census.advance(cut.system_time)?;
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
-    for table in tables {
-        let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, table, cut) else { continue };
-        let resident = head.make_resident(std::slice::from_ref(table)).await?;
-        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-        let table_id = census::table_id(head.snapshot().lineage_keys(), table);
-        let mut spans = vec![(0u128, u128::MAX)];
-        while let Some((lower, upper)) = spans.pop() {
-            let mut events = Vec::new();
-            let mut held = 4096_usize;
-            let mut scratch = memory.reserve(held)?;
-            let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
-            let visited = reader.visit(table, range, &mut |event| {
-                if !census::census_counts(weighed(&event, last)?, generation) { return Ok(()); }
-                held = held.saturating_add(event_bytes(&event)?);
-                grow(&mut scratch, held)?;
-                events.push(event);
-                Ok(())
-            }).await;
-            if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
-                let (low, high) = halves(lower, upper);
-                spans.extend([high, low]);
-                continue;
-            }
-            told(table, visited)?;
-            events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
-            for event in events {
-                census.apply_event(table, definition, table_id, cut.system_time, event)?;
-            }
-        }
-    }
+    for table in tables { count_table(head, storage, memory, cut, table, &mut census).await?; }
     Ok(census)
 }
+
+/// Counts in `census` the rows that `table` holds at `cut`. Rows that do not fit the memory together are counted in parts.
+async fn count_table(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, table: &TableRef,
+    census: &mut crate::census::CensusFold,
+) -> Result<()> {
+    let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, table, cut) else { return Ok(()) };
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let table_id = crate::census::table_id(head.snapshot().lineage_keys(), table);
+    let mut spans = vec![(0u128, u128::MAX)];
+    while let Some((lower, upper)) = spans.pop() {
+        let mut events = Vec::new();
+        let mut held = 4096_usize;
+        let mut scratch = memory.reserve(held)?;
+        let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
+        let visited = reader.visit(table, range, &mut |event| {
+            if !crate::census::census_counts(weighed(&event, last)?, generation) { return Ok(()); }
+            held = step::grown(held, event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            events.push(event);
+            Ok(())
+        }).await;
+        if step::splits_span(exhausted(&visited), lower, upper) {
+            let (low, high) = halves(lower, upper);
+            spans.extend([high, low]);
+            continue;
+        }
+        told(table, visited)?;
+        events.sort_unstable_by_key(|event| (event.iid, event.header().precedence()));
+        for event in events { census.apply_event(table, definition, table_id, cut.system_time, event)?; }
+    }
+    Ok(())
+}
+
+/// Whether a read ended because its memory did not hold the rows. It is then tried again with fewer of them.
+fn exhausted<T>(read: &Result<T>) -> bool { read.as_ref().is_err_and(|error| error.is_memory_exhausted()) }
 
 /// The newest version of each row among those it was given, in any order.
 #[derive(Default)]
@@ -177,7 +252,7 @@ impl NewestVersions {
             Some(held) => event_bytes(held)?,
             None => 0,
         };
-        self.bytes = self.bytes.saturating_sub(replaced).saturating_add(bytes);
+        self.bytes = step::replaced(self.bytes, replaced, bytes);
         self.versions.insert(event.iid, event);
         Ok(())
     }
@@ -195,7 +270,25 @@ pub async fn folded_row_deadlines(
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
         return Ok(WrittenArmings::default());
     }
-    let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+    let entries = folded_slots(head, storage, memory, &table, cut).await?;
+    let written = entries.iter().filter_map(|(at, entry)| match entry {
+        FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, Version(at.coordinate().1))),
+        _ => None,
+    }).collect();
+    let armed_at = armed_times(&entries);
+    let folded = slots_by_table(head, entries, cut);
+    // Whether a deadline ended is asked of the time of the erase, which only its rows give.
+    let (whole, _left) = head.whole(&folded.keys().cloned().collect(), memory).await?;
+    let mut rows = Armings::new();
+    for (table, slots) in folded { arm_rows(&whole, storage, memory, &table, slots, &armed_at, cut, &mut rows).await?; }
+    Ok(WrittenArmings::new(rows, written))
+}
+
+/// The newest version at `cut` of each slot of the register `table`, where one is live then.
+async fn folded_slots(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, cut: Cut,
+) -> Result<Vec<(SlotWrite, FoldedRowDeadline)>> {
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let mut entries = Vec::new();
     let mut spans = vec![(0u128, u128::MAX)];
@@ -203,54 +296,74 @@ pub async fn folded_row_deadlines(
         let mut newest = NewestVersions::default();
         let mut scratch = memory.reserve(4096)?;
         let range = (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()));
-        let visited = reader.visit(&table, range, &mut |event| {
-            if above(&event, cut.system_time, cut.basis.position())? && !matches!(event.operation, StoredOperation::Erase) {
-                return Ok(());
-            }
+        let visited = reader.visit(table, range, &mut |event| {
+            let above = above(&event, cut.system_time, cut.basis.position())?;
+            if step::passes_over(above, matches!(event.operation, StoredOperation::Erase)) { return Ok(()); }
             newest.take(event)?;
-            grow(&mut scratch, newest.bytes.saturating_add(4096))
+            grow(&mut scratch, step::grown(newest.bytes, 4096))
         }).await;
-        if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
+        if step::splits_span(exhausted(&visited), lower, upper) {
             let (low, high) = halves(lower, upper);
             spans.extend([high, low]);
             continue;
         }
         visited?;
-        for event in newest.versions.into_values() {
-            if !event.valid_time.contains(cut.system_time) { continue; }
-            let StoredOperation::Put(cells) = &event.operation else { continue; };
-            let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
-            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
-        }
+        for event in newest.versions.into_values() { entries.extend(folded_slot(&event, cut.system_time)?); }
     }
-    let written = entries.iter().filter_map(|(at, entry)| match entry {
-        FoldedRowDeadline::Armed { armed, .. } => Some((armed.event_id, Version(at.coordinate().1))),
-        _ => None,
-    }).collect();
-    let armed_at = armed_times(&entries);
-    let mut folded: BTreeMap<TableRef, BTreeMap<Iid, BTreeMap<String, Armed>>> = BTreeMap::new();
+    Ok(entries)
+}
+
+/// What a version of a slot says at `time`, or none where it ended before or holds no entry.
+fn folded_slot(event: &StoredEvent, time: Timestamp) -> Result<Option<(SlotWrite, FoldedRowDeadline)>> {
+    if !event.valid_time.contains(time) { return Ok(None); }
+    let StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
+    let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(None) };
+    Ok(Some((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?)))
+}
+
+/// The slots of one table by the row that they are of.
+type TableSlots = BTreeMap<Iid, BTreeMap<String, Armed>>;
+
+/// The live slots of each table that stands at `cut`.
+fn slots_by_table(head: &crate::HeadState, entries: Vec<(SlotWrite, FoldedRowDeadline)>, cut: Cut) -> BTreeMap<TableRef, TableSlots> {
+    let mut folded = BTreeMap::<TableRef, TableSlots>::new();
     for (row, slots) in live_folded_slots(entries) {
         if head.meta.definition_at_version(&row.table, cut.basis.version()).is_some_and(|def| def.dropped) { continue; }
         folded.entry(row.table).or_default().insert(row.iid, slots);
     }
-    // Whether a deadline ended is asked of the time of the erase, which only its rows give.
-    let (whole, _left) = head.whole(&folded.keys().cloned().collect(), memory).await?;
-    let head: &crate::HeadState = &whole;
-    let mut rows = Armings::new();
-    for (table, mut slots) in folded {
-        let resident = head.make_resident(std::slice::from_ref(&table)).await?;
-        let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-        let iids: Vec<Iid> = slots.keys().copied().collect();
-        for row in rows_at_cut_of(head, &reader, memory, &table, &iids, cut).await? {
-            if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }
-            // A row with no version left that names its key is erased whole, or this history no longer holds it.
-            let Some(row_key) = row.key else { continue; };
-            let Some(mut slots) = slots.remove(&row.iid) else { continue };
-            slots.retain(|_, armed| !armed_at.get(&armed.event_id).is_some_and(|at| has_ended(*at, cut.system_time.0, &row.slices)));
-            if !slots.is_empty() { rows.insert(RowAddress { table: table.clone(), row_key }, slots); }
-        }
+    folded
+}
+
+/// Adds to `rows` the slots that stand at `cut` of the rows of `table`, each under the key of its row.
+#[allow(clippy::too_many_arguments)]
+async fn arm_rows(
+    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, mut slots: TableSlots,
+    armed_at: &BTreeMap<uuid::Uuid, i64>, cut: Cut, rows: &mut Armings,
+) -> Result<()> {
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let iids: Vec<Iid> = slots.keys().copied().collect();
+    for row in rows_at_cut_of(head, &reader, memory, table, &iids, cut).await? {
+        if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }
+        let Some((row_key, slots)) = standing_slots(row, &mut slots, armed_at, cut.system_time) else { continue };
+        rows.insert(RowAddress { table: table.clone(), row_key }, slots);
     }
-    Ok(WrittenArmings::new(rows, written))
+    Ok(())
+}
+
+/// The slots of `row` that stand at `time`, with the key of the row, or none where no slot does.
+fn standing_slots(
+    row: RowAtCut, slots: &mut TableSlots, armed_at: &BTreeMap<uuid::Uuid, i64>, time: Timestamp,
+) -> Option<(Vec<u8>, BTreeMap<String, Armed>)> {
+    // A row with no version left that names its key is erased whole, or this history no longer holds it.
+    let (Some(row_key), Some(mut slots)) = (row.key, slots.remove(&row.iid)) else { return None };
+    slots.retain(|_, armed| stands(armed, armed_at, time, &row.slices));
+    if slots.is_empty() { None } else { Some((row_key, slots)) }
+}
+
+/// Whether no version of the row ended `armed` between its arm and `time`.
+fn stands(armed: &Armed, armed_at: &BTreeMap<uuid::Uuid, i64>, time: Timestamp, slices: &[Slice]) -> bool {
+    !armed_at.get(&armed.event_id).is_some_and(|at| has_ended(*at, time.0, slices))
 }
 
 /// A row that a history holds a version of at a cut.
@@ -279,13 +392,13 @@ async fn rows_at_cut_of(
         let mut scratch = memory.reserve(held)?;
         let visited = reader.visit_selected(table, EventSelection::Selected(part), Some(&key_column), &mut |event| {
             if above(&event, cut.system_time, cut.basis.position())? { return Ok(()); }
-            held = held.saturating_add(event_bytes(&event)?);
+            held = step::grown(held, event_bytes(&event)?);
             grow(&mut scratch, held)?;
             rtdb_value::rows::push_under(&mut histories, event.iid, event);
             Ok(())
         }).await;
-        if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && part.len() > 1 {
-            let (lower, upper) = part.split_at(part.len() / 2);
+        if let Some(middle) = step::splits_rows(exhausted(&visited), part.len()) {
+            let (lower, upper) = part.split_at(middle);
             parts.extend([upper, lower]);
             continue;
         }
@@ -405,19 +518,24 @@ impl SelectedLabels {
                     .and_modify(|first| *first = (*first).min(event.system_from)).or_insert(event.system_from);
             }
         }
-        for (iid, labels) in written {
-            for (label, first) in labels {
-                let label = batch_label(keys, &label);
-                for &at in changes.get(&iid).ok_or_else(miss)?.range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
-            }
-        }
+        for (iid, labels) in written { self.add_labels(keys, changes.get(&iid).ok_or_else(miss)?, labels); }
         Ok(())
+    }
+
+    /// Adds each of `labels` of one row for every one of its `changes` since the label was first written.
+    fn add_labels(&mut self, keys: &LineageKeys, changes: &BTreeSet<Timestamp>, labels: BTreeMap<Vec<u8>, Timestamp>) {
+        for (label, first) in labels {
+            let label = batch_label(keys, &label);
+            for &at in changes.range(first..) { self.rows.entry(at).or_default().insert(label.clone()); }
+        }
     }
 
     fn holds(&self, at: Option<u64>, time: Timestamp, label: &[u8]) -> bool {
         // The unknown label stands for a change of the whole database, which the fork inherits, and names no row.
-        label == time_map::UNKNOWN_LABEL || self.rows.get(&time).is_some_and(|held| held.contains(label))
-            || at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label))
+        step::keeps_label(
+            label == time_map::UNKNOWN_LABEL, self.rows.get(&time).is_some_and(|held| held.contains(label)),
+            at.and_then(|at| self.samples.get(&Version(at))).is_some_and(|held| held.contains(label)),
+        )
     }
 
     /// `event`, a row of the batch times, with the labels held for its batch alone.
@@ -471,8 +589,10 @@ async fn rows_at_cut(
         grow(&mut scratch, held)?;
         live.extend(segment.batches().flat_map(|batch| batch.headers()).map(|row| row.version()));
     }
-    let still_live = |event: &StoredEvent| live.contains(&event.header().version())
-        || batch_times && rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at));
+    let still_live = |event: &StoredEvent| step::still_live(
+        live.contains(&event.header().version()), batch_times,
+        rtdb_fold_core::temporal::time_map::batch_pos(event.iid).is_some_and(|at| batches.contains_key(&at)),
+    );
     let judged = |event: &StoredEvent, selected: bool, file: Option<&CatalogTrie>| {
         let filed = file.is_some();
         match answer(selected, filed, filed && still_live(event)) {
@@ -492,7 +612,7 @@ async fn rows_at_cut(
                 Err(why) => return without.leave(file, &why),
             };
             without.leave(file, &RebuildReason::Unselected)?;
-            if iids.contains(&event.iid) && !selector.weighs_versions() { return Ok(()); }
+            if step::already_selected(iids.contains(&event.iid), selector.weighs_versions()) { return Ok(()); }
             if selector.selects(&event)? && iids.insert(event.iid) {
                 held = held.saturating_add(if selector.weighs_versions() { 256 } else { 64 });
                 grow(&mut scratch, held)?;
@@ -531,7 +651,7 @@ async fn rows_at_cut(
             Some(selector) => selector.settle(&mut event),
             None => sources.keep(file)?,
         }
-        held = held.saturating_add(event_bytes(&event)?);
+        held = step::grown(held, event_bytes(&event)?);
         grow(&mut scratch, held)?;
         event.recency = None;
         events.push(event);
@@ -546,7 +666,7 @@ async fn rows_at_cut(
             }
             sources.keep(None)?;
             let event = crate::persisted::batch_time_event(at, batch)?;
-            held = held.saturating_add(event_bytes(&event)?);
+            held = step::grown(held, event_bytes(&event)?);
             grow(&mut scratch, held)?;
             events.push(event);
         }
@@ -593,33 +713,42 @@ pub fn file_row_groups<'a>(
     let (lo, hi) = trie.iids.map_or((Iid::MIN, Iid::MAX), rtdb_format::IidPrefixRange::bounds);
     let bounds = (u128::from_be_bytes(lo.0), u128::from_be_bytes(hi.0));
     futures::stream::try_unfold((reader, vec![bounds]), move |(reader, mut pending)| async move {
-        while let Some((lo, hi)) = pending.pop() {
-            if reader.cancellation.is_cancelled() {
-                return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Index section derivation was cancelled"));
-            }
-            let span = EventSelection::Span(Iid(lo.to_be_bytes()), Iid(hi.to_be_bytes()));
-            let rows_budget = if lo == hi {
-                Arc::clone(&reader.memory)
-            } else {
-                reader.memory.scope_with_limit(GROUP_BYTES)
-            };
-            match file_rows(&reader, table, trie, span, &rows_budget).await {
-                Ok(rows) if rows.events.is_empty() => {}
-                Ok(rows) => return Ok(Some((rows, (reader, pending)))),
-                Err(error) if error.is_memory_exhausted() && lo < hi => {
-                    let (low, high) = halves(lo, hi);
-                    pending.push(high);
-                    pending.push(low);
-                }
-                Err(error) if error.is_memory_exhausted() => {
-                    return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
-                        format!("Index section cannot admit retained history for row {:?} of {table}", Iid(lo.to_be_bytes()))));
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(None)
+        let rows = next_group(&reader, table, trie, &mut pending).await?;
+        Ok(rows.map(|rows| (rows, (reader, pending))))
     })
+}
+
+/// Reads the next group of `pending` that holds a row. A group that memory does not hold goes back in two halves.
+async fn next_group(
+    reader: &Reader<'_>, table: &TableRef, trie: &CatalogTrie, pending: &mut Vec<(u128, u128)>,
+) -> Result<Option<SectionRows>> {
+    while let Some((lo, hi)) = pending.pop() {
+        if reader.cancellation.is_cancelled() {
+            return Err(Anomaly::from_code(crate::errors::QUERY_CANCELLED, "Index section derivation was cancelled"));
+        }
+        let span = EventSelection::Span(Iid(lo.to_be_bytes()), Iid(hi.to_be_bytes()));
+        let rows_budget = if lo == hi { Arc::clone(&reader.memory) } else { reader.memory.scope_with_limit(GROUP_BYTES) };
+        let read = file_rows(reader, table, trie, span, &rows_budget).await;
+        match step::group_next(group_read(&read), lo, hi) {
+            GroupNext::Skip => {}
+            GroupNext::Give => return read.map(Some),
+            GroupNext::Split => {
+                let (low, high) = halves(lo, hi);
+                pending.extend([high, low]);
+            }
+            GroupNext::Refuse => return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
+                format!("Index section cannot admit retained history for row {:?} of {table}", Iid(lo.to_be_bytes())))),
+        }
+    }
+    Ok(None)
+}
+
+fn group_read(read: &Result<SectionRows>) -> GroupRead {
+    match read {
+        Ok(rows) => GroupRead::Rows { empty: rows.events.is_empty() },
+        Err(error) if error.is_memory_exhausted() => GroupRead::Exhausted,
+        Err(_) => GroupRead::Failed,
+    }
 }
 
 pub(super) async fn file_rows(
@@ -636,7 +765,7 @@ pub(super) async fn file_rows(
     let mut visible = |batch: &EventBatch, row: usize| {
         let judge = |event| trie.clip_event(event).and_then(|event| masked_stored_event(erased, table, event)).ok_or(());
         let Ok(event) = judged_row(batch, row, Some(trie), batch.read_event(row), judge)? else { return Ok(()) };
-        held = held.saturating_add(event_bytes(&event)?);
+        held = step::grown(held, event_bytes(&event)?);
         grow(&mut charge, held)?;
         events.push(event);
         Ok(())
@@ -660,7 +789,7 @@ pub(crate) async fn live_section_rows(
         let judge = |event| masked_stored_event(erased, table.table(), event).ok_or(());
         let judged = judged_row(row.source.batch.view(), row.source.row, None, row.source.event(), judge);
         let Ok(event) = told(table.table(), judged)? else { continue; };
-        held = held.saturating_add(event_bytes(&event)?);
+        held = step::grown(held, event_bytes(&event)?);
         grow(&mut charge, held)?;
         events.push(event);
     }
@@ -709,7 +838,7 @@ async fn row_histories(
             _ => EventSelection::Selected(&iids),
         };
         told(table, reader.visit_selected(table, selection, None, &mut |event| {
-            held = held.saturating_add(event_bytes(&event)?);
+            held = step::grown(held, event_bytes(&event)?);
             grow(&mut charge, held)?;
             rtdb_value::rows::push_under(&mut histories, event.iid, event);
             Ok(())

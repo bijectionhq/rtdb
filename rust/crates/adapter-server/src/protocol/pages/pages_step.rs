@@ -1,0 +1,147 @@
+//! Pure decisions of the typed pages: where a change page ends, what it tells, and what a read page says of itself.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+/// The earlier end of two parts of one page.
+pub(crate) open spec fn earlier(held: Option<u64>, end: u64) -> u64 {
+    match held {
+        Some(at) => if at < end { at } else { end },
+        None => end,
+    }
+}
+}
+
+/// The end of a page that also reads a table whose definition holds through `end`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == earlier(held, end),
+))]
+pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {
+    match held {
+        Some(at) => if at < end { at } else { end },
+        None => end,
+    }
+}
+
+/// Whether a requested cut lies past what every scan has seen.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (requested matches Some(cut) && cut > seen),
+))]
+pub(super) fn past_seen(requested: Option<u64>, seen: u64) -> bool {
+    match requested {
+        Some(cut) => cut > seen,
+        None => false,
+    }
+}
+
+/// Whether an interest in the latest rows is refused. It needs event pages, and a table without valid time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(event_pages && !valid_time),
+))]
+pub(super) fn refuses_latest(event_pages: bool, valid_time: bool) -> bool {
+    !event_pages || valid_time
+}
+
+/// Whether a touch can be told to a reader: it is not withheld, and the reader sees it or an image that it ended.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!withheld && (visible || images)),
+))]
+pub(super) fn tellable(withheld: bool, visible: bool, images: bool) -> bool {
+    !withheld && (visible || images)
+}
+
+/// Whether a restore that one scan passed stands before the one held, which every scan passed so far.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (held matches Some(first) ==> at < first),
+))]
+pub(super) fn earlier_restore(held: Option<u64>, at: u64) -> bool {
+    match held {
+        Some(first) => at < first,
+        None => true,
+    }
+}
+
+/// Whether the range from `key` up to `end` holds `key` alone: `end` is the key with one zero byte after it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> end@ == key@.push(0u8),
+))]
+pub(super) fn names_one_key(end: &[u8], key: &[u8]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if end@ == key@.push(0u8) {
+            assert(end@.len() == key@.len() + 1);
+            assert(end@[key@.len() as int] == 0u8);
+        }
+    }
+    if end.len() == 0 || end.len() - 1 != key.len() || end[end.len() - 1] != 0 {
+        return false;
+    }
+    let mut index = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            end@.len() == key@.len() + 1,
+            end@[key@.len() as int] == 0u8,
+            index <= key@.len(),
+            forall|at: int| 0 <= at < index ==> #[trigger] end@[at] == key@[at],
+        decreases key@.len() - index,
+    ))]
+    while index < key.len() {
+        if end[index] != key[index] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(key@.push(0u8)[index as int] == key@[index as int]); }
+            return false;
+        }
+        index += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(end@ =~= key@.push(0u8)); }
+    true
+}
+
+/// Whether a touch states a transition of its row: it is of the commit `own`, its reader sees the row and no mask hides its
+/// origin, every column stood before it, and the page does not start inside its commit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (own && visible && !masked && columns_stood && !resumed),
+))]
+pub(super) fn states_transition(own: bool, visible: bool, masked: bool, columns_stood: bool, resumed: bool) -> bool {
+    own && visible && !masked && columns_stood && !resumed
+}
+
+/// The place of the last commit that a page of `limit` commits holds, where it cannot hold all of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> commits > limit,
+        out matches Some(last) ==> last < commits && (limit > 0 ==> last + 1 == limit) && (limit == 0 ==> last == 0),
+))]
+pub(super) fn last_commit(commits: usize, limit: usize) -> Option<usize> {
+    if commits <= limit {
+        None
+    } else if limit > 0 {
+        Some(limit - 1)
+    } else {
+        Some(0)
+    }
+}
+
+/// The time of a cut. The empty prefix has none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> position > 0,
+        out matches Some(time) ==> time == micros,
+))]
+pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {
+    if position > 0 { Some(micros) } else { None }
+}
+
+/// Whether a read is told whole. A scan that answers the rows of a section leaves the rest to a later page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(scans && sections),
+))]
+pub(super) fn whole_read(scans: bool, sections: bool) -> bool {
+    !scans || !sections
+}

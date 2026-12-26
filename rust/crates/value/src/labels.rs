@@ -12,6 +12,8 @@ use clearance::{Basis, cleared};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sight;
 use sight::{Narrowing, Reader, Sight};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod labels_step;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,13 +29,10 @@ impl LabelScope {
         hash.update(b"rtdb.v1/main-merged-visibility");
         hash.update(&database_id);
         for label in &self.read {
-            hash.update(&(label.len() as u64).to_be_bytes());
+            hash.update(crate::big_endian::encode(label.len() as u64));
             hash.update(label);
         }
-        let digest: [u8; 32] = hash.finalize().into();
-        let mut id = [0; 16];
-        id.copy_from_slice(&digest[..16]);
-        id
+        labels_step::first_half(&hash.finalize().into())
     }
 }
 
@@ -126,8 +125,9 @@ impl ReaderScope {
     /// `ForbiddenKind::OutOfScope` if `requested` is empty, contains an empty label,
     /// or names any label not covered by `self`. Never widens authority.
     pub fn narrow_to_read_labels(&self, requested: &BTreeSet<Vec<u8>>) -> crate::error::Result<Self> {
-        let named = !requested.is_empty() && !requested.iter().any(Vec::is_empty);
-        let held = matches!(self, Self::Scoped { labels } if requested.is_subset(&labels.read));
+        // The labels are in order, so an empty one is the first.
+        let named = labels_step::named(requested.first().map(Vec::len));
+        let held = self.read_labels().is_some_and(|read| requested.is_subset(read));
         let refused = match sight::narrowed(self.reader(), named, held) {
             Narrowing::Granted => {
                 return Ok(Self::Scoped { labels: LabelScope { read: requested.clone(), write: BTreeSet::new() } });
@@ -151,27 +151,38 @@ impl ReaderScope {
     /// The effective read scope, including the distinction between public and
     /// unrestricted reads. A capability's write-only labels do not affect it.
     pub fn read_fingerprint(&self) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
         use std::sync::OnceLock;
-        static PUBLIC_ONLY: OnceLock<[u8; 32]> = OnceLock::new();
-        static UNRESTRICTED: OnceLock<[u8; 32]> = OnceLock::new();
-        match self {
-            Self::PublicOnly => *PUBLIC_ONLY.get_or_init(|| {
-                Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0").chain_update([0]).finalize().into()
-            }),
-            Self::Unrestricted => *UNRESTRICTED.get_or_init(|| {
-                Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0").chain_update([1]).finalize().into()
-            }),
-            Self::Scoped { labels } => {
-                let mut hash = Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0");
-                hash.update([2]);
-                for label in &labels.read {
-                    hash.update((label.len() as u64).to_be_bytes());
-                    hash.update(label);
-                }
-                hash.finalize().into()
-            }
+        static KEPT: [OnceLock<[u8; 32]>; 2] = [const { OnceLock::new() }; 2];
+        let tag = labels_step::reader_tag(self.is_unrestricted(), self.read_labels().is_some());
+        match labels_step::kept_slot(tag).and_then(|slot| KEPT.get(slot)) {
+            Some(kept) => *kept.get_or_init(|| self.digest_as(tag)),
+            None => self.digest_as(tag),
         }
+    }
+
+    fn digest_as(&self, tag: u8) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new_with_prefix(b"rtdb.read/visibility/v1\0");
+        hash.update([tag]);
+        for label in self.read_labels().into_iter().flatten() {
+            hash.update(crate::big_endian::encode(label.len() as u64));
+            hash.update(label);
+        }
+        hash.finalize().into()
+    }
+
+    fn is_unrestricted(&self) -> bool { matches!(self, Self::Unrestricted) }
+
+    /// The labels that decide what this reader sees, where labels do.
+    fn read_labels(&self) -> Option<&BTreeSet<Vec<u8>>> {
+        match self {
+            Self::Scoped { labels } => Some(&labels.read),
+            Self::PublicOnly | Self::Unrestricted => None,
+        }
+    }
+
+    fn restricts_table(&self, governed: bool) -> bool {
+        labels_step::restricts(self.is_unrestricted(), governed)
     }
 
     fn reader(&self) -> Reader {
@@ -208,23 +219,27 @@ impl From<DecisionVisibility> for ReadVisibility {
 }
 
 impl ReadVisibility {
-    pub fn row_access(&self, governed: bool) -> RowAccess<'_> {
+    /// The scope that a row of this statement is seen under.
+    fn scope(&self) -> &ReaderScope {
         match self {
-            Self::Query(scope) => scope.for_table(governed),
-            Self::Decision(visibility) => visibility.rows.for_table(governed),
+            Self::Query(scope) => scope,
+            Self::Decision(visibility) => &visibility.rows,
         }
     }
 
+    pub fn row_access(&self, governed: bool) -> RowAccess<'_> { self.scope().for_table(governed) }
+
     pub fn filters_table(&self, governed: bool) -> bool {
-        matches!(self, Self::Query(scope) if scope.for_table(governed) == RowAccess::Hidden)
+        match self {
+            Self::Query(scope) => labels_step::hides(scope.is_unrestricted(), scope.read_labels().is_some(), governed),
+            Self::Decision(_) => false,
+        }
     }
 
-    pub fn restricts_table(&self, governed: bool) -> bool {
-        self.row_access(governed) != RowAccess::All
-    }
+    pub fn restricts_table(&self, governed: bool) -> bool { self.scope().restricts_table(governed) }
 
     pub fn needs_label(&self, governed: bool) -> bool {
-        matches!(self.row_access(governed), RowAccess::Labels(_))
+        labels_step::wants_label(self.scope().read_labels().is_some(), governed)
     }
 
     /// Clears a read of a whole table before any of its rows is read (trust.allium `DecisionClearance`). A query
@@ -274,10 +289,8 @@ impl DecisionVisibility {
     pub fn writes_every_label(&self) -> bool { self.writes == WriteLabels::All }
 
     pub fn admits_write_label(&self, label: &[u8]) -> bool {
-        match &self.writes {
-            WriteLabels::All => true,
-            WriteLabels::Only(labels) => labels.contains(label),
-        }
+        let listed = matches!(&self.writes, WriteLabels::Only(labels) if labels.contains(label));
+        labels_step::admits_write(self.writes_every_label(), listed)
     }
 
     pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {
@@ -299,11 +312,11 @@ impl DecisionVisibility {
     }
 
     pub fn is_unrestricted(&self) -> bool {
-        self.rows == ReaderScope::Unrestricted
+        self.rows.is_unrestricted()
     }
 
     pub fn restricts_table(&self, governed: bool) -> bool {
-        self.rows.for_table(governed) != RowAccess::All
+        self.rows.restricts_table(governed)
     }
 }
 
@@ -322,7 +335,7 @@ impl RowAccess<'_> {
             Self::Hidden => (Sight::Hidden, false),
             Self::Labels(allowed) => (Sight::ByLabel, label.is_some_and(|label| allowed.contains(label))),
         };
-        sight::admits(sight, label.is_some_and(|label| !label.is_empty()), held)
+        sight::admits(sight, labels_step::named(label.map(<[u8]>::len)), held)
     }
 
     #[cfg(feature = "arrow")]
@@ -464,11 +477,7 @@ impl Visibility {
 
     /// The label a stored row carries in `column`.
     #[cfg(feature = "arrow")]
-    pub fn label_in<'a>(column: &str, cells: &'a crate::ordered::StructFields<crate::value::Value>) -> Option<&'a [u8]> {
-        use crate::value::Value;
-        match cells.get(column)? {
-            Value::Binary(label) | Value::FixedSizeBinary(label) if !label.is_empty() => Some(label),
-            _ => None,
-        }
+    pub fn label_in<'a>(column: &str, cells: &'a crate::ordered::StructFields<Value>) -> Option<&'a [u8]> {
+        binary_label(cells.get(column)).filter(|label| labels_step::named(Some(label.len())))
     }
 }

@@ -19,6 +19,8 @@ mod cut_attempt;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_slot;
 mod decisions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod desk_step;
 mod erase_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod inquiry;
@@ -128,7 +130,7 @@ use rtdb_log::segment_log::{AppendFailure, Claim};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, HeldCopies, HeldCopiesWork, Request, RequestKind};
-use rtdb_index::generation::{RouterGenerationState, RouterRetirement};
+use rtdb_index::generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use crate::publication::PublicationAdmission;
@@ -468,9 +470,10 @@ impl Work {
         wall: &dyn logkeeper_contract::effects::WallClock, meta: &rtdb_fold_persisted::history::DbHead,
     ) -> bool {
         // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
-        let lower = seat.witnessed.latest_safe_lower()
-            .map_or(Timestamp::MIN, |witness| Timestamp(witness.as_micros()))
-            .max(meta.witnessed_lo().unwrap_or(Timestamp::MIN));
+        let lower = Timestamp(desk_step::later_witness(
+            seat.witnessed.latest_safe_lower().map(|witness| witness.as_micros()),
+            meta.witnessed_lo().unwrap_or(Timestamp::MIN).0,
+        ));
         append_ceiling(seat, wall).is_some_and(|ceiling| self.can_use_append_witness(durable, lower, ceiling, meta))
     }
 
@@ -834,7 +837,7 @@ impl Observations {
         let next = WriterStatus::of(database);
         let wake_residency = {
             let prev = self.status.borrow();
-            (next.needs_reseal && !prev.needs_reseal) || next.occupancy != prev.occupancy
+            desk_step::wakes_residency(next.needs_reseal, prev.needs_reseal, next.occupancy != prev.occupancy)
         };
         self.status.send_replace(next);
         self.publish_snapshot(database);
@@ -865,8 +868,7 @@ impl Observations {
         let Some(reply) = origin.take_decided() else { return };
         let published = self.snapshot.borrow();
         if let Some(snapshot) = published.as_ref()
-            && snapshot.decision.is_live()
-            && snapshot.decision.mark.position >= position
+            && desk_step::decision_visible(snapshot.decision.is_live(), snapshot.decision.mark.position, position)
         {
             drop(reply.send(Decided { generation: snapshot.decision.mark.generation, position }));
         }
@@ -1647,8 +1649,6 @@ impl WriterHandle {
 
     /// Publishes an owned root and serves a plan of inherited-file rewrites against it.
     pub async fn rewrite_inherited_files(&self, jobs: &rtdb_maintenance::jobs::DomainJobs) -> Result<()> {
-        use rtdb_maintenance::jobs::JobReply;
-
         self.retained_root(None).await?;
         let Some(root) = self.job_root().await? else { return Err(no_writer()); };
         let database = Uuid::from_bytes(self.database_id);
@@ -1657,23 +1657,28 @@ impl WriterHandle {
         // The rewrites of the other tables run all the same.
         let mut failure = plan.unreadable.into_iter().next().map(|(_, error)| error);
         for request in plan.requests {
-            let done: Result<()> = async {
-                let (request, reply) = jobs.build_for(self, &request, &cancellation).await;
-                let reply = match reply {
-                    Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(()),
-                    reply => reply?,
-                };
-                if !matches!(reply, JobReply::Built(_)) { return Ok(()); }
-                self.accept_job(request, reply).await.map(drop)
-            }.await;
             // The other files are rewritten all the same. The one an erase waits for can be among them.
-            if let Err(error) = done {
+            if let Err(error) = self.rewrite_inherited_file(jobs, &request, &cancellation).await {
                 jobs.note_refusal(&request, &error);
                 failure.get_or_insert(error);
             }
         }
         self.retained_root(None).await?;
         failure.map_or(Ok(()), Err)
+    }
+
+    async fn rewrite_inherited_file(
+        &self, jobs: &rtdb_maintenance::jobs::DomainJobs, request: &rtdb_maintenance::jobs::JobRequest, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        use rtdb_maintenance::jobs::JobReply;
+
+        let (request, reply) = jobs.build_for(self, request, cancellation).await;
+        let reply = match reply {
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::LedgerOvertaken)) => return Ok(()),
+            reply => reply?,
+        };
+        if !matches!(reply, JobReply::Built(_)) { return Ok(()); }
+        self.accept_job(request, reply).await.map(drop)
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.
@@ -2135,21 +2140,26 @@ impl Submission {
     }
 
     fn refuse_unsettled(self, error: Anomaly) {
-        use ports::{AfterCutControl as After, WriterControl as Control};
+        use ports::WriterControl as Control;
         match self {
             Self::Flush(reply) => drop(reply.send(Err(error))),
             Self::Park(reply) => drop(reply.send(Err(error))),
             Self::Control(control) => if let Control::PublicationBasis(reply) = *control { drop(reply.send(Err(error))); },
-            Self::AfterCut(control) => match *control {
-                After::ParkCold { reply, .. } => drop(reply.send(Err(error))),
-                After::ForkScan(reply) => drop(reply.send(Err(error))),
-                After::JobCheckpoint(reply) => drop(reply.send(Err(error))),
-                After::InstallJobRoot(_, reply) => drop(reply.send(Err(error))),
-                After::MaterializeFork(_, reply) | After::DropJobSegments(_, _, reply) => drop(reply.send(Err(error))),
-                _ => {}
-            },
+            Self::AfterCut(control) => refuse_unsettled_after_cut(*control, error),
             _ => {}
         }
+    }
+}
+
+fn refuse_unsettled_after_cut(control: ports::AfterCutControl, error: Anomaly) {
+    use ports::AfterCutControl as After;
+    match control {
+        After::ParkCold { reply, .. } => drop(reply.send(Err(error))),
+        After::ForkScan(reply) => drop(reply.send(Err(error))),
+        After::JobCheckpoint(reply) => drop(reply.send(Err(error))),
+        After::InstallJobRoot(_, reply) => drop(reply.send(Err(error))),
+        After::MaterializeFork(_, reply) | After::DropJobSegments(_, _, reply) => drop(reply.send(Err(error))),
+        _ => {}
     }
 }
 
@@ -3256,35 +3266,41 @@ pub(super) enum Planned {
     Rehearsed(Option<usize>),
 }
 
+/// Whether an order from SQL only puts rows, whichever branch it takes.
+fn puts_only_rows(request: &GuardedWrite) -> bool {
+    use rtdb_tx::transact::RowEffect;
+
+    desk_step::edits_only_rows(request.adapter.is_some(), !request.then.catalog.is_empty(), !request.otherwise.catalog.is_empty())
+        && request.then.rows.iter().chain(request.otherwise.rows.iter()).all(|row| matches!(row, RowEffect::Put { .. }))
+}
+
+/// Whether the adapter submission that `write` applied touched no deadline and removed nothing.
+fn applied_plainly(write: &Append) -> bool {
+    write.transaction().is_some_and(|tx| {
+        tx.reaction_retirements().is_none()
+            && tx.row_removals().is_empty()
+            && matches!(
+                tx.receipt().adapter.as_ref(),
+                Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
+                    if desk_step::applied_plainly(row_deadlines.len(), cancelled.len(), erasures.len())
+            )
+    })
+}
+
 impl Planned {
     fn mark_plain_put_without_deadlines(mut self, request: &GuardedWrite) -> Self {
         use rtdb_fold_persisted::history::ReactionRetirements;
-        use rtdb_tx::transact::RowEffect;
         use rtdb_value::schema::Schema;
 
         if let Self::Append(write) = &mut self {
-            let plain_sql = request.adapter.is_none()
-                && request.then.catalog.is_empty()
-                && request.otherwise.catalog.is_empty()
-                && request.then.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }))
-                && request.otherwise.rows.iter().all(|row| matches!(row, RowEffect::Put { .. }));
-            let plain_adapter = write.transaction().is_some_and(|tx| {
-                tx.reaction_retirements().is_none()
-                    && tx.row_removals().is_empty()
-                    && matches!(
-                        tx.receipt().adapter.as_ref(),
-                        Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
-                            if row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty()
-                    )
-            });
             let facts = plan_step::PlainPutFacts {
                 no_expiries: write.automatic_expiries.is_empty(),
                 no_head_removals: write.head_removals.is_empty(),
                 no_reaction_edits: !write.reaction_edits,
                 no_retirement_section: write.sections().section(ReactionRetirements::NAME).is_none(),
                 has_decision: write.decision.is_some(),
-                plain_sql,
-                plain_adapter,
+                plain_sql: puts_only_rows(request),
+                plain_adapter: applied_plainly(write),
             };
             if plan_step::skips_deadline_decode(facts) {
                 write.skip_deadline_decode = true;
@@ -3439,6 +3455,21 @@ impl WriteView<'_> {
     }
 }
 
+/// The generation of each of `models` that has a lifecycle row in `stored`. `model_of` answers the model row of a generation.
+fn generations_of(
+    stored: &ReadSet, table: &TableRef, models: &BTreeSet<rtdb_value::id::Iid>,
+    model_of: impl Fn(&RouterGenerationId) -> Result<rtdb_value::id::Iid>,
+) -> Result<BTreeMap<rtdb_value::id::Iid, RouterGeneration>> {
+    let mut found = BTreeMap::new();
+    for (_, events) in stored.range(table, &[], &[])? {
+        let Some(rtdb_format::event::StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
+        let generation = decode_generation(cells)?;
+        let model = model_of(generation.id())?;
+        if models.contains(&model) { found.insert(model, generation); }
+    }
+    Ok(found)
+}
+
 impl Writes<'_> {
     async fn retire_erased_routers(
         &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
@@ -3453,21 +3484,15 @@ impl Writes<'_> {
         let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0, Throttle::Never)?;
         let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
         let stored = prefetch(&head, &self.database.buffers, &keys, head.cut(), &mut admission).await?;
-        let mut relevant = BTreeMap::new();
-        for (_, events) in stored.range(&table, &[], &[])? {
-            let Some(rtdb_format::event::StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
-            let generation = decode_generation(cells)?;
-            let model = head.snapshot().iids(&model_table).of(&router_row_id(generation.id())?);
-            if models.contains(&model) { relevant.insert(model, generation); }
-        }
+        let relevant = generations_of(&stored, &table, &models, |id| Ok(head.snapshot().iids(&model_table).of(&router_row_id(id)?)))?;
         drop((stored, admission));
-        if relevant.len() != models.len() {
+        if !desk_step::models_found(relevant.len(), models.len()) {
             return Err(Anomaly::from_code(rtdb_index::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
         }
         let mut retired = BTreeSet::new();
         for (model, generation) in relevant {
             let retired_at = match generation.state() {
-                RouterGenerationState::Retired { retired_at } if retired_at > erased_at => {
+                RouterGenerationState::Retired { retired_at } if desk_step::retirement_stands(retired_at.0, erased_at.0) => {
                     self.require_router_purge(erased_at, model).await?;
                     retired_at
                 }
@@ -3609,7 +3634,7 @@ impl WriteView<'_> {
         let default = rtdb_log::append_capacity::DEFAULT_BURST_CAPACITY.get();
         let configured = self.database.db_log.seat().and_then(|seat| seat.log.append_capacity())
             .map_or(default, |capacity| capacity.burst_capacity().get());
-        let cap = logkeeper_contract::MAX_APPEND_RECORDS.min(rtdb_log::seal_pack::MAX_RECORDS as usize);
+        let cap = desk_step::append_records(logkeeper_contract::MAX_APPEND_RECORDS, rtdb_log::seal_pack::MAX_RECORDS as usize);
         plan_step::adaptive_burst_capacity(configured, default, MAX_ADAPTIVE_GROUP_SIZE, cap)
     }
 
@@ -4348,7 +4373,7 @@ fn stage_ordered(
 
 /// Whether `write`'s append position holds the version its grant gave it on `stream`.
 fn places_version(stream: FrameCoordinates, write: &Append) -> bool {
-    stream.version(write.at).is_ok_and(|version| version == write.version)
+    desk_step::version_placed(stream.version(write.at).ok().map(|version| version.0), write.version.0)
 }
 
 /// Whether applying `sections` needs the fold read again. An entry whose batch does not decode asks for it as well.
@@ -4413,10 +4438,11 @@ fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64
         Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
         _ => None,
     };
+    let beside_batch = sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_some();
     let controls = sections.sections().iter()
         .filter(|section| SectionFamily::of(section.family()).is_some_and(SectionFamily::is_control))
-        .filter(|section| section.family() != rtdb_fold_persisted::history::StagingRootEdit::NAME
-            || sections.section(rtdb_fold_persisted::sections::TxBatch::NAME).is_none())
+        .filter(|section| desk_step::anchors_alone(
+            section.family() == rtdb_fold_persisted::history::StagingRootEdit::NAME, beside_batch))
         .map(|section| Anchor::Control { section: section.clone(), version });
     ordering.into_iter().chain(controls).collect()
 }

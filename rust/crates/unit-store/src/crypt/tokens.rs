@@ -18,6 +18,8 @@ use zeroize::Zeroizing;
 use {rtdb_keys::{KeyService, random_key, record_key_failure}, rtdb_keys::names::KeyName as ServiceGeneration};
 
 mod stored;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tokens_step;
 
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/2";
@@ -43,7 +45,7 @@ impl TokenKey {
         let wrapped = keys
             .wrap(generation, &key, &wrapping_context(generation))
             .await?;
-        if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
+        if !tokens_step::wrapped_fits(wrapped.len(), MAX_WRAPPED_KEY_BYTES) {
             return Err(invalid_metadata());
         }
         Ok(Self {
@@ -57,14 +59,14 @@ impl TokenKey {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        [KEY_FORMAT, &stored_generation(self.generation), &self.wrapped].concat()
+        tokens_step::enveloped(KEY_FORMAT, &stored_generation(self.generation), &self.wrapped)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let bytes = bytes.strip_prefix(KEY_FORMAT).ok_or_else(invalid_metadata)?;
+        let bytes = tokens_step::behind(KEY_FORMAT, bytes).ok_or_else(invalid_metadata)?;
         let (stored::Generation { space, number }, wrapped) =
             stored::Generation::restore(bytes).map_err(|_| invalid_metadata())?;
-        if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
+        if !tokens_step::wrapped_fits(wrapped.len(), MAX_WRAPPED_KEY_BYTES) {
             return Err(invalid_metadata());
         }
         let generation = ServiceGeneration::token(SpaceId(space), number);
@@ -80,7 +82,7 @@ fn stored_generation(generation: ServiceGeneration) -> Vec<u8> {
 }
 
 fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
-    [WRAPPING_CONTEXT, &stored_generation(generation)].concat()
+    tokens_step::joined(WRAPPING_CONTEXT, &stored_generation(generation))
 }
 
 /// Backing store of wrapped per-generation token key metadata.
@@ -178,8 +180,8 @@ pub struct DeploymentErasureEvidence {
     pub unreadable_by: Timestamp,
 }
 
-const EXPORT_BYTES: usize = Basis::WIDTH + 16 + 32;
-const ERASURE_EVIDENCE_BYTES: usize = Basis::WIDTH + 16 + 32 + 24;
+const EXPORT_BYTES: usize = tokens_step::export_width(Basis::WIDTH);
+const ERASURE_EVIDENCE_BYTES: usize = tokens_step::erasure_width(Basis::WIDTH);
 const SCOPED_CLAIM_DOMAIN: &[u8; 8] = b"scoped\0\x01";
 
 macro_rules! token_payload {
@@ -199,7 +201,7 @@ struct QueryPage;
 
 token_payload!(ExportTicket, "rtdb.read/export", EXPORT_BYTES,
     Anomaly::from_code(crate::errors::INVALID_EXPORT, "Invalid checkpoint export ticket"));
-token_payload!(QueryPage, "rtdb.read/page", Basis::WIDTH + 8 + 8 + 32 + 32 + 32 + 8,
+token_payload!(QueryPage, "rtdb.read/page", tokens_step::page_width(Basis::WIDTH),
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "Resume from a fresh query"));
 token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVIDENCE_BYTES,
     Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT_ERASURE, "Invalid deployment erasure evidence"));
@@ -272,7 +274,7 @@ pub(crate) async fn open_scoped_claim(
     scope: &LabelScope,
 ) -> Result<ClaimEvidence> {
     let (payload, _) = open_token::<Claim>(database_id, keys, claim.as_bytes()).await?;
-    let payload = payload.strip_prefix(SCOPED_CLAIM_DOMAIN).ok_or_else(|| Claim::invalid())?;
+    let payload = tokens_step::behind(SCOPED_CLAIM_DOMAIN, &payload).ok_or_else(|| Claim::invalid())?;
     let stored::ScopedClaim { basis, valid_at, namespace, nonce: _ } = read_image(payload).map_err(|_| Claim::invalid())?;
     let basis = Basis::from_bytes(&basis).map_err(|_| Claim::invalid())?;
     if !of_reader(&basis.database_id(), database_id.as_bytes())
@@ -326,7 +328,7 @@ async fn open_page_in(
 }
 
 fn seal_token<P: TokenPayload>(database_id: Uuid, key: &SealingTokenKey, plaintext: &[u8]) -> Result<Vec<u8>> {
-    if plaintext.len() > P::MAX_BYTES {
+    if !tokens_step::payload_fits(plaintext.len(), P::MAX_BYTES) {
         return Err(P::invalid());
     }
     let sealer = TokenSealer::new(*database_id.as_bytes());
@@ -360,7 +362,7 @@ impl TokenIssuer {
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
-        if evidence.basis.database_id() != *self.database_id.as_bytes() {
+        if !of_reader(&evidence.basis.database_id(), self.database_id.as_bytes()) {
             return Err(Claim::invalid());
         }
         let bytes =
@@ -376,19 +378,20 @@ impl TokenIssuer {
     /// The claim of a label-scoped query over all it could read at the raw `basis`, with `valid_at` as its current valid time.
     pub async fn seal_scoped_claim(&self, basis: Basis, valid_at: Timestamp, scope: &LabelScope, entropy: &dyn Entropy) -> Result<Claim> {
         let database_id = *self.database_id.as_bytes();
-        if basis.database_id() != database_id { return Err(Claim::invalid()); }
+        if !of_reader(&basis.database_id(), &database_id) { return Err(Claim::invalid()); }
         let mut nonce = [0; 16];
         entropy.fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
         let claim = Zeroizing::new(image(&stored::ScopedClaim {
             basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
         }));
-        let bytes = Zeroizing::new([SCOPED_CLAIM_DOMAIN.as_slice(), claim.as_slice()].concat());
+        let bytes = Zeroizing::new(tokens_step::joined(SCOPED_CLAIM_DOMAIN, &claim));
         Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
         let database_id = *self.database_id.as_bytes();
-        if page.basis.database_id() != scope.map_or(database_id, |scope| scope.main_read_database_id(database_id)) {
+        let reader = tokens_step::reading_identity(database_id, scope.map(|scope| scope.main_read_database_id(database_id)));
+        if !of_reader(&page.basis.database_id(), &reader) {
             return Err(QueryPage::invalid());
         }
         let bytes = image(&stored::Page {

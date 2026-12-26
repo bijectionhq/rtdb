@@ -24,10 +24,13 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod iam_step;
 mod register_access;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod right_step;
 pub use right_step::{Grant, Principal, Reach, Write, grant};
+use iam_step::{self as step, HeadRight, PutTag, SectionPool, WriteForm};
 use right_step::{RegisterScope, may_list, scope_of, shields};
 
 #[cfg(test)]
@@ -219,77 +222,95 @@ fn register_resource(namespace: RegisterNamespace, reach: Reach, selection: Regi
     Resource::Register(RegisterLocator::new(namespace, reach, selection))
 }
 
+fn write_form(write: Write) -> WriteForm {
+    match write {
+        Write::CreateOnly => WriteForm::Create,
+        Write::Conditional => WriteForm::Replace,
+        Write::Swap => WriteForm::Swap,
+        Write::Membership => WriteForm::Presence,
+    }
+}
+
+/// The statements that let a role write `resource`, whose names begin with `stem`.
+fn write_statements(stem: &str, form: WriteForm, resource: Resource) -> Vec<Statement> {
+    let delete = step::deletes_by_tag(form).then(|| Statement::allow(
+        format!("{stem}Delete"), vec!["s3:DeleteObject"], vec![resource.clone()], Some(Condition::TaggedDelete),
+    ));
+    let mut actions = vec!["s3:PutObject"];
+    if step::deletes_as_it_puts(form) { actions.push("s3:DeleteObject"); }
+    let condition = step::put_tag(form).map(|tag| match tag {
+        PutTag::Absent => Condition::CreateOnly,
+        PutTag::Seen => Condition::CompareAndSwap,
+    });
+    let write = Statement::allow(format!("{stem}Write"), actions, vec![resource], condition);
+    delete.into_iter().chain([write]).collect()
+}
+
+/// What `principal` may do with the records of `class`.
+fn class_statements(principal: Principal, class: GrantClass) -> Vec<Statement> {
+    let grant = grant(principal, class);
+    let stem = format!("{}{}", principal.sid(), class_sid(class));
+    let records = |reach| register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
+    let read = grant.read.map(|reach| Statement::allow(format!("{stem}Read"), vec!["s3:GetObject"], vec![records(reach)], None));
+    let write = grant.write.map(|(write, reach)| write_statements(&stem, write_form(write), records(reach)));
+    read.into_iter().chain(write.into_iter().flatten()).collect()
+}
+
+/// The prefixes that a member of a data pool lists: its own pool, the classes of the cell that it reads, and its domain.
+fn member_prefixes(principal: Principal) -> Vec<Resource> {
+    let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
+    let listed_cell_classes = [GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];
+    let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool)];
+    prefixes.extend(listed_cell_classes.into_iter().filter(|class| may_list(grant(principal, *class))).map(|class| {
+        register_resource(RegisterNamespace::Class(class), Reach::Scope, RegisterSelection::Descendants)
+    }));
+    prefixes.push(every(ScopeKind::Domain, Reach::Scope));
+    prefixes
+}
+
+/// The prefixes of every class that `principal` reads, where it reads them.
+fn class_prefixes(principal: Principal) -> Vec<Resource> {
+    CLASSES.into_iter()
+        .filter_map(|class| grant(principal, class).read.map(|reach| {
+            register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
+        }))
+        .collect()
+}
+
 /// The role statements of `principal`.
 fn role_statements(principal: Principal) -> Vec<Statement> {
-    let mut statements = Vec::new();
-    for class in CLASSES {
-        let grant = grant(principal, class);
-        if let Some(reach) = grant.read {
-            let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
-            statements.push(Statement::allow(
-                format!("{}{}Read", principal.sid(), class_sid(class)), vec!["s3:GetObject"], vec![resource], None,
-            ));
-        }
-        if let Some((write, reach)) = grant.write {
-            let resource = register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants);
-            let sid = format!("{}{}", principal.sid(), class_sid(class));
-            let (actions, condition) = match write {
-                Write::CreateOnly => (vec!["s3:PutObject"], Some(Condition::CreateOnly)),
-                Write::Conditional => (vec!["s3:PutObject", "s3:DeleteObject"], None),
-                Write::Swap => (vec!["s3:PutObject"], Some(Condition::CompareAndSwap)),
-                Write::Membership => {
-                    statements.push(Statement::allow(
-                        format!("{sid}Delete"), vec!["s3:DeleteObject"], vec![resource.clone()], Some(Condition::TaggedDelete),
-                    ));
-                    (vec!["s3:PutObject"], None)
-                }
-            };
-            statements.push(Statement::allow(format!("{sid}Write"), actions, vec![resource], condition));
-        }
-    }
+    let mut statements = CLASSES.into_iter().flat_map(|class| class_statements(principal, class)).collect::<Vec<_>>();
     statements.push(Statement::allow(
         format!("{}RegistersBucketProfile", principal.sid()),
         vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
         vec![Resource::Bucket],
         None,
     ));
-    if matches!(principal, Principal::Node | Principal::Follower) {
+    let heads = step::head_right(principal == Principal::Node, principal == Principal::Follower);
+    let prefixes = if step::reads_heads(heads) {
         statements.push(Statement::allow(
             format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"],
             vec![Resource::DomainHeads, Resource::DomainHeadAnnexes, Resource::Hints], None,
         ));
-        let every = |kind, reach| register_resource(RegisterNamespace::Scope(kind), reach, RegisterSelection::Descendants);
-        let listed_cell_classes = [GrantClass::CellCreateOnly, GrantClass::CellMutable, GrantClass::CellAdmin, GrantClass::CellTrustCreateOnly];
-        let mut prefixes = vec![every(ScopeKind::Pool, Reach::OwnPool)];
-        prefixes.extend(listed_cell_classes.into_iter().filter(|class| may_list(grant(principal, *class))).map(|class| {
-            register_resource(RegisterNamespace::Class(class), Reach::Scope, RegisterSelection::Descendants)
-        }));
-        prefixes.push(every(ScopeKind::Domain, Reach::Scope));
+        member_prefixes(principal)
+    } else {
+        class_prefixes(principal)
+    };
+    if step::lists_bucket(prefixes.len()) {
         statements.push(Statement::allow(
             format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(prefixes)),
         ));
-    } else {
-        let prefixes: Vec<_> = CLASSES.into_iter()
-            .filter_map(|class| grant(principal, class).read.map(|reach| {
-                register_resource(RegisterNamespace::Class(class), reach, RegisterSelection::Descendants)
-            }))
-            .collect();
-        if !prefixes.is_empty() {
-            statements.push(Statement::allow(
-                format!("{}BucketList", principal.sid()), vec!["s3:ListBucket"], vec![Resource::Bucket],
-                Some(Condition::Prefixes(prefixes)),
-            ));
-        }
     }
     if principal == Principal::Worker { statements.push(register_access::worker()); }
-    if principal == Principal::Node {
-        statements.push(Statement::allow(
-            "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly),
-        ));
-        statements.push(head_swap());
-    }
+    if matches!(heads, HeadRight::Write) { statements.extend([head_create(), head_swap()]); }
     statements
+}
+
+fn head_create() -> Statement {
+    Statement::allow(
+        "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads, Resource::DomainHeadAnnexes], Some(Condition::CreateOnly),
+    )
 }
 
 fn head_swap() -> Statement {
@@ -373,7 +394,7 @@ impl Root {
 /// break-glass statement and the bucket policy.
 fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     let mut sections = Principal::ALL.into_iter()
-        .filter(|principal| Root::of(*principal) == root)
+        .filter(|principal| step::hosts_role(root == Root::Pool, Root::of(*principal) == Root::Pool))
         .map(|principal| (principal.role(), role_statements(principal)))
         .collect::<Vec<_>>();
     if root == Root::Cell {
@@ -409,29 +430,43 @@ pub struct Facts {
     pub control_role: String,
 }
 
+/// The name that `scope` takes in a locator of this deployment.
+#[allow(clippy::expect_used, reason = "`concrete` refuses a pool policy without a pool, and the cell root names an own pool only in its `member_` sections, which have one. A policy with a missing scope must not be rendered.")]
+fn concrete_binding<'a>(scope: RegisterScope, facts: &'a Facts, pool: Option<&'a str>) -> &'a str {
+    match scope {
+        RegisterScope::Cell => facts.cell.as_str(),
+        RegisterScope::Domain => facts.domain.as_str(),
+        RegisterScope::OwnPool => pool.expect("pool scope was bound before rendering"),
+        RegisterScope::EveryPool => EVERY_POOL,
+    }
+}
+
 impl Resource {
-    #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `CellId` and `DomainId` admit. `concrete` refuses a pool policy without a pool, and the cell root names an own pool only in its `member_` sections, which have one. A policy with a missing scope must not be rendered.")]
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
-        let cell = CellId::new(facts.cell.as_str()).expect("validated cell name");
-        let domain = DomainId::new(facts.domain.as_str()).expect("validated domain name");
         match self {
             Self::Bucket => Vec::new(),
             Self::Root(path) => vec![(*path).to_owned()],
             Self::TypedRegisters => vec![typed_registers_path()],
             Self::Register(locator) => {
-                let binding = match locator.scope {
-                    RegisterScope::Cell => facts.cell.as_str(),
-                    RegisterScope::Domain => facts.domain.as_str(),
-                    RegisterScope::OwnPool => pool.expect("pool scope was bound before rendering"),
-                    RegisterScope::EveryPool => EVERY_POOL,
-                };
+                let binding = concrete_binding(locator.scope, facts, pool);
                 vec![locator.path(binding, str::to_owned)]
             }
+            Self::AllHeadObjects | Self::AllHeadAnnexes | Self::DomainHeadAnnexes | Self::DomainHeads | Self::Hints => self.keeper_paths(facts),
+        }
+    }
+
+    /// The paths of Logkeeper's objects that this names. The bucket and the registers hold none.
+    #[allow(clippy::expect_used, reason = "`CellName` and `DomainName` admit only names that `CellId` and `DomainId` admit.")]
+    fn keeper_paths(&self, facts: &Facts) -> Vec<String> {
+        let cell = CellId::new(facts.cell.as_str()).expect("validated cell name");
+        let domain = DomainId::new(facts.domain.as_str()).expect("validated domain name");
+        match self {
             Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],
             Self::AllHeadAnnexes => vec![cell_prefixes(Part::Id(&cell)).head_annexes.pattern()],
             Self::DomainHeadAnnexes => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).head_annexes.pattern()],
             Self::DomainHeads => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).heads.pattern()],
             Self::Hints => vec![cell_prefixes(Part::Id(&cell)).hints.pattern()],
+            Self::Bucket | Self::Root(_) | Self::TypedRegisters | Self::Register(_) => Vec::new(),
         }
     }
 
@@ -443,35 +478,88 @@ impl Resource {
     }
 }
 
-impl Condition {
-    fn concrete(&self, facts: &Facts, pool: Option<&str>) -> Value {
+/// The callers that a condition tells apart by the ARN of their role.
+#[derive(Clone, Copy)]
+enum Callers {
+    /// Every pool's node role.
+    Nodes,
+    Control,
+}
+
+impl Callers {
+    /// The ARN, or its pattern, in this deployment.
+    fn arn(self, facts: &Facts) -> &str {
         match self {
-            Self::CreateOnly => json!({"StringEquals": {"s3:if-none-match": "*"}}),
-            Self::CompareAndSwap => json!({"Null": {"s3:if-match": "false"}}),
-            Self::TaggedDelete => json!({"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}),
-            Self::InsecureTransport => json!({"Bool": {"aws:SecureTransport": "false"}}),
-            Self::Unconditional => json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}),
-            Self::NodeCompareAndSet => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}, "Null": {"s3:if-match": "false"}}),
-            Self::Node => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}}),
-            Self::OutsideControl => json!({"ArnNotEquals": {"aws:PrincipalArn": facts.control_role}}),
-            Self::Prefixes(prefixes) => {
-                json!({"StringLike": {"s3:prefix": prefixes.iter().flat_map(|prefix| prefix.paths(facts, pool)).collect::<Vec<_>>()}})
-            }
+            Self::Nodes => &facts.node_roles,
+            Self::Control => &facts.control_role,
         }
     }
 
-    fn template(&self) -> String {
+    /// The variable of the template that holds it.
+    const fn variable(self) -> &'static str {
         match self {
-            Self::CreateOnly => r#"{"StringEquals": {"s3:if-none-match": "*"}}"#.into(),
-            Self::CompareAndSwap => r#"{"Null": {"s3:if-match": "false"}}"#.into(),
-            Self::TaggedDelete => r#"{"Null": {"s3:if-match": "false"}, "StringNotEquals": {"s3:if-match": "*"}}"#.into(),
-            Self::InsecureTransport => r#"{"Bool": {"aws:SecureTransport": "false"}}"#.into(),
-            Self::Unconditional => r#"{"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}"#.into(),
-            Self::NodeCompareAndSet => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}, "Null": {"s3:if-match": "false"}}"#.into(),
-            Self::Node => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}}"#.into(),
-            Self::OutsideControl => r#"{"ArnNotEquals": {"aws:PrincipalArn": ${jsonencode(control_role)}}}"#.into(),
-            Self::Prefixes(prefixes) => format!(r#"{{"StringLike": {{"s3:prefix": ${{jsonencode({})}}}}}}"#, list_expression(prefixes, false)),
+            Self::Nodes => "node_roles",
+            Self::Control => "control_role",
         }
+    }
+}
+
+/// An operator of a policy condition, and the value that it compares each key of the request with.
+type RequestTest = (&'static str, &'static [(&'static str, &'static str)]);
+
+/// One condition is the test of its callers, that of its prefixes and those of the request, in this order. A policy and a
+/// template render the same tests.
+impl Condition {
+    fn callers(&self) -> Option<(&'static str, Callers)> {
+        match self {
+            Self::Node | Self::NodeCompareAndSet => Some(("ArnLike", Callers::Nodes)),
+            Self::OutsideControl => Some(("ArnNotEquals", Callers::Control)),
+            Self::CreateOnly | Self::CompareAndSwap | Self::TaggedDelete | Self::InsecureTransport | Self::Unconditional
+                | Self::Prefixes(_) => None,
+        }
+    }
+
+    fn prefixes(&self) -> Option<&[Resource]> {
+        if let Self::Prefixes(prefixes) = self { Some(prefixes) } else { None }
+    }
+
+    fn request(&self) -> &'static [RequestTest] {
+        match self {
+            Self::CreateOnly => &[("StringEquals", &[("s3:if-none-match", "*")])],
+            Self::CompareAndSwap | Self::NodeCompareAndSet => &[("Null", &[("s3:if-match", "false")])],
+            Self::TaggedDelete => &[("Null", &[("s3:if-match", "false")]), ("StringNotEquals", &[("s3:if-match", "*")])],
+            Self::InsecureTransport => &[("Bool", &[("aws:SecureTransport", "false")])],
+            Self::Unconditional => &[("Null", &[("s3:if-none-match", "true"), ("s3:if-match", "true")])],
+            Self::Node | Self::OutsideControl | Self::Prefixes(_) => &[],
+        }
+    }
+
+    fn concrete(&self, facts: &Facts, pool: Option<&str>) -> Value {
+        let callers = self.callers().map(|(operator, callers)| {
+            (operator.to_owned(), json!({"aws:PrincipalArn": callers.arn(facts)}))
+        });
+        let prefixes = self.prefixes().map(|prefixes| {
+            let paths = prefixes.iter().flat_map(|prefix| prefix.paths(facts, pool)).collect::<Vec<_>>();
+            ("StringLike".to_owned(), json!({"s3:prefix": paths}))
+        });
+        let request = self.request().iter().map(|(operator, keys)| {
+            ((*operator).to_owned(), Value::Object(keys.iter().map(|(key, value)| ((*key).to_owned(), json!(value))).collect()))
+        });
+        Value::Object(callers.into_iter().chain(prefixes).chain(request).collect())
+    }
+
+    fn template(&self) -> String {
+        let callers = self.callers().map(|(operator, callers)| {
+            format!(r#""{operator}": {{"aws:PrincipalArn": ${{jsonencode({})}}}}"#, callers.variable())
+        });
+        let prefixes = self.prefixes().map(|prefixes| {
+            format!(r#""StringLike": {{"s3:prefix": ${{jsonencode({})}}}}"#, list_expression(prefixes, false))
+        });
+        let request = self.request().iter().map(|(operator, keys)| {
+            let keys = keys.iter().map(|(key, value)| format!(r#""{key}": "{value}""#)).collect::<Vec<_>>().join(", ");
+            format!(r#""{operator}": {{{keys}}}"#)
+        });
+        format!("{{{}}}", callers.into_iter().chain(prefixes).chain(request).collect::<Vec<_>>().join(", "))
     }
 }
 
@@ -512,38 +600,56 @@ fn literal(text: &str) -> String {
     text.replace("${", "$${")
 }
 
+/// The name that `scope` takes in a locator of the template.
+fn template_binding(scope: RegisterScope) -> &'static str {
+    match scope {
+        RegisterScope::Cell => "${cell}",
+        RegisterScope::Domain => "${domain}",
+        RegisterScope::OwnPool => "${pool}",
+        RegisterScope::EveryPool => EVERY_POOL,
+    }
+}
+
+/// An HCL list of one string, with or without the bucket's ARN in front.
+fn single_expression(path: &str, arn: bool) -> String {
+    let front = if arn { "${registers}/" } else { "" };
+    format!(r#"["{front}{path}"]"#)
+}
+
 /// An HCL expression for the list of strings one resource expands to, with or without the bucket's ARN in front.
 fn resource_expression(resource: &Resource, arn: bool) -> String {
-    let front = if arn { "${registers}/" } else { "" };
-    let one = |path: String| format!(r#"["{front}{path}"]"#);
-    let cell = Part::Symbol("${cell}");
-    let domain = Part::Symbol("${domain}");
+    let one = |path: String| single_expression(&path, arn);
     match resource {
         Resource::Bucket => "[registers]".into(),
         Resource::Root(path) => one(literal(path)),
         Resource::TypedRegisters => one(typed_registers_path()),
         Resource::Register(locator) => {
-            let binding = match locator.scope {
-                RegisterScope::Cell => "${cell}",
-                RegisterScope::Domain => "${domain}",
-                RegisterScope::OwnPool => "${pool}",
-                RegisterScope::EveryPool => EVERY_POOL,
-            };
+            let binding = template_binding(locator.scope);
             one(locator.path(binding, literal))
         }
+        Resource::AllHeadObjects | Resource::AllHeadAnnexes | Resource::DomainHeadAnnexes | Resource::DomainHeads
+            | Resource::Hints => keeper_expression(resource, arn),
+    }
+}
+
+/// [`resource_expression`] of Logkeeper's objects. The bucket and the registers hold none.
+fn keeper_expression(resource: &Resource, arn: bool) -> String {
+    let one = |path: String| single_expression(&path, arn);
+    let cell = Part::Symbol("${cell}");
+    let domain = Part::Symbol("${domain}");
+    match resource {
         Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),
         Resource::AllHeadAnnexes => one(cell_prefixes(cell).head_annexes.pattern()),
         Resource::DomainHeadAnnexes => one(domain_prefixes(cell, domain).head_annexes.pattern()),
         Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern()),
         Resource::Hints => one(cell_prefixes(cell).hints.pattern()),
+        Resource::Bucket | Resource::Root(_) | Resource::TypedRegisters | Resource::Register(_) => "[]".into(),
     }
 }
 
 fn list_expression(resources: &[Resource], arn: bool) -> String {
-    match resources {
-        [one] => resource_expression(one, arn),
-        many => format!("concat({})", many.iter().map(|resource| resource_expression(resource, arn)).collect::<Vec<_>>().join(", ")),
-    }
+    let expressions = resources.iter().map(|resource| resource_expression(resource, arn)).collect::<Vec<_>>().join(", ");
+    if step::stands_alone(resources.len()) { expressions } else { format!("concat({expressions})") }
 }
 
 /// `root`'s rendered statements as a Terraform template over `registers`, `cell`, `domain` and `pool`
@@ -561,12 +667,15 @@ pub fn terraform_template(root: Root) -> String {
 
 /// `root`'s rendered statements over one deployment's facts, as the JSON object its template renders to.
 pub fn concrete(root: Root, facts: &Facts) -> Result<Value> {
-    if root == Root::Pool && facts.pool.is_none() {
+    if step::lacks_pool(root == Root::Pool, facts.pool.is_some()) {
         return Err(Anomaly::from_code(rtdb_value::errors::INVALID_POOL_NAME, "A pool policy requires a bound pool"));
     }
     Ok(Value::Object(sections(root).into_iter()
         .map(|(name, statements)| {
-            let pool = if name.starts_with("member_") { Some(MEMBER_POOL) } else { facts.pool.as_ref().map(PoolName::as_str) };
+            let pool = match step::section_pool(name.starts_with("member_")) {
+                SectionPool::Caller => Some(MEMBER_POOL),
+                SectionPool::Deployed => facts.pool.as_ref().map(PoolName::as_str),
+            };
             (name.to_owned(), Value::Array(statements.iter().map(|statement| statement.concrete(facts, pool)).collect()))
         })
         .collect()))

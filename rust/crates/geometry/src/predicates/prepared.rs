@@ -23,6 +23,10 @@ use crate::{
     Rel,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prepared_step;
+use prepared_step::DistanceRoute;
+
 /// Immutable derived representations. Choosing metric preparation does not
 /// change the distance contract; area membership remains exact when needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,13 +72,10 @@ impl PreparedGeometry {
             Ok(derived) => derived,
             Err(error) => return Err((geometry, error)),
         };
-        let retained_bytes = work.allocated_bytes - before
-            + geometry.retained_bytes()
-            + geometry
-                .position_count()
-                .saturating_mul(64)
-                .saturating_add(geometry.space.retained_bytes())
-                .saturating_add(std::mem::size_of::<Self>());
+        let derived = prepared_step::derived_bytes(
+            geometry.position_count(), geometry.space.retained_bytes(), std::mem::size_of::<Self>(),
+        );
+        let retained_bytes = prepared_step::held_bytes(work.allocated_bytes - before, geometry.retained_bytes(), derived);
         Ok(Self {
             geometry,
             index,
@@ -90,10 +91,9 @@ impl PreparedGeometry {
         work: &mut GeometryWork,
     ) -> Result<(Option<crate::topology::relation::PreparedTopology>, Option<PackedEdges>), GeometryRefusal> {
         geometry.space.validate_kernel()?;
-        let topology = if geometry.space.is_ground()
-            && geometry.heights.is_none()
-            && (preparation == Preparation::Topology || super::is_area(geometry))
-        {
+        let topology = if prepared_step::builds_topology(
+            geometry.space.is_ground(), geometry.heights.is_some(), preparation == Preparation::Topology, super::is_area(geometry),
+        ) {
             Some(crate::topology::relation::PreparedTopology::new(
                 geometry, work,
             )?)
@@ -194,7 +194,7 @@ impl PreparedGeometry {
                 return Ok(CellRelation::Meets);
             }
         }
-        if self.topology.is_some() && super::is_area(&self.geometry) {
+        if prepared_step::asks_middle(self.topology.is_some(), super::is_area(&self.geometry)) {
             if self.point(arcs::position(cell.middle()), work)? == Rel::Inside {
                 return Ok(CellRelation::Inside);
             }
@@ -244,7 +244,7 @@ impl PreparedGeometry {
 
     pub fn prepare_reference_points(&mut self) {
         if let Some(topology) = &mut self.topology {
-            self.retained_bytes += topology.retain_points(&self.geometry);
+            self.retained_bytes = prepared_step::added(self.retained_bytes, topology.retain_points(&self.geometry));
         }
     }
 
@@ -253,14 +253,14 @@ impl PreparedGeometry {
     }
 
     pub fn reference_segments_bound(&self) -> usize {
-        self.geometry.position_count().saturating_mul(std::mem::size_of::<(Pos, Pos)>())
+        prepared_step::all_bytes(self.geometry.position_count(), std::mem::size_of::<(Pos, Pos)>())
     }
 
     /// Retains the reference traversal order for exact distance.
     pub fn prepare_reference_segments(&mut self) {
         if self.reference_segments.is_none() {
             let segments = super::segments(&self.geometry);
-            self.retained_bytes += segments.capacity() * std::mem::size_of::<(Pos, Pos)>();
+            self.retained_bytes = prepared_step::grown(self.retained_bytes, segments.capacity(), std::mem::size_of::<(Pos, Pos)>());
             self.reference_segments = Some(segments);
         }
     }
@@ -278,7 +278,7 @@ impl PreparedGeometry {
         let Some(right) = self.reference_segments.as_deref() else {
             return super::distance(left, &self.geometry, work);
         };
-        if matches!((&left.coords, &self.coords), (crate::Coords::Point(_), crate::Coords::Point(_))) {
+        if both_points(left, &self.geometry) {
             work.charge(1)?;
             return super::geometry_point_distance(left, &self.geometry);
         }
@@ -311,39 +311,42 @@ impl PreparedGeometry {
         self.topology(other, super::TopologyPredicate::CoveredBy, work)
     }
 
-    #[allow(clippy::indexing_slicing, reason = "Each tree was packed from the edges it numbers.")]
     pub fn distance(&self, other: &Self, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
-        if self.space != other.space {
-            return Err(crate::invalid(
-                "Spatial operands require the same coordinate space",
-            ));
-        }
-        if matches!(
-            (&self.coords, &other.coords),
-            (crate::Coords::Point(_), crate::Coords::Point(_))
+        match prepared_step::distance_route(
+            self.space == other.space, both_points(self, other), self.space.is_ground(),
+            self.heights.is_some() || other.heights.is_some(),
         ) {
-            work.charge(1)?;
-            return super::geometry_point_distance(self, other);
+            DistanceRoute::OtherSpace => Err(crate::invalid("Spatial operands require the same coordinate space")),
+            DistanceRoute::Points => {
+                work.charge(1)?;
+                super::geometry_point_distance(self, other)
+            }
+            DistanceRoute::Unsupported => Err(crate::unsupported_space("Non-point distance requires explicit ground projection")),
+            DistanceRoute::Edges => self.edge_distance(other, work),
         }
-        if !self.space.is_ground() || self.heights.is_some() || other.heights.is_some() {
-            return Err(crate::unsupported_space(
-                "Non-point distance requires explicit ground projection",
-            ));
+    }
+
+    /// Whether a path of this geometry starts in the area `other`, or on its boundary. No other geometry is an area.
+    fn starts_in(&self, other: &Self, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
+        if !super::is_area(other) { return Ok(false); }
+        for path in super::paths(self) {
+            if let Some(point) = path.first()
+                && other.point(*point, work)? != Rel::Outside
+            {
+                return Ok(true);
+            }
         }
+        Ok(false)
+    }
+
+    #[allow(clippy::indexing_slicing, reason = "Each tree was packed from the edges it numbers.")]
+    fn edge_distance(&self, other: &Self, work: &mut GeometryWork) -> Result<f64, GeometryRefusal> {
         // Boundary distance covers every connected linear component. Only
         // area containment can make the distance zero without boundary contact.
         // Test one support point per path; boundary crossings are decided during
         // refinement, after the packed trees have excluded irrelevant pairs.
-        for (support, area) in [(self, other), (other, self)] {
-            if super::is_area(area) {
-                for path in super::paths(support) {
-                    if let Some(point) = path.first()
-                        && area.point(*point, work)? != Rel::Outside
-                    {
-                        return Ok(0.0);
-                    }
-                }
-            }
+        if self.starts_in(other, work)? || other.starts_in(self, work)? {
+            return Ok(0.0);
         }
         let left = self.edges();
         let right = other.edges();
@@ -378,6 +381,10 @@ impl PreparedGeometry {
     }
 }
 
+fn both_points(left: &Geometry, right: &Geometry) -> bool {
+    matches!((&left.coords, &right.coords), (crate::Coords::Point(_), crate::Coords::Point(_)))
+}
+
 /// A longitude/latitude box widened by an auxiliary angle, for candidate
 /// searches only: latitude by the angle with a margin for the step from
 /// reduced to geodetic latitude, longitude by the widest the angle spans at
@@ -406,12 +413,12 @@ impl CellTarget for Near<'_> {
         if relation != CellRelation::Misses {
             return Ok(relation);
         }
-        let reached = match beyond(self.reach_m, SEMI_MINOR_AXIS_METRES) {
-            Beyond::Nothing => false,
-            Beyond::Everywhere => true,
-            Beyond::Within(limit) => self.geometry.may_reach(cell, limit, work)?,
+        let reach = beyond(self.reach_m, SEMI_MINOR_AXIS_METRES);
+        let searched = match reach {
+            Beyond::Within(limit) => Some(self.geometry.may_reach(cell, limit, work)?),
+            Beyond::Nothing | Beyond::Everywhere => None,
         };
-        Ok(if reached { CellRelation::Meets } else { CellRelation::Misses })
+        Ok(if prepared_step::within_reach(matches!(reach, Beyond::Everywhere), searched) { CellRelation::Meets } else { CellRelation::Misses })
     }
 }
 

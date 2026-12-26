@@ -35,7 +35,11 @@ use rtdb_cell_records::name::DatabaseName;
 
 use super::caller_step::{CallerStep, Stand, caller_step};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod desk_step;
 mod genesis;
+
+use desk_step::{self as step, Order, Plan};
 pub use genesis::{GenesisCreator, GenesisDatabase};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
@@ -74,13 +78,21 @@ impl CallerScope {
 
     /// Whether this caller may give an order that acts in `pool`, under `receipt` if the order has a retry key.
     fn in_pool(&self, pool: &Pool, receipt: Option<&ReceiptKey>) -> CallerStep {
-        self.stands(receipt, Stand::Pool { in_pool: matches!(self, Self::Pool { pool: own, .. } if own == pool) })
+        self.stands(receipt, Stand::Pool { in_pool: step::in_own_pool(self.pool().map(|own| own == pool)) })
+    }
+
+    /// The one pool that this caller may act in. An operator is held to none.
+    fn pool(&self) -> Option<&Pool> {
+        match self {
+            Self::Pool { pool, .. } => Some(pool),
+            Self::Control { .. } => None,
+        }
     }
 
     fn as_control(&self, receipt: Option<&ReceiptKey>) -> CallerStep { self.stands(receipt, Stand::Control) }
 
     fn stands(&self, receipt: Option<&ReceiptKey>, stand: Stand) -> CallerStep {
-        let own_receipt = receipt.is_none_or(|receipt| receipt.principal == self.principal());
+        let own_receipt = step::own_receipt(receipt.map(|receipt| receipt.principal == self.principal()));
         caller_step(matches!(self, Self::Control { .. }), own_receipt, stand)
     }
 }
@@ -319,36 +331,55 @@ impl LifecycleRequest {
         }
     }
 
-    /// Where a receipt of this order can lie.
-    fn receipt_home(&self) -> ReceiptHome {
+    fn order(&self) -> Order {
         match self {
-            Self::Create { planned, .. } => ReceiptHome::Birth(*planned),
-            Self::Attach { child, .. } => ReceiptHome::Birth(*child),
-            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => ReceiptHome::Routed(*parent_db),
-            Self::DiscardFork { target, .. } => ReceiptHome::Routed(target.parent),
+            Self::Create { .. } => Order::Create,
+            Self::Fork { .. } => Order::Fork,
+            Self::PrepareFork { .. } => Order::PrepareFork,
+            Self::Attach { .. } => Order::Attach,
+            Self::Restore { .. } => Order::Restore,
+            Self::DiscardFork { .. } | Self::Drop { .. } | Self::Suspend { .. } | Self::Resume { .. } | Self::MovePool { .. }
+            | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. } | Self::SealTerminal { .. }
+            | Self::EditCensusRegister { .. } | Self::Extension { .. } => Order::Other,
+        }
+    }
+
+    /// The database that the order starts from: the parent of a fork, and otherwise the one that it makes or acts on.
+    fn subject(&self) -> Db {
+        match self {
+            Self::Create { planned, .. } => *planned,
+            Self::Attach { child, .. } => *child,
+            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => *parent_db,
+            Self::DiscardFork { target, .. } => target.parent,
             Self::Drop { db, .. } | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. }
-            | Self::SealTerminal { db, .. } | Self::EditCensusRegister { db, .. } | Self::Extension { db, .. } => ReceiptHome::Routed(*db),
+            | Self::SealTerminal { db, .. } | Self::EditCensusRegister { db, .. } | Self::Extension { db, .. } => *db,
         }
+    }
+
+    /// The id that the order names for the database it makes.
+    fn named_child(&self) -> Option<Db> {
+        match self {
+            Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
+            Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
+            _ => None,
+        }
+    }
+
+    /// Where a receipt of this order can lie.
+    fn receipt_home(&self) -> ReceiptHome {
+        if step::receipt_at_birth(self.order()) { ReceiptHome::Birth(self.subject()) } else { ReceiptHome::Routed(self.subject()) }
     }
 
     /// The database whose state the request would re-create from an earlier cut: a fork's parent or a restore's subject.
-    fn base_rebuilds(&self) -> Option<Db> {
-        match self {
-            Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
-            Self::Restore { db, .. } => Some(*db),
-            Self::Create { .. } | Self::Attach { .. } | Self::DiscardFork { .. } | Self::Drop { .. } | Self::Suspend { .. }
-            | Self::Resume { .. } | Self::MovePool { .. } | Self::EditHistoryWindow { .. } | Self::ClearQuarantine { .. }
-            | Self::SealTerminal { .. } | Self::EditCensusRegister { .. } | Self::Extension { .. } => None,
-        }
-    }
+    fn base_rebuilds(&self) -> Option<Db> { step::rebuilds_base(self.order()).then(|| self.subject()) }
 
     fn plan_receipt(&self, entropy: &dyn logkeeper_contract::effects::Entropy) -> Result<Option<Db>> {
-        Ok(match self {
-            Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
-            Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
-            Self::Restore { keep_as: Some(_), .. } => Some(Db(crate::fresh_uuid(entropy)?)),
-            _ => None,
+        let keeps = matches!(self, Self::Restore { keep_as: Some(_), .. });
+        Ok(match step::plan(self.order(), keeps) {
+            Plan::Named => self.named_child(),
+            Plan::Fresh => Some(Db(crate::fresh_uuid(entropy)?)),
+            Plan::Nothing => None,
         })
     }
 
@@ -362,7 +393,7 @@ impl LifecycleRequest {
             Ok(())
         }
         fn window(h: &mut Sha256, window: Option<Duration>) {
-            h.update(window.map_or(0u64, |d| d.as_secs()).to_be_bytes());
+            h.update(step::window_seconds(window.map(|window| window.as_secs())).to_be_bytes());
         }
         let mut h = Sha256::new();
         h.update(b"rtdb/lifecycle-request/v2\0");
@@ -398,10 +429,7 @@ impl LifecycleRequest {
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(&mut h, *history_window);
-                h.update([match class {
-                    DatabaseClass::Data => 0,
-                    DatabaseClass::Ledger => 1,
-                }]);
+                h.update([step::class_tag(matches!(class, DatabaseClass::Ledger))]);
                 json(&mut h, census)?;
                 json(&mut h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
@@ -410,11 +438,11 @@ impl LifecycleRequest {
                 }
                 match founder {
                     FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
-                        h.update([if *id_chosen { 2 } else { 0 }]);
+                        h.update([step::founder_tag(Some(*id_chosen))]);
                         json(&mut h, stale_work_bound_micros)?;
                     }
                     FounderProvision::Reserved(provision) => {
-                        h.update([1]);
+                        h.update([step::founder_tag(None)]);
                         json(&mut h, provision)?;
                     }
                 }
@@ -940,7 +968,7 @@ impl LifecycleDesk {
     pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
         let budget = &DispatchBudget::standard(&self.monotonic);
         match self.dispatcher.read(pool, LifecycleRead::Basis { db }, budget).await? {
-            LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
+            LifecycleReadAnswer::Head(head) => Ok(step::may_move(head.map(|head| (head.standing.is_ended(), head.standing.is_quarantined())))),
             _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }

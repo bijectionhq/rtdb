@@ -26,6 +26,10 @@ use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use rtdb_writer::DatabaseOpener;
 use tokio::sync::{OnceCell, Semaphore};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod followers_step;
+use followers_step::{self as step, Opened, Stands};
+
 type Slot<T> = OnceCell<(Arc<DatabaseHandle>, T)>;
 
 struct Cache<T> {
@@ -49,7 +53,7 @@ impl Followers {
 impl<T: Clone + Send + Sync + 'static> Followers<T> {
     /// Bounds resident replicas and concurrent opens independently.
     pub fn new(capacity: usize) -> Self {
-        let capacity = capacity.clamp(1, Semaphore::MAX_PERMITS);
+        let capacity = step::seats(capacity, Semaphore::MAX_PERMITS);
         Self {
             followed: Arc::new(Mutex::new(Cache { ready: Lru::new(capacity), opening: HashMap::new() })),
             permits: Semaphore::new(capacity),
@@ -71,7 +75,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
                 let permit = self.open_permit().await;
                 let mut cache = self.followed.lock();
                 if let Some(pair) = cache.resident(db_id) { return Ok(pair); }
-                cache.opening.retain(|_, slot| slot.strong_count() > 0);
+                cache.opening.retain(|_, slot| step::has_holders(slot.strong_count()));
                 if let Some(slot) = cache.opening.get(&db_id).and_then(Weak::upgrade) {
                     (slot, None)
                 } else {
@@ -90,9 +94,12 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
             open().await.map(|(handle, evidence)| (Arc::new(handle), evidence))
         }).await?;
         let mut cache = self.followed.lock();
-        if cache.opening.get(&db_id).is_some_and(|current| current.ptr_eq(&Arc::downgrade(&slot))) {
-            cache.opening.remove(&db_id);
-            if !pair.0.follower_ended() {
+        let current = step::holds_slot(cache.opening.get(&db_id).map(|current| current.ptr_eq(&Arc::downgrade(&slot))));
+        match step::settle(current, pair.0.follower_ended()) {
+            Opened::Superseded => {}
+            Opened::Ended => { cache.opening.remove(&db_id); }
+            Opened::Kept => {
+                cache.opening.remove(&db_id);
                 cache.ready.insert(db_id, Arc::clone(&slot), 1);
                 tokio::spawn(Self::release_at_end(Arc::downgrade(&self.followed), db_id, Arc::downgrade(&slot), pair.0.follower_end()));
             }
@@ -105,7 +112,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
         end.await;
         let Some(cache) = cache.upgrade() else { return };
         let mut cache = cache.lock();
-        if cache.ready.get_mut(&db_id).is_some_and(|resident| std::ptr::eq(Arc::as_ptr(resident), slot.as_ptr())) {
+        if step::holds_slot(cache.ready.get_mut(&db_id).map(|resident| std::ptr::eq(Arc::as_ptr(resident), slot.as_ptr()))) {
             cache.ready.remove(&db_id);
         }
     }
@@ -124,7 +131,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
 
     pub(crate) fn discard(&self, db_id: DatabaseId, handle: &Arc<DatabaseHandle>) {
         let mut cache = self.followed.lock();
-        if cache.ready.get_mut(&db_id).and_then(|slot| slot.get()).is_some_and(|pair| Arc::ptr_eq(&pair.0, handle)) {
+        if step::holds_slot(cache.ready.get_mut(&db_id).and_then(|slot| slot.get()).map(|pair| Arc::ptr_eq(&pair.0, handle))) {
             cache.ready.remove(&db_id);
         }
     }
@@ -136,8 +143,8 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
     pub fn active(&self) -> usize {
         let mut count = 0;
         self.followed.lock().ready.retain(|_, slot| {
-            let live = slot.get().is_some_and(|pair| !pair.0.follower_ended());
-            if live { count += 1; }
+            let live = step::follows(slot.get().map(|pair| pair.0.follower_ended()));
+            count = step::counted(count, live);
             live
         });
         count
@@ -147,7 +154,7 @@ impl<T: Clone + Send + Sync + 'static> Followers<T> {
 impl<T: Clone> Cache<T> {
     fn resident(&mut self, db_id: DatabaseId) -> Option<(Arc<DatabaseHandle>, T)> {
         let pair = self.ready.get_mut(&db_id)?.get()?;
-        if !pair.0.follower_ended() { return Some(pair.clone()); }
+        if step::follows(Some(pair.0.follower_ended())) { return Some(pair.clone()); }
         self.ready.remove(&db_id);
         None
     }
@@ -171,7 +178,7 @@ impl rtdb_database::ReaderScope for StandingScope {
 
 impl StandingScope {
     pub(crate) fn require_pool(&self, pool: Option<&str>) -> Result<()> {
-        if pool.is_some_and(|pool| pool != self.pool.as_str()) {
+        if !step::pool_admitted(pool.map(|pool| pool == self.pool.as_str())) {
             return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
         Ok(())
@@ -195,24 +202,33 @@ impl StandingScope {
     }
 
     async fn live_head(&self) -> Result<(rtdb_log::scoped_head::HeadObservation, Standing)> {
-        let observed = match self.log.observe_head().await {
-            Ok(observed) => observed,
-            Err(logkeeper_contract::Refusal::NotFound) => return Err(Anomaly::gone("The database does not exist")),
-            Err(error) => return Err(rtdb_log::log_error(error)),
-        };
+        let observed = self.log.observe_head().await.map_err(unobserved)?;
         rtdb_log::checked_head(&self.log, &observed.head.value)?;
         if observed.head.pool != self.log.db.pool {
             return Err(rtdb_log::log_error(logkeeper_contract::Refusal::NotInScope));
         }
-        if matches!(observed.head.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
-            return Err(Anomaly::ended());
-        }
-        if matches!(observed.head.value, logkeeper_contract::Head::End { .. }) {
-            return Err(Anomaly::gone("The database has ended"));
-        }
+        require_live(&observed.head.value)?;
         // read_live checks the move fence on this exact head before decoding the annex.
         let standing = Standing::read_live(&self.log, &observed.head).await?;
         Ok((observed, standing))
+    }
+}
+
+/// Why a database has no head to observe.
+fn unobserved(refusal: logkeeper_contract::Refusal) -> Anomaly {
+    match refusal {
+        logkeeper_contract::Refusal::NotFound => Anomaly::gone("The database does not exist"),
+        refusal => rtdb_log::log_error(refusal),
+    }
+}
+
+/// Refuses a head that ended, and tells a split from any other end.
+fn require_live(head: &logkeeper_contract::Head) -> Result<()> {
+    use logkeeper_contract::{EndCause, Head};
+    match step::stands(matches!(head, Head::End { .. }), matches!(head, Head::End { cause: EndCause::Split { .. }, .. })) {
+        Stands::Live => Ok(()),
+        Stands::Split => Err(Anomaly::ended()),
+        Stands::Gone => Err(Anomaly::gone("The database has ended")),
     }
 }
 
@@ -298,7 +314,7 @@ impl FollowerPushHub {
     /// Creates a push hub whose per-database bounded channels each hold at most `capacity.max(1)` notifications.
     pub fn new(capacity: usize) -> Self {
         Self {
-            capacity: capacity.max(1),
+            capacity: step::feed_capacity(capacity),
             feeds: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -331,8 +347,8 @@ impl FollowerPushHub {
     pub fn prune_idle(&self) -> usize {
         let mut feeds = self.feeds.lock();
         let before = feeds.len();
-        feeds.retain(|_, feed| feed.subscriber_count() > 0);
-        before - feeds.len()
+        feeds.retain(|_, feed| step::has_holders(feed.subscriber_count()));
+        step::pruned(before, feeds.len())
     }
 }
 
@@ -354,7 +370,7 @@ impl PushFollowedReplica {
 
     pub fn ended(&self) -> bool {
         let applied = self.replica.applied();
-        applied.ended || applied.fault.is_some()
+        step::replica_ended(applied.ended, applied.fault.is_some())
     }
 
     pub async fn admitted(&self, min_cut: u64, until: logkeeper_contract::effects::Tick) -> Result<rtdb_fold_persisted::head::HeadState> {

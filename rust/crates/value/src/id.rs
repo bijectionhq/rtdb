@@ -15,6 +15,8 @@ impl Iid {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entity;
 pub use entity::{EntityId, Keyword, TypedRange};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod id_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod handle;
@@ -123,15 +125,9 @@ impl fmt::Debug for StatsSeed {
 
 impl StatsSeed {
     pub fn from_subkey(bytes: &[u8; 32]) -> Self {
-        let (mut high, mut low, mut first, mut second) = ([0; 8], [0; 8], [0; 4], [0; 4]);
-        high.copy_from_slice(&bytes[..8]);
-        low.copy_from_slice(&bytes[8..16]);
-        first.copy_from_slice(&bytes[16..20]);
-        second.copy_from_slice(&bytes[20..24]);
-        Self {
-            hll: (u64::from_be_bytes(high), u64::from_be_bytes(low)),
-            bloom: (u32::from_be_bytes(first), u32::from_be_bytes(second)),
-        }
+        let word = |at| u64::from_be_bytes(id_step::seed_word(bytes, at));
+        let half = |at| u32::from_be_bytes(id_step::seed_half(bytes, at));
+        Self { hll: (word(0), word(8)), bloom: (half(16), half(20)) }
     }
 
     /// The hash an HLL sketch registers a cell under: SipHash-2-4, under the full 128-bit key, of the cell's canonical
@@ -142,7 +138,7 @@ impl StatsSeed {
         #[allow(deprecated)]
         let mut hasher = std::hash::SipHasher::new_with_keys(self.hll.0, self.hll.1);
         hasher.write(&canonical.to_be_bytes());
-        hasher.finish() as i32
+        id_step::low_word(hasher.finish()) as i32
     }
 }
 
@@ -150,8 +146,8 @@ impl Keyword {
     /// Accepts a Clojure keyword spelling, with or without its leading colon.
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref();
-        let name = value.strip_prefix(':').unwrap_or(value);
-        if name.is_empty() || name.starts_with(':') || name.chars().any(char::is_whitespace) {
+        let (_, name) = value.split_at(id_step::name_start(value.as_bytes()));
+        if !id_step::keyword_spelled(name.as_bytes(), name.chars().any(char::is_whitespace)) {
             return Err(Anomaly::from_code(crate::errors::INVALID_KEYWORD, "Invalid keyword spelling"));
         }
         Ok(Self::named(name.to_owned()))
@@ -194,7 +190,7 @@ impl EntityId {
             Handle::String(value) => Self::String(text(value)?),
             Handle::Keyword(value) => Self::Keyword(Keyword::from_name(text(value)?)),
             Handle::Integer(value) => Self::Integer(value),
-            Handle::Uuid(value) => Self::Uuid(value.try_into().map_err(|_| invalid())?),
+            Handle::Uuid(value) => Self::Uuid(id_step::uuid_bytes(value).ok_or_else(invalid)?),
             Handle::Binary(value) => Self::Binary(value.to_vec()),
         })
     }
@@ -236,13 +232,9 @@ impl TableRef {
     }
 
     pub fn parse(value: &str) -> Result<Self> {
-        let parts: Vec<_> = value.split('.').collect();
-        let (schema, table) = match parts.as_slice() {
-            [table] => ("public", *table),
-            [schema, table] => (*schema, *table),
-            _ => return Err(Self::invalid(value)),
-        };
-        if schema.is_empty() || table.is_empty() || schema.contains('/') || table.contains('/') {
+        let (schema, table) = value.split_once('.').unwrap_or(("public", value));
+        let spelled = |part: &str| id_step::part_spelled(part.as_bytes(), b'/');
+        if !id_step::at_most_once(value.as_bytes(), b'.') || !spelled(schema) || !spelled(table) {
             return Err(Self::invalid(value));
         }
         Ok(Self::new(schema, table))
@@ -323,8 +315,8 @@ impl HandleIids for TableIids {
 
 impl PartialEq for TableIids {
     fn eq(&self, other: &Self) -> bool {
-        self.table == other.table && (Arc::ptr_eq(&self.keying, &other.keying)
-            || self.keying.same_iid_key(other.keying.as_ref()))
+        id_step::keys_alike(self.table == other.table, Arc::ptr_eq(&self.keying, &other.keying),
+            self.keying.same_iid_key(other.keying.as_ref()))
     }
 }
 

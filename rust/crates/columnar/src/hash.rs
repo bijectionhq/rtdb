@@ -16,45 +16,33 @@ use rtdb_value::{column_type::{ColumnKind, IntervalUnit}, scalar_table::{carrier
 use crate::hash_step::combine;
 use rtdb_value::murmur3::murmur3_32;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector_step;
+use vector_step::{self as step, TimeCell};
+
 /// XXHash32 with the same unsigned wraparound and seed as `xtdb.util.Hasher.Xx`.
-#[allow(clippy::indexing_slicing, reason = "Each lane is read only while the loop has checked that its bytes remain.")]
 pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {
-    const P1: u32 = 0x9e37_79b1;
-    const P2: u32 = 0x85eb_ca77;
-    const P3: u32 = 0xc2b2_ae3d;
-    const P4: u32 = 0x27d4_eb2f;
-    const P5: u32 = 0x1656_67b1;
-    let lane = |index: usize| u32::from_le_bytes([bytes[index], bytes[index + 1], bytes[index + 2], bytes[index + 3]]);
-    let step = |acc: u32, value: u32| acc.wrapping_add(value.wrapping_mul(P2)).rotate_left(13).wrapping_mul(P1);
-    let mut index = 0;
-    let mut hash = if bytes.len() >= 16 {
-        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
-        let mut v2 = seed.wrapping_add(P2);
-        let mut v3 = seed;
-        let mut v4 = seed.wrapping_sub(P1);
-        while index <= bytes.len() - 16 {
-            v1 = step(v1, lane(index));
-            v2 = step(v2, lane(index + 4));
-            v3 = step(v3, lane(index + 8));
-            v4 = step(v4, lane(index + 12));
-            index += 16;
-        }
-        v1.rotate_left(1).wrapping_add(v2.rotate_left(7)).wrapping_add(v3.rotate_left(12)).wrapping_add(v4.rotate_left(18))
-    } else { seed.wrapping_add(P5) };
+    let (mut hash, tail) = hash_stripes(bytes, seed);
     hash = hash.wrapping_add(bytes.len() as u32);
-    while bytes.len() - index >= 4 {
-        hash = hash.wrapping_add(lane(index).wrapping_mul(P3)).rotate_left(17).wrapping_mul(P4);
-        index += 4;
+    let (words, rest) = tail.as_chunks::<4>();
+    for word in words { hash = step::word_round(hash, u32::from_le_bytes(*word)); }
+    for byte in rest { hash = step::byte_round(hash, *byte); }
+    step::avalanche(hash)
+}
+
+/// The hash of the whole stripes of 16 bytes, and the bytes after them.
+fn hash_stripes(bytes: &[u8], seed: u32) -> (u32, &[u8]) {
+    let (stripes, tail) = bytes.as_chunks::<16>();
+    if stripes.is_empty() { return (step::short_seed(seed), tail); }
+    let mut accumulators = <[u32; 4]>::from(step::stripe_seeds(seed));
+    for stripe in stripes {
+        let (lanes, _) = stripe.as_chunks::<4>();
+        for (accumulator, lane) in accumulators.iter_mut().zip(lanes) {
+            *accumulator = step::lane_round(*accumulator, u32::from_le_bytes(*lane));
+        }
     }
-    while index < bytes.len() {
-        hash = hash.wrapping_add(u32::from(bytes[index]).wrapping_mul(P5)).rotate_left(11).wrapping_mul(P1);
-        index += 1;
-    }
-    hash ^= hash >> 15;
-    hash = hash.wrapping_mul(P2);
-    hash ^= hash >> 13;
-    hash = hash.wrapping_mul(P3);
-    hash ^ (hash >> 16)
+    let [one, two, three, four] = accumulators;
+    (step::stripes_joined(one, two, three, four), tail)
 }
 
 /// Hashes the JVM vector interpretation of one semantic value.
@@ -92,19 +80,23 @@ impl VectorHash {
             Hashed::Flawed(anomaly) => return Err(anomaly.clone()),
             Hashed::Single { column, row } => Gather::Leaf(self.hash(column, column.cells.get(*row)?)? as u32),
             Hashed::Run { set, .. } => if *set { Gather::Sum } else { Gather::Fold },
-            Hashed::Value(value) => match value.as_ref() {
-                Value::Null | Value::Undefined => Gather::Leaf(0),
-                Value::List(_) | Value::FixedSizeList(_) | Value::Struct(_) | Value::Map { .. } => Gather::Fold,
-                Value::Set(_) => Gather::Sum,
-                Value::TimestampTzRange(period) => {
-                    let bound = |micros| self.raw(ColumnKind::Timestamp { unit: column_unit(TimeUnit::Microsecond), zoned: true }, Raw::Count64(micros), 0);
-                    Gather::Leaf(combine(bound(period.lower())? as u32, bound(period.upper())? as u32))
-                }
-                single => {
-                    let (kind, raw, scale) = raw_of(single)?;
-                    Gather::Leaf(self.raw(kind, raw, scale)? as u32)
-                }
-            },
+            Hashed::Value(value) => self.says_value(value)?,
+        })
+    }
+
+    fn says_value(self, value: &Value) -> Result<Gather> {
+        Ok(match value {
+            Value::Null | Value::Undefined => Gather::Leaf(0),
+            Value::List(_) | Value::FixedSizeList(_) | Value::Struct(_) | Value::Map { .. } => Gather::Fold,
+            Value::Set(_) => Gather::Sum,
+            Value::TimestampTzRange(period) => {
+                let bound = |micros| self.raw(ColumnKind::Timestamp { unit: column_unit(TimeUnit::Microsecond), zoned: true }, Raw::Count64(micros), 0);
+                Gather::Leaf(combine(bound(period.lower())? as u32, bound(period.upper())? as u32))
+            }
+            single => {
+                let (kind, raw, scale) = raw_of(single)?;
+                Gather::Leaf(self.raw(kind, raw, scale)? as u32)
+            }
         })
     }
 
@@ -133,7 +125,8 @@ impl<'a> SingleColumn<'a> {
             },
         };
         let scale = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.map_or(0, |parameters| parameters.scale);
-        if extension.is_some_and(|extension| ColumnKind::of(field.data_type()) != Some(carrier(extension))) { return Ok(None); }
+        let in_carrier = extension.is_some_and(|extension| ColumnKind::of(field.data_type()) == Some(carrier(extension)));
+        if step::needs_decoding(extension.is_some(), in_carrier) { return Ok(None); }
         Ok(Cells::open(array)?.map(|cells| Self { cells, scale, uri: extension == Some(ExtensionType::Uri) }))
     }
 }
@@ -158,7 +151,7 @@ impl<'a> Hashed<'a> {
     }
 
     fn open(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Self> {
-        if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
+        if !step::cell_stands(row, array.len(), array.data_type() == field.data_type()) { return Err(layout_error()); }
         if let Some(held) = crate::parts::held(field, array, row).map_err(|_| layout_error())? {
             return Self::open(held.field, held.array, held.row);
         }
@@ -167,16 +160,21 @@ impl<'a> Hashed<'a> {
             return Ok(Self::Fields { fields, values: downcast::<StructArray>(array)?, row });
         }
         if let DataType::List(item) | DataType::FixedSizeList(item, _) | DataType::Map(item, _) = field.data_type() {
-            let (array, rows) = crate::parts::children(array, row)?;
-            if array.data_type() != item.data_type() { return Err(layout_error()); }
-            let set = matches!(field.data_type(), DataType::List(_))
-                && field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
-            return Ok(Self::Run { field: item, array, column: SingleColumn::open(item, array)?, rows, set });
+            return Self::run(field, item, array, row);
         }
         Ok(match SingleColumn::open(field, array)? {
             Some(column) => Self::Single { column, row },
             None => Self::Value(Cow::Owned(read_value(field, array, row)?)),
         })
+    }
+
+    /// The items of a list, a set or a map at one row, each of the type of `item`.
+    fn run(field: &'a Field, item: &'a Field, array: &'a dyn Array, row: usize) -> Result<Self> {
+        let (array, rows) = crate::parts::children(array, row)?;
+        if array.data_type() != item.data_type() { return Err(layout_error()); }
+        let marked = field.metadata().get(EXTENSION_NAME_KEY).is_some_and(|name| name == ExtensionType::Set.name());
+        let set = step::is_unordered(matches!(field.data_type(), DataType::List(_)), marked);
+        Ok(Self::Run { field: item, array, column: SingleColumn::open(item, array)?, rows, set })
     }
 
     fn of_value(value: &'a Value, at: usize) -> Option<Self> {
@@ -230,65 +228,119 @@ impl Node for Hashed<'_> {
     }
 }
 
+/// A value as its column would hold it, and the scale of a decimal.
+type RawCell<'a> = (ColumnKind, Raw<'a>, i32);
+
+/// A cell that is no decimal, so that it has no scale.
+fn whole(kind: ColumnKind, raw: Raw<'_>) -> Result<RawCell<'_>> { Ok((kind, raw, 0)) }
+
 /// A decoded value without members as its column would hold it, and the scale of a decimal.
-fn raw_of(value: &Value) -> Result<(ColumnKind, Raw<'_>, i32)> {
-    let whole = |kind, raw| Ok((kind, raw, 0));
+fn raw_of(value: &Value) -> Result<RawCell<'_>> {
+    match value {
+        Value::Bool(_) | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_)
+        | Value::I64(_) => raw_signed(value),
+        Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_) => raw_unsigned(value),
+        Value::F16(_) | Value::F32(_) | Value::F64(_) => raw_float(value),
+        Value::Decimal(value) => raw_decimal(value),
+        Value::Utf8(_) | Value::Uri(_) | Value::Keyword(_) | Value::Binary(_) | Value::FixedSizeBinary(_) | Value::Uuid(_) => raw_bytes(value),
+        Value::DateDay(_) | Value::DateMilli(_) | Value::Time { .. } | Value::Timestamp { .. } | Value::Duration { .. } | Value::Date(_)
+        | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } =>
+            raw_calendar(value),
+        Value::Null | Value::Undefined | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Struct(_) | Value::Map { .. }
+        | Value::TimestampTzRange(_) => Err(layout_error()),
+    }
+}
+
+fn raw_signed(value: &Value) -> Result<RawCell<'_>> {
     match value {
         Value::Bool(value) => whole(ColumnKind::Boolean, Raw::Bool(*value)),
         Value::I8(value) => whole(ColumnKind::Int8, Raw::I8(*value)),
         Value::I16(value) => whole(ColumnKind::Int16, Raw::I16(*value)),
         Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => whole(ColumnKind::Int32, Raw::I32(*value)),
         Value::I64(value) => whole(ColumnKind::Int64, Raw::I64(*value)),
+        _ => Err(layout_error()),
+    }
+}
+
+fn raw_unsigned(value: &Value) -> Result<RawCell<'_>> {
+    match value {
         Value::U8(value) => whole(ColumnKind::UInt8, Raw::U8(*value)),
         Value::U16(value) => whole(ColumnKind::UInt16, Raw::U16(*value)),
         Value::U32(value) => whole(ColumnKind::UInt32, Raw::U32(*value)),
         Value::U64(value) => whole(ColumnKind::UInt64, Raw::U64(*value)),
+        _ => Err(layout_error()),
+    }
+}
+
+fn raw_float(value: &Value) -> Result<RawCell<'_>> {
+    match value {
         Value::F16(bits) => whole(ColumnKind::Float16, Raw::F16(half::f16::from_bits(*bits))),
         Value::F32(value) => whole(ColumnKind::Float32, Raw::F32(*value)),
         Value::F64(value) => whole(ColumnKind::Float64, Raw::F64(*value)),
-        Value::Decimal(value) => {
-            let (precision, scale) = (decimal_storage_precision(value.precision), decimal_storage_scale(value.scale));
-            fn digits<const WIDTH: usize>(value: &DecimalValue) -> Result<Raw<'static>> {
-                value.unscaled.as_slice().try_into().map(coefficient::<WIDTH>).map_err(|_| decimal_width())
-            }
-            let (kind, raw) = match value.bit_width {
-                32 => (ColumnKind::Decimal32(precision, scale), digits::<4>(value)?),
-                64 => (ColumnKind::Decimal64(precision, scale), digits::<8>(value)?),
-                128 => (ColumnKind::Decimal128(precision, scale), digits::<16>(value)?),
-                256 => (ColumnKind::Decimal256(precision, scale), digits::<32>(value)?),
-                _ => return Err(decimal_width()),
-            };
-            Ok((kind, raw, value.scale))
-        }
+        _ => Err(layout_error()),
+    }
+}
+
+fn raw_decimal(value: &DecimalValue) -> Result<RawCell<'static>> {
+    let (precision, scale) = (decimal_storage_precision(value.precision), decimal_storage_scale(value.scale));
+    fn digits<const WIDTH: usize>(value: &DecimalValue) -> Result<Raw<'static>> {
+        value.unscaled.as_slice().try_into().map(coefficient::<WIDTH>).map_err(|_| decimal_width())
+    }
+    let (kind, raw) = match value.bit_width {
+        32 => (ColumnKind::Decimal32(precision, scale), digits::<4>(value)?),
+        64 => (ColumnKind::Decimal64(precision, scale), digits::<8>(value)?),
+        128 => (ColumnKind::Decimal128(precision, scale), digits::<16>(value)?),
+        256 => (ColumnKind::Decimal256(precision, scale), digits::<32>(value)?),
+        _ => return Err(decimal_width()),
+    };
+    Ok((kind, raw, value.scale))
+}
+
+fn raw_bytes(value: &Value) -> Result<RawCell<'_>> {
+    match value {
         Value::Utf8(value) | Value::Uri(value) => whole(ColumnKind::Utf8, Raw::Text(value)),
         Value::Keyword(value) => whole(ColumnKind::Utf8, Raw::Text(value.as_str())),
         Value::Binary(value) | Value::FixedSizeBinary(value) => whole(ColumnKind::Binary, Raw::Bytes(value)),
         Value::Uuid(value) => whole(ColumnKind::FixedSizeBinary(16), Raw::Fixed(value)),
+        _ => Err(layout_error()),
+    }
+}
+
+fn raw_calendar(value: &Value) -> Result<RawCell<'_>> {
+    match value {
         Value::DateDay(days) => whole(ColumnKind::Date32, Raw::Count32(*days)),
         Value::DateMilli(millis) => whole(ColumnKind::Date64, Raw::Count64(*millis)),
-        Value::Time { value, unit, bit_width: 32 } => whole(ColumnKind::Time32(column_unit(*unit)), Raw::Count32(*value as i32)),
-        Value::Time { value, unit, bit_width: 64 } => whole(ColumnKind::Time64(column_unit(*unit)), Raw::Count64(*value)),
+        Value::Time { value, unit, bit_width } => raw_time(*value, *unit, *bit_width),
         Value::Timestamp { value, unit, timezone, .. } =>
             whole(ColumnKind::Timestamp { unit: column_unit(*unit), zoned: timezone.is_some() }, Raw::Count64(*value)),
         Value::Duration { value, unit } => whole(ColumnKind::Duration(column_unit(*unit)), Raw::Count64(*value)),
+        Value::Date(_) => Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
+        _ => raw_interval(value),
+    }
+}
+
+fn raw_time(value: i64, unit: TimeUnit, bits: u8) -> Result<RawCell<'static>> {
+    match step::time_cell(bits) {
+        TimeCell::Narrow => whole(ColumnKind::Time32(column_unit(unit)), Raw::Count32(value as i32)),
+        TimeCell::Wide => whole(ColumnKind::Time64(column_unit(unit)), Raw::Count64(value)),
+        TimeCell::Unstored => Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
+    }
+}
+
+fn raw_interval(value: &Value) -> Result<RawCell<'_>> {
+    match value {
         Value::IntervalYearMonth(months) => whole(ColumnKind::Interval(IntervalUnit::YearMonth), Raw::Count32(*months)),
         Value::IntervalDayTime { days, milliseconds } =>
             whole(ColumnKind::Interval(IntervalUnit::DayTime), Raw::DayTime(IntervalDayTime::new(*days, *milliseconds))),
         Value::IntervalMonthDayNano { months, days, nanoseconds } | Value::IntervalMonthDayMicro { months, days, nanoseconds } =>
             whole(ColumnKind::Interval(IntervalUnit::MonthDayNano), Raw::MonthDayNano(IntervalMonthDayNano::new(*months, *days, *nanoseconds))),
-        Value::Date(_) => Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
-        Value::Time { .. } => Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
-        Value::Null | Value::Undefined | Value::List(_) | Value::FixedSizeList(_) | Value::Set(_) | Value::Struct(_) | Value::Map { .. }
-        | Value::TimestampTzRange(_) => Err(layout_error()),
+        _ => Err(layout_error()),
     }
 }
 
 /// The double nearest to a decimal.
 pub fn decimal_double(value: &DecimalValue) -> Result<f64> {
-    let width = match value.bit_width {
-        32 | 64 | 128 | 256 => usize::from(value.bit_width / 8),
-        _ => return Err(decimal_width()),
-    };
+    let width = step::coefficient_bytes(value.bit_width).ok_or_else(decimal_width)?;
     if value.unscaled.len() != width { return Err(decimal_width()); }
     Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale))
 }
@@ -297,7 +349,7 @@ pub fn decimal_double(value: &DecimalValue) -> Result<f64> {
 fn hash_raw(kind: ColumnKind, raw: Raw<'_>, scale: i32, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) -> Result<i32> {
     let bytes = |bytes: &[u8]| hash_bytes(bytes, seed) as i32;
     Ok(match (raw, kind) {
-        (Raw::Bool(value), _) => if value { 17 } else { 19 },
+        (Raw::Bool(value), _) => step::truth_hash(value),
         // A time of day and a count of months hash as they are stored, and not as seconds.
         (Raw::Count32(count), ColumnKind::Time32(_) | ColumnKind::Interval(_)) => bytes(&count.to_le_bytes()),
         (Raw::Count64(count), ColumnKind::Time64(_)) => bytes(&count.to_le_bytes()),
@@ -342,6 +394,18 @@ fn decimal_width() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_WIDTH,
 mod tests {
     use super::*;
     use arrow_array::{Float64Array, UInt64Array};
+
+    #[test]
+    fn xxhash32_keeps_its_vectors_at_every_length_of_stripes_and_tail() {
+        assert_eq!(xxhash32(b"abc", 0), 0x32d1_53ff);
+        for (length, seed, expected) in [
+            (0u8, 0x0, 0x02cc5d05), (1, 0x0, 0xcf65b03e), (4, 0x7, 0x9db73bfa), (15, 0x0, 0x57c01ece), (16, 0x0, 0xb72837f4),
+            (19, 0x1f, 0xcaed64b0), (31, 0xae, 0x0d0307a3), (32, 0xffffffff, 0xf64b0c63), (63, 0x1, 0x07739e82),
+        ] {
+            let bytes: Vec<u8> = (0..length).collect();
+            assert_eq!(xxhash32(&bytes, seed), expected, "{length}");
+        }
+    }
 
     #[test]
     fn half_floats_hash_as_the_double_they_denote() {

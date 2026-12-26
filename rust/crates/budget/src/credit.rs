@@ -1,6 +1,6 @@
 use std::alloc::Layout;
 use std::ptr::NonNull;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub use allocator_api2::alloc::{AllocError, Allocator};
 pub use allocator_api2::collections::{TryReserveError, TryReserveErrorKind};
@@ -12,6 +12,11 @@ use allocator_api2::alloc::Global;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::memory::{MemoryBudget, MemoryReservation};
+
+#[path = "credit_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod credit_step;
+use credit_step as step;
 
 /// An immutable buffer whose original allocation has an independent byte reservation.
 pub struct FrozenVec<T> {
@@ -48,6 +53,29 @@ struct CreditState {
     reservation: MemoryReservation,
     in_use: usize,
     available: usize,
+}
+
+impl CreditState {
+    /// Keeps `slack` unused bytes and gives the rest of the reservation back.
+    fn settle(&mut self, slack: usize) {
+        self.available = slack;
+        let _ = self.reservation.settle_to(step::together(self.in_use, slack));
+    }
+
+    fn flush(&mut self) {
+        if step::is_charged(self.available) { self.settle(0); }
+    }
+
+    /// Extends the reservation by a chunk, or by `shortfall` alone where the budget has no room for one. The answer is the
+    /// slack that is left once the shortfall is used.
+    fn refill(&mut self, shortfall: usize, chunk: usize) -> Result<usize> {
+        let asked = step::refill_size(shortfall, chunk);
+        match self.reservation.extend(asked) {
+            Ok(()) => Ok(step::without(asked, shortfall)),
+            Err(_) if step::asks_less(asked, shortfall) => self.reservation.extend(shortfall).map(|()| 0),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -102,81 +130,57 @@ impl Credit {
 
     /// Exact bytes currently allocated or directly reserved from this credit.
     #[cfg(test)]
-    pub fn in_use_bytes(&self) -> usize {
-        let state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.in_use
+    pub fn in_use_bytes(&self) -> usize { self.state().in_use }
+
+    fn state(&self) -> MutexGuard<'_, CreditState> {
+        self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Total bytes currently held on the backing [`MemoryBudget`] (`in_use + unused chunk slack`).
     pub fn reserved_bytes(&self) -> usize {
-        let state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.reservation.bytes()
+        self.state().reservation.bytes()
     }
 
     /// Charges `bytes` to this credit, refilling from the backing [`MemoryBudget`] in chunks when needed.
     /// Fails before any bytes are allocated when the budget cannot admit `bytes`.
     pub fn charge(&self, bytes: usize) -> Result<()> {
-        if bytes == 0 {
+        if !step::is_charged(bytes) {
             return Ok(());
         }
         let mut state = self.inner.state.lock().map_err(|_| credit_poisoned())?;
-        let new_in_use = state.in_use.checked_add(bytes).ok_or_else(allocation_size_overflow)?;
-        if state.available >= bytes {
-            state.available -= bytes;
-            state.in_use = new_in_use;
-            return Ok(());
-        }
-        let shortfall = bytes - state.available;
-        let chunk = self.inner.chunk_bytes;
-        let desired_add = if chunk == 0 { shortfall } else { shortfall.max(chunk) };
-        match state.reservation.extend(desired_add) {
-            Ok(()) => {
-                state.available = desired_add - shortfall;
-                state.in_use = new_in_use;
-                return Ok(());
+        let in_use = step::used_with(state.in_use, bytes).ok_or_else(allocation_size_overflow)?;
+        let left = match step::from_slack(state.available, bytes) {
+            Some(left) => left,
+            None => {
+                let shortfall = step::without(bytes, state.available);
+                state.refill(shortfall, self.inner.chunk_bytes)?
             }
-            Err(error) if desired_add == shortfall => return Err(error),
-            Err(_) => {}
-        }
-        state.reservation.extend(shortfall)?;
-        state.available = 0;
-        state.in_use = new_in_use;
+        };
+        state.available = left;
+        state.in_use = in_use;
         Ok(())
     }
 
     /// Returns `bytes` to this credit, releasing full chunks back to the [`MemoryBudget`]
     /// so retained slack remains strictly below `chunk_bytes`.
     pub fn release(&self, bytes: usize) {
-        if bytes == 0 {
+        if !step::is_charged(bytes) {
             return;
         }
-        let mut state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = self.state();
         debug_assert!(bytes <= state.in_use, "Credit release of {bytes} bytes exceeds the {} bytes in use", state.in_use);
-        let released = bytes.min(state.in_use);
-        state.in_use -= released;
-        state.available += released;
+        let released = step::returned(bytes, state.in_use);
+        state.in_use = step::without(state.in_use, released);
+        state.available = step::together(state.available, released);
         let chunk = self.inner.chunk_bytes;
-        if chunk == 0 {
-            state.available = 0;
-            let target = state.in_use;
-            let _ = state.reservation.settle_to(target);
-        } else if state.available >= chunk {
-            let keep = state.available % chunk;
-            state.available = keep;
-            let target = state.in_use + keep;
-            let _ = state.reservation.settle_to(target);
+        if step::settles(state.available, chunk) {
+            let slack = step::kept_slack(state.available, chunk);
+            state.settle(slack);
         }
     }
 
     /// Returns all unused chunk slack to the backing [`MemoryBudget`], keeping only `in_use` charged.
-    pub fn flush_unused(&self) {
-        let mut state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if state.available != 0 {
-            state.available = 0;
-            let target = state.in_use;
-            let _ = state.reservation.settle_to(target);
-        }
-    }
+    pub fn flush_unused(&self) { self.state().flush(); }
 
     /// Transfers this credit's held reservation out when this handle is the sole owner,
     /// or splits off `direct_bytes` when other handles (such as live `BudgetAlloc` allocations) still share the credit.
@@ -184,17 +188,13 @@ impl Credit {
         match Arc::try_unwrap(self.inner) {
             Ok(inner) => {
                 let mut state = inner.state.into_inner().map_err(|_| credit_poisoned())?;
-                if state.available != 0 {
-                    state.available = 0;
-                    let target = state.in_use;
-                    let _ = state.reservation.settle_to(target);
-                }
+                state.flush();
                 Ok(Arc::new(state.reservation))
             }
             Err(shared) => {
                 let mut state = shared.state.lock().map_err(|_| credit_poisoned())?;
                 let split = state.reservation.split_off(direct_bytes)?;
-                state.in_use = state.in_use.saturating_sub(direct_bytes);
+                state.in_use = step::without(state.in_use, direct_bytes);
                 Ok(split)
             }
         }
@@ -229,7 +229,7 @@ impl BudgetAlloc {
 unsafe impl Allocator for BudgetAlloc {
     fn allocate(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
         let size = layout.size();
-        if size == 0 {
+        if !step::is_charged(size) {
             return Global.allocate(layout);
         }
         self.credit.charge(size).map_err(|_| AllocError)?;
@@ -244,7 +244,7 @@ unsafe impl Allocator for BudgetAlloc {
 
     fn allocate_zeroed(&self, layout: Layout) -> std::result::Result<NonNull<[u8]>, AllocError> {
         let size = layout.size();
-        if size == 0 {
+        if !step::is_charged(size) {
             return Global.allocate_zeroed(layout);
         }
         self.credit.charge(size).map_err(|_| AllocError)?;
@@ -262,9 +262,7 @@ unsafe impl Allocator for BudgetAlloc {
         let size = layout.size();
         // SAFETY: forwarded from caller's `Allocator::deallocate` contract.
         unsafe { Global.deallocate(ptr, layout) };
-        if size != 0 {
-            self.credit.release(size);
-        }
+        self.credit.release(size);
     }
 
     // SAFETY: the caller keeps the contract of `Allocator::grow`, and `Global` gets the same pointer and layouts.
@@ -275,17 +273,13 @@ unsafe impl Allocator for BudgetAlloc {
         new_layout: Layout,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         debug_assert!(new_layout.size() >= old_layout.size());
-        let delta = new_layout.size() - old_layout.size();
-        if delta != 0 {
-            self.credit.charge(delta).map_err(|_| AllocError)?;
-        }
+        let delta = step::without(new_layout.size(), old_layout.size());
+        self.credit.charge(delta).map_err(|_| AllocError)?;
         // SAFETY: forwarded from caller's `Allocator::grow` contract.
         match unsafe { Global.grow(ptr, old_layout, new_layout) } {
             Ok(new_ptr) => Ok(new_ptr),
             Err(err) => {
-                if delta != 0 {
-                    self.credit.release(delta);
-                }
+                self.credit.release(delta);
                 Err(err)
             }
         }
@@ -299,17 +293,13 @@ unsafe impl Allocator for BudgetAlloc {
         new_layout: Layout,
     ) -> std::result::Result<NonNull<[u8]>, AllocError> {
         debug_assert!(new_layout.size() >= old_layout.size());
-        let delta = new_layout.size() - old_layout.size();
-        if delta != 0 {
-            self.credit.charge(delta).map_err(|_| AllocError)?;
-        }
+        let delta = step::without(new_layout.size(), old_layout.size());
+        self.credit.charge(delta).map_err(|_| AllocError)?;
         // SAFETY: forwarded from caller's `Allocator::grow_zeroed` contract.
         match unsafe { Global.grow_zeroed(ptr, old_layout, new_layout) } {
             Ok(new_ptr) => Ok(new_ptr),
             Err(err) => {
-                if delta != 0 {
-                    self.credit.release(delta);
-                }
+                self.credit.release(delta);
                 Err(err)
             }
         }
@@ -325,10 +315,7 @@ unsafe impl Allocator for BudgetAlloc {
         debug_assert!(new_layout.size() <= old_layout.size());
         // SAFETY: forwarded from caller's `Allocator::shrink` contract.
         let new_ptr = unsafe { Global.shrink(ptr, old_layout, new_layout)? };
-        let delta = old_layout.size() - new_layout.size();
-        if delta != 0 {
-            self.credit.release(delta);
-        }
+        self.credit.release(step::without(old_layout.size(), new_layout.size()));
         Ok(new_ptr)
     }
 }
@@ -369,7 +356,7 @@ pub fn try_reserve_exact<T>(vec: &mut FundedVec<T>, additional: usize) -> Result
 
 /// Pushes `value` onto `vec`, charging growth fallibly before any allocation occurs.
 pub fn try_push<T>(vec: &mut FundedVec<T>, value: T) -> Result<()> {
-    if vec.len() == vec.capacity() {
+    if step::lacks_room(vec.len(), vec.capacity(), 1) {
         try_reserve(vec, 1)?;
     }
     vec.push(value);
@@ -381,7 +368,7 @@ pub fn try_extend_from_slice<T: Copy>(vec: &mut FundedVec<T>, slice: &[T]) -> Re
     if slice.is_empty() {
         return Ok(());
     }
-    if vec.capacity() - vec.len() < slice.len() {
+    if step::lacks_room(vec.len(), vec.capacity(), slice.len()) {
         try_reserve(vec, slice.len())?;
     }
     vec.extend_from_slice(slice);
@@ -390,10 +377,8 @@ pub fn try_extend_from_slice<T: Copy>(vec: &mut FundedVec<T>, slice: &[T]) -> Re
 
 /// Resizes `vec` to `new_len` using `value`, charging growth fallibly before allocating.
 pub fn try_resize<T: Clone>(vec: &mut FundedVec<T>, new_len: usize, value: T) -> Result<()> {
-    if let Some(additional) = new_len.checked_sub(vec.len()) {
-        if additional != 0 && vec.capacity() - vec.len() < additional {
-            try_reserve(vec, additional)?;
-        }
+    if let Some(additional) = step::resize_room(vec.len(), vec.capacity(), new_len) {
+        try_reserve(vec, additional)?;
     }
     vec.resize(new_len, value);
     Ok(())

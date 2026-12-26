@@ -22,6 +22,9 @@ use sha2::{Digest as _, Sha256};
 
 use super::{EventOperation, Result, State, Table};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stats_step;
+
 const MAX_EXACT_DISTINCT_KEYS: usize = 4_096;
 
 #[derive(Clone)]
@@ -49,23 +52,14 @@ impl KeyTracker {
     fn insert(&mut self, key: u128) {
         match self {
             Self::Exact { counts, freq_hist } => {
-                let prev = counts.get(&key).copied().unwrap_or(0);
-                if prev == 0 && counts.len() >= MAX_EXACT_DISTINCT_KEYS {
-                    let mut sketch = Hll::default();
-                    for &existing in counts.keys() {
-                        sketch.insert_hash(hll_hash(existing));
-                    }
-                    sketch.insert_hash(hll_hash(key));
-                    *self = Self::Hll {
-                        sketch: Box::new(sketch),
-                        stale_after_delete: false,
-                    };
+                let prev = count_of(counts, &key);
+                if stats_step::spills(prev, counts.len(), MAX_EXACT_DISTINCT_KEYS) {
+                    *self = Self::sketched(counts.keys().copied().chain([key]));
                     return;
                 }
-                if prev > 0 {
-                    decrement_hist(freq_hist, prev);
-                }
-                let next = prev.saturating_add(1);
+                // A new key has no count, and no frequency of zero is kept.
+                decrement_hist(freq_hist, prev);
+                let next = stats_step::added(prev, 1);
                 counts.insert(key, next);
                 increment_hist(freq_hist, next);
             }
@@ -75,6 +69,13 @@ impl KeyTracker {
         }
     }
 
+    /// The sketch that takes the place of keys counted one by one.
+    fn sketched(keys: impl Iterator<Item = u128>) -> Self {
+        let mut sketch = Hll::default();
+        keys.for_each(|key| sketch.insert_hash(hll_hash(key)));
+        Self::Hll { sketch: Box::new(sketch), stale_after_delete: false }
+    }
+
     fn remove(&mut self, key: u128) {
         match self {
             Self::Exact { counts, freq_hist } => {
@@ -82,12 +83,12 @@ impl KeyTracker {
                     return;
                 };
                 decrement_hist(freq_hist, prev);
-                if prev <= 1 {
-                    counts.remove(&key);
-                } else {
-                    let next = prev - 1;
-                    counts.insert(key, next);
-                    increment_hist(freq_hist, next);
+                match stats_step::left_after(prev) {
+                    None => { counts.remove(&key); }
+                    Some(next) => {
+                        counts.insert(key, next);
+                        increment_hist(freq_hist, next);
+                    }
                 }
             }
             Self::Hll { stale_after_delete, .. } => {
@@ -101,16 +102,9 @@ impl KeyTracker {
         match self {
             Self::Exact { counts, .. } => Some(counts.len() as u64),
             Self::Hll { sketch, stale_after_delete } => {
-                if *stale_after_delete {
-                    None
-                } else {
-                    let est = sketch.estimate().round();
-                    if !est.is_finite() || est < 0.0 {
-                        None
-                    } else {
-                        Some((est as u64).max(1).min(live_rows))
-                    }
-                }
+                let estimate = sketch.estimate().round();
+                let sound = estimate.is_finite() && estimate >= 0.0;
+                stats_step::estimated(*stale_after_delete, sound, estimate as u64, live_rows)
             }
         }
     }
@@ -124,11 +118,16 @@ impl KeyTracker {
 }
 
 fn hll_hash(key: u128) -> i32 {
-    ((key >> 96) as u32) as i32
+    stats_step::sketch_word(key) as i32
+}
+
+/// How often `counts` holds `key`: not at all where it has no entry.
+fn count_of<K: Ord>(counts: &imbl::OrdMap<K, u64>, key: &K) -> u64 {
+    counts.get(key).map_or(0, |count| *count)
 }
 
 fn increment_hist(hist: &mut imbl::OrdMap<u64, u64>, freq: u64) {
-    let next = hist.get(&freq).copied().unwrap_or(0).saturating_add(1);
+    let next = stats_step::added(count_of(hist, &freq), 1);
     hist.insert(freq, next);
 }
 
@@ -136,11 +135,10 @@ fn decrement_hist(hist: &mut imbl::OrdMap<u64, u64>, freq: u64) {
     let Some(cur) = hist.get(&freq).copied() else {
         return;
     };
-    if cur <= 1 {
-        hist.remove(&freq);
-    } else {
-        hist.insert(freq, cur - 1);
-    }
+    match stats_step::left_after(cur) {
+        None => hist.remove(&freq),
+        Some(left) => hist.insert(freq, left),
+    };
 }
 
 #[derive(Clone, Default)]
@@ -154,7 +152,7 @@ pub(super) struct TableStats {
 
 impl TableStats {
     pub(super) fn is_eligible(def: &TableDef, visibility: &Option<Visibility>) -> bool {
-        !def.valid_time() && !def.expires && visibility.is_none()
+        stats_step::tracked(def.valid_time(), def.expires, visibility.is_some())
     }
 
     pub(super) fn mark_erased(&mut self) {
@@ -183,7 +181,7 @@ impl TableStats {
             return stats;
         }
         for events in table.rows.values() {
-            if events.iter().any(|event| matches!(event.operation, EventOperation::Erased) || event.erased(erased)) {
+            if events.iter().any(|event| erases(event, erased)) {
                 stats.mark_erased();
                 return stats;
             }
@@ -198,8 +196,8 @@ impl TableStats {
         if self.sketches_dropped {
             return;
         }
-        self.live_rows = self.live_rows.saturating_add(1);
-        self.live_row_bytes = self.live_row_bytes.saturating_add(row.held_bytes() as u64);
+        self.live_rows = stats_step::added(self.live_rows, 1);
+        self.live_row_bytes = stats_step::added(self.live_row_bytes, row.held_bytes() as u64);
         let place_key = hash_tagged_bytes(0x11, &row.place);
         self.columns.entry(PLACE.to_owned()).or_default().insert(place_key);
         for (name, value) in &row.columns {
@@ -218,25 +216,24 @@ impl TableStats {
         if self.sketches_dropped {
             return;
         }
-        self.live_rows = self.live_rows.saturating_sub(1);
-        self.live_row_bytes = self.live_row_bytes.saturating_sub(row.held_bytes() as u64);
-        let place_key = hash_tagged_bytes(0x11, &row.place);
-        if let Some(tracker) = self.columns.get_mut(PLACE) {
-            tracker.remove(place_key);
-        }
+        self.live_rows = stats_step::taken(self.live_rows, 1);
+        self.live_row_bytes = stats_step::taken(self.live_row_bytes, row.held_bytes() as u64);
+        forget(self.columns.get_mut(PLACE), Some(hash_tagged_bytes(0x11, &row.place)));
         for (name, value) in &row.columns {
-            if let Some(key) = hash_scalar_value(value)
-                && let Some(tracker) = self.columns.get_mut(name)
-            {
-                tracker.remove(key);
-            }
+            forget(self.columns.get_mut(name), hash_scalar_value(value));
         }
         for prefix in unique_composite_prefixes(def) {
-            if let Some(key) = hash_composite_key(row, prefix)
-                && let Some(tracker) = self.composite_keys.get_mut(prefix)
-            {
-                tracker.remove(key);
-            }
+            forget(self.composite_keys.get_mut(prefix), hash_composite_key(row, prefix));
+        }
+    }
+
+    /// The distinct keys over `columns`, and the most rows of one key.
+    fn key_counts(&self, columns: &[String]) -> (Option<u64>, Option<u64>) {
+        match columns {
+            [] => (None, None),
+            [column] if column == ID => (Some(self.live_rows), stats_step::id_fanout(self.live_rows)),
+            [column] => known_keys(self.columns.get(column), self.live_rows),
+            columns => known_keys(self.composite_keys.get(columns), self.live_rows),
         }
     }
 
@@ -245,26 +242,8 @@ impl TableStats {
             snapshot_write!(out, 0u8);
             return Ok(());
         }
-        let empty_columns: Vec<&String> = self.columns.iter()
-            .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
-            .map(|(name, _)| name)
-            .collect();
-        let hll_columns: Vec<(&String, &[u8], bool)> = self.columns.iter()
-            .filter_map(|(name, tracker)| match tracker {
-                KeyTracker::Hll { sketch, stale_after_delete } => Some((name, sketch.as_bytes(), *stale_after_delete)),
-                KeyTracker::Exact { .. } => None,
-            })
-            .collect();
-        let empty_composites: Vec<&Vec<String>> = self.composite_keys.iter()
-            .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
-            .map(|(cols, _)| cols)
-            .collect();
-        let hll_composites: Vec<(&Vec<String>, &[u8], bool)> = self.composite_keys.iter()
-            .filter_map(|(cols, tracker)| match tracker {
-                KeyTracker::Hll { sketch, stale_after_delete } => Some((cols, sketch.as_bytes(), *stale_after_delete)),
-                KeyTracker::Exact { .. } => None,
-            })
-            .collect();
+        let (empty_columns, hll_columns) = (uncounted(&self.columns), sketches(&self.columns));
+        let (empty_composites, hll_composites) = (uncounted(&self.composite_keys), sketches(&self.composite_keys));
         snapshot_write!(out, (1u8, empty_columns, hll_columns, empty_composites, hll_composites));
         Ok(())
     }
@@ -286,20 +265,8 @@ impl TableStats {
                 ) = snapshot_read!(input);
                 let mut stats = Self::rebuild(table, &BTreeSet::new());
                 if Self::is_eligible(&table.def.def, &table.visibility) && !stats.sketches_dropped {
-                    for name in empty_columns {
-                        stats.columns.entry(name).or_default();
-                    }
-                    for (name, bytes, stale_after_delete) in hll_columns {
-                        let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
-                        stats.columns.insert(name, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
-                    }
-                    for cols in empty_composites {
-                        stats.composite_keys.entry(cols).or_default();
-                    }
-                    for (cols, bytes, stale_after_delete) in hll_composites {
-                        let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
-                        stats.composite_keys.insert(cols, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
-                    }
+                    restore(&mut stats.columns, empty_columns, hll_columns)?;
+                    restore(&mut stats.composite_keys, empty_composites, hll_composites)?;
                 }
                 Ok(stats)
             }
@@ -308,11 +275,55 @@ impl TableStats {
     }
 }
 
+/// Whether an event is erased, by itself or by a unit that it depends on.
+fn erases(event: &super::Event, erased: &BTreeSet<UnitDigest>) -> bool {
+    matches!(event.operation, EventOperation::Erased) || event.erased(erased)
+}
+
+/// Takes a key from a tracker, where there are both.
+fn forget(tracker: Option<&mut KeyTracker>, key: Option<u128>) {
+    if let (Some(tracker), Some(key)) = (tracker, key) {
+        tracker.remove(key);
+    }
+}
+
+/// The names of the trackers that count no key.
+fn uncounted<K: Ord>(trackers: &imbl::OrdMap<K, KeyTracker>) -> Vec<&K> {
+    trackers.iter()
+        .filter(|(_, tracker)| matches!(tracker, KeyTracker::Exact { counts, .. } if counts.is_empty()))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The trackers that hold a sketch, by name, with its bytes and whether a deletion made it stale.
+fn sketches<K: Ord>(trackers: &imbl::OrdMap<K, KeyTracker>) -> Vec<(&K, &[u8], bool)> {
+    trackers.iter()
+        .filter_map(|(name, tracker)| match tracker {
+            KeyTracker::Hll { sketch, stale_after_delete } => Some((name, sketch.as_bytes(), *stale_after_delete)),
+            KeyTracker::Exact { .. } => None,
+        })
+        .collect()
+}
+
+/// Gives back what a rebuild from the rows cannot know: the trackers without a key, and those that hold a sketch.
+fn restore<K: Clone + Ord>(
+    trackers: &mut imbl::OrdMap<K, KeyTracker>, uncounted: Vec<K>, sketches: Vec<(K, Vec<u8>, bool)>,
+) -> Result<()> {
+    for name in uncounted {
+        trackers.entry(name).or_default();
+    }
+    for (name, bytes, stale_after_delete) in sketches {
+        let sketch = Hll::from_bytes(bytes).map_err(|_| super::snapshot::invalid())?;
+        trackers.insert(name, KeyTracker::Hll { sketch: Box::new(sketch), stale_after_delete });
+    }
+    Ok(())
+}
+
 fn unique_composite_prefixes(def: &TableDef) -> Vec<&[String]> {
     let mut prefixes: Vec<&[String]> = Vec::new();
     for index in &def.indexes {
         if let IndexKind::Ordered { columns } = &index.kind
-            && columns.len() >= 2
+            && stats_step::composite(columns.len())
         {
             for len in 2..=columns.len() {
                 prefixes.push(&columns[..len]);
@@ -334,80 +345,50 @@ fn finish_u128(hasher: Sha256) -> u128 {
 fn hash_tagged_bytes(tag: u8, bytes: &[u8]) -> u128 {
     let mut hasher = Sha256::new();
     hasher.update(b"rtdb.memstats/v1\0");
-    hasher.update([tag]);
-    hasher.update((bytes.len() as u64).to_be_bytes());
-    hasher.update(bytes);
+    feed_sized(&mut hasher, tag, bytes);
     finish_u128(hasher)
 }
 
+/// Feeds the tag of a value's kind and its canonical bytes. A value that no key is made of feeds nothing.
 fn feed_scalar_value(hasher: &mut Sha256, value: &Value) -> bool {
     match value {
-        Value::Null
-        | Value::Vector(_)
-        | Value::Point { .. }
-        | Value::List(_)
-        | Value::Struct(_)
-        | Value::Geometry(_) => false,
-        Value::Bool(b) => {
-            hasher.update([0x01, u8::from(*b)]);
-            true
-        }
-        Value::Int64(n) => {
-            hasher.update([0x02]);
-            hasher.update(n.to_be_bytes());
-            true
-        }
-        Value::Float64(f) => {
-            let canonical = if f.0.is_nan() {
-                f64::NAN.to_bits()
-            } else if f.0 == 0.0 {
-                0.0f64.to_bits()
-            } else {
-                f.0.to_bits()
-            };
-            hasher.update([0x03]);
-            hasher.update(canonical.to_be_bytes());
-            true
-        }
-        Value::Utf8(text) => {
-            hasher.update([0x04]);
-            hasher.update((text.len() as u64).to_be_bytes());
-            hasher.update(text.as_bytes());
-            true
-        }
-        Value::Binary(bytes) => {
-            hasher.update([0x05]);
-            hasher.update((bytes.len() as u64).to_be_bytes());
-            hasher.update(bytes);
-            true
-        }
-        Value::Timestamp(micros) => {
-            hasher.update([0x06]);
-            hasher.update(micros.to_be_bytes());
-            true
-        }
-        Value::Id(bytes) => {
-            hasher.update([0x07]);
-            hasher.update((bytes.len() as u64).to_be_bytes());
-            hasher.update(bytes);
-            true
-        }
-        Value::Decimal { scale, unscaled } => {
-            let mut s = *scale;
-            let mut u = *unscaled;
-            if u == 0 {
-                s = 0;
-            } else {
-                while s > 0 && u % 10 == 0 {
-                    u /= 10;
-                    s -= 1;
-                }
-            }
-            hasher.update([0x08, s]);
-            hasher.update(u.to_be_bytes());
-            true
-        }
+        Value::Utf8(text) => feed_sized(hasher, 0x04, text.as_bytes()),
+        Value::Binary(bytes) => feed_sized(hasher, 0x05, bytes),
+        Value::Id(bytes) => feed_sized(hasher, 0x07, bytes),
+        fixed => return feed_fixed_value(hasher, fixed),
     }
+    true
+}
+
+fn feed_sized(hasher: &mut Sha256, tag: u8, bytes: &[u8]) {
+    hasher.update([tag]);
+    hasher.update((bytes.len() as u64).to_be_bytes());
+    hasher.update(bytes);
+}
+
+/// Equal numbers of one kind feed the same bytes, however they were written.
+fn feed_fixed_value(hasher: &mut Sha256, value: &Value) -> bool {
+    match value {
+        Value::Bool(b) => hasher.update([0x01, u8::from(*b)]),
+        Value::Int64(n) => feed_tagged(hasher, &[0x02], &n.to_be_bytes()),
+        Value::Float64(f) => {
+            let bits = stats_step::canonical_float(f.0.is_nan(), f.0 == 0.0, f.0.to_bits(), f64::NAN.to_bits());
+            feed_tagged(hasher, &[0x03], &bits.to_be_bytes());
+        }
+        Value::Timestamp(micros) => feed_tagged(hasher, &[0x06], &micros.to_be_bytes()),
+        Value::Decimal { scale, unscaled } => {
+            let (unscaled, scale) = rtdb_value::decimal_order::reduced(*unscaled, *scale);
+            feed_tagged(hasher, &[0x08, scale], &unscaled.to_be_bytes());
+        }
+        Value::Null | Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_)
+        | Value::Utf8(_) | Value::Binary(_) | Value::Id(_) => return false,
+    }
+    true
+}
+
+fn feed_tagged(hasher: &mut Sha256, tag: &[u8], bytes: &[u8]) {
+    hasher.update(tag);
+    hasher.update(bytes);
 }
 
 fn hash_scalar_value(value: &Value) -> Option<u128> {
@@ -425,13 +406,9 @@ fn hash_composite_key(row: &Row, columns: &[String]) -> Option<u128> {
     hasher.update(b"rtdb.memstats/composite/v1\0");
     for column in columns {
         if column == ID {
-            hasher.update([0x10]);
-            hasher.update((row.id.len() as u64).to_be_bytes());
-            hasher.update(&row.id);
+            feed_sized(&mut hasher, 0x10, &row.id);
         } else if column == PLACE {
-            hasher.update([0x11]);
-            hasher.update((row.place.len() as u64).to_be_bytes());
-            hasher.update(&row.place);
+            feed_sized(&mut hasher, 0x11, &row.place);
         } else {
             let value = row.columns.get(column)?;
             if !feed_scalar_value(&mut hasher, value) {
@@ -455,80 +432,20 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
     }
 
     fn relation_stats(&self, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats {
+        // A reader without access to every row does not learn whether the table is there.
         if access != RowAccess::All {
             return RelationStats::withheld_by_disclosure();
         }
         let Some(table) = self.state.tables.get(probe.table) else {
             return RelationStats::UNAVAILABLE;
         };
-        if table.visibility.is_some()
-            || self.scope.for_table(table.visibility.is_some()) != RowAccess::All
-        {
+        if !self.discloses(table, access) {
             return RelationStats::withheld_by_disclosure();
         }
-        if table.def.def.valid_time() || table.def.def.expires {
+        if !stats_step::tracked(table.def.def.valid_time(), table.def.def.expires, false) {
             return RelationStats::withheld_for_temporal_versions();
         }
-        let has_active_erasure = table.stats.sketches_dropped
-            || (!self.erased.is_empty() && table.erased_unit_events(self.erased).next().is_some());
-        if has_active_erasure {
-            return RelationStats::from_exact_snapshot(
-                self.cut,
-                0,
-                None,
-                None,
-                probe.index_shape,
-                None,
-                None,
-                true,
-            );
-        }
-
-        let rows = table.stats.live_rows;
-        let mean_row_bytes = (rows > 0).then(|| table.stats.live_row_bytes / rows);
-        let (distinct_keys, max_key_fanout) = match probe.key_columns {
-            [] => (None, None),
-            [col] if col == ID => (Some(rows), (rows > 0).then_some(1)),
-            [col] => {
-                if rows == 0 {
-                    (Some(0), None)
-                } else {
-                    table
-                        .stats
-                        .columns
-                        .get(col)
-                        .map_or((None, None), |tracker| (tracker.distinct_keys(rows), tracker.max_key_fanout()))
-                }
-            }
-            cols => {
-                if rows == 0 {
-                    (Some(0), None)
-                } else {
-                    table
-                        .stats
-                        .composite_keys
-                        .get(cols)
-                        .map_or((None, None), |tracker| (tracker.distinct_keys(rows), tracker.max_key_fanout()))
-                }
-            }
-        };
-        let selectivity_bps = probe.filter_column.and_then(|filter_col| {
-            let ndv = self.table_column_distinct(probe.table, filter_col, access)?;
-            if ndv == 0 {
-                return None;
-            }
-            Some((10_000u64 / ndv).clamp(1, 10_000) as u16)
-        });
-        RelationStats::from_exact_snapshot(
-            self.cut,
-            rows,
-            distinct_keys,
-            max_key_fanout,
-            probe.index_shape,
-            selectivity_bps,
-            mean_row_bytes,
-            false,
-        )
+        self.snapshot_of(table, probe, access)
     }
 
     fn table_column_distinct(
@@ -537,29 +454,60 @@ impl SnapshotStatsSource for MemorySnapshotStats<'_> {
         column: &str,
         access: RowAccess<'_>,
     ) -> Option<u64> {
-        if access != RowAccess::All {
-            return None;
-        }
         let table = self.state.tables.get(table_name)?;
-        if table.visibility.is_some()
-            || self.scope.for_table(table.visibility.is_some()) != RowAccess::All
-            || table.def.def.valid_time()
-            || table.def.def.expires
-            || table.stats.sketches_dropped
-        {
-            return None;
-        }
-        if !self.erased.is_empty() && table.erased_unit_events(self.erased).next().is_some() {
+        let tracked = TableStats::is_eligible(&table.def.def, &table.visibility);
+        if !tracked || !self.discloses(table, access) || self.erasure_hides(table) {
             return None;
         }
         if column == ID {
             return Some(table.stats.live_rows);
         }
-        if table.stats.live_rows == 0 {
-            return Some(0);
-        }
-        table.stats.columns.get(column)?.distinct_keys(table.stats.live_rows)
+        known_keys(table.stats.columns.get(column), table.stats.live_rows).0
     }
+}
+
+impl MemorySnapshotStats<'_> {
+    /// Whether this scope may learn of the table as a whole.
+    fn discloses(&self, table: &Table, access: RowAccess<'_>) -> bool {
+        let governed = table.visibility.is_some();
+        stats_step::disclosed(access == RowAccess::All, governed, self.scope.for_table(governed) == RowAccess::All)
+    }
+
+    /// Whether an erasure left the kept statistics behind the rows, now or at an earlier cut.
+    fn erasure_hides(&self, table: &Table) -> bool {
+        table.stats.sketches_dropped
+            || (!self.erased.is_empty() && table.erased_unit_events(self.erased).next().is_some())
+    }
+
+    /// The statistics of a table that this scope reads whole. An erasure leaves none of them.
+    fn snapshot_of(&self, table: &Table, probe: &RelationStatsProbe<'_>, access: RowAccess<'_>) -> RelationStats {
+        if self.erasure_hides(table) {
+            return RelationStats::from_exact_snapshot(self.cut, 0, None, None, probe.index_shape, None, None, true);
+        }
+        let rows = table.stats.live_rows;
+        let (distinct_keys, max_key_fanout) = table.stats.key_counts(probe.key_columns);
+        let selectivity_bps = probe.filter_column
+            .and_then(|column| self.table_column_distinct(probe.table, column, access))
+            .and_then(stats_step::selected);
+        RelationStats::from_exact_snapshot(
+            self.cut,
+            rows,
+            distinct_keys,
+            max_key_fanout,
+            probe.index_shape,
+            selectivity_bps,
+            stats_step::mean_bytes(table.stats.live_row_bytes, rows),
+            false,
+        )
+    }
+}
+
+/// The distinct keys that a tracker knows of, and the most rows of one. A table without rows has no key, tracked or not.
+fn known_keys(tracker: Option<&KeyTracker>, live_rows: u64) -> (Option<u64>, Option<u64>) {
+    if live_rows == 0 {
+        return (Some(0), None);
+    }
+    tracker.map_or((None, None), |tracker| (tracker.distinct_keys(live_rows), tracker.max_key_fanout()))
 }
 
 #[cfg(test)]

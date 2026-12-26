@@ -4,7 +4,6 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use rtdb_cell_records::registers::Registers;
 use logkeeper_contract::effects::{Monotonic, WallClock, WallTime, deadline_tick};
@@ -34,6 +33,10 @@ mod recovery;
 mod registers;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod providers_step;
+
+use providers_step::{self as step, LocalPair, Role};
 
 pub use head_look::{look_at_head, look_at_signed_birth};
 pub use keepers::{KeeperTransport, keeper_zones};
@@ -113,8 +116,10 @@ pub async fn local_providers(
     let node = fixed_identity(&local.identity, trust, bound.effects())?;
     let control_scope = control.0.scope();
     let node_scope = node.0.scope();
-    if !control_scope.is_control() || !node_scope.is_data() || control_scope.cell != node_scope.cell {
-        return Err(crate::config::invalid("process.local requires control-pool and data-pool identities of the same cell"));
+    match step::local_pair(control_scope.is_control(), node_scope.is_data(), control_scope.cell == node_scope.cell) {
+        LocalPair::Stands => {}
+        LocalPair::WrongPool | LocalPair::TwoCells =>
+            return Err(crate::config::invalid("process.local requires control-pool and data-pool identities of the same cell")),
     }
     let control = control_providers(&bound, control).await?;
     let node = node_providers(&bound, process.node.scale()?, node).await?;
@@ -351,7 +356,7 @@ fn fixed_identity(files: &CertificateFiles, trust: Trust, effects: &Effects) -> 
 fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: Arc<dyn Monotonic>) -> watch::Receiver<Standing> {
     let not_after_sys = identity.not_after();
     let not_after = WallTime::from_system_time(not_after_sys).as_micros();
-    let lead = u64::try_from(Policy::default().expiry_lead.as_micros()).unwrap_or(u64::MAX);
+    let lead = step::lead_micros(Policy::default().expiry_lead.as_micros());
     let hand_off = hand_off_at(WallTime::from_system_time(identity.not_before()).as_micros(), not_after, lead);
     let standing = move |now: WallTime| match phase(now.as_micros(), hand_off, not_after) {
         Phase::Expired => Standing::Expired,
@@ -363,7 +368,7 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
         loop {
             let now = wall.now();
             let Some(next) = next_change(now.as_micros(), hand_off, not_after) else { return };
-            let capped = now.saturating_add(Duration::from_secs(60)).min(WallTime::from_micros(next));
+            let capped = WallTime::from_micros(step::next_look(now.as_micros(), next));
             let deadline = deadline_tick(wall.as_ref(), monotonic.as_ref(), capped);
             tokio::select! {
                 biased;
@@ -430,29 +435,10 @@ async fn bound_key_home(
 /// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (opened at the
 /// deployment's provider leaf with its retirement handle) and the services of its key home, `key_home`.
 pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress) -> Result<DomainMedia> {
-    let effects = bound.effects();
-    let domain = key_home.domain().clone();
+    let domain = key_home.domain();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-    let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
-    let objects = match bound.deployment() {
-        Deployment::Local(local) => local_objects(&local.directory, &root, effects, true).await?,
-        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, true).await?,
-    };
-    let recovery_history = match bound.deployment() {
-        Deployment::Cloud(cloud) => Some(key_home::recovery_history(cloud, bound.aws()?)?),
-        Deployment::Local(_) => None,
-    };
     Ok(DomainMedia {
-        storage: StorageMedia {
-            domain,
-            opened: bound.deployment().binding()?,
-            objects,
-            recovery_history,
-            // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
-            keys: Keys::Retiring(key_home::key_service(bound).await?.with_retirement().1),
-            key_home: key_home.node_home().await?,
-            keyrings: key_home.keyrings(scope).await?,
-        },
+        storage: storage_media(bound, key_home, scope, Role::Node).await?,
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
         session_state: key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
     })
@@ -461,23 +447,47 @@ pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &Po
 /// The storage media of `deployment` for a compaction worker of `scope`'s pool: its objects (without a provider
 /// retirement handle) and the shared key service (without a key retirement).
 pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress) -> Result<StorageMedia> {
-    let effects = bound.effects();
-    let domain = key_home.domain().clone();
+    let domain = key_home.domain();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's worker storage domain");
+    storage_media(bound, key_home, scope, Role::Reader).await
+}
+
+/// The storage media of the deployment's domain with the handles that `role` holds.
+async fn storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress, role: Role) -> Result<StorageMedia> {
+    let domain = key_home.domain().clone();
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
-    let objects = match bound.deployment() {
-        Deployment::Local(local) => local_objects(&local.directory, &root, effects, false).await?,
-        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, false).await?,
-    };
+    let objects = domain_objects(bound, &root, step::holds_retirement(role)).await?;
     Ok(StorageMedia {
         domain,
         opened: bound.deployment().binding()?,
+        recovery_history: recovery_history(bound, role)?,
         objects,
-        recovery_history: None,
-        keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),
+        keys: domain_keys(bound, role).await?,
         key_home: key_home.node_home().await?,
         keyrings: key_home.keyrings(scope).await?,
     })
+}
+
+async fn domain_objects(bound: &Bound<'_>, root: &rtdb_blob::StorageRoot, with_retirement: bool) -> Result<OpenedObjects> {
+    match bound.deployment() {
+        Deployment::Local(local) => local_objects(&local.directory, root, bound.effects(), with_retirement).await,
+        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, root, bound.effects(), bound.aws()?, with_retirement).await,
+    }
+}
+
+fn recovery_history(bound: &Bound<'_>, role: Role) -> Result<Option<rtdb_log::recovery_history::RecoveryHistory>> {
+    let cloud = match bound.deployment() {
+        Deployment::Cloud(cloud) => Some(cloud),
+        Deployment::Local(_) => None,
+    };
+    if !step::reads_recovery(role, cloud.is_some()) { return Ok(None); }
+    cloud.map(|cloud| key_home::recovery_history(cloud, bound.aws()?)).transpose()
+}
+
+/// A node over a storage domain disposes of its databases' key series, so it holds the retirement.
+async fn domain_keys(bound: &Bound<'_>, role: Role) -> Result<Keys> {
+    let service = key_home::key_service(bound).await?;
+    Ok(if step::holds_retirement(role) { Keys::Retiring(service.with_retirement().1) } else { Keys::Shared(Arc::new(service)) })
 }
 
 /// A local domain's objects through [`rtdb_store_fs::FsConfig`], under the domain's root, together with its

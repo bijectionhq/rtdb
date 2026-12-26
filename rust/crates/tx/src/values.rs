@@ -13,6 +13,9 @@ use rtdb_columnar::documents::{ArrowDocuments, Documents, plain_scalar_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod values_step;
+
 #[test]
 fn temporal_ingest_preserves_arrow_layout_and_document_values() {
     use rtdb_value::logical::TimeUnit;
@@ -172,14 +175,13 @@ fn nested_ingest_compacts_list_offsets_and_reads_back_as_its_rows() {
 pub struct EntityIds { ids: Arc<Vec<EntityId>>, _reservation: Arc<MemoryReservation> }
 impl EntityIds {
     pub fn new(ids: Vec<EntityId>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bytes = ids.iter().try_fold(ids.capacity().checked_mul(std::mem::size_of::<EntityId>()).ok_or_else(overflow)?, |bytes, id| {
+        let bytes = ids.iter().try_fold(values_step::slots(ids.capacity(), std::mem::size_of::<EntityId>()).ok_or_else(overflow)?, |bytes, id| {
             if matches!(id, EntityId::Binary(_)) {
                 return Err(Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID"));
             }
-            let extra = id.retained_bytes();
-            bytes.checked_add(extra).ok_or_else(overflow)
+            values_step::grown(bytes, id.retained_bytes()).ok_or_else(overflow)
         })?;
-        Ok(Self { ids: Arc::new(ids), _reservation: memory.reserve(bytes.checked_add(128).ok_or_else(overflow)?)? })
+        Ok(Self { ids: Arc::new(ids), _reservation: memory.reserve(values_step::grown(bytes, 128).ok_or_else(overflow)?)? })
     }
     pub fn ids(&self) -> &[EntityId] { &self.ids }
 }
@@ -205,9 +207,9 @@ impl ArgumentChunk {
                 let batch = batch.as_record_batch();
                 let schema = batch.schema_ref();
                 let columns = || schema.fields().iter().zip(batch.columns());
-                let base = types.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?;
+                let base = values_step::slots(types.len(), std::mem::size_of::<Value>()).ok_or_else(overflow)?;
                 let bound = columns().try_fold(base, |bytes, (field, column)| {
-                    bytes.checked_add(rtdb_columnar::estimate_read_value_bytes(field, column.as_ref(), index)?)
+                    values_step::grown(bytes, rtdb_columnar::estimate_read_value_bytes(field, column.as_ref(), index)?)
                         .ok_or_else(overflow)
                 })?;
                 let reservation = memory.reserve(bound)?;
@@ -216,6 +218,22 @@ impl ArgumentChunk {
                 }).collect::<Result<Vec<_>>>()?;
                 values.iter_mut().try_for_each(Value::admit_object_dates)?;
                 Ok(ArgumentRow { values: Cow::Owned(values), _reservation: Some(reservation) })
+            }
+        }
+    }
+
+    /// The row at `index` under the types `shared` by all arguments, or else under those of this chunk.
+    fn bound_row<'a>(&'a self, index: usize, shared: Option<&'a [LogicalType]>, memory: &Arc<MemoryBudget>) -> Result<BoundArgumentRow<'a>> {
+        match self {
+            Self::Rows { rows, types, .. } => Ok(BoundArgumentRow::Values {
+                values: rows.get(index).ok_or_else(crate::overflow)?, types: Some(shared.unwrap_or(types.as_slice())),
+            }),
+            Self::Arrow { batch, types, .. } => {
+                let page = batch.as_record_batch();
+                for ((field, column), ty) in page.schema_ref().fields().iter().zip(page.columns()).zip(types.iter()) {
+                    rtdb_columnar::validate_readable_cell(field, column.as_ref(), ty, index, memory)?;
+                }
+                Ok(BoundArgumentRow::Arrow { batch, row: index, types: shared.unwrap_or(types.as_slice()) })
             }
         }
     }
@@ -263,7 +281,7 @@ impl ArrowArgumentTypes {
         schema: SchemaRef, columns: &[ArrayRef], memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
         let invalid_layout = || Anomaly::from_code(crate::errors::ARGUMENT_SCHEMA, "Arrow argument columns must match their schema");
-        if schema.fields().len() != columns.len() { return Err(invalid_layout()); }
+        if !values_step::same_width(schema.fields().len(), columns.len()) { return Err(invalid_layout()); }
         Self::translate(schema, memory, |index, field, logical| {
             let column = columns.get(index).ok_or_else(invalid_layout)?.as_ref();
             if field.data_type() != column.data_type() { return Err(invalid_layout()); }
@@ -298,17 +316,13 @@ impl SqlArguments {
     /// Explicit column types preserve typed nulls and the schema of an empty argument batch.
     pub fn new(types: Vec<LogicalType>, mut rows: Vec<Vec<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         for ty in &types { ty.validate()?; }
-        if rows.iter().any(|row| row.len() != types.len()) { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
+        if !rows.iter().all(|row| values_step::same_width(row.len(), types.len())) { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
         for row in &mut rows { row.iter_mut().try_for_each(Value::admit_object_dates)?; }
-        let mut bytes = rows.capacity().checked_mul(std::mem::size_of::<Vec<Value>>()).ok_or_else(overflow)?;
-        for row in &rows {
-            bytes = bytes.checked_add(row.capacity().checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?).ok_or_else(overflow)?;
-            for value in row { bytes = bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow)?; }
-        }
+        let bytes = rows_bytes(&rows)?;
         let schema_reservation = memory.reserve(schema_bytes(&types)?)?;
         let row_count = rows.len();
         let types = Arc::new(types);
-        let chunk = Arc::new(ArgumentChunk::Rows { rows, types: Arc::clone(&types), _reservation: memory.reserve(bytes.checked_add(256).ok_or_else(overflow)?)? });
+        let chunk = Arc::new(ArgumentChunk::Rows { rows, types: Arc::clone(&types), _reservation: memory.reserve(values_step::grown(bytes, 256).ok_or_else(overflow)?)? });
         Ok(Self { types, chunks: Arc::new(vec![(0, chunk)]), memory: Arc::clone(memory), schema_reservation, row_count })
     }
     pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -332,7 +346,7 @@ impl SqlArguments {
 
     /// Retains a single argument row built with the source row writer's canonical fields and buffers.
     pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if batch.as_record_batch().num_rows() != 1 {
+        if !values_step::one_row(batch.as_record_batch().num_rows()) {
             return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Expected one canonical SQL argument row"));
         }
         Self::from_arrow(batch, memory)
@@ -341,7 +355,7 @@ impl SqlArguments {
         let width = rows.first().map_or(0, Vec::len);
         let mut types = vec![LogicalType::Nothing; width];
         for row in &rows {
-            if row.len() != width { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
+            if !values_step::same_width(row.len(), width) { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Argument rows have different widths")); }
             for (ty, value) in types.iter_mut().zip(row) { *ty = ty.join(&value.logical_type()); }
         }
         Self::new(types, rows, memory)
@@ -385,19 +399,7 @@ impl SqlArguments {
         // Where the arguments differ in nullability alone, one plan answers for all of them.
         let shared = self.types.iter().all(one_scalar).then_some(self.types());
         self.chunks.iter().flat_map(move |(start, chunk)| (0..chunk.len()).map(move |row| {
-            let bound = match chunk.as_ref() {
-                ArgumentChunk::Rows { rows, types, .. } => BoundArgumentRow::Values {
-                    values: rows.get(row).ok_or_else(crate::overflow)?, types: Some(shared.unwrap_or(types.as_slice())),
-                },
-                ArgumentChunk::Arrow { batch, types: physical_types, .. } => {
-                    let page = batch.as_record_batch();
-                    for ((field, column), ty) in page.schema_ref().fields().iter().zip(page.columns()).zip(physical_types.iter()) {
-                        rtdb_columnar::validate_readable_cell(field, column.as_ref(), ty, row, &self.memory)?;
-                    }
-                    BoundArgumentRow::Arrow { batch, row, types: shared.unwrap_or(physical_types.as_slice()) }
-                }
-            };
-            Ok((start + row, bound))
+            Ok((start + row, chunk.bound_row(row, shared, &self.memory)?))
         }))
     }
 
@@ -406,20 +408,20 @@ impl SqlArguments {
         self.append_rows(other, self.row_count)
     }
     fn append_rows(&mut self, other: Self, start: usize) -> Result<()> {
-        if self.types.len() != other.types.len() { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Coalesced SQL arguments have different widths")); }
-        let count = self.row_count.checked_add(other.row_count).ok_or_else(overflow)?;
+        if !values_step::same_width(self.types.len(), other.types.len()) { return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Coalesced SQL arguments have different widths")); }
+        let count = values_step::grown(self.row_count, other.row_count).ok_or_else(overflow)?;
         let types: Vec<_> = self.types.iter().zip(other.types.iter()).map(|(left, right)| if left == right { left.clone() } else { left.join(right) }).collect();
-        let chunk_count = self.chunks.len().checked_add(other.chunks.len()).ok_or_else(overflow)?;
-        let capacity = chunk_count.max(self.chunks.capacity());
+        let chunk_count = values_step::grown(self.chunks.len(), other.chunks.len()).ok_or_else(overflow)?;
+        let capacity = values_step::capacity_after(chunk_count, self.chunks.capacity());
         let width = std::mem::size_of::<(usize, Arc<ArgumentChunk>)>();
-        let bytes = schema_bytes(&types)?.checked_add(capacity.checked_mul(width).ok_or_else(overflow)?).ok_or_else(overflow)?;
+        let bytes = values_step::slots_beyond(schema_bytes(&types)?, capacity, width).ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bytes)?;
-        let _scratch = self.memory.reserve(other.chunks.len().checked_mul(width).ok_or_else(overflow)?)?;
-        let appended = other.chunks.iter().map(|(offset, chunk)| Ok((start.checked_add(*offset).ok_or_else(overflow)?, Arc::clone(chunk)))).collect::<Result<Vec<_>>>()?;
+        let _scratch = self.memory.reserve(values_step::slots(other.chunks.len(), width).ok_or_else(overflow)?)?;
+        let appended = other.chunks.iter().map(|(offset, chunk)| Ok((values_step::grown(start, *offset).ok_or_else(overflow)?, Arc::clone(chunk)))).collect::<Result<Vec<_>>>()?;
         // An unshared chunk list grows in place, so a statement appended to a buffer of many costs no copy of the rest.
         let chunks = Arc::make_mut(&mut self.chunks);
-        if chunks.capacity() < chunk_count {
-            chunks.reserve_exact(chunk_count - chunks.len());
+        if let Some(more) = values_step::shortfall(chunks.capacity(), chunks.len(), chunk_count) {
+            chunks.reserve_exact(more);
         }
         chunks.extend(appended);
         if *self.types != types { self.types = Arc::new(types); }
@@ -439,7 +441,17 @@ fn one_scalar(ty: &LogicalType) -> bool {
 }
 
 fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
-    types.iter().try_fold(256usize, |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(overflow))
+    types.iter().try_fold(256usize, |bytes, ty| values_step::grown(bytes, ty.retained_bytes()?).ok_or_else(overflow))
+}
+
+/// What the rows take with the slots of their values and what each value holds beside its slot.
+fn rows_bytes(rows: &Vec<Vec<Value>>) -> Result<usize> {
+    let mut bytes = values_step::slots(rows.capacity(), std::mem::size_of::<Vec<Value>>()).ok_or_else(overflow)?;
+    for row in rows {
+        bytes = values_step::slots_beyond(bytes, row.capacity(), std::mem::size_of::<Value>()).ok_or_else(overflow)?;
+        for value in row { bytes = values_step::grown(bytes, value.retained_bytes()?).ok_or_else(overflow)?; }
+    }
+    Ok(bytes)
 }
 
 
@@ -469,9 +481,9 @@ impl SqlBinding {
     pub fn in_public() -> Self { Self { search_path: vec!["public".into()], timezone: "UTC".into(), tables: Vec::new() } }
 
     fn retained_bytes(&self) -> Option<usize> {
-        let text = |bytes: usize, text: &String| bytes.checked_add(text.capacity())?.checked_add(64);
+        let text = |bytes: usize, text: &String| values_step::text_bytes(bytes, text.capacity());
         let bytes = self.search_path.iter().try_fold(text(256, &self.timezone)?, text)?;
-        self.tables.iter().try_fold(bytes, |bytes, (table, _)| text(text(bytes, &table.schema)?, &table.table))
+        self.tables.iter().try_fold(bytes, |bytes, (table, _)| values_step::table_bytes(bytes, table.schema.capacity(), table.table.capacity()))
     }
 }
 
@@ -523,17 +535,14 @@ impl TxOp {
     pub fn retained_bytes(&self, overflow: fn() -> Anomaly) -> Result<usize> {
         Ok(match self {
             Self::Sql { sql, binding, .. } => binding.as_ref().map_or(Some(0), |binding| binding.retained_bytes())
-                .and_then(|bytes| bytes.checked_add(sql.capacity())).ok_or_else(overflow)?,
+                .and_then(|bytes| values_step::grown(bytes, sql.capacity())).ok_or_else(overflow)?,
             Self::InsertDocs { table, .. }
             | Self::PutDocs { table, .. }
             | Self::PutArrowDocs { table, .. }
             | Self::WriteArrowDocs { table, .. }
             | Self::PatchDocs { table, .. }
             | Self::DeleteDocs { table, .. }
-            | Self::EraseDocs { table, .. } => table
-                .schema
-                .capacity()
-                .checked_add(table.table.capacity())
+            | Self::EraseDocs { table, .. } => values_step::grown(table.schema.capacity(), table.table.capacity())
                 .ok_or_else(overflow)?,
         })
     }

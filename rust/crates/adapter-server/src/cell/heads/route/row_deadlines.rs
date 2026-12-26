@@ -14,6 +14,9 @@ use crate::protocol::pages::{OpenedEnd, cursor_expired};
 use crate::cell::row_due::RowDueStatement;
 use crate::protocol::{PendingRowDuesResponse, decode::cell::{DecodedFiredSelection, FiredDeadlineTable}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod due_step;
+
 use super::{page_step::{PENDING_CURSOR, PENDING_WATERMARK, Resumes, resumes, token_resumes}, told_step::{DuesTold, dues_told}, *};
 
 impl NodeHeads {
@@ -73,7 +76,7 @@ impl BoundHeads {
         Ok((closure.over(proto::ReactionDebtObservation {
             through: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: Some(cut.basis.position()),
-                time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
+                time_micros: due_step::cut_time(cut.basis.position(), cut.system_time.0),
             }),
             slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),
             armed: Some(read.debt.armed()),
@@ -137,7 +140,7 @@ impl BoundHeads {
             Err(error) => return Err(capture_error(error)),
         };
         let through = raw_progress.then_some(proto::Cut { database_id, position: Some(page.cut), time_micros: page.time_micros });
-        let (sealed, frame, inherited) = match through.as_ref().filter(|cut| cut.position > Some(0)) {
+        let (sealed, frame, inherited) = match through.as_ref().filter(|cut| due_step::cut_opens(cut.position)) {
             None => (None, None, None),
             Some(cut) => match OpenedEnd::of(page.opening, cut)? {
                 OpenedEnd::Frame { sealed, frame } => (Some(sealed), Some(frame), None),
@@ -148,13 +151,13 @@ impl BoundHeads {
         for due in page.rows {
             dues.push(watch.wire_row_due(&self.heads, &self.principal, due, page.lineage)?);
         }
-        let issuer = if page.resume.is_some() || page.watermark.is_some() {
+        let issuer = if due_step::issues_token(page.resume.is_some(), page.watermark.is_some()) {
             Some(tokens.issuer().await.map_err(|error| refusal(&error))?)
         } else {
             None
         };
         let seal = |tag, bytes: Bytes| -> Reply<Bytes> {
-            let mut payload = Vec::with_capacity(1 + bytes.len());
+            let mut payload = Vec::with_capacity(due_step::token_room(bytes.len()));
             payload.push(tag);
             payload.extend_from_slice(&bytes);
             issuer.as_ref().ok_or(Reason::Unavailable(Empty {}))?
@@ -277,7 +280,7 @@ impl BoundHeads {
         let resume = request.continuation.as_deref()
             .map(|bytes| decode_armed_cursor(bytes, &binding, &request.pool)).transpose()?;
         let selected = |_: Db, timer: &EventTimer| {
-            timer.table == request.table && request.purpose.as_ref().is_none_or(|purpose| &timer.role == purpose)
+            due_step::timer_selected(timer.table == request.table, request.purpose.as_ref().map(|purpose| &timer.role == purpose))
         };
         let admits = CapabilityGate {
             access: &self.heads.access, capability, member: self.principal.tenant_member(), now: watch.wall.now(),
@@ -302,7 +305,7 @@ impl BoundHeads {
                 row_key: named.row.row_key.into(), purpose: named.role,
             }),
             at_micros: armed.timer.at_micros,
-            due_at_micros: armed.due_at.saturating_mul(1_000),
+            due_at_micros: due_step::due_micros(armed.due_at),
             event_id: Bytes::copy_from_slice(named.slot.schedule().event_id.as_bytes()),
         }).collect();
         let remainder = match page.resume {

@@ -5,8 +5,9 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{BoundedAdd, Condition, GlobalRef, Guard, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, GlobalRef, Guard, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
 };
+use rtdb_typed::erase::binding::BindingRef;
 use rtdb_typed::submit::reaction::{OwedWork, ReactionInterest, ReactionMutation, reaction_id};
 use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, unit_digest::GenerationUnit};
 use rtdb_domain::{cell::KeyHashRange};
@@ -15,6 +16,9 @@ use tonic::Status;
 
 use crate::{carried::{self, HolderRow}, status::field_refused};
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod submit_step;
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
 pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
@@ -51,38 +55,14 @@ pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto
 }
 
 fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, withdraw::Owed};
+    use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw};
 
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => {
-            let enrollment = Enroll {
-                id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
-                members: Some(match reach(interest.members.as_ref()) {
-                    Reach::Everything => Members::EveryPlace(proto::Empty {}),
-                    Reach::To(Selector::Places(places)) => Members::Places(Places {
-                        place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
-                    }),
-                    Reach::To(Selector::Family(family)) => Members::Family(Bytes::copy_from_slice(family)),
-                }),
-                range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: range.end() }),
-            };
-            match interest.keyed() {
-                None => Edit::Enroll(enrollment),
-                Some(keyed) => {
-                    Edit::EnrollKeyed(EnrollKeyed {
-                        enrollment: Some(enrollment), key: Some(super::changes::keyed::key_selector_to_wire(keyed.key())),
-                        lane_count: Some(keyed.lane_count().get()),
-                    })
-                }
-            }
-        }
+        ReactionMutation::Enroll(interest) => enrollment_to_wire(interest),
         ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
             id: Bytes::copy_from_slice(id.as_bytes()),
-            owed: match owed {
-                OwedWork::Refuse => Owed::Refuse,
-                OwedWork::GiveUp => Owed::GiveUp,
-            }.into(),
+            owed: owed_to_wire(*owed).into(),
         }),
         ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
@@ -97,6 +77,54 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
     Ok(proto::ReactionEdit { edit: Some(edit) })
 }
 
+fn enrollment_to_wire(interest: &ReactionInterest) -> proto::reaction_edit::Edit {
+    use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange};
+
+    let enrollment = Enroll {
+        id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
+        members: Some(members_to_wire(interest.members.as_ref())),
+        range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: range.end() }),
+    };
+    match interest.keyed() {
+        None => Edit::Enroll(enrollment),
+        Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
+            enrollment: Some(enrollment), key: Some(super::changes::keyed::key_selector_to_wire(keyed.key())),
+            lane_count: Some(keyed.lane_count().get()),
+        }),
+    }
+}
+
+fn members_to_wire(members: Option<&Selector>) -> proto::reaction_edit::enroll::Members {
+    use proto::reaction_edit::{Places, enroll::Members};
+
+    match reach(members) {
+        Reach::Everything => Members::EveryPlace(proto::Empty {}),
+        Reach::To(Selector::Places(places)) => Members::Places(Places {
+            place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+        }),
+        Reach::To(Selector::Family(family)) => Members::Family(Bytes::copy_from_slice(family)),
+    }
+}
+
+fn owed_to_wire(owed: OwedWork) -> proto::reaction_edit::withdraw::Owed {
+    use proto::reaction_edit::withdraw::Owed;
+
+    match owed {
+        OwedWork::Refuse => Owed::Refuse,
+        OwedWork::GiveUp => Owed::GiveUp,
+    }
+}
+
+fn owed_from_wire(owed: i32) -> Result<OwedWork, Status> {
+    use proto::reaction_edit::withdraw::Owed;
+
+    match Owed::try_from(owed) {
+        Ok(Owed::Refuse) => Ok(OwedWork::Refuse),
+        Ok(Owed::GiveUp) => Ok(OwedWork::GiveUp),
+        Ok(Owed::Unspecified) | Err(_) => Err(invalid("A withdrawal states what happens to work still owed")),
+    }
+}
+
 /// The interest of an enrollment that names no key.
 fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionInterest, Status> {
     use proto::reaction_edit::enroll::Members;
@@ -109,7 +137,7 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
     let members = match limit_of("enroll.members", told).map_err(field_refused)? {
         Some(Members::Places(places)) => {
             let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
-            if unique.len() != places.place.len() { return Err(invalid("reaction member places must be distinct")); }
+            if !submit_step::all_distinct(unique.len(), places.place.len()) { return Err(invalid("reaction member places must be distinct")); }
             Some(Selector::Places(unique))
         }
         Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
@@ -123,38 +151,35 @@ fn ordinary_interest(enroll: &proto::reaction_edit::Enroll) -> Result<ReactionIn
         .map_err(|_| invalid("invalid reaction enrollment"))
 }
 
+/// The interest of an enrollment that names a key. Its lanes divide the key hashes, so it has no range of them.
+fn keyed_interest(enroll: &proto::reaction_edit::EnrollKeyed) -> Result<ReactionInterest, Status> {
+    let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
+    if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
+    let interest = ordinary_interest(ordinary)?;
+    let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
+    let count = super::changes::keyed::lane_count(enroll.lane_count)?;
+    ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
+        .map_err(|_| invalid("invalid keyed reaction enrollment"))
+}
+
 fn invalid_reaction_id() -> Status { invalid("a reaction id must be a nonzero UUID") }
 
 pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation, Status> {
-    use proto::reaction_edit::{Edit, withdraw::Owed};
+    use proto::reaction_edit::Edit;
 
     let id = |bytes: &[u8]| reaction_id(bytes).ok_or_else(invalid_reaction_id);
     let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing reaction edit"))? {
-        Edit::Enroll(enroll) => {
-            ReactionMutation::Enroll(ordinary_interest(enroll)?)
-        }
+        Edit::Enroll(enroll) => ReactionMutation::Enroll(ordinary_interest(enroll)?),
         Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
             id: id(&withdraw.id)?,
-            owed: match Owed::try_from(withdraw.owed) {
-                Ok(Owed::Refuse) => OwedWork::Refuse,
-                Ok(Owed::GiveUp) => OwedWork::GiveUp,
-                Ok(Owed::Unspecified) | Err(_) => return Err(invalid("A withdrawal states what happens to work still owed")),
-            },
+            owed: owed_from_wire(withdraw.owed)?,
         },
         Edit::Advance(advance) => ReactionMutation::Advance {
             interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
             through: Version(advance.through.ok_or_else(|| invalid("missing consumed reaction position"))?),
             lost: advance.lost.as_ref().map(super::changes::keyed::lost_history).transpose()?,
         },
-        Edit::EnrollKeyed(enroll) => {
-            let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
-            if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary reaction range")); }
-            let interest = ordinary_interest(ordinary)?;
-            let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
-            let count = super::changes::keyed::lane_count(enroll.lane_count)?;
-            ReactionMutation::Enroll(ReactionInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
-                .map_err(|_| invalid("invalid keyed reaction enrollment"))?)
-        }
+        Edit::EnrollKeyed(enroll) => ReactionMutation::Enroll(keyed_interest(enroll)?),
         Edit::Repartition(repartition) => ReactionMutation::Repartition {
             id: id(&repartition.id)?,
             expected_generation: Version(repartition.expected_generation.ok_or_else(|| invalid("missing expected layout generation"))?),
@@ -167,7 +192,7 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
 }
 
 pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
-    if bytes.is_empty() || bytes.len() > model::MAX_KEY_BYTES {
+    if !submit_step::key_sized(bytes.len(), model::MAX_KEY_BYTES) {
         return Err(invalid("a named global has a nonempty bounded key"));
     }
     Ok(bytes.to_vec())
@@ -216,77 +241,21 @@ pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>,
     basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<proto::SubmitRequest, Status> {
-    if submit.database_id != LogId::of(database).bytes() {
+    if !submit_step::same_log(&submit.database_id, &LogId::of(database).bytes()) {
         return Err(invalid("a typed submission must bind the routed database log"));
     }
 
-    let mut expect_global = Vec::new();
-    let mut guards = Vec::new();
-    for guard in &submit.guards {
-        match guard {
-            Guard::Global { record, generation } => expect_global.push(expect_to_wire(record, *generation)?),
-            guard => guards.push(guard_to_wire(guard)?),
-        }
-    }
+    let (guards, expect_global) = premises_to_wire(&submit.guards)?;
     let mut puts = BTreeMap::new();
     let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
-    let alternative = submit.alternative.as_ref().map(|alternative| {
-        use proto::alternative::Condition as Wire;
-
-        let condition = match &alternative.condition {
-            Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
-                guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
-            }),
-            Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
-            Condition::ScopedUnique(condition) => Wire::ScopedUnique(proto::ScopedUnique {
-                table: Some(table_to_wire(condition.table())),
-                index: condition.index().into(),
-                scope: condition.scope().to_vec().into(),
-                held_log: condition.held().map(|(cut, _)| cut.log.bytes().to_vec().into()).unwrap_or_default(),
-                held_through: condition.held().map_or(0, |(cut, _)| cut.through.0),
-                tuples: condition.held().into_iter().flat_map(|(_, tuples)| tuples).map(|tuple| proto::scoped_unique::Tuple {
-                    values: tuple.values.iter().map(super::value_to_wire).collect(),
-                    holders: tuple.holders.iter().map(|holder| carried::holder_message(HolderRow {
-                        id: holder.id.clone().into(),
-                        database: holder.database.to_vec().into(),
-                        position: holder.position,
-                        valid_from: holder.valid_from,
-                        valid_to: holder.valid_to,
-                        custody: holder.custody.to_vec().into(),
-                    })).collect(),
-                    final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
-                        id: holder.id.clone().into(),
-                        custody: holder.custody.to_vec().into(),
-                    }).collect(),
-                }).collect(),
-            }),
-            Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
-                tuples: group.tuples().iter().map(unique_to_wire).collect(),
-            }),
-            Condition::AdmittedBoundFit(condition) => Wire::AdmittedBoundFit(proto::AdmittedBoundFit {
-                groups: condition.groups().map(super::bound_group_to_wire).collect(),
-            }),
-            Condition::Adds(group) if group.procedure_digest().is_some() => return Err(invalid("procedure requires shard-local dispatch")),
-            Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
-                adds: group.adds().iter().map(add_to_wire).collect(),
-            }),
-        };
-        Ok::<_, Status>(proto::Alternative {
-            condition: Some(condition),
-            on_false: mutations_to_wire(&alternative.on_false, &mut puts)?,
-        })
-    }).transpose()?;
+    let alternative = submit.alternative.as_ref().map(|alternative| Ok::<_, Status>(proto::Alternative {
+        condition: Some(condition_to_wire(&alternative.condition)?),
+        on_false: mutations_to_wire(&alternative.on_false, &mut puts)?,
+    })).transpose()?;
     let rows = puts.into_iter().map(|(table, puts)| {
         Ok(proto::TableRows { table: Some(table_to_wire(table)), arrow_ipc: put_rows_to_wire(table, puts)? })
     }).collect::<Result<_, Status>>()?;
-    let within = submit.within.map(|window| {
-        let (not_before_micros, before_micros) = match window {
-            HistoryWindow::NotBefore(at) => (Some(at.0), None),
-            HistoryWindow::Before(at) => (None, Some(at.0)),
-            HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
-        };
-        proto::HistoryWindow::between(not_before_micros, before_micros)
-    }).unwrap_or_else(proto::HistoryWindow::open);
+    let within = submit.within.map_or_else(proto::HistoryWindow::open, window_to_wire);
 
     Ok(proto::SubmitRequest {
         fence_lineage: submit.fence_lineage.as_ref().map(|name| name.as_str().to_owned()),
@@ -299,7 +268,7 @@ pub fn submit_to_wire(
         bound: Some(proto::submit_request::Bound::of(writer_epoch)),
         basis_generation: basis_generation.map(speculative_generation_to_wire),
         retry_identity: Some(retry_key_to_wire(&submit.retry_key)),
-        conditions: (guards.len() + expect_global.len()) as u64,
+        conditions: submit_step::condition_count(guards.len(), expect_global.len()),
         guards,
         expect_global,
         mutations,
@@ -313,6 +282,83 @@ pub fn submit_to_wire(
         incarnation: Some(proto::submit_request::Incarnation::of(None)),
         expect_epochs: None,
     })
+}
+
+/// The guards of a submission, and the globals that it expects. The wire lists the two apart.
+fn premises_to_wire(stated: &[Guard]) -> Result<(Vec<proto::Guard>, Vec<proto::ExpectGlobal>), Status> {
+    let (mut guards, mut globals) = (Vec::new(), Vec::new());
+    for guard in stated {
+        match guard {
+            Guard::Global { record, generation } => globals.push(expect_to_wire(record, *generation)?),
+            guard => guards.push(guard_to_wire(guard)?),
+        }
+    }
+    Ok((guards, globals))
+}
+
+fn window_to_wire(window: HistoryWindow) -> proto::HistoryWindow {
+    let (not_before, before) = match window {
+        HistoryWindow::NotBefore(at) => (Some(at.0), None),
+        HistoryWindow::Before(at) => (None, Some(at.0)),
+        HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
+    };
+    proto::HistoryWindow::between(not_before, before)
+}
+
+fn condition_to_wire(condition: &Condition) -> Result<proto::alternative::Condition, Status> {
+    use proto::alternative::Condition as Wire;
+
+    Ok(match condition {
+        Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
+            guards: group.guards().iter().map(guard_to_wire).collect::<Result<_, _>>()?,
+        }),
+        Condition::RequireUnique(condition) => Wire::RequireUnique(unique_to_wire(condition)),
+        Condition::ScopedUnique(condition) => Wire::ScopedUnique(scoped_unique_to_wire(condition)),
+        Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
+            tuples: group.tuples().iter().map(unique_to_wire).collect(),
+        }),
+        Condition::AdmittedBoundFit(condition) => Wire::AdmittedBoundFit(proto::AdmittedBoundFit {
+            groups: condition.groups().map(super::bound_group_to_wire).collect(),
+        }),
+        Condition::Adds(group) => Wire::Adds(adds_to_wire(group)?),
+    })
+}
+
+fn adds_to_wire(group: &BoundedAddGroup) -> Result<proto::BoundedAddGroup, Status> {
+    if group.procedure_digest().is_some() {
+        return Err(invalid("procedure requires shard-local dispatch"));
+    }
+    Ok(proto::BoundedAddGroup { adds: group.adds().iter().map(add_to_wire).collect() })
+}
+
+fn scoped_unique_to_wire(condition: &ScopedUnique) -> proto::ScopedUnique {
+    let held = condition.held();
+    proto::ScopedUnique {
+        table: Some(table_to_wire(condition.table())),
+        index: condition.index().into(),
+        scope: condition.scope().to_vec().into(),
+        held_log: held.map(|(cut, _)| cut.log.bytes().to_vec().into()).unwrap_or_default(),
+        held_through: submit_step::held_through(held.map(|(cut, _)| cut.through.0)),
+        tuples: held.into_iter().flat_map(|(_, tuples)| tuples).map(scoped_tuple_to_wire).collect(),
+    }
+}
+
+fn scoped_tuple_to_wire(tuple: &ScopedTuple) -> proto::scoped_unique::Tuple {
+    proto::scoped_unique::Tuple {
+        values: tuple.values.iter().map(super::value_to_wire).collect(),
+        holders: tuple.holders.iter().map(|holder| carried::holder_message(HolderRow {
+            id: holder.id.clone().into(),
+            database: holder.database.to_vec().into(),
+            position: holder.position,
+            valid_from: holder.valid_from,
+            valid_to: holder.valid_to,
+            custody: holder.custody.to_vec().into(),
+        })).collect(),
+        final_holders: tuple.final_holders.iter().map(|holder| proto::scoped_unique::FinalHolder {
+            id: holder.id.clone().into(),
+            custody: holder.custody.to_vec().into(),
+        }).collect(),
+    }
 }
 
 fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
@@ -342,82 +388,138 @@ fn hold_to_wire(hold: &rtdb_typed::submit::Hold) -> Result<proto::Hold, Status> 
 fn mutations_to_wire<'a>(
     mutations: &'a [Mutation], puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
 ) -> Result<Vec<proto::Mutation>, Status> {
+    mutations.iter().map(|mutation| mutation_to_wire(mutation, puts)).collect()
+}
+
+/// Each kind of mutation has its place here, so a new one has to say how it is sent.
+fn mutation_to_wire<'a>(
+    mutation: &'a Mutation, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
+) -> Result<proto::Mutation, Status> {
+    let op = match mutation {
+        Mutation::PrepareIndex { def, lease } => return Ok(prepare_index_to_wire(def, lease)),
+        Mutation::Put { table, row } => return put_to_wire(table, row, None, puts),
+        Mutation::PutBound { table, row, bindings } => return put_to_wire(table, row, Some(bindings.as_slice()), puts),
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } =>
+            table_op(mutation),
+        Mutation::InstantSeries(_) | Mutation::Delete { .. } | Mutation::Delta(_) | Mutation::Add(_)
+        | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
+        Mutation::Fence(_) | Mutation::RequireUnique(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
+            premise_op(mutation),
+        Mutation::Erase(_) | Mutation::Reaction(_) | Mutation::SetGlobal { .. } | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => None,
+    };
+    let op = op.ok_or_else(|| invalid("a maintenance operation requires the writer's maintenance port"))?;
+    Ok(proto::Mutation { op: Some(op), bound_debits: Vec::new() })
+}
+
+/// The operations that define a table or drop it.
+fn table_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
     use proto::mutation::Op;
 
-    mutations.iter().map(|mutation| {
-        let op = match mutation {
-            Mutation::Define(def) => Op::Define(definition_to_wire(def, None)),
-            Mutation::DefineGoverned { def, visibility } => Op::Define(definition_to_wire(def, Some(&visibility.column))),
-            Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Op::Define(
-                super::definition_with_coverage_to_wire(def, visibility.as_ref().map(|v| v.column.as_str()), uncovered_fields),
-            ),
-            Mutation::PrepareIndex { def, lease } => return Ok(prepare_index_to_wire(def, lease)),
-            Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
-                table: Some(table_to_wire(table)),
-                permit_digest: Bytes::copy_from_slice(permit),
-            }),
-            Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => {
-                let rows = puts.entry(table).or_default();
-                let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
-                let generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
-                    .map(generation_unit_to_wire).collect();
-                if generation_units.len() > rtdb_typed::model::MAX_ROW_UNITS {
-                    return Err(invalid("a put exceeds its generation unit cap"));
-                }
-                let (row, terms) = put_image(row)?;
-                rows.push(row);
-                let put = proto::Put { table: Some(table_to_wire(table)), row: Some(ordinal), terms, generation_units };
-                match mutation {
-                    Mutation::PutBound { bindings, .. } => Op::PutBound(proto::PutBound {
-                        carrier: Some(put),
-                        bindings: bindings.iter().map(super::append::binding_ref_to_wire).collect(),
-                    }),
-                    _ => Op::Put(put),
-                }
-            }
-            Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
-            Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
-            Mutation::Delta(d) => Op::Delta(proto::FieldDelta {
-                table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
-                id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
-                min_bound: d.min_bound, max_bound: d.max_bound,
-            }),
-            Mutation::Add(add) => Op::Add(add_to_wire(add)),
-            Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
-                units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
-                    .map(|unit| Bytes::copy_from_slice(unit)).collect(),
-                generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
-                    .map(generation_unit_to_wire).collect(),
-                permit_digest: Bytes::copy_from_slice(&erase.permit),
-                spared: Some(match reach(erase.hold.as_ref()) {
-                    Reach::Everything => proto::erase_units::Spared::NoHold(proto::Empty {}),
-                    Reach::To(hold) => proto::erase_units::Spared::Hold(hold_to_wire(hold)?),
-                }),
-                requested_micros: erase.requested_at.map(|at| at.0),
-                listed: None,
-            }.counted()),
-            Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
-            Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
-            Mutation::Retract { table, place, id, from, to, units } => {
-                let bound = |limit| Some(crate::carried::bound_message(limit));
-                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
-            }
-            Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => return Err(invalid("a maintenance operation requires the writer's maintenance port")),
-            Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
-                key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
-            }),
-            Mutation::Fence(write) => super::fences::mutation_to_wire(write),
-            Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
-            Mutation::AddOwnerCounter(add) => Op::AddOwnerCounter(super::owner_counter::add_to_wire(add)),
-            Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),
-            Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
-        };
-        let bound_debits = match mutation {
-            Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => bound_debits_to_wire(&row.bound_debits),
-            _ => Vec::new(),
-        };
-        Ok(proto::Mutation { op: Some(op), bound_debits })
-    }).collect()
+    Some(match mutation {
+        Mutation::Define(def) => Op::Define(definition_to_wire(def, None)),
+        Mutation::DefineGoverned { def, visibility } => Op::Define(definition_to_wire(def, Some(&visibility.column))),
+        Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Op::Define(
+            super::definition_with_coverage_to_wire(def, visibility.as_ref().map(|v| v.column.as_str()), uncovered_fields),
+        ),
+        Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
+            table: Some(table_to_wire(table)),
+            permit_digest: Bytes::copy_from_slice(permit),
+        }),
+        _ => return None,
+    })
+}
+
+/// The operations on one row beside a put.
+fn row_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
+    use proto::mutation::Op;
+
+    Some(match mutation {
+        Mutation::InstantSeries(edit) => Op::InstantSeries(super::instant_edit_to_wire(edit)),
+        Mutation::Delete { table, place, id, units } => Op::DeleteRow(proto::Delete { row: Some(row_id(table, place, id)), units: units_to_wire(units) }),
+        Mutation::Delta(d) => Op::Delta(proto::FieldDelta {
+            table: Some(table_to_wire(&d.table)), place: Bytes::copy_from_slice(&d.place),
+            id: Bytes::copy_from_slice(&d.id), column: d.column.clone(), delta: Some(d.delta),
+            min_bound: d.min_bound, max_bound: d.max_bound,
+        }),
+        Mutation::Add(add) => Op::Add(add_to_wire(add)),
+        Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
+        Mutation::Retract { table, place, id, from, to, units } => {
+            let bound = |limit| Some(crate::carried::bound_message(limit));
+            Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: bound(*from), to: bound(*to), units: units_to_wire(units) })
+        }
+        _ => return None,
+    })
+}
+
+/// The operations on fences, unique tuples and owner counters.
+fn premise_op(mutation: &Mutation) -> Option<proto::mutation::Op> {
+    use proto::mutation::Op;
+
+    Some(match mutation {
+        Mutation::Fence(write) => super::fences::mutation_to_wire(write),
+        Mutation::RequireUnique(condition) => Op::RequireUnique(unique_to_wire(condition)),
+        Mutation::AddOwnerCounter(add) => Op::AddOwnerCounter(super::owner_counter::add_to_wire(add)),
+        Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),
+        _ => return None,
+    })
+}
+
+/// The operations whose wire form can be refused.
+fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status> {
+    use proto::mutation::Op;
+
+    Ok(Some(match mutation {
+        Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
+        Mutation::Reaction(edit) => Op::Reaction(reaction_to_wire(edit)?),
+        Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
+            key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
+        }),
+        Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
+        _ => return Ok(None),
+    }))
+}
+
+/// A put, whose row goes to the stream of its table and is named by its ordinal there.
+fn put_to_wire<'a>(
+    table: &'a TableName, row: &PutRow, bindings: Option<&[BindingRef]>, puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
+) -> Result<proto::Mutation, Status> {
+    use proto::mutation::Op;
+
+    let rows = puts.entry(table).or_default();
+    let ordinal = submit_step::put_ordinal(rows.len()).ok_or_else(|| invalid("a submit has too many puts in one table"))?;
+    let generation_units: Vec<_> = row.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
+        .map(generation_unit_to_wire).collect();
+    if !submit_step::units_fit(generation_units.len(), model::MAX_ROW_UNITS) {
+        return Err(invalid("a put exceeds its generation unit cap"));
+    }
+    let (image, terms) = put_image(row)?;
+    rows.push(image);
+    let put = proto::Put { table: Some(table_to_wire(table)), row: Some(ordinal), terms, generation_units };
+    let op = match bindings {
+        Some(bindings) => Op::PutBound(proto::PutBound {
+            carrier: Some(put),
+            bindings: bindings.iter().map(super::append::binding_ref_to_wire).collect(),
+        }),
+        None => Op::Put(put),
+    };
+    Ok(proto::Mutation { op: Some(op), bound_debits: bound_debits_to_wire(&row.bound_debits) })
+}
+
+fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
+    Ok(proto::EraseUnits {
+        units: erase.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none())
+            .map(|unit| Bytes::copy_from_slice(unit)).collect(),
+        generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
+            .map(generation_unit_to_wire).collect(),
+        permit_digest: Bytes::copy_from_slice(&erase.permit),
+        spared: Some(match reach(erase.hold.as_ref()) {
+            Reach::Everything => proto::erase_units::Spared::NoHold(proto::Empty {}),
+            Reach::To(hold) => proto::erase_units::Spared::Hold(hold_to_wire(hold)?),
+        }),
+        requested_micros: erase.requested_at.map(|at| at.0),
+        listed: None,
+    }.counted())
 }
 
 fn bound_debits_to_wire(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundDebit> {
@@ -501,41 +603,50 @@ fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
 }
 
 fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), Status> {
+    let (columns, mut terms) = put_columns(row)?;
+    let valid_from = literal(model::VALID_FROM, row.valid_from, &mut terms);
+    let valid = ValidTime {
+        from: submit_step::valid_start(valid_from, ValidTime::ALWAYS.from),
+        to: literal(model::VALID_TO, row.valid_to, &mut terms),
+    };
+    let expires = literal(model::EXPIRES, row.expires, &mut terms);
+    let units = row.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none()).cloned().collect();
+    let image = Row { id: row.id.clone(), place: row.place.clone(), units, valid, expires, columns };
+    Ok((rows::SubmitRow { row: image, valid_from }, terms))
+}
+
+/// The literal columns of a put, and the terms that its commit fills in.
+fn put_columns(row: &PutRow) -> Result<(BTreeMap<String, Value>, Vec<proto::CommitTerm>), Status> {
     use proto::commit_term::Term as Wire;
 
-    let mut columns = BTreeMap::new();
-    let mut terms = Vec::new();
+    let (mut columns, mut terms) = (BTreeMap::new(), Vec::new());
     for (column, term) in &row.columns {
         if !model::declared_identifier(column) {
             return Err(invalid("a put field must have a declared column name"));
         }
-        let term = match term {
-            Term::Value(value) => {
-                columns.insert(column.clone(), value.clone());
-                continue;
-            }
-            Term::CommitTime { plus_micros } => Wire::CommitTimePlusMicros(*plus_micros),
-            Term::CommitPosition => Wire::CommitPosition(proto::Empty {}),
-        };
-        terms.push(proto::CommitTerm { column: column.clone(), term: Some(term) });
+        match term {
+            Term::Value(value) => { columns.insert(column.clone(), value.clone()); }
+            Term::CommitTime { plus_micros } => terms.push(commit_term(column, Wire::CommitTimePlusMicros(*plus_micros))),
+            Term::CommitPosition => terms.push(commit_term(column, Wire::CommitPosition(proto::Empty {}))),
+        }
     }
-    let mut literal = |column: &str, instant| match instant {
+    Ok((columns, terms))
+}
+
+fn commit_term(column: &str, term: proto::commit_term::Term) -> proto::CommitTerm {
+    proto::CommitTerm { column: column.to_owned(), term: Some(term) }
+}
+
+/// The literal time of a put, if it states one. A time that its commit gives becomes a term.
+fn literal(column: &str, instant: Option<Instant>, terms: &mut Vec<proto::CommitTerm>) -> Option<i64> {
+    match instant {
         None => None,
         Some(Instant::At(at)) => Some(at),
         Some(Instant::CommitTime { plus_micros }) => {
-            terms.push(proto::CommitTerm { column: column.to_owned(), term: Some(Wire::CommitTimePlusMicros(plus_micros)) });
+            terms.push(commit_term(column, proto::commit_term::Term::CommitTimePlusMicros(plus_micros)));
             None
         }
-    };
-    let valid_from = literal(model::VALID_FROM, row.valid_from);
-    let valid = ValidTime {
-        from: valid_from.unwrap_or(ValidTime::ALWAYS.from),
-        to: literal(model::VALID_TO, row.valid_to),
-    };
-    let expires = literal(model::EXPIRES, row.expires);
-    let units = row.units.iter().filter(|unit| GenerationUnit::from_unit(unit).is_none()).cloned().collect();
-    let image = Row { id: row.id.clone(), place: row.place.clone(), units, valid, expires, columns };
-    Ok((rows::SubmitRow { row: image, valid_from }, terms))
+    }
 }
 
 fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Bytes, Status> {
@@ -547,7 +658,7 @@ fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Byt
     }
     let columns = values.into_iter().map(|(name, values)| {
         let ty = column_type_of(&values)?;
-        if values.iter().any(|value| !value.is_null() && !ty.admits(value)) {
+        if !values.iter().all(|value| submit_step::cell_fits(value.is_null(), ty.admits(value))) {
             return Err(invalid("put values in one column must share a typed Arrow representation"));
         }
         Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
@@ -559,47 +670,68 @@ fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Byt
     rows::encode_submit(&layout, puts)
 }
 
+/// The type of a column, by the first of its values that is not null.
 fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
-    Ok(match values.iter().copied().find(|value| !value.is_null()).unwrap_or(&Value::Null) {
-        Value::Null => ColumnType::Binary,
-        Value::Bool(_) => ColumnType::Bool,
-        Value::Int64(_) => ColumnType::Int64,
-        Value::Float64(_) => ColumnType::Float64,
+    let Some(value) = values.iter().copied().find(|value| !value.is_null()) else {
+        return Ok(ColumnType::Binary);
+    };
+    match value {
         Value::Decimal { scale, .. } => ColumnType::decimal(u32::from(model::MAX_DECIMAL_PRECISION), u32::from(*scale))
-            .ok_or_else(|| invalid("a put decimal needs a valid scale"))?,
-        Value::Utf8(_) => ColumnType::Utf8,
-        Value::Binary(_) => ColumnType::Binary,
-        Value::Timestamp(_) => ColumnType::Timestamp,
-        Value::Id(_) => ColumnType::Id,
-        Value::Vector(vector) => ColumnType::Vector {
-            dims: u16::try_from(vector.len()).map_err(|_| invalid("a put vector is too wide"))?,
-        },
-        Value::Point { .. } => ColumnType::Point,
-        Value::Geometry(_) => ColumnType::Geometry,
-        Value::List(_) => {
-            let items = values.iter().flat_map(|value| match value {
-                Value::List(items) => items.as_slice(),
-                _ => &[],
-            }).collect::<Vec<_>>();
-            ColumnType::List(Box::new(column_type_of(&items)?))
-        }
-        Value::Struct(_) => {
-            let mut members = BTreeMap::<&str, Vec<&Value>>::new();
-            for value in values {
-                if let Value::Struct(fields) = value {
-                    for (name, field) in fields {
-                        members.entry(name).or_default().push(field);
-                    }
-                }
+            .ok_or_else(|| invalid("a put decimal needs a valid scale")),
+        Value::Vector(vector) => submit_step::vector_dims(vector.len()).map(|dims| ColumnType::Vector { dims })
+            .ok_or_else(|| invalid("a put vector is too wide")),
+        Value::List(_) => list_type_of(values),
+        Value::Struct(_) => struct_type_of(values),
+        plain => number_type(plain).or_else(|| byte_type(plain)).ok_or_else(|| invalid("a put value has no column type")),
+    }
+}
+
+/// The type of a value that is one number or flag.
+fn number_type(value: &Value) -> Option<ColumnType> {
+    match value {
+        Value::Bool(_) => Some(ColumnType::Bool),
+        Value::Int64(_) => Some(ColumnType::Int64),
+        Value::Float64(_) => Some(ColumnType::Float64),
+        Value::Timestamp(_) => Some(ColumnType::Timestamp),
+        _ => None,
+    }
+}
+
+/// The type of a value that is bytes, a text or a shape on the earth.
+fn byte_type(value: &Value) -> Option<ColumnType> {
+    match value {
+        Value::Null | Value::Binary(_) => Some(ColumnType::Binary),
+        Value::Utf8(_) => Some(ColumnType::Utf8),
+        Value::Id(_) => Some(ColumnType::Id),
+        Value::Point { .. } => Some(ColumnType::Point),
+        Value::Geometry(_) => Some(ColumnType::Geometry),
+        _ => None,
+    }
+}
+
+fn list_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
+    let items = values.iter().flat_map(|value| match value {
+        Value::List(items) => items.as_slice(),
+        _ => &[],
+    }).collect::<Vec<_>>();
+    Ok(ColumnType::List(Box::new(column_type_of(&items)?)))
+}
+
+fn struct_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
+    let mut members = BTreeMap::<&str, Vec<&Value>>::new();
+    for value in values {
+        if let Value::Struct(fields) = value {
+            for (name, field) in fields {
+                members.entry(name).or_default().push(field);
             }
-            ColumnType::Struct(members.into_iter().map(|(name, values)| {
-                if !model::declared_identifier(name) {
-                    return Err(invalid("a struct member must have a declared name"));
-                }
-                Ok(FieldType { name: name.to_owned(), ty: column_type_of(&values)?, nullable: true })
-            }).collect::<Result<_, Status>>()?)
         }
-    })
+    }
+    Ok(ColumnType::Struct(members.into_iter().map(|(name, values)| {
+        if !model::declared_identifier(name) {
+            return Err(invalid("a struct member must have a declared name"));
+        }
+        Ok(FieldType { name: name.to_owned(), ty: column_type_of(&values)?, nullable: true })
+    }).collect::<Result<_, Status>>()?))
 }
 
 #[cfg(test)]

@@ -20,6 +20,9 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, ParkedFloor, reclaim::DomainReclaim};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_bridge_step;
+
 /// Passive port answering whether a database's terminal decision retains its root through `through`.
 #[async_trait::async_trait]
 pub trait TerminalRetentionReader: Send + Sync {
@@ -371,8 +374,11 @@ impl ParkedFloorReader for OpenedParkedFloor {
     }
 
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool> {
-        let Some(terminals) = self.terminals.as_ref() else { return Ok(false) };
-        terminals.retains_terminal_root(database, through).await
+        let answer = match &self.terminals {
+            Some(terminals) => Some(terminals.retains_terminal_root(database, through).await?),
+            None => None,
+        };
+        Ok(erasure_bridge_step::retains_root(answer))
     }
 }
 

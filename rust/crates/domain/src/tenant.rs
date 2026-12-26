@@ -11,9 +11,13 @@ use super::names::CellName;
 pub mod layout;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renaming;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tenant_step;
 
 use layout::Identity;
 use renaming::{Kind as SelectorKind, Names, Renaming, rename};
+use tenant_step as step;
 
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
@@ -37,7 +41,7 @@ impl AccountIncarnation {
 
     /// The incarnation a configuration assigns to a listed account; the nil identifier is reserved for the root account.
     pub fn new(id: [u8; 16]) -> Result<Self> {
-        if id == *Self::ROOT.as_bytes() {
+        if step::is_nil(&id) {
             return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A configured local account incarnation must not be nil"));
         }
         Ok(Self::from_bytes(id))
@@ -92,25 +96,28 @@ impl TenantSelector {
 
     /// Validates a selector received over a trusted internal identity port for this realm.
     pub fn member_in(&self, realm: &CellName) -> Option<TenantMember<'_>> {
-        if !self.valid() {
-            return None;
-        }
+        step::admits_here(self.valid(), self.cell().map(|cell| cell == realm)).then(|| self.member())
+    }
+
+    /// The Cell whose accounts or keys this names. An OIDC subject names none.
+    fn cell(&self) -> Option<&CellName> {
         match self {
-            Self::Local { realm: local, subject, incarnation } if local == realm =>
-                Some(TenantMember::Local { subject, incarnation: *incarnation }),
-            Self::Oidc { issuer, subject } => Some(TenantMember::Oidc { issuer, subject }),
-            Self::CapabilityKey { cell, key_digest } if cell == realm =>
-                Some(TenantMember::CapabilityKey { cell, key_digest: *key_digest }),
-            Self::Local { .. } | Self::CapabilityKey { .. } => None,
+            Self::Local { realm, .. } => Some(realm),
+            Self::Oidc { .. } => None,
+            Self::CapabilityKey { cell, .. } => Some(cell),
         }
     }
 
-    /// The same stable identity named by the Cell `to` that rebuilt Cell `from`'s history ([`renaming::rename`]).
-    /// A capability key is one stable assigned key whichever Cell names it, so it moves with the history.
-    /// A local account belongs to its Cell's own accounts, which a rebuilt Cell never inherits, so it keeps its realm
-    /// and admits no one there; an OIDC subject names no Cell. A selector that already names `to` admitted no one at
-    /// `from` and has no renaming.
-    fn rebased(&self, from: &CellName, to: &CellName) -> Option<Self> {
+    fn member(&self) -> TenantMember<'_> {
+        match self {
+            Self::Local { subject, incarnation, .. } => TenantMember::Local { subject, incarnation: *incarnation },
+            Self::Oidc { issuer, subject } => TenantMember::Oidc { issuer, subject },
+            Self::CapabilityKey { cell, key_digest } => TenantMember::CapabilityKey { cell, key_digest: *key_digest },
+        }
+    }
+
+    /// What this names, and which of the two Cells it names it by.
+    fn naming(&self, from: &CellName, to: &CellName) -> (SelectorKind, Names) {
         let (kind, named) = match self {
             Self::Local { realm, .. } => (SelectorKind::Account, Some(realm)),
             Self::Oidc { .. } => (SelectorKind::Issued, None),
@@ -121,32 +128,47 @@ impl TenantSelector {
             Some(cell) if cell == to => Names::Replacement,
             _ => Names::Other,
         };
+        (kind, names)
+    }
+
+    /// This identity with a capability key named by the Cell `to`.
+    fn moved(&self, to: &CellName) -> Self {
+        match self {
+            Self::CapabilityKey { key_digest, .. } => Self::CapabilityKey { cell: to.clone(), key_digest: *key_digest },
+            Self::Local { .. } | Self::Oidc { .. } => self.clone(),
+        }
+    }
+
+    /// The same stable identity named by the Cell `to` that rebuilt Cell `from`'s history ([`renaming::rename`]).
+    /// A capability key is one stable assigned key whichever Cell names it, so it moves with the history.
+    /// A local account belongs to its Cell's own accounts, which a rebuilt Cell never inherits, so it keeps its realm
+    /// and admits no one there; an OIDC subject names no Cell. A selector that already names `to` admitted no one at
+    /// `from` and has no renaming.
+    fn rebased(&self, from: &CellName, to: &CellName) -> Option<Self> {
+        let (kind, names) = self.naming(from, to);
         match rename(kind, names) {
             Renaming::Drops => None,
             Renaming::Stays => Some(self.clone()),
-            Renaming::Moves => Some(match self {
-                Self::CapabilityKey { key_digest, .. } => Self::CapabilityKey { cell: to.clone(), key_digest: *key_digest },
-                Self::Local { .. } | Self::Oidc { .. } => self.clone(),
-            }),
+            Renaming::Moves => Some(self.moved(to)),
         }
     }
 
     pub(crate) fn valid(&self) -> bool {
-        let subject = match self {
-            Self::Local { subject, .. } => subject,
-            Self::Oidc { issuer, subject } => {
-                let Ok(uri) = UriParts::parse(issuer) else { return false };
-                if !matches!(uri.scheme(), Some("https" | "http")) || uri.host().is_none()
-                    || uri.user_info().is_some() || uri.query().is_some() || uri.fragment().is_some()
-                {
-                    return false;
-                }
-                subject
-            }
-            Self::CapabilityKey { .. } => return true,
-        };
-        !subject.trim().is_empty() && !subject.contains('\0')
+        match self {
+            Self::Local { subject, .. } => names_subject(subject),
+            Self::Oidc { issuer, subject } => names_issuer(issuer) && names_subject(subject),
+            Self::CapabilityKey { .. } => true,
+        }
     }
+}
+
+fn names_subject(subject: &str) -> bool { step::subject_stands(subject.trim().is_empty(), subject.contains('\0')) }
+
+fn names_issuer(issuer: &str) -> bool {
+    UriParts::parse(issuer).is_ok_and(|uri| step::issuer_stands(
+        matches!(uri.scheme(), Some("https" | "http")), uri.host().is_some(),
+        uri.user_info().is_some(), uri.query().is_some(), uri.fragment().is_some(),
+    ))
 }
 
 /// A nonempty, validated, canonical restricted audience.
@@ -158,7 +180,8 @@ impl TryFrom<BTreeSet<TenantSelector>> for TenantSelectors {
     type Error = Anomaly;
 
     fn try_from(selectors: BTreeSet<TenantSelector>) -> Result<Self> {
-        if selectors.is_empty() || selectors.iter().any(|selector| !selector.valid()) {
+        let valid = selectors.iter().filter(|selector| selector.valid()).count();
+        if !step::audience_stands(selectors.len(), valid) {
             return Err(Anomaly::from_code(INVALID_TENANT_SELECTOR, "A restricted tenant audience requires valid identity selectors"));
         }
         Ok(Self(selectors))
@@ -220,16 +243,19 @@ impl TryFrom<Vec<String>> for ExtendedRights {
     type Error = Anomaly;
 
     fn try_from(spellings: Vec<String>) -> Result<Self> {
-        let mut rights = Self::NONE;
+        let mut held = Self::NONE.pair();
         for spelling in spellings {
-            let right = match spelling.as_str() {
-                "erase" => &mut rights.erase,
-                "export" => &mut rights.export,
-                _ => return Err(invalid_ceilings()),
-            };
-            if std::mem::replace(right, true) { return Err(invalid_ceilings()); }
+            held = right_named(&spelling).and_then(|right| step::take_right(held, right)).ok_or_else(invalid_ceilings)?;
         }
-        Ok(rights)
+        Ok(Self::of(held))
+    }
+}
+
+fn right_named(spelling: &str) -> Option<step::Right> {
+    match spelling {
+        "erase" => Some(step::Right::Erase),
+        "export" => Some(step::Right::Export),
+        _ => None,
     }
 }
 
@@ -243,7 +269,11 @@ impl From<ExtendedRights> for Vec<String> {
 impl ExtendedRights {
     pub const NONE: Self = Self { erase: false, export: false };
 
-    pub const fn is_empty(self) -> bool { !self.erase && !self.export }
+    pub const fn is_empty(self) -> bool { step::no_right(self.pair()) }
+
+    const fn pair(self) -> (bool, bool) { (self.erase, self.export) }
+
+    const fn of((erase, export): (bool, bool)) -> Self { Self { erase, export } }
 }
 
 /// One exact stable assigned key of a restricted audience and the rights the birth extends to it.
@@ -267,9 +297,10 @@ impl TryFrom<Vec<ExplicitCeiling>> for ExplicitCeilings {
     fn try_from(mut entries: Vec<ExplicitCeiling>) -> Result<Self> {
         entries.sort();
         let distinct = entries.iter().zip(entries.iter().skip(1)).all(|(entry, next)| entry.identity != next.identity);
-        if !distinct || entries.iter().any(|entry| {
-            !matches!(entry.identity, TenantSelector::CapabilityKey { .. }) || entry.rights.is_empty()
-        }) {
+        let stand = entries.iter().all(|entry| step::ceiling_stands(
+            matches!(entry.identity, TenantSelector::CapabilityKey { .. }), entry.rights.pair(),
+        ));
+        if !distinct || !stand {
             return Err(invalid_ceilings());
         }
         Ok(Self(entries))
@@ -301,7 +332,7 @@ impl ExplicitCeilings {
     /// Whether every extension of `declared` is also one of these: an inherited birth never widens its source's.
     pub fn covers(&self, declared: &Self) -> bool {
         declared.0.iter().all(|entry| self.0.iter().any(|kept| kept.identity == entry.identity
-            && (kept.rights.erase || !entry.rights.erase) && (kept.rights.export || !entry.rights.export)))
+            && step::covers_rights(kept.rights.pair(), entry.rights.pair())))
     }
 
     /// The extensions kept by a narrower or equal audience: inherited history keeps only its members' entries.
@@ -324,7 +355,8 @@ impl ExplicitCeilings {
     /// The rights this birth extends to the stable assigned key `key_digest` of `realm`.
     pub fn rights_of(&self, realm: &CellName, key_digest: [u8; 32]) -> ExtendedRights {
         let identity = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest };
-        self.0.iter().find(|entry| entry.identity == identity).map_or(ExtendedRights::NONE, |entry| entry.rights)
+        let entry = self.0.iter().find(|entry| entry.identity == identity);
+        ExtendedRights::of(step::extended(entry.map(|entry| entry.rights.pair())))
     }
 }
 
@@ -336,7 +368,7 @@ fn invalid_ceilings() -> Anomaly {
 mod key_hex {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    use super::hex_bytes;
+    use super::{hex_bytes, tenant_step as step};
 
     pub fn serialize<S: Serializer>(key: &[u8; 32], serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&hex_bytes(key))
@@ -345,13 +377,14 @@ mod key_hex {
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<[u8; 32], D::Error> {
         let encoded = String::deserialize(deserializer)?;
         let invalid = || serde::de::Error::custom("A capability tenant key requires 64 lowercase hexadecimal characters");
-        if encoded.len() != 64 || !encoded.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+        let digits = encoded.as_bytes();
+        if !step::spells_key(digits) {
             return Err(invalid());
         }
         let mut key = [0; 32];
-        for (index, byte) in key.iter_mut().enumerate() {
-            let digits = encoded.get(index * 2..index * 2 + 2).ok_or_else(invalid)?;
-            *byte = u8::from_str_radix(digits, 16).map_err(|_| invalid())?;
+        for (byte, pair) in key.iter_mut().zip(digits.chunks_exact(2)) {
+            let [high, low] = pair else { return Err(invalid()) };
+            *byte = step::hex_byte(*high, *low).ok_or_else(invalid)?;
         }
         Ok(key)
     }

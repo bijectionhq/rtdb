@@ -126,6 +126,9 @@ mod one_step;
 pub(crate) mod state;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod state_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transact_step;
+use transact_step as step;
 pub use state::{
     Applied, MovedAppend, PreparedAppend, RebindableAppend, ReboundAppend, Resolved, TransactState, read_keys_for_write,
 };
@@ -253,22 +256,38 @@ impl GuardedWrite {
             .ok_or_else(invalid_record)?;
         for (part, prefix) in entries {
             let guards: Vec<_> = part.guards().collect();
-            for &index in &prefix.guards {
-                let Some(rtdb_typed::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
-                    else { return Err(invalid_record()); };
-                if *since > prefix.through { return Err(invalid_record()); }
-                let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
-                if prefix.through > cached.0 { *cached = (prefix.through, prefix.mask); }
-            }
-            for &index in &prefix.absent_guards {
-                let Some(rtdb_typed::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
-                    else { return Err(invalid_record()); };
-                if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
-                let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
-                if prefix.through > cached.0 { *cached = (prefix.through, prefix.mask); }
-            }
+            Self::reuse_unchanged(submission, &guards, prefix)?;
+            Self::reuse_absent(submission, &guards, prefix)?;
         }
         Ok(self)
+    }
+
+    fn reuse_unchanged(
+        submission: &mut AdapterSubmission, guards: &[&rtdb_typed::submit::Guard],
+        prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
+    ) -> Result<()> {
+        for &index in &prefix.guards {
+            let Some(rtdb_typed::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
+                else { return Err(invalid_record()); };
+            if !step::proves_since(*since, prefix.through) { return Err(invalid_record()); }
+            let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
+            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
+        }
+        Ok(())
+    }
+
+    fn reuse_absent(
+        submission: &mut AdapterSubmission, guards: &[&rtdb_typed::submit::Guard],
+        prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
+    ) -> Result<()> {
+        for &index in &prefix.absent_guards {
+            let Some(rtdb_typed::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
+                else { return Err(invalid_record()); };
+            if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
+            let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
+            if step::proves_more(prefix.through, cached.0) { *cached = (prefix.through, prefix.mask); }
+        }
+        Ok(())
     }
 
     fn typed_request(
@@ -398,71 +417,55 @@ impl ResolvedTransact {
     /// submit frame, the cells of its effects, which its rows hold as well, and the units and labels it names.
     /// Only the framing of each member is left out.
     pub(crate) fn recorded_bytes(&self, rows: u64) -> usize {
-        let named = self.receipt_units.iter().chain(&self.ended_labels).fold(0, |sum: usize, name| sum.saturating_add(name.len()));
-        self.request.as_ref().map_or(0, |request| request.as_bytes().len())
-            .saturating_add(self.adapter_frame.as_ref().map_or(0, Vec::len))
-            .saturating_add(usize::try_from(rows).unwrap_or(usize::MAX))
-            .saturating_add(named)
+        let named = self.receipt_units.iter().chain(&self.ended_labels).fold(0, |sum, name| step::capped_sum(sum, name.len()));
+        let request = self.request.as_ref().map_or(0, |request| request.as_bytes().len());
+        step::recorded_size(request, self.adapter_frame.as_ref().map_or(0, Vec::len), rows, named)
     }
 
     /// A single-table ordinary put or delete batch whose effects can be rebound to a later position and system time.
     /// Keep all reads bounded so the judge can validate conflicts purely in memory.
     fn order_independent_row<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
-        let receipt = &self.receipt;
-        if request.adapter.is_some()
-            || crate::time_window::TimeWindow::of(request) != crate::time_window::TimeWindow::OPEN
-            || request.window.not_before.is_some() || request.anchor != Place::Home
-            || !request.otherwise.is_empty() || !request.then.catalog.is_empty()
-            || !matches!(receipt.outcome, Outcome::Then) || receipt.replayed || receipt.erasure.is_some()
-            || receipt.adapter.is_some() || receipt.reservation_guard.is_some()
-            || !receipt.cancelled_deadlines.is_empty()
-            || !self.metadata.is_empty() || !self.dated_units.is_empty() || self.reaction_retirements.is_some()
-            || self.adapter_frame.is_some()
-            || self.appended.is_some()
-        {
-            return None;
+        if !self.is_plain_batch(request) { return None; }
+        let table = self.table_of_rows(request)?;
+        let is_application = self.effects.first().is_some_and(|effect| db_writer::application_event_table(effect).is_some());
+        (is_application && !db_writer::typed_data_table(table) && guards_can_rebind(request, table)).then_some(table)
+    }
+
+    /// Whether the request, its receipt and this record state rows and nothing beside them.
+    fn is_plain_batch(&self, request: &GuardedWrite) -> bool {
+        step::asks_rows_only(asked_parts(request))
+            && step::answers_rows_only(answer_parts(&self.receipt))
+            && step::records_rows_only(step::RecordParts {
+                metadata: !self.metadata.is_empty(),
+                dated: !self.dated_units.is_empty(),
+                retires: self.reaction_retirements.is_some(),
+                framed: self.adapter_frame.is_some(),
+                appended: self.appended.is_some(),
+            })
+    }
+
+    /// The one table that the request puts to or deletes from, where the record has just one effect for each of its rows.
+    fn table_of_rows<'a>(&self, request: &'a GuardedWrite) -> Option<&'a TableRef> {
+        match request.then.rows.as_slice() {
+            [RowEffect::Put { table, rows, if_absent: false }] if self.puts_each(table, rows) => Some(table),
+            [RowEffect::Delete { table, ids, .. }] if self.deletes_each(table, ids.len()) => Some(table),
+            _ => None,
         }
-        let table = match request.then.rows.as_slice() {
-            [RowEffect::Put { table, rows, if_absent: false }]
-                if !rows.is_empty()
-                    && self.effects.len() == rows.len()
-                    && self.effects.iter().all(|effect| matches!(
-                        effect,
-                        Effect::Put { table: target, cells, .. }
-                            if target == table && cells.contains_key(SystemColumn::WrittenBasis.name())
-                    )) =>
-            {
-                if rows.iter().any(|row| {
-                    row.cells.contains_key(rtdb_typed::model::UNITS)
-                        || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_)))
-                }) {
-                    return None;
-                }
-                table
-            }
-            [RowEffect::Delete { table, ids, .. }]
-                if !ids.is_empty()
-                    && self.effects.len() == ids.len()
-                    && self.effects.iter().all(|effect| matches!(
-                        effect,
-                        Effect::Delete { table: target, .. } if target == table
-                    )) =>
-            {
-                table
-            }
-            _ => return None,
-        };
-        if self.effects.first().is_none_or(|effect| db_writer::application_event_table(effect).is_none()) || db_writer::typed_data_table(table) {
-            return None;
-        }
-        let guards_ok = request.guards.iter().all(|guard| {
-            matches!(guard, Guard::Unchanged(_))
-                || matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
-        });
-        let requires_ok = request.requires.iter().all(|guard| {
-            matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table)
-        });
-        (guards_ok && requires_ok).then_some(table)
+    }
+
+    fn puts_each(&self, table: &TableRef, rows: &[Row]) -> bool {
+        step::one_effect_each(self.effects.len(), rows.len())
+            && self.effects.iter().all(|effect| matches!(
+                effect,
+                Effect::Put { table: target, cells, .. }
+                    if target == table && cells.contains_key(SystemColumn::WrittenBasis.name())
+            ))
+            && rows.iter().all(states_values_only)
+    }
+
+    fn deletes_each(&self, table: &TableRef, rows: usize) -> bool {
+        step::one_effect_each(self.effects.len(), rows)
+            && self.effects.iter().all(|effect| matches!(effect, Effect::Delete { table: target, .. } if target == table))
     }
 
     fn bind_order(&mut self, cut: Cut, now: Timestamp, census_moment: Timestamp) {
@@ -488,18 +491,7 @@ impl ResolvedTransact {
                 Some(times) => Some(*times.next()?),
                 None => None,
             };
-            match effect {
-                Effect::Put { valid, cells, .. } => {
-                    if let Some(updated) = updated { *valid = updated; }
-                    if let Some(value) = basis_value.as_ref() {
-                        cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
-                    }
-                }
-                Effect::Delete { valid, .. } => {
-                    if let Some(updated) = updated { *valid = updated; }
-                }
-                _ => {}
-            }
+            rebind_effect(effect, updated, basis_value.as_ref());
         }
         Some(())
     }
@@ -539,16 +531,7 @@ impl ResolvedTransact {
                 *valid = from_commit;
             }
         }
-        let new_pos_bytes = cut.basis.position().to_be_bytes();
-        for &(index, pos_offset) in changes_effect_offsets {
-            if let Some(Effect::Put { valid, cells, .. }) = self.effects.get_mut(index) {
-                *valid = from_commit;
-                if let Some(Value::Binary(bytes)) = cells.get_mut("_id") {
-                    *bytes.get_mut(pos_offset..)?.first_chunk_mut::<8>()? = new_pos_bytes;
-                }
-            }
-        }
-        Some(())
+        rebind_changes(&mut self.effects, cut.basis.position(), from_commit, changes_effect_offsets)
     }
 
     /// The ordered admission uses the request key, writer clock and canonical fingerprint.
@@ -639,26 +622,21 @@ impl ResolvedTransact {
     /// entry with what it keeps beside them. An erase that leaves its rows to later records counts them here, so none of
     /// those is refused for room.
     pub fn ledger_subjects(&self) -> usize {
-        let rows: usize = self.effects.iter().map(|effect| match effect {
-            Effect::Erase { .. } | Effect::EraseIid { .. } => 2,
-            Effect::EraseVersions { versions, .. } => 1 + 2 * versions.len(),
-            Effect::RowsOwed { subjects } => usize::try_from(*subjects).unwrap_or(usize::MAX),
-            _ => 0,
-        }).fold(0, usize::saturating_add);
+        let rows = self.effects.iter().map(row_subjects).fold(0, step::capped_sum);
         let units = crate::record_effect::closed_by(&self.effects).len();
         let resolutions = self.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. })).count();
         // The entry that names the last rows resolves the erase and closes its units again. Every part before it costs less
         // than the versions that it names are counted above.
-        let owes_rows = usize::from(self.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. })));
+        let owes_rows = self.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
         rtdb_fold_core::erasure::Held {
             rows,
-            entries: 1 + owes_rows,
-            custody: usize::from(self.custody_edep().is_some()) * (1 + owes_rows),
+            entries: step::entry_count(owes_rows),
+            custody: step::custody_count(self.custody_edep().is_some(), owes_rows),
             closed: units,
             erases: usize::from(units != 0),
             erase_units: units,
-            resolutions: resolutions + owes_rows,
-            parts: resolutions + 2 * owes_rows,
+            resolutions: step::resolution_count(resolutions, owes_rows),
+            parts: step::part_count(resolutions, owes_rows),
             generations: self.metadata.generation_floors().map_or(0, |arm| arm.purged().len()),
         }.subjects()
     }
@@ -670,6 +648,80 @@ impl ResolvedTransact {
     }
 
     pub fn receipt_namespace(&self) -> Option<[u8; 32]> { self.receipt_namespace }
+}
+
+fn asked_parts(request: &GuardedWrite) -> step::AskedParts {
+    use crate::time_window::TimeWindow;
+    step::AskedParts {
+        adapter: request.adapter.is_some(),
+        windowed: TimeWindow::of(request) != TimeWindow::OPEN || request.window.not_before.is_some(),
+        placed: request.anchor != Place::Home,
+        otherwise: !request.otherwise.is_empty(),
+        catalog: !request.then.catalog.is_empty(),
+    }
+}
+
+fn answer_parts(receipt: &Receipt) -> step::AnswerParts {
+    step::AnswerParts {
+        applied: matches!(receipt.outcome, Outcome::Then),
+        replayed: receipt.replayed,
+        erases: receipt.erasure.is_some(),
+        adapter: receipt.adapter.is_some(),
+        reserved: receipt.reservation_guard.is_some(),
+        cancels: !receipt.cancelled_deadlines.is_empty(),
+    }
+}
+
+/// Whether a row names no units and each of its cells is a value, not one that its decision has to find.
+fn states_values_only(row: &Row) -> bool {
+    !row.cells.contains_key(rtdb_typed::model::UNITS) && row.cells.values().all(|cell| matches!(cell, Cell::Value(_)))
+}
+
+/// Whether the judge can check every guard of the request again in memory.
+fn guards_can_rebind(request: &GuardedWrite, table: &TableRef) -> bool {
+    let of_table = |guard: &Guard| matches!(guard, Guard::Version { table: source, valid_at: Some(_), .. } if source == table);
+    request.guards.iter().all(|guard| step::is_rebindable_guard(matches!(guard, Guard::Unchanged(_)), of_table(guard)))
+        && request.requires.iter().all(of_table)
+}
+
+/// Gives an effect its new valid time and, to a put, the new basis.
+fn rebind_effect(effect: &mut Effect, updated: Option<Interval>, basis: Option<&Value>) {
+    match effect {
+        Effect::Put { valid, cells, .. } => {
+            if let Some(updated) = updated { *valid = updated; }
+            if let Some(value) = basis {
+                cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
+            }
+        }
+        Effect::Delete { valid, .. } => {
+            if let Some(updated) = updated { *valid = updated; }
+        }
+        _ => {}
+    }
+}
+
+/// Writes `position` into the key of each `$changes` row, at its offset. `None` where a key holds no position there.
+fn rebind_changes(effects: &mut [Effect], position: u64, from_commit: Interval, offsets: &[(usize, usize)]) -> Option<()> {
+    let position = position.to_be_bytes();
+    for &(index, offset) in offsets {
+        if let Some(Effect::Put { valid, cells, .. }) = effects.get_mut(index) {
+            *valid = from_commit;
+            if let Some(Value::Binary(bytes)) = cells.get_mut("_id") {
+                *bytes.get_mut(offset..)?.first_chunk_mut::<8>()? = position;
+            }
+        }
+    }
+    Some(())
+}
+
+/// What one effect takes of the ledger for the rows that it erases, each as a mask and as a boundary.
+fn row_subjects(effect: &Effect) -> usize {
+    match effect {
+        Effect::Erase { .. } | Effect::EraseIid { .. } => 2,
+        Effect::EraseVersions { versions, .. } => step::version_subjects(versions.len()),
+        Effect::RowsOwed { subjects } => step::capped_size(*subjects),
+        _ => 0,
+    }
 }
 
 fn feature_required(feature: &str) -> Anomaly {

@@ -27,6 +27,9 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use crate::expression_execution::ExpressionExecution;
 use crate::morsel::MorselConfig;
 use crate::trace::{OperatorObservation, discarding_operator_observation};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expressions_step;
+use expressions_step as step;
 #[cfg(test)]
 use fixtures::fixture_context;
 #[cfg(test)]
@@ -129,11 +132,11 @@ impl BatchFilter {
         let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else {
             return Ok(());
         };
-        let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else {
+        let Some((from, to)) = step::stage_span(from, to, analysis.stages.len()) else {
             return Ok(());
         };
         let elapsed = analysis.monotonic.now().saturating_duration_since(started);
-        for node in nodes.iter().flatten() {
+        for node in analysis.stages.iter().take(to).skip(from).flatten() {
             node.observe_stage(elapsed, rows)?;
         }
         Ok(())
@@ -143,72 +146,93 @@ impl BatchFilter {
 #[async_trait::async_trait]
 impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        if let Some(batch) = self.pending.pop_front() {
-            self.execution.context.check_cancelled()?;
-            if self.pending.is_empty() {
-                self.pending_reservation = None;
-            }
+        if let Some(batch) = self.take_pending()? {
             return Ok(Some(batch));
         }
-        let stages = self.stages.len();
-        'batches: loop {
+        loop {
             self.execution.context.check_cancelled()?;
             let started = self.stage_analysis.as_ref().map(|analysis| analysis.monotonic.now());
-            let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
-                self.observe_stages(0, stages, started, None)?;
+            let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else {
+                self.observe_stages(0, self.stages.len(), started, None)?;
                 self.execution.context.check_cancelled()?;
                 return Ok(None);
             };
-            if let Some((out_batches, stage_rows)) = crate::vectorized_filter::try_filter_batch_parallel(
-                &batch,
-                &self.compiled,
-                &self.execution,
-                self.morsel_config,
-            )? {
-                for (index, &kept) in stage_rows.iter().enumerate() {
-                    if kept == 0 {
-                        self.observe_stages(index, stages, started, None)?;
-                        break;
-                    }
-                    self.observe_stages(index, index + 1, started, Some(kept))?;
-                }
-                let mut iter = out_batches.into_iter();
-                let Some(first) = iter.next() else {
-                    continue 'batches;
-                };
-                let rest: Vec<ColumnBatch> = iter.collect();
-                if !rest.is_empty() {
-                    let bytes = rest
-                        .len()
-                        .saturating_mul(size_of::<ColumnBatch>())
-                        .saturating_add(256);
-                    self.pending_reservation = Some(self.execution.context.memory().reserve(bytes)?);
-                    self.pending.extend(rest);
-                }
+            if let Some(batch) = self.filter(batch, started)? {
                 self.execution.context.check_cancelled()?;
-                return Ok(Some(first));
+                return Ok(Some(batch));
             }
-            for (index, program) in self.compiled.iter().enumerate() {
-                let selection = self.execution.eval_program_selection_with_config(
-                    program,
-                    &batch,
-                    self.morsel_config,
-                )?;
-                if selection.count() == 0 {
-                    self.observe_stages(index, stages, started, None)?;
-                    continue 'batches;
-                }
-                batch = batch.select_predicate(&selection, self.execution.context.memory())?;
-                self.observe_stages(index, index + 1, started, Some(batch.len))?;
-            }
-            self.execution.context.check_cancelled()?;
-            return Ok(Some(batch));
         }
     }
 
     fn remaining(&self) -> Option<rtdb_value::order::OrderBound> {
         // The input has already advanced past every queued output morsel.
         if self.pending.is_empty() { self.input.remaining() } else { None }
+    }
+}
+
+impl BatchFilter {
+    /// The next output morsel that waits for its turn.
+    fn take_pending(&mut self) -> Result<Option<ColumnBatch>> {
+        let Some(batch) = self.pending.pop_front() else { return Ok(None) };
+        self.execution.context.check_cancelled()?;
+        if self.pending.is_empty() {
+            self.pending_reservation = None;
+        }
+        Ok(Some(batch))
+    }
+
+    /// The rows of `batch` that every stage keeps, or `None` where one keeps none.
+    fn filter(&mut self, batch: ColumnBatch, started: Option<Tick>) -> Result<Option<ColumnBatch>> {
+        let morsels = crate::vectorized_filter::try_filter_batch_parallel(
+            &batch,
+            &self.compiled,
+            &self.execution,
+            self.morsel_config,
+        )?;
+        let Some((morsels, stage_rows)) = morsels else { return self.filter_serially(batch, started) };
+        self.observe_stage_rows(&stage_rows, started)?;
+        self.queue(morsels)
+    }
+
+    fn filter_serially(&self, mut batch: ColumnBatch, started: Option<Tick>) -> Result<Option<ColumnBatch>> {
+        for (index, program) in self.compiled.iter().enumerate() {
+            let selection = self.execution.eval_program_selection_with_config(
+                program,
+                &batch,
+                self.morsel_config,
+            )?;
+            if selection.count() == 0 {
+                self.observe_stages(index, self.stages.len(), started, None)?;
+                return Ok(None);
+            }
+            batch = batch.select_predicate(&selection, self.execution.context.memory())?;
+            self.observe_stages(index, index + 1, started, Some(batch.len))?;
+        }
+        Ok(Some(batch))
+    }
+
+    /// Reports the rows that each stage kept, up to the first that kept none.
+    fn observe_stage_rows(&self, stage_rows: &[usize], started: Option<Tick>) -> Result<()> {
+        for (index, &kept) in stage_rows.iter().enumerate() {
+            if kept == 0 {
+                return self.observe_stages(index, self.stages.len(), started, None);
+            }
+            self.observe_stages(index, index + 1, started, Some(kept))?;
+        }
+        Ok(())
+    }
+
+    /// Gives the first of `morsels` and keeps the others for the next calls.
+    fn queue(&mut self, morsels: Vec<ColumnBatch>) -> Result<Option<ColumnBatch>> {
+        let mut morsels = morsels.into_iter();
+        let first = morsels.next();
+        let rest: Vec<ColumnBatch> = morsels.collect();
+        if !rest.is_empty() {
+            let bytes = step::queue_bytes(rest.len(), size_of::<ColumnBatch>());
+            self.pending_reservation = Some(self.execution.context.memory().reserve(bytes)?);
+            self.pending.extend(rest);
+        }
+        Ok(first)
     }
 }
 
@@ -267,15 +291,12 @@ impl<'a> ArrowPredicate<'a> {
         schema: &'a rtdb_plan::Schema,
         memory: &Arc<MemoryBudget>,
     ) -> Result<ArrowPredicateAdmission<'a>> {
-        let bytes = rtdb_plan::expression_allocation_bound(expression)?
-            .checked_mul(4)
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(size_error)?;
+        let bytes = step::slot_bytes(rtdb_plan::expression_allocation_bound(expression)?, 4).ok_or_else(size_error)?;
         let Some(mut reservation) = memory.try_reserve(bytes) else {
             return Ok(ArrowPredicateAdmission::OverBudget);
         };
         let program = Program::bind_builtin(expression, schema)?;
-        let retained = program.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
+        let retained = step::slot_bytes(program.retained_bytes()?, 1).ok_or_else(size_error)?;
         crate::sole(&mut reservation)?.settle_to(retained)?;
         Ok(ArrowPredicateAdmission::Bound(Self {
             _marker: PhantomData,
@@ -292,11 +313,7 @@ impl<'a> ArrowPredicate<'a> {
     ) -> Result<(Vec<Option<bool>>, Arc<MemoryReservation>)> {
         execution.context.check_cancelled()?;
         let reservation = execution.context.memory().reserve(
-            batch
-                .len
-                .checked_mul(size_of::<Option<bool>>())
-                .and_then(|bytes| bytes.checked_add(256))
-                .ok_or_else(size_error)?,
+            step::slot_bytes(batch.len, size_of::<Option<bool>>()).ok_or_else(size_error)?,
         )?;
         let truths = execution.eval_program_truth(&self.program, batch)?;
         Ok((truths, reservation))
@@ -468,35 +485,44 @@ fn copies_input(node: &ProgramNode) -> bool {
     }
 }
 
+/// The input column that a node reads as it is.
+fn column_index(node: &ProgramNode) -> Option<usize> {
+    match node {
+        ProgramNode::Lowered(LoweredNode::Column { index, .. }) => Some(*index),
+        _ => None,
+    }
+}
+
 fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Result<Option<ProjectedColumn>> {
     let ProgramNode::Lowered(node) = node else { return Ok(None); };
     match node {
-        LoweredNode::Column { index, data_type } => {
-            let column = crate::column_at(batch, *index)?;
-            let Column::Arrow { logical: Some(actual), field, .. } = column else { return Ok(None); };
-            let admits = actual == data_type || matches!(data_type, LogicalType::Maybe(inner) if inner.as_ref() == actual);
-            if !admits || *actual == LogicalType::Nothing || !rtdb_columnar::stable_read_layout(actual, field) {
-                return Ok(None);
-            }
-            column.duplicate_for_projection(batch.column_reservation(*index), memory).map(Some)
-        }
+        LoweredNode::Column { index, data_type } => project_whole_column(*index, data_type, batch, memory),
         LoweredNode::Struct { fields, data_type } => {
-            let Some(indices) = fields.iter().map(|(_, node)| match node {
-                ProgramNode::Lowered(LoweredNode::Column { index, .. }) => Some(*index),
-                _ => None,
-            }).collect::<Option<Vec<_>>>() else { return Ok(None); };
-            project_struct_columns(&indices, data_type, batch, memory)
+            let indices = fields.iter().map(|(_, node)| column_index(node)).collect::<Option<Vec<_>>>();
+            indices.map_or(Ok(None), |indices| project_struct_columns(&indices, data_type, batch, memory))
         }
         LoweredNode::RowCopy { columns, data_type } => {
             let indices = columns.iter().map(|(index, _, _)| *index).collect::<Vec<_>>();
             project_struct_columns(&indices, data_type, batch, memory)
         }
         LoweredNode::Field { input, name, data_type } => {
-            let ProgramNode::Lowered(LoweredNode::Column { index, .. }) = input.as_ref() else { return Ok(None); };
-            project_struct_child(*index, name, data_type, batch, memory)
+            column_index(input).map_or(Ok(None), |index| project_struct_child(index, name, data_type, batch, memory))
         }
         _ => Ok(None),
     }
+}
+
+fn project_whole_column(
+    index: usize, logical: &LogicalType, batch: &ColumnBatch, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ProjectedColumn>> {
+    let column = crate::column_at(batch, index)?;
+    let Column::Arrow { logical: Some(actual), field, .. } = column else { return Ok(None); };
+    let wrapped = matches!(logical, LogicalType::Maybe(inner) if inner.as_ref() == actual);
+    let stable = rtdb_columnar::stable_read_layout(actual, field);
+    if !step::reads_in_place(actual == logical, wrapped, *actual == LogicalType::Nothing, stable) {
+        return Ok(None);
+    }
+    column.duplicate_for_projection(batch.column_reservation(index), memory).map(Some)
 }
 
 fn project_struct_columns(
@@ -504,24 +530,25 @@ fn project_struct_columns(
 ) -> Result<Option<ProjectedColumn>> {
     let field = Arc::new(rtdb_columnar::to_field("value", logical)?);
     let DataType::Struct(fields) = field.data_type() else { return Ok(None); };
-    if field.is_nullable() || fields.len() != indices.len() { return Ok(None); }
-    let mut arrays = Vec::with_capacity(indices.len());
-    for (&index, child) in indices.iter().zip(fields) {
-        let Column::Arrow { array, field, logical: Some(actual) } = crate::column_at(batch, index)? else { return Ok(None); };
-        if actual != &rtdb_columnar::from_field(child)? || !rtdb_columnar::stable_read_layout(actual, field)
-            || array.data_type() != child.data_type() || field.metadata() != child.metadata()
-        {
-            return Ok(None);
-        }
-        arrays.push(Arc::clone(array));
-    }
-    let bytes = field.size().checked_add(logical.retained_bytes()?).and_then(|bytes| {
-        bytes.checked_add(indices.len().checked_mul(2 * size_of::<ArrayRef>())?)?.checked_add(512)
-    }).ok_or_else(size_error)?;
+    if !step::record_fits(field.is_nullable(), fields.len(), indices.len()) { return Ok(None); }
+    let children = indices.iter().zip(fields).map(|(&index, child)| struct_child(index, child, batch));
+    let Some(arrays) = children.collect::<Result<Option<Vec<_>>>>()? else { return Ok(None); };
+    let bytes = step::record_bytes(field.size(), logical.retained_bytes()?, indices.len(), 2 * size_of::<ArrayRef>())
+        .ok_or_else(size_error)?;
     let owner = memory.reserve_with_backing(bytes, indices.iter().map(|&index| Arc::clone(batch.column_reservation(index))))?;
     let array = StructArray::try_new_with_length(fields.clone(), arrays, None, batch.len)
         .map_err(|error| Anomaly::from_code(rtdb_columnar::errors::ARRAY_LAYOUT, error.to_string()))?;
     Ok(Some((Column::Arrow { array: Arc::new(array), field, logical: Some(logical.clone()) }, owner)))
+}
+
+/// The array of a column that can stand as `child` of a record.
+fn struct_child(index: usize, child: &arrow_schema::Field, batch: &ColumnBatch) -> Result<Option<ArrayRef>> {
+    let Column::Arrow { array, field, logical: Some(actual) } = crate::column_at(batch, index)? else { return Ok(None); };
+    let stands = step::child_stands(
+        *actual == rtdb_columnar::from_field(child)?, rtdb_columnar::stable_read_layout(actual, field),
+        array.data_type() == child.data_type(), field.metadata() == child.metadata(),
+    );
+    Ok(stands.then(|| Arc::clone(array)))
 }
 
 fn project_struct_child(
@@ -530,30 +557,36 @@ fn project_struct_child(
     let Column::Arrow { array, field: parent, logical: Some(parent_type) } = crate::column_at(batch, index)? else { return Ok(None); };
     let Some(record) = array.as_any().downcast_ref::<StructArray>() else { return Ok(None); };
     if rtdb_columnar::from_field(parent)? != *parent_type { return Ok(None); }
-    let Some((child_index, child_field)) = record.fields().iter().enumerate().find(|(_, field)| field.name() == name) else {
-        return Ok(None);
-    };
+    let Some(at) = record.fields().iter().position(|field| field.name() == name) else { return Ok(None); };
     let field = Arc::new(rtdb_columnar::to_field("value", logical)?);
-    let child = record.column(child_index);
-    if !rtdb_columnar::plain_scalar(logical).is_some_and(rtdb_columnar::copyable)
-        || child.data_type() != field.data_type() || child_field.metadata() != field.metadata()
-        || (!field.is_nullable() && (record.null_count() != 0 || child.null_count() != 0))
-    {
-        return Ok(None);
-    }
-    let bytes = field.size().checked_add(logical.retained_bytes()?).and_then(|bytes| {
-        bytes.checked_add(batch.len.div_ceil(8))?.checked_add(512)
-    }).ok_or_else(size_error)?;
+    let Some(child) = record_child(record, at, logical, &field) else { return Ok(None); };
+    let bytes = step::field_bytes(field.size(), logical.retained_bytes()?, batch.len).ok_or_else(size_error)?;
     let owner = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(batch.column_reservation(index))))?;
-    let array = if record.null_count() == 0 {
-        Arc::clone(child)
-    } else {
-        let nulls = NullBuffer::union(record.nulls(), child.nulls());
-        let data = child.to_data().into_builder().nulls(nulls).build()
-            .map_err(|error| Anomaly::from_code(rtdb_columnar::errors::ARRAY_LAYOUT, error.to_string()))?;
-        make_array(data)
-    };
+    let array = with_record_nulls(record, child)?;
     Ok(Some((Column::Arrow { array, field, logical: Some(logical.clone()) }, owner)))
+}
+
+/// The child at `at` of a record, if it can be shared as a column `field` of type `logical`.
+fn record_child<'a>(
+    record: &'a StructArray, at: usize, logical: &LogicalType, field: &arrow_schema::Field,
+) -> Option<&'a ArrayRef> {
+    let child = record.columns().get(at)?;
+    step::field_stands(
+        rtdb_columnar::plain_scalar(logical).is_some_and(rtdb_columnar::copyable),
+        child.data_type() == field.data_type(), record.fields().get(at)?.metadata() == field.metadata(),
+        field.is_nullable(), record.null_count(), child.null_count(),
+    ).then_some(child)
+}
+
+/// `child` of a record, null as well where the record is.
+fn with_record_nulls(record: &StructArray, child: &ArrayRef) -> Result<ArrayRef> {
+    if record.null_count() == 0 {
+        return Ok(Arc::clone(child));
+    }
+    let nulls = NullBuffer::union(record.nulls(), child.nulls());
+    let data = child.to_data().into_builder().nulls(nulls).build()
+        .map_err(|error| Anomaly::from_code(rtdb_columnar::errors::ARRAY_LAYOUT, error.to_string()))?;
+    Ok(make_array(data))
 }
 
 const FILTERED_UNNEST_CANDIDATE_ROWS: usize = 1024;
@@ -582,17 +615,12 @@ pub async fn expand_filtered_list(
         let compiled = Program::bind_builtin(predicate, schema)?;
         for start in (0..candidate_count).step_by(FILTERED_UNNEST_CANDIDATE_ROWS) {
             context.check_cancelled()?;
-            let window = if candidate_count <= FILTERED_UNNEST_CANDIDATE_ROWS {
-                Arc::clone(candidates)
-            } else {
-                let end = start + (candidate_count - start).min(FILTERED_UNNEST_CANDIDATE_ROWS);
-                candidates.candidate_window(start..end, context.memory())?
-            };
+            let window = candidate_window(candidates, start, context.memory())?;
             let window_batch =
                 crate::unnest::finish_filtered_unnest(batch, &expansion, &window, ordinality, context)?;
             let selection = admitted_predicate_selection(&window_batch, execution, &compiled)?;
             counts.survivors += selection.count() as u64;
-            if selection.count() == candidate_count && candidates.group_count() == batch.len {
+            if step::answers_whole(selection.count(), candidate_count, candidates.group_count(), batch.len) {
                 return Ok(Some((window_batch, counts)));
             }
             survivors.append_survivors(&window, &selection, context)?;
@@ -607,6 +635,14 @@ pub async fn expand_filtered_list(
         context,
     )?;
     Ok(Some((output, counts)))
+}
+
+/// The candidates from `start` on that are filtered at once.
+fn candidate_window(candidates: &Arc<UnnestRows>, start: usize, memory: &Arc<MemoryBudget>) -> Result<Arc<UnnestRows>> {
+    if step::one_window(candidates.len(), FILTERED_UNNEST_CANDIDATE_ROWS) {
+        return Ok(Arc::clone(candidates));
+    }
+    candidates.candidate_window(start..step::window_end(start, candidates.len(), FILTERED_UNNEST_CANDIDATE_ROWS), memory)
 }
 
 pub fn retain_batch_state(

@@ -1,0 +1,1059 @@
+{
+  "summary": "Pure decisions for staged order moves, register bucket policies, shared projections and filters, terminal roots, log lines and deployment documents.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/staged.rs",
+    "rust/crates/deploy/src/iam.rs",
+    "rust/crates/query-operators/src/expressions.rs",
+    "rust/crates/cell/src/erasure_bridge.rs",
+    "rust/crates/host/src/logging.rs",
+    "rust/crates/deploy/src/deployment.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::staged_step::present_layout": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::holds_named": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::plain_table": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::admits_act": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::goes_on": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::kept_ordinal": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::covers_rows": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::basis_agrees": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::slab_capacity": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::blocks_of": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::add_rows": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::staged_step::keep_bytes": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+    "proof::iam_step::put_tag": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::deletes_as_it_puts": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::deletes_by_tag": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::head_right": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::reads_heads": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::lists_bucket": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::hosts_role": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::lacks_pool": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::section_pool": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::iam_step::stands_alone": "rust/crates/deploy/src/iam/iam_step.rs",
+    "proof::expressions_step::reads_in_place": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::record_fits": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::child_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::field_stands": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::record_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::field_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::slot_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::queue_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::stage_span": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::one_window": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::expressions_step::answers_whole": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+    "proof::erasure_bridge_step::retains_root": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+    "proof::logging_step::is_incident": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::is_written": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::setting": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::line_form": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::names_logger": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::is_component": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::holds_for": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::level_scope": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::target_form": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::logging_step::logger_char": "rust/crates/host/src/logging/logging_step.rs",
+    "proof::deployment_step::has_letter": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::custom_namespace": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::names_key": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::epoch_millis": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::periods_hold": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::shipping_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::source_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::another_cell": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::provider_reached": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::single_keeper": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::laws::a_data_table_takes_what_an_index_takes": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::kept_bytes_ignore_the_order": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::an_untagged_put_belongs_to_one_that_deletes": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::only_a_node_writes_heads": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::validity_covers_every_row": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::an_incident_is_always_written": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::a_level_reaches_through_the_hierarchy": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::a_line_has_one_form": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::the_alphabets_grow": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::an_account_names_a_container": "verification/verus/w15_c03_steps/laws.rs",
+    "proof::laws::a_component_is_spelled_as_a_bucket": "verification/verus/w15_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w15_c03_staged_present_layout": {
+      "defect": "Stages events that hold commit positions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "    !entity_keys && !commit_positions\n",
+          "replace": "    !entity_keys\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "present_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_holds_named": {
+      "defect": "Moves a write whose receipts are missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "    receipts && tables > 0 && tables - 1 == named\n",
+          "replace": "    tables > 0 && tables - 1 == named\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "holds_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_plain_table": {
+      "defect": "Moves a table whose events state their origins.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "fn plain_table(home: bool, declares: bool, origins: bool) -> bool {\n    home && !declares && !origins\n",
+          "replace": "fn plain_table(home: bool, declares: bool, origins: bool) -> bool {\n    home && !declares\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "plain_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_admits_act": {
+      "defect": "Takes a delete for a row of an index.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "        Act::Delete => deletes,",
+          "replace": "        Act::Delete => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "admits_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_goes_on": {
+      "defect": "Lets a put follow a delete in one batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "        (Act::Delete, _) => false,",
+          "replace": "        (Act::Delete, _) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_kept_ordinal": {
+      "defect": "Takes the ordinal of an event of another transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "fn kept_ordinal(own: bool, ordinal: u64) -> Option<u64> {\n    if own { Some(ordinal) } else { None }\n",
+          "replace": "fn kept_ordinal(own: bool, ordinal: u64) -> Option<u64> {\n    Some(ordinal)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "kept_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_covers_rows": {
+      "defect": "Refuses a move that keeps its valid times.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "        None => true,",
+          "replace": "        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "covers_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_basis_agrees": {
+      "defect": "Moves puts without their basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "    puts == given\n",
+          "replace": "    puts || !given\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "basis_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_slab_capacity": {
+      "defect": "Leaves no room to align the columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "    match cells.checked_add(64) {",
+          "replace": "    match cells.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "slab_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_blocks_of": {
+      "defect": "Drops the bytes after the last whole block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "{ whole } else { whole + 1 }",
+          "replace": "{ whole } else { whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "blocks_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_add_rows": {
+      "defect": "Leaves a table out of the row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "    total.checked_add(rows)\n",
+          "replace": "    Some(total)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "add_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_staged_keep_bytes": {
+      "defect": "Leaves a batch out of the kept bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "find": "{ total + bytes } else { u64::MAX }",
+          "replace": "{ total + bytes } else { total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/staged/staged_step.rs",
+          "function": "keep_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_put_tag": {
+      "defect": "Keeps a member from its first presence record.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "        WriteForm::Presence => None,",
+          "replace": "        WriteForm::Presence => Some(PutTag::Seen),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "put_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_deletes_as_it_puts": {
+      "defect": "Lets a member delete a presence record without its tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "        WriteForm::Presence => false,",
+          "replace": "        WriteForm::Presence => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "deletes_as_it_puts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_deletes_by_tag": {
+      "defect": "Adds a tagged delete beside a delete that needs no tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "        WriteForm::Replace => false,",
+          "replace": "        WriteForm::Replace => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "deletes_by_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_head_right": {
+      "defect": "Lets a follower write the heads of the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    } else if follower {\n        HeadRight::Read\n",
+          "replace": "    } else if follower {\n        HeadRight::Write\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "head_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_reads_heads": {
+      "defect": "Hides the heads from the node that writes them.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "        HeadRight::Write => true,",
+          "replace": "        HeadRight::Write => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "reads_heads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_lists_bucket": {
+      "defect": "Drops the list statement of a role with one prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    prefixes > 0\n",
+          "replace": "    prefixes > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "lists_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_hosts_role": {
+      "defect": "Renders a role of the cell in the root of a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    pool_root == pool_role\n",
+          "replace": "    pool_root || !pool_role\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "hosts_role",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_lacks_pool": {
+      "defect": "Refuses the policy of the cell root, which has no pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    pool_root && !bound\n",
+          "replace": "    !bound\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "lacks_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_section_pool": {
+      "defect": "Binds the section of a member to the pool of the deployment.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    if member { SectionPool::Caller }",
+          "replace": "    if !member { SectionPool::Caller }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "section_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_iam_stands_alone": {
+      "defect": "Takes an empty list for one resource.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "find": "    resources == 1\n",
+          "replace": "    resources <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/iam/iam_step.rs",
+          "function": "stands_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_reads_in_place": {
+      "defect": "Shares a column that has no values.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    (same || wrapped) && !nothing && stable\n",
+          "replace": "    (same || wrapped) && stable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "reads_in_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_record_fits": {
+      "defect": "Builds a nullable record without its nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    !nullable && fields == columns\n",
+          "replace": "    fields == columns\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "record_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_child_stands": {
+      "defect": "Puts a column with other metadata into a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    same_type && stable && same_storage && same_metadata\n",
+          "replace": "    same_type && stable && same_storage\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "child_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_field_stands": {
+      "defect": "Shares a field with nulls as a column that admits none.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    copyable && same_storage && same_metadata && (nullable || (record_nulls == 0 && field_nulls == 0))\n",
+          "replace": "    copyable && same_storage && same_metadata && (nullable || record_nulls == 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "field_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_record_bytes": {
+      "defect": "Leaves the columns out of the charge of a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    match described.checked_add(children) {",
+          "replace": "    match described.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "record_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_field_bytes": {
+      "defect": "Does not charge the last bits of the validity.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "{ whole } else { whole + 1 };",
+          "replace": "{ whole } else { whole };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "field_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_slot_bytes": {
+      "defect": "Charges the slots without what describes them.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "        Some(bytes) => bytes.checked_add(256),",
+          "replace": "        Some(bytes) => bytes.checked_add(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "slot_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_queue_bytes": {
+      "defect": "Queues without a charge what no budget can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "        None => usize::MAX,",
+          "replace": "        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "queue_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_stage_span": {
+      "defect": "Reports to stages that nobody measures.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "{ to } else { measured };",
+          "replace": "{ to } else { to };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "stage_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_one_window": {
+      "defect": "Copies the candidates that one window holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    candidates <= most\n",
+          "replace": "    candidates < most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "one_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_window_end": {
+      "defect": "Leaves out the last window.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "{ candidates } else { start + most }",
+          "replace": "{ start } else { start + most }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "window_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_expressions_answers_whole": {
+      "defect": "Drops the rows that have no candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "find": "    kept == candidates && groups == rows\n",
+          "replace": "    kept == candidates\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+          "function": "answers_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_erasure_bridge_retains_root": {
+      "defect": "Retains every root in a domain that keeps no terminal decisions.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/erasure_bridge/erasure_bridge_step.rs",
+          "function": "retains_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_is_incident": {
+      "defect": "Counts a note as an incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    event && target && error\n",
+          "replace": "    event && target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "is_incident",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_is_written": {
+      "defect": "Writes a span as if it were an event.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    incident || (event && admitted)\n",
+          "replace": "    incident || admitted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "is_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_setting": {
+      "defect": "Loads a template that has no name.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "        if empty { Setting::Nothing } else { Setting::Template }\n",
+          "replace": "        Setting::Template\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "setting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_line_form": {
+      "defect": "Refuses the JSON form.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "        Some(LineForm::Json)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "line_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_names_logger": {
+      "defect": "Refuses a logger whose name has a hyphen.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    (b'a' <= byte && byte <= b'z') || byte == b'-'\n",
+          "replace": "    b'a' <= byte && byte <= b'z'\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "names_logger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_is_component": {
+      "defect": "Takes nothing for a part of a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    part.len() > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "is_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_holds_for": {
+      "defect": "Sets the level of a logger that only begins alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    name.len() == logger.len() || logger[name.len()] == b'.'\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "holds_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_level_scope": {
+      "defect": "Ignores the variable of a named logger.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "        LevelScope::Named\n",
+          "replace": "        LevelScope::Unknown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "level_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_target_form": {
+      "defect": "Takes one colon for the end of a crate name.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    } else if rest.len() >= 2 && rest[0] == b':' && rest[1] == b':' {",
+          "replace": "    } else if rest.len() >= 2 && rest[0] == b':' {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "target_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_logging_logger_char": {
+      "defect": "Leaves an underscore in the name of a logger.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "find": "    if letter == '_' { '-' } else { letter }\n",
+          "replace": "    letter\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logging/logging_step.rs",
+          "function": "logger_char",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_has_letter": {
+      "defect": "Admits an account in upper case.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "        Alphabet::Account => plain,\n",
+          "replace": "        Alphabet::Account => plain || upper,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "has_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_spells": {
+      "defect": "Refuses a name that the provider admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "        next += 1;\n    }\n    true\n",
+          "replace": "        next += 1;\n    }\n    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "spells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_custom_namespace": {
+      "defect": "Writes metrics into a namespace of AWS.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    !blank && !colon && !aws\n",
+          "replace": "    !blank && !colon\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "custom_namespace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_names_key": {
+      "defect": "Admits a key ARN without the id of a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    partition > 0 && region > 0 && account > 0 && keyed && resource > 4\n",
+          "replace": "    partition > 0 && region > 0 && account > 0 && keyed && resource >= 4\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "names_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_epoch_millis": {
+      "defect": "Takes microseconds for milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "Some(micros as u64 / 1000)",
+          "replace": "Some(micros as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "epoch_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_periods_hold": {
+      "defect": "Admits a window that is shorter than its width.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    width > 0 && shipper > 0 && bucket > 0 && window >= width\n",
+          "replace": "    width > 0 && shipper > 0 && bucket > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "periods_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_shipping_named": {
+      "defect": "Admits a history root that ends with a slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    pool > 0 && class > 0 && root > 0 && !slash\n",
+          "replace": "    pool > 0 && class > 0 && root > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "shipping_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_source_named": {
+      "defect": "Admits a partner without the bucket of the source keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    cell > 0 && domain > 0 && history > 0 && keys > 0\n",
+          "replace": "    cell > 0 && domain > 0 && history > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "source_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_another_cell": {
+      "defect": "Admits a partner that shares the witness of its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    !same_domain && !same_witness\n",
+          "replace": "    !same_domain || !same_witness\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "another_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_provider_reached": {
+      "defect": "Admits a provider without a CA bundle.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    owner && place && absolute_token && !blank_ca\n",
+          "replace": "    owner && place && absolute_token\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "provider_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_single_keeper": {
+      "defect": "Runs a cloud cell on one keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    local && zones == 1\n",
+          "replace": "    zones == 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "single_keeper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_zones_suffice": {
+      "defect": "Refuses a deployment with exactly enough zones.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    distinct >= members\n",
+          "replace": "    distinct > members\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "zones_suffice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,10 @@
 use std::time::Duration;
 
+#[allow(clippy::arithmetic_side_effects, reason = "Verus proves that nothing here overflows.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod histogram_step;
+use histogram_step as step;
+
 const WINDOWS: usize = 3;
 const PERCENTILE_ROTATION_MS: i64 = 20_000;
 const MAX_ROTATION_MS: i64 = 60_000;
@@ -18,39 +23,26 @@ impl<const BINS: usize, const MIN: i32> DoubleHistogram<BINS, MIN> {
     fn nonzero_bounds(&self) -> Option<(i32, i32)> {
         let first = self.minimum?;
         let last = self.maximum;
-        Some((MIN + ((first - 1) / 16) as i32, MIN + ((last - 1) / 16) as i32))
+        Some((step::exponent_at(MIN, first), step::exponent_at(MIN, last)))
     }
     fn cover(&mut self, exponent: i32) -> bool {
         let Some((minimum, maximum)) = self.nonzero_bounds() else { self.low_exponent = exponent; return true; };
-        while exponent < self.low_exponent {
-            let shift = (self.low_exponent - exponent).min(self.range_exponent - 2).min(50);
-            if maximum >= self.low_exponent - shift + self.range_exponent {
-                if self.range_exponent + shift > 59 { return false; }
-                self.range_exponent += shift;
-            }
-            self.low_exponent -= shift;
-        }
-        while exponent >= self.low_exponent + self.range_exponent {
-            let shift = (exponent - self.low_exponent - self.range_exponent + 1).min(self.range_exponent - 2).min(50);
-            if minimum >= self.low_exponent + shift { self.low_exponent += shift; }
-            else {
-                if self.range_exponent + shift > 59 { return false; }
-                self.range_exponent += shift;
-            }
-        }
-        true
+        let (covered, low, range) = step::cover(self.low_exponent, self.range_exponent, minimum, maximum, exponent);
+        self.low_exponent = low;
+        self.range_exponent = range;
+        covered
+    }
+    /// The bin of a positive value, once the range covers its exponent.
+    fn bin_of(&mut self, bits: u64) -> Option<usize> {
+        let exponent = step::raw_exponent(bits);
+        (step::has_bins(exponent, MIN, BINS) && self.cover(exponent)).then(|| step::bin(exponent, MIN, step::sixteenth(bits)))
     }
     fn record(&mut self, value: f64, count: i64) -> bool {
-        let index = if value == 0.0 { 0 } else {
-            let bits = value.to_bits();
-            let exponent = ((bits >> 52) & 0x7ff) as i32 - 1023;
-            if exponent < MIN || exponent >= MIN + ((BINS - 1) / 16) as i32 || !self.cover(exponent) { return false; }
-            1 + (exponent - MIN) as usize * 16 + ((bits >> 48) & 15) as usize
-        };
+        let Some(index) = (if value == 0.0 { Some(0) } else { self.bin_of(value.to_bits()) }) else { return false; };
         let Some(bin) = self.bins.get_mut(index) else { return false; };
         *bin = bin.wrapping_add(count);
         self.count = self.count.wrapping_add(count);
-        if index != 0 { self.minimum = Some(self.minimum.map_or(index, |minimum| minimum.min(index))); self.maximum = self.maximum.max(index); }
+        if index != 0 { self.minimum = Some(step::lowest(self.minimum, index)); self.maximum = step::highest(self.maximum, index); }
         true
     }
     fn add(&mut self, other: &Self) {
@@ -60,13 +52,13 @@ impl<const BINS: usize, const MIN: i32> DoubleHistogram<BINS, MIN> {
     }
     fn percentile(&self, percentile: f64) -> f64 {
         let below = f64::from_bits(percentile.to_bits() - 1);
-        let rank = ((below * self.count as f64 / 100.0).ceil() as i64).max(1);
+        let rank = step::rank_floor((below * self.count as f64 / 100.0).ceil() as i64);
         let mut count = 0i64;
         for (index, entries) in self.bins.iter().copied().enumerate() {
             count = count.wrapping_add(entries);
             if count >= rank {
                 if index == 0 { return 0.0; }
-                let exponent = MIN + ((index - 1) / 16) as i32;
+                let exponent = step::exponent_at(MIN, index);
                 return lower_value(index, MIN) + 2f64.powi(exponent - 4) - 2f64.powi(self.low_exponent - 4);
             }
         }
@@ -74,7 +66,7 @@ impl<const BINS: usize, const MIN: i32> DoubleHistogram<BINS, MIN> {
     }
 }
 fn lower_value(index: usize, minimum: i32) -> f64 {
-    if index == 0 { 0.0 } else { (16 + (index - 1) % 16) as f64 * 2f64.powi(minimum + ((index - 1) / 16) as i32 - 4) }
+    if index == 0 { 0.0 } else { step::mantissa(index) as f64 * 2f64.powi(step::exponent_at(minimum, index) - 4) }
 }
 
 struct Recorder<const BINS: usize, const MIN: i32> { active: DoubleHistogram<BINS, MIN>, inactive: Option<DoubleHistogram<BINS, MIN>> }
@@ -102,11 +94,11 @@ impl<const BINS: usize, const MIN: i32> Percentiles<BINS, MIN> {
         interval: DoubleHistogram::new(), accumulated: DoubleHistogram::new(), stale: false } }
     fn rotate(&mut self, now_ms: i64) {
         let elapsed = now_ms.saturating_sub(self.last_rotation);
-        if elapsed < PERCENTILE_ROTATION_MS { return; }
-        let rotations = (elapsed / PERCENTILE_ROTATION_MS).min(WINDOWS as i64);
+        let rotations = step::rotations(elapsed, PERCENTILE_ROTATION_MS, WINDOWS as i64);
+        if rotations == 0 { return; }
         for _ in 0..rotations {
             self.recorders[self.current].reset();
-            self.current = (self.current + 1) % WINDOWS;
+            self.current = step::next_window(self.current, WINDOWS);
             self.last_rotation += PERCENTILE_ROTATION_MS;
         }
         self.accumulated.reset(); self.stale = true;
@@ -133,15 +125,16 @@ impl Maximum {
     fn new(now_ms: i64) -> Self { Self { values: [0; WINDOWS], current: 0, last_rotation: now_ms } }
     fn rotate(&mut self, now_ms: i64) {
         let elapsed = now_ms.saturating_sub(self.last_rotation);
-        if elapsed < MAX_ROTATION_MS { return; }
-        if elapsed >= MAX_ROTATION_MS * WINDOWS as i64 {
+        let rotations = step::rotations(elapsed, MAX_ROTATION_MS, WINDOWS as i64);
+        if rotations == 0 { return; }
+        if rotations == WINDOWS as i64 {
             self.values.fill(0); self.current = 0;
-            self.last_rotation = now_ms - elapsed % MAX_ROTATION_MS;
+            self.last_rotation = step::window_start(now_ms, elapsed, MAX_ROTATION_MS);
             return;
         }
-        for _ in 0..elapsed / MAX_ROTATION_MS {
+        for _ in 0..rotations {
             self.values[self.current] = 0;
-            self.current = (self.current + 1) % WINDOWS;
+            self.current = step::next_window(self.current, WINDOWS);
             self.last_rotation += MAX_ROTATION_MS;
         }
     }
@@ -159,7 +152,7 @@ impl Timer {
     pub(crate) fn new(now_ms: i64) -> Self { Self { buckets: [0; BUCKETS], count: 0, total: 0, percentiles: Percentiles::new(now_ms), maximum: Maximum::new(now_ms), step: crate::metrics::step::Pair::new(now_ms) } }
     #[allow(clippy::indexing_slicing, reason = "There is one bucket more than there are bounds.")]
     pub(crate) fn record(&mut self, elapsed: Duration, now_ms: i64) {
-        let nanos = elapsed.as_nanos().min(i64::MAX as u128) as i64;
+        let nanos = step::capped_nanos(elapsed.as_nanos());
         let bucket = rtdb_observe::CatalogMetric::TIMER_BOUNDS_NS.partition_point(|bound| *bound < nanos as u64);
         self.buckets[bucket] += 1;
         self.percentiles.record(nanos as f64, now_ms);

@@ -15,6 +15,12 @@ use rtdb_value::{time::{EventHeader, EventOp}, timestamp::Timestamp};
 
 use super::{gather, offered, start};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod believed_step;
+
+use believed_step as step;
+
 /// What a read of one row asks for.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::persisted) struct Window {
@@ -56,16 +62,24 @@ impl Window {
     }
 }
 
-pub(super) fn position(header: EventHeader) -> Option<u64> { header.position.and_then(|position| u64::try_from(position.transaction.0).ok()) }
+pub(super) fn position(header: EventHeader) -> Option<u64> {
+    step::commit_position(header.position.map(|position| position.transaction.0))
+}
+
+/// Where a version lies in the order of its row, as [`step::above_erased`] compares it.
+fn order(header: EventHeader) -> (i64, (u128, u64)) {
+    let (at, place) = header.precedence();
+    (at.0, place)
+}
 
 /// How many of the versions, newest first, `window` asks for, and whether they settle it.
 fn standing(headers: &[EventHeader], window: Window) -> (usize, bool) {
     let settled = gather::settles(headers, window.from.0, i64::MAX, |header| window.judged(*header));
-    let settled = match settled {
-        Some(count) if window.named => gather::down_to_a_name(count, headers.iter().position(|header| header.op == EventOp::Put)),
-        settled => settled,
+    let settled = match step::needs_name(settled, window.named) {
+        Some(count) => gather::down_to_a_name(count, headers.iter().position(|header| header.op == EventOp::Put)),
+        None => settled,
     };
-    settled.map_or((headers.len(), false), |count| (count, true))
+    step::kept_count(settled, headers.len())
 }
 
 /// The versions of `events`, a whole history newest first, that stand at its cut from `from` on.
@@ -119,7 +133,7 @@ impl BelievedHistory {
     /// Whether the page leaves the version at `header` out, by its header alone.
     pub(in crate::persisted) fn leaves_out(&mut self, header: EventHeader) -> bool {
         let left = gather::after_the_page(self.window.through, position(header), header.op == EventOp::Erase);
-        self.newer_put |= left && header.op == EventOp::Put;
+        self.newer_put = step::newer_put(self.newer_put, left, header.op == EventOp::Put);
         left
     }
 
@@ -131,11 +145,12 @@ impl BelievedHistory {
 
     /// Notes that a source has older versions than those read of it. If a mask took the put that ended the read, one of them
     /// may name the row. An erase of the row took them all.
-    pub(in crate::persisted) fn leave_older(&mut self) { self.left_older |= self.erased.is_none(); }
+    pub(in crate::persisted) fn leave_older(&mut self) { self.left_older = step::left_older(self.left_older, self.erased.is_some()); }
 
     /// Whether no put is held while the row has, or may have, one that this read left out.
     pub(in crate::persisted) fn lacks_name(&self) -> bool {
-        (self.left_older || self.newer_put) && !self.events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_)))
+        let has_put = self.events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_)));
+        step::nameless(self.left_older, self.newer_put, has_put)
     }
 
     /// Whether an erase of the row is among the versions held.
@@ -145,7 +160,10 @@ impl BelievedHistory {
 
     /// The version below which none stands: the oldest one held, once those held settle the row, or the newest erased one.
     fn settling(&self) -> Option<EventHeader> {
-        self.events.last().filter(|_| self.settled).map(StoredEvent::header).or(self.erased)
+        match self.events.last() {
+            Some(oldest) if step::oldest_settles(self.settled, self.events.len()) => Some(oldest.header()),
+            _ => self.erased,
+        }
     }
 
     /// Whether a page whose newest version has the system time `newest` may hold a version that stands.
@@ -163,13 +181,14 @@ impl BelievedHistory {
 
     /// How many of `source`, the versions of one source newest first, stand beside those held.
     pub(in crate::persisted) fn wanted(&self, source: &[EventHeader]) -> usize {
+        let erased = self.erased.map(order);
         let mut all: Vec<(EventHeader, bool)> = self.events.iter().map(|event| (event.header(), false))
-            .chain(source.iter().filter(|header| self.erased.is_none_or(|erased| header.precedence() > erased.precedence()))
-                .map(|header| (*header, true)))
+            .chain(source.iter().filter(|header| step::above_erased(order(**header), erased)).map(|header| (*header, true)))
             .collect();
         all.sort_by_key(|(header, _)| std::cmp::Reverse(header.precedence()));
         let headers: Vec<EventHeader> = all.iter().map(|(header, _)| *header).collect();
-        all.iter().take(standing(&headers, self.window).0).filter(|(_, new)| *new).count()
+        let new: Vec<bool> = all.iter().map(|(_, new)| *new).collect();
+        step::count_new(&new, standing(&headers, self.window).0)
     }
 
     /// Adds versions that [`Self::wanted`] chose, as the masks leave them, and drops those that no longer stand.
@@ -184,7 +203,7 @@ impl BelievedHistory {
 
     /// Notes that an erase of the row took the version at `header` away.
     pub(in crate::persisted) fn erase(&mut self, header: EventHeader) {
-        if self.erased.is_none_or(|erased| header.precedence() > erased.precedence()) { self.erased = Some(header); }
+        if step::above_erased(order(header), self.erased.map(order)) { self.erased = Some(header); }
     }
 
     /// Notes the columns of the cells that were left out of a put.

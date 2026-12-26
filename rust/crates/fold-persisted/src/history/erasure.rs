@@ -2,6 +2,9 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(super) mod open;
+#[path = "erasure_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_step;
 
 use std::sync::Arc;
 
@@ -64,11 +67,11 @@ impl Erasure {
     /// above the floor may still be replayed, so its entry stays: the compaction never removes an entry at or above the
     /// floor, and the ledger is bounded by the history the head retains.
     pub(crate) fn compact_settlements(&mut self, floor: Timestamp) {
-        if floor == Timestamp::MIN { return; }
-        if self.settled_events.values().any(|(time, _)| *time < floor) {
+        if !erasure_step::retires(floor.0) { return; }
+        if self.settled_events.values().any(|(time, _)| erasure_step::settled_below(time.0, floor.0)) {
             self.settled_events = std::mem::take(&mut self.settled_events).into_iter().filter(|(_, (time, _))| *time >= floor).collect();
         }
-        if self.settled_corrections.values().any(|time| *time < floor) {
+        if self.settled_corrections.values().any(|time| erasure_step::settled_below(time.0, floor.0)) {
             self.settled_corrections = std::mem::take(&mut self.settled_corrections).into_iter().filter(|(_, time)| *time >= floor).collect();
         }
     }
@@ -120,7 +123,7 @@ pub struct MaskedGroup {
 impl MaskedRow {
     /// The group of the grouped projection `projection`, `None` where it counts the row alone.
     pub fn group(&self, projection: &[u8; 32]) -> Option<&MaskedGroup> {
-        self.groups.iter().find(|group| group.projection == *projection)
+        self.groups.iter().find(|group| erasure_step::same_identity(&group.projection, projection))
     }
 
     /// The counted event of this row for `projection`, ended by the record at `ended_at` of `database`, owned by `owner`.
@@ -152,7 +155,7 @@ impl DbHead {
                 let event = row.event(applying.basis.database_id(), at.0, HOME_OWNER, projection);
                 next = match row.group(&projection) {
                     Some(grouped) => {
-                        let live = !grouped.expiry_folded || event.unexpired_at(applying.system_time.0);
+                        let live = erasure_step::counts_live(grouped.expiry_folded, event.unexpired_at(applying.system_time.0));
                         let carry = grouped.group.contribution(projection, !live);
                         next.settle_grouped_contribution(&event, &carry, applying, Timestamp::MIN, live)?
                     }
@@ -247,9 +250,9 @@ impl DbHead {
         let key = (section, place.to_vec(), (cut.system_time, cut.basis.position()));
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
-        let rows = kept.get(&key).copied().unwrap_or_default().checked_add(count).ok_or_else(kept_count_overflow)?;
+        let rows = erasure_step::add_kept(kept.get(&key).copied(), count).ok_or_else(kept_count_overflow)?;
         if Projection::is_expiry_folded_count(&projection) {
-            compact_folded_place(kept, &key.0, place, floor.min(key.2.0));
+            compact_folded_place(kept, &key.0, place, Timestamp(erasure_step::floor_within(floor.0, key.2.0.0)));
         }
         kept.insert(key, rows);
         Ok(next)
@@ -258,7 +261,7 @@ impl DbHead {
     /// At a surviving cut, every older carry of an expiry-folded count is already admitted.
     /// These projections have no valid-time selector, so only their system-time history needs compaction.
     pub(crate) fn compact_expiry_carries(&self, floor: Timestamp) -> Self {
-        let floor = floor.min(self.head().system_time);
+        let floor = Timestamp(erasure_step::floor_within(floor.0, self.head().system_time.0));
         let places: std::collections::BTreeSet<_> = self.index.erasure.kept_counts.iter()
             .filter(|((section, _, at), _)| at.0 < floor && Projection::is_expiry_folded_count(&section.identity))
             .map(|((section, place, _), _)| (section.clone(), place.clone()))
@@ -317,7 +320,9 @@ impl DbHead {
         let lo = (section.clone(), Vec::new(), (Timestamp::MIN, 0));
         self.index.erasure.kept_counts.range(lo..)
             .take_while(move |((key, _, _), _)| key == section)
-            .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()))
+            .filter_map(move |((_, place, (time, version)), _)| {
+                erasure_step::admitted_through((time.0, *version), (through.0.0, through.1)).then_some(place.as_slice())
+            })
     }
 
     /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time,
@@ -421,8 +426,11 @@ impl Erasure {
 
     /// The legal deadline, tightened to the earliest in a compacted span.
     pub fn erase_by(&self, position: u64) -> EraseBy {
-        if self.open.closed().is_some_and(|closed| position <= closed) { return EraseBy::Passed; }
-        self.open.deadline_at(position).map_or(EraseBy::Unknown, |deadline| EraseBy::Due(Timestamp(deadline)))
+        match erasure_step::standing(self.open.closed(), position, self.open.deadline_at(position)) {
+            erasure_step::Standing::Passed => EraseBy::Passed,
+            erasure_step::Standing::Due(deadline) => EraseBy::Due(Timestamp(deadline)),
+            erasure_step::Standing::Unknown => EraseBy::Unknown,
+        }
     }
 
     /// The own erases above `position` with their admission times, all of them or a refusal.
@@ -446,7 +454,7 @@ impl Erasure {
     /// Whether an issuer's erase was first reflected above `position`. Exact at every position from the history floor up
     /// ([`Self::compact_reflections`]).
     pub(crate) fn reflects_lineage_erase_above(&self, position: u64) -> bool {
-        self.applied_lineage_erases.values().any(|at| at.0 > position)
+        self.applied_lineage_erases.values().any(|at| erasure_step::reflected_after(at.0, position))
     }
 
     /// The last version whose record reflected an issuer's erase.

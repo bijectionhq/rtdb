@@ -17,6 +17,11 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;
 
+#[path = "footprint_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod footprint_step;
+use footprint_step::{Extent, Union};
+
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PageKind {
@@ -49,20 +54,39 @@ pub enum Reach {
 impl Reach {
     /// `pages` of an object, untouched where there are none.
     pub fn pages(pages: BTreeSet<u32>) -> Self {
-        if pages.is_empty() { Self::Untouched } else { Self::Pages(pages) }
+        if footprint_step::is_touched(footprint_step::of_pages(pages.len())) { Self::Pages(pages) } else { Self::Untouched }
     }
 
-    pub fn touched(&self) -> bool { !matches!(self, Self::Untouched) }
+    /// The pages that a data file's index routes an erase to, or the whole object where it has no pages to name.
+    fn routed(sealed: bool, pages: Option<BTreeSet<u32>>) -> Self {
+        if !footprint_step::names_pages(sealed, pages.is_some()) { return Self::Whole; }
+        Self::pages(pages.unwrap_or_default())
+    }
+
+    pub fn touched(&self) -> bool { footprint_step::is_touched(self.extent()) }
+
+    fn extent(&self) -> Extent {
+        match self {
+            Self::Untouched => Extent::Untouched,
+            Self::Pages(_) => Extent::Pages,
+            Self::Whole => Extent::Whole,
+        }
+    }
+
+    fn into_pages(self) -> BTreeSet<u32> {
+        match self { Self::Pages(pages) => pages, Self::Untouched | Self::Whole => BTreeSet::new() }
+    }
 
     /// The union of two locators' reach into one object: whole once either is.
     fn union(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Untouched, reach) | (reach, Self::Untouched) => reach,
-            (Self::Pages(mut left), Self::Pages(right)) => {
-                left.extend(right);
-                Self::Pages(left)
+        match footprint_step::union(self.extent(), other.extent()) {
+            Union::Left => self,
+            Union::Right => other,
+            Union::Both => {
+                let mut pages = self.into_pages();
+                pages.extend(other.into_pages());
+                Self::Pages(pages)
             }
-            (Self::Whole, _) | (_, Self::Whole) => Self::Whole,
         }
     }
 }
@@ -101,13 +125,20 @@ pub trait Locator: Send + Sync {
 /// Whether some version in `file` may be one of the erased subjects at or below `t_e`: the file's summary records an
 /// `iid` prefix range that holds a subject, and a system time at or below `t_e`. A file without a summary may hold any.
 pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
-    if erased.reach(table).is_none() { return Ok(false) }
-    let Some(summary) = &file.summary else { return Ok(true) };
-    let earliest = summary.metadata.as_ref().and_then(|metadata| metadata.temporal_metadata.as_ref())
-        .and_then(|temporal| temporal.min_system_from);
-    let last_named = erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten()).map(|mark| mark.time.0).max();
-    if !crate::overlooked::reaches_back(earliest, erased.t_e.0, last_named) { return Ok(false) }
+    if let Some(known) = footprint_step::without_summary(erased.reach(table).is_some(), file.summary.is_some()) { return Ok(known) }
+    if !crate::overlooked::reaches_back(oldest_version(file), erased.t_e.0, last_named(table, erased)) { return Ok(false) }
     may_end(table, file, erased)
+}
+
+/// The system time of the oldest version in `file`, where its summary tells it.
+fn oldest_version(file: &publication::File) -> Option<i64> {
+    file.summary.as_ref()?.metadata.as_ref()?.temporal_metadata.as_ref()?.min_system_from
+}
+
+/// The time of the newest version of `table` that the erase names by itself.
+fn last_named(table: &TableRef, erased: &ErasedSubjects) -> Option<i64> {
+    erased.versions_of(table).into_iter().flat_map(|versions| versions.values().flatten())
+        .fold(None, |held, mark| Some(footprint_step::newest(held, mark.time.0)))
 }
 
 /// Whether some event in `file` may be of an erased subject, at any time. An index entry follows the event that ends its
@@ -116,10 +147,8 @@ pub fn may_hold(table: &TableRef, file: &publication::File, erased: &ErasedSubje
 pub fn may_end(table: &TableRef, file: &publication::File, erased: &ErasedSubjects) -> Result<bool> {
     let Some(subjects) = erased.reach(table) else { return Ok(false) };
     let Some(summary) = &file.summary else { return Ok(true) };
-    Ok(match summary.iid_prefixes()? {
-        Some(range) => subjects.keys().any(|iid| range.may_hold(*iid)),
-        None => true,
-    })
+    let in_range = summary.iid_prefixes()?.map(|range| subjects.keys().any(|iid| range.may_hold(*iid)));
+    Ok(footprint_step::may_be_in(in_range))
 }
 
 /// The key of an object that an erase reaches. One without a name refuses, or a reader would take it for untouched.
@@ -141,10 +170,7 @@ impl Locator for DataLocator {
         let Some(data) = &file.data else { return Ok(Vec::new()) };
         if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
         let object = object_key(data)?;
-        let reach = match (&data.sealed, index.data_pages(table, file, erased).await?) {
-            (Some(_), Some(pages)) => Reach::pages(pages),
-            _ => Reach::Whole,
-        };
+        let reach = Reach::routed(data.sealed.is_some(), index.data_pages(table, file, erased).await?);
         Ok(if reach.touched() { vec![ObjectReach { kind: self.kind(), object, reach }] } else { Vec::new() })
     }
 }
@@ -164,7 +190,9 @@ impl Locator for StatisticsLocator {
 }
 
 fn is_write_history(artefact: &publication::DerivedFile) -> bool {
-    artefact.metadata.as_ref().is_some_and(|record| record.kind() == ENTITY_HISTORY_DESCRIPTOR.id.as_str())
+    artefact.metadata.as_ref().is_some_and(|record| {
+        footprint_step::same_kind(record.kind().as_bytes(), ENTITY_HISTORY_DESCRIPTOR.id.as_str().as_bytes())
+    })
 }
 
 /// Reaches the supplied objects whole where the file passes `gate`.

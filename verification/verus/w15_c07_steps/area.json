@@ -1,0 +1,1331 @@
+{
+  "summary": "Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/prepared.rs",
+    "rust/crates/cell/src/head_access/row_deadlines.rs",
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/adapter-server/src/protocol/pages.rs",
+    "rust/crates/pg-codec/src/text.rs",
+    "rust/crates/adapter-api/src/typed/fences.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::refuses_latest": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::tellable": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::earlier_restore": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::names_one_key": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::states_transition": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::last_commit": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::cut_time": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::whole_read": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::engine_step::slice_nonempty": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::told_before_opening": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::lost_reaction": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::keeps_receipts": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::can_end_answer": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::masks_removal": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::cover": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::put_under": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::told_already": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::marker_elsewhere": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::taken_image": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::engine_step::prior_sight": "rust/crates/typed-memory/src/memory/engine_step.rs",
+    "proof::prepared_step::builds_topology": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::added": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::all_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::derived_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::held_bytes": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::grown": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::asks_middle": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::distance_route": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::prepared_step::within_reach": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+    "proof::row_deadlines_step::page_size": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::progress": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::cursor_stands": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::told_cut": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::told_time": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::needs_opening": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::goes_on": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::deadline_head": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::cursor_root": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::coordinate_or_home": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::typed_row": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::gave_no_answer": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::row_deadlines_step::judged_at": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+    "proof::text_step::infinity_from": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::float_word": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::begins_word": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::boolean_word": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::hex_digit": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::hex_pair": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::hex_space": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::octal_byte": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::escaped": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::interval_shape": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::array_move": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::unterminated": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::null_member": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::text_step::oid_family": "rust/crates/pg-codec/src/text/text_step.rs",
+    "proof::fences_step::exact_width": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::positive": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::none_repeated": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::same_bytes": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::confirms_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::written_end": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::fences_step::told_value": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+    "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_restore_never_shortens_a_page": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_restore_moves_a_cursor_once": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_stated_cut_is_opened": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::covered_samples_ignore_the_order": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_seen_sample_stays_known": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::adjacent_slices_are_disjoint": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_restore_changes_the_incarnation": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::capped_charges_add_up": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::laws::only_the_last_end_is_empty": "verification/verus/w15_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w15_c07_pages_page_end": {
+      "defect": "Keeps the later of two ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { at } else { end }",
+          "replace": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { end } else { at }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_past_seen": {
+      "defect": "Refuses a cut that every scan has just seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "    match requested {\n        Some(cut) => cut > seen",
+          "replace": "    match requested {\n        Some(cut) => cut >= seen"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "past_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_refuses_latest": {
+      "defect": "Takes the latest rows of a table with valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "!event_pages || valid_time",
+          "replace": "!event_pages"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "refuses_latest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_tellable": {
+      "defect": "Tells a touch that is withheld.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "pub(super) fn tellable(withheld: bool, visible: bool, images: bool) -> bool {\n    !withheld && (visible || images)",
+          "replace": "pub(super) fn tellable(withheld: bool, visible: bool, images: bool) -> bool {\n    visible || images"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "tellable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_earlier_restore": {
+      "defect": "Tells the later of two restores.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "Some(first) => at < first",
+          "replace": "Some(first) => at > first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "earlier_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_names_one_key": {
+      "defect": "Takes an end of the right length that starts with another key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "            return false;\n        }\n        index += 1;",
+          "replace": "            return true;\n        }\n        index += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "names_one_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_states_transition": {
+      "defect": "States a transition whose origin is masked.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "pub(super) fn states_transition(own: bool, visible: bool, masked: bool, columns_stood: bool, resumed: bool) -> bool {\n    own && visible && !masked && columns_stood",
+          "replace": "pub(super) fn states_transition(own: bool, visible: bool, masked: bool, columns_stood: bool, resumed: bool) -> bool {\n    own && visible && columns_stood"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "states_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_last_commit": {
+      "defect": "Leaves the last commit off the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "Some(limit - 1)",
+          "replace": "Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "last_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_cut_time": {
+      "defect": "Gives the empty prefix a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position > 0",
+          "replace": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position >= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_pages_whole_read": {
+      "defect": "Says that a scan of section rows is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "!scans || !sections",
+          "replace": "!scans || sections"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "function": "whole_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_slice_nonempty": {
+      "defect": "Counts a slice without an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "Some(at) => from < at",
+          "replace": "Some(at) => from <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "slice_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_reads_whole_history": {
+      "defect": "Asks a window for an edit that starts at the greatest instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {\n    always || from == i64::MAX",
+          "replace": "pub(super) fn reads_whole_history(always: bool, from: i64) -> bool {\n    always"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "reads_whole_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_told_before_opening": {
+      "defect": "Hides the erase at the opening head itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "Some(head) => at <= head",
+          "replace": "Some(head) => at < head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "told_before_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_within_walk": {
+      "defect": "Leaves out the instant at which a walk ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "Some(end) => at <= end",
+          "replace": "Some(end) => at < end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "within_walk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_next_incarnation": {
+      "defect": "Gives a restored database the incarnation it had.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "{ held + 1 } else { held }",
+          "replace": "{ held } else { held }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "next_incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_lost_reaction": {
+      "defect": "Reports a lane that stands at the floor as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "if at < floor",
+          "replace": "if at <= floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "lost_reaction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_keeps_receipts": {
+      "defect": "Gives a filtered branch the recorded answers of its parent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "!branches || !filtered",
+          "replace": "!branches || filtered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "keeps_receipts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_asks_versions": {
+      "defect": "Skips the versions while a unit is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "closures && units\n}",
+          "replace": "false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "asks_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_count_action": {
+      "defect": "Replaces the counts of a row that an erase reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "CountAction::DropAll\n",
+          "replace": "CountAction::Replace\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "count_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_can_end_answer": {
+      "defect": "Takes a row that the reader cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "&& in_time && admitted\n}",
+          "replace": "&& in_time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "can_end_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_masks_removal": {
+      "defect": "Shows a delete that carries a closed unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "masked || !disjoint",
+          "replace": "masked"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "masks_removal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_cover": {
+      "defect": "Counts an erased sample as one that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "stands: covered.stands, reached: true",
+          "replace": "stands: true, reached: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_put_under": {
+      "defect": "Counts a put that came after the edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "put < edit && covers\n}",
+          "replace": "covers\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "put_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_told_already": {
+      "defect": "Tells the last event of a page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "first == at && index < skip,",
+          "replace": "first == at && index + 1 < skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "told_already",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_marker_elsewhere": {
+      "defect": "Takes a marker in a followed lane for one outside.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "marker && !inside",
+          "replace": "marker && inside"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "marker_elsewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_taken_image": {
+      "defect": "Says that an image with another value is the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "TakenImage::Other\n",
+          "replace": "TakenImage::Same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "taken_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_engine_prior_sight": {
+      "defect": "Shows an image that a closed unit hides.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "find": "if erased { PriorSight::Masked } else { PriorSight::Readable }",
+          "replace": "PriorSight::Readable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
+          "function": "prior_sight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_builds_topology": {
+      "defect": "Builds a topology over heights.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "pub(super) fn builds_topology(ground: bool, raised: bool, asked: bool, area: bool) -> bool {\n    ground && !raised && (asked || area)\n}",
+          "replace": "pub(super) fn builds_topology(ground: bool, raised: bool, asked: bool, area: bool) -> bool {\n    ground && (asked || area)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "builds_topology",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_added": {
+      "defect": "Forgets what a sum past the greatest amount holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "{ left + right } else { usize::MAX }",
+          "replace": "{ left + right } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_all_bytes": {
+      "defect": "Charges nothing for an amount past the greatest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "None => usize::MAX",
+          "replace": "None => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "all_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_derived_bytes": {
+      "defect": "Leaves out the value itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "added(added(all_bytes(positions, 64), space), own)",
+          "replace": "added(all_bytes(positions, 64), space)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "derived_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_held_bytes": {
+      "defect": "Leaves out the derived parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "added(added(work, geometry), derived)",
+          "replace": "added(work, geometry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "held_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_grown": {
+      "defect": "Counts one segment for all of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "added(held, all_bytes(count, size))",
+          "replace": "added(held, size)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_asks_middle": {
+      "defect": "Asks for the middle of a cell in a line.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "prepared && area\n}",
+          "replace": "prepared\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "asks_middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_distance_route": {
+      "defect": "Reads the edges of a shape with heights.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "!ground || raised {",
+          "replace": "!ground {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "distance_route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_prepared_within_reach": {
+      "defect": "Forgets what the search found.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "find": "Some(found) => everywhere || found",
+          "replace": "Some(found) => everywhere"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
+          "function": "within_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_page_size": {
+      "defect": "Takes a page of no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "1 <= limit && limit <= 128\n}",
+          "replace": "limit <= 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "page_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_progress": {
+      "defect": "Stands before a restore that is past the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "pub(super) fn progress(cut: u64, restored_at: Option<u64>) -> u64 {\n    match restored_at {\n        Some(at) => if at > cut { at } else { cut }",
+          "replace": "pub(super) fn progress(cut: u64, restored_at: Option<u64>) -> u64 {\n    match restored_at {\n        Some(at) => cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_cursor_stands": {
+      "defect": "Goes on over an epoch that changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "&& same_epoch && same_end\n}",
+          "replace": "&& same_end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "cursor_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_told_cut": {
+      "defect": "States the cut to a reader of a restricted scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "if raw { cut } else { 0 }\n}",
+          "replace": "cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "told_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_told_time": {
+      "defect": "Gives the empty prefix a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "if cut > 0 { Some(micros) } else { None }",
+          "replace": "Some(micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "told_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_needs_opening": {
+      "defect": "Opens the empty prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "raw && cut > 0\n}",
+          "replace": "raw\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "needs_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_goes_on": {
+      "defect": "Promises another page after a full one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "found > limit\n}",
+          "replace": "found >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_deadline_head": {
+      "defect": "Reads the terminal roots of a database that is not frozen.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "frozen && admit_terminal {",
+          "replace": "admit_terminal {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "deadline_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_cursor_root": {
+      "defect": "Binds nothing where a suspended database has armed deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "if fired || slots {",
+          "replace": "if fired {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "cursor_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_coordinate_or_home": {
+      "defect": "Puts a row at home past the first coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "None => 0",
+          "replace": "None => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "coordinate_or_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_typed_row": {
+      "defect": "Misses a row that has only an end of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "counter || placed || expires\n}",
+          "replace": "counter || placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "typed_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_gave_no_answer": {
+      "defect": "Passes over a database that answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "left < most\n}",
+          "replace": "left <= most\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "gave_no_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_row_deadlines_judged_at": {
+      "defect": "Judges an end before the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "find": "{ seen } else { head }",
+          "replace": "{ seen } else { seen }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs",
+          "function": "judged_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_infinity_from": {
+      "defect": "Reads another last letter as the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "    text.len() >= at && text.len() - at == 8 && text[at] == b'I' && text[at + 1] == b'n' && text[at + 2] == b'f'\n        && text[at + 3] == b'i' && text[at + 4] == b'n' && text[at + 5] == b'i' && text[at + 6] == b't' && text[at + 7] == b'y'\n}",
+          "replace": "    text.len() >= at && text.len() - at == 8 && text[at] == b'I' && text[at + 1] == b'n' && text[at + 2] == b'f'\n        && text[at + 3] == b'i' && text[at + 4] == b'n' && text[at + 5] == b'i' && text[at + 6] == b't'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "infinity_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_float_word": {
+      "defect": "Reads a negative infinity as the positive one.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "FloatWord::NegativeInfinity\n",
+          "replace": "FloatWord::Infinity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "float_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_begins_word": {
+      "defect": "Takes the empty text for a beginning.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "0 < length && length <= most && text[0] == a",
+          "replace": "length <= most && (length < 1 || text[0] == a)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "begins_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_boolean_word": {
+      "defect": "Reads the beginnings of `no` as true.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "Some(false)\n",
+          "replace": "Some(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "boolean_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_hex_digit": {
+      "defect": "Counts the lower letters from zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "Some(byte - b'a' + 10)",
+          "replace": "Some(byte - b'a')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_hex_pair": {
+      "defect": "Swaps the two digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "Some(high * 16 + low)",
+          "replace": "Some(low * 16 + high)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_hex_space": {
+      "defect": "Refuses a line end between two pairs.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "byte == b' ' || byte == b'\\t' || byte == b'\\n' || byte == b'\\r'\n}",
+          "replace": "byte == b' ' || byte == b'\\t'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "hex_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_octal_byte": {
+      "defect": "Reads the digits in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "Some((high - b'0') * 64 + (middle - b'0') * 8 + (low - b'0'))",
+          "replace": "Some((high - b'0') * 64 + (low - b'0') * 8 + (middle - b'0'))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "octal_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_escaped": {
+      "defect": "Steps over one byte of an escaped backslash.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "Escaped::Byte { byte, next: at + 2 }",
+          "replace": "Escaped::Byte { byte, next: at + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "escaped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_interval_shape": {
+      "defect": "Drops the days of an input.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "nanoseconds != 0 || days != 0 {",
+          "replace": "nanoseconds != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "interval_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_array_move": {
+      "defect": "Ends a member at a comma inside its quotes.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "} else if quoted {\n        ArrayMove::Text",
+          "replace": "} else if quoted {\n        ArrayMove::Separator"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "array_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_unterminated": {
+      "defect": "Takes a text that ends after a backslash.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "quoted || escaped\n}",
+          "replace": "quoted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "unterminated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_null_member": {
+      "defect": "Takes any four letters that begin with n for the word.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "&& (text[2] == b'L' || text[2] == b'l') && (text[3] == b'L' || text[3] == b'l')\n}",
+          "replace": "\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "null_member",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_period_brackets": {
+      "defect": "Takes a period that holds its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    (from_held || from_open) && (!to_held || to_open)\n}",
+          "replace": "pub(super) fn period_brackets(from_held: bool, from_open: bool, to_held: bool, to_open: bool) -> bool {\n    from_held || from_open\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "period_brackets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_json_decimal": {
+      "defect": "Reads more digits than a decimal holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "!fractional && digits <= 64\n}",
+          "replace": "!fractional\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "json_decimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_text_oid_family": {
+      "defect": "Reads a number type as text.",
+      "mutate": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "find": "OidFamily::Number\n",
+          "replace": "OidFamily::Text\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pg-codec/src/text/text_step.rs",
+          "function": "oid_family",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_exact_width": {
+      "defect": "Takes an identifier that is too long.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "length == width\n}",
+          "replace": "length >= width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "exact_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_positive": {
+      "defect": "Takes a mark of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "if raw > 0 { Some(raw) } else { None }",
+          "replace": "Some(raw)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "positive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_none_repeated": {
+      "defect": "Takes a set that lost an identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "kept == sent\n}",
+          "replace": "kept <= sent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "none_repeated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_same_bytes": {
+      "defect": "Takes a longer text that differs only at its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "if left.len() != right.len() {\n        return false;",
+          "replace": "if left.len() != right.len() {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_confirms_end": {
+      "defect": "Confirms any end of the last lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "            stated.len() == 0\n",
+          "replace": "            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "confirms_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_written_end": {
+      "defect": "Writes nothing for an end that has bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "    written\n}",
+          "replace": "    Vec::new()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "written_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c07_fences_told_value": {
+      "defect": "Takes a fence at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "find": "if mark > 0 { ToldValue::At(mark) } else { ToldValue::Refused }",
+          "replace": "ToldValue::At(mark)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/fences/fences_step.rs",
+          "function": "told_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

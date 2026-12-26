@@ -1,0 +1,911 @@
+{
+  "summary": "Pure decisions for pin order, sketch pages, kept counts, operator names, erase settlement and footprints.",
+  "caller_sources": [
+    "rust/crates/history/src/history_pin.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/sketch_images.rs",
+    "rust/crates/fold-persisted/src/history/erasure.rs",
+    "rust/crates/domain/src/names.rs",
+    "rust/crates/erasure/src/settlement.rs",
+    "rust/crates/erasure/src/footprint.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::history_pin_order_step::enrolled_later": "rust/crates/history/src/history_pin_order_step.rs",
+    "proof::history_pin_order_step::first_record": "rust/crates/history/src/history_pin_order_step.rs",
+    "proof::history_pin_order_step::records_release": "rust/crates/history/src/history_pin_order_step.rs",
+    "proof::history_pin_order_step::is_enrollment": "rust/crates/history/src/history_pin_order_step.rs",
+    "proof::sketch_images_step::is_readable": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::is_pending": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::awaits_root": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::renewed_from": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::renaming": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::forgets": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::differs": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::takes_page": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::may_hold_erased": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::sketch_images_step::sketched_before": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+    "proof::erasure_step::retires": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::settled_below": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::same_identity": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::counts_live": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::add_kept": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::floor_within": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::admitted_through": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::reflected_after": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::closed_through": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::erasure_step::standing": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+    "proof::names_step::is_lower": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::is_digit": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::is_hex": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::is_root_byte": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::zone_spans": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::zone_mark": "rust/crates/domain/src/names_step.rs",
+    "proof::names_step::names_node": "rust/crates/domain/src/names_step.rs",
+    "proof::settlement_step::foreign_cut": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::other_proposal": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::later": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::log_stands": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::end_differs": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::owes_rows": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::footprint_step::union": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::is_touched": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::of_pages": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::without_summary": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::may_be_in": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::newest": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::names_pages": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::footprint_step::same_kind": "rust/crates/erasure/src/footprint_step.rs",
+    "proof::laws::a_union_of_reaches_ignores_the_order": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::a_union_of_reaches_ignores_the_grouping": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::a_whole_object_stays_whole": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::a_later_read_sees_every_admitted_count": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::admissions_stand_in_one_order": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::a_closed_erase_stays_closed": "verification/verus/w15_c01_steps/laws.rs",
+    "proof::laws::only_a_clear_recovers_lost_sketches": "verification/verus/w15_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w15_c01_pin_order_enrolled_later": {
+      "defect": "Takes a repeat of the same record for a later enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "=> old < new,",
+          "replace": "=> old <= new,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "enrolled_later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_first_record": {
+      "defect": "A renewal replaces the record that first set the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "Some(_) => held, None => new",
+          "replace": "Some(_) => new, None => new"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "first_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_records_release": {
+      "defect": "Records a release on a hold that is armed already.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "    !armed && arms\n",
+          "replace": "    arms\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "records_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_pin_order_is_enrollment": {
+      "defect": "Enrolls a cursor from a commit that its own record is not above.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "find": "&& after < position\n}",
+          "replace": "&& after <= position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/history_pin_order_step.rs",
+          "function": "is_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_is_readable": {
+      "defect": "Reads a page that was punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "Holding::Stored | Holding::Named)",
+          "replace": "Holding::Stored | Holding::Punctured)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "is_readable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_is_pending": {
+      "defect": "Counts a punctured page that nothing changed as pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "matches!(page, Holding::Unencodable)",
+          "replace": "matches!(page, Holding::Unencodable | Holding::Punctured)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "is_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_awaits_root": {
+      "defect": "A punctured page is not taken from the root that names it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "!matches!(page, Holding::Stored)\n",
+          "replace": "matches!(page, Holding::Named | Holding::Unencodable)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "awaits_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_renewed_from": {
+      "defect": "Moves the page of a table whose oid stayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "Some(was) if was != now => Some(was)",
+          "replace": "Some(was) => Some(was)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "renewed_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_renaming": {
+      "defect": "Encodes the sketches of a page that this replica cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "} else if unreadable && !cleared {",
+          "replace": "} else if unreadable && cleared {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "renaming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_forgets": {
+      "defect": "Keeps partial sketches beside a page that this replica cannot read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "&& (!changed || !cleared)\n",
+          "replace": "&& changed && !cleared\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "forgets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_differs": {
+      "defect": "Takes something unknown for a difference.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "Some(same) => !same, None => false",
+          "replace": "Some(same) => !same, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_takes_page": {
+      "defect": "Adopts a page that is named otherwise.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "Holding::Named | Holding::Unencodable => same_name,\n    }",
+          "replace": "Holding::Named | Holding::Unencodable => true,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "takes_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_may_hold_erased": {
+      "defect": "Judges the issuer's own page by the drops of an inherited erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "if own { before } else { undropped }",
+          "replace": "if own { undropped } else { undropped }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "may_hold_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_sketch_images_sketched_before": {
+      "defect": "Passes over a table whose sketches are in no register.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "find": "Some(predate) => predate, None => true",
+          "replace": "Some(predate) => predate, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images_step.rs",
+          "function": "sketched_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_retires": {
+      "defect": "Compacts at the least time, which is no floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "floor > i64::MIN",
+          "replace": "floor >= i64::MIN"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "retires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_settled_below": {
+      "defect": "Retires what settled at the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "    time < floor\n",
+          "replace": "    time <= floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "settled_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_same_identity": {
+      "defect": "Takes two identities of one length for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "same_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_counts_live": {
+      "defect": "Counts a row again that its group folded at expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "!expiry_folded || unexpired\n",
+          "replace": "!expiry_folded || !unexpired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "counts_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_add_kept": {
+      "defect": "Drops the count that a place kept before.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "Some(rows) => rows.checked_add(count),",
+          "replace": "Some(_) => Some(count),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "add_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_floor_within": {
+      "defect": "Compacts past the time that the head has reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "if floor <= reached { floor } else { reached }",
+          "replace": "if floor <= reached { reached } else { floor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "floor_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_admitted_through": {
+      "defect": "Shows a later admission of the same time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "if at.0 == through.0 { at.1 <= through.1 }",
+          "replace": "if at.0 == through.0 { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "admitted_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_reflected_after": {
+      "defect": "Tells a reader of a reflection that it has seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "    at > position\n",
+          "replace": "    at >= position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "reflected_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_closed_through": {
+      "defect": "Leaves the last closed erase open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "Some(closed) => position <= closed, None",
+          "replace": "Some(closed) => position < closed, None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "closed_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_erasure_standing": {
+      "defect": "Knows no deadline of an erase that is still open.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "find": "Some(deadline) => Standing::Due(deadline),",
+          "replace": "Some(_) => Standing::Unknown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_is_lower": {
+      "defect": "A letter `z` ends a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "    matches!(byte, b'a'..=b'z')\n",
+          "replace": "    matches!(byte, b'a'..=b'y')\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "is_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_is_digit": {
+      "defect": "A digit `9` ends a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "    matches!(byte, b'0'..=b'9')\n",
+          "replace": "    matches!(byte, b'0'..=b'8')\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "is_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_is_hex": {
+      "defect": "Takes `g` for a hexadecimal digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "b'0'..=b'9' | b'a'..=b'f')",
+          "replace": "b'0'..=b'9' | b'a'..=b'g')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "is_hex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_is_root_byte": {
+      "defect": "A root id holds no dot.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "| b'-' | b'_' | b'.')",
+          "replace": "| b'-' | b'_')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "is_root_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_zone_spans": {
+      "defect": "A zone needs no number of its region.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "0 < number && number < dash && length - dash > 3\n",
+          "replace": "0 < number && number <= dash && length - dash > 3\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "zone_spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_zone_mark": {
+      "defect": "Any letter follows the `a` of a zone mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": " && id[dash + 2] == b'z'\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "zone_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_names_names_node": {
+      "defect": "The nil UUID names a node.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "find": "    id != 0\n",
+          "replace": "    let _ = id;\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/names_step.rs",
+          "function": "names_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_foreign_cut": {
+      "defect": "Answers for an erase of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    !same_cut || !own_cut\n",
+          "replace": "    let _ = own_cut;\n    !same_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "foreign_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_other_proposal": {
+      "defect": "Archives the receipt of an erase at another position.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!same_cut || position != committed\n",
+          "replace": "!same_cut || position < committed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "other_proposal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_later": {
+      "defect": "Dates a receipt by its earliest line.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "if one < other { other } else { one }",
+          "replace": "if one < other { one } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_summed": {
+      "defect": "Leaves the work of a later job out of the receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    left.checked_add(right)\n",
+          "replace": "    let _ = right;\n    Some(left)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "summed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_originates": {
+      "defect": "An erase that resolves another one counts as its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "units > 0 && resolves == 0\n}",
+          "replace": "units > 0 || resolves == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "originates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_stands_in": {
+      "defect": "A later erase stands in that left a unit open.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!moved && originating && closes_all\n",
+          "replace": "!moved && originating && (closes_all || originating)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "stands_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_source_stands": {
+      "defect": "A job stands whose audit was taken back.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "leases_over && audited && members_current\n}",
+          "replace": "leases_over && members_current\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "source_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_log_stands": {
+      "defect": "Passes over a database that the receipt does not list.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "settled && (!own || listed)",
+          "replace": "settled && (!own || !listed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "log_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_end_differs": {
+      "defect": "A disposal that is not on record counts as recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "recorded != end, None => true",
+          "replace": "recorded != end, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "end_differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_owes_rows": {
+      "defect": "A member owes the rows of the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "    issuer && rows_owed\n",
+          "replace": "    issuer || rows_owed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "owes_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_union": {
+      "defect": "Pages hide that another locator reached the whole object.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "(Extent::Untouched, _) | (Extent::Pages, Extent::Whole) => Union::Right,\n        (Extent::Whole, _) | (Extent::Pages, Extent::Untouched) => Union::Left,",
+          "replace": "(Extent::Untouched, _) => Union::Right,\n        (Extent::Whole, _) | (Extent::Pages, _) => Union::Left,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_is_touched": {
+      "defect": "An object that is reached whole counts as untouched.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "!matches!(extent, Extent::Untouched)",
+          "replace": "matches!(extent, Extent::Pages)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "is_touched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_of_pages": {
+      "defect": "A single page counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "if pages == 0 {",
+          "replace": "if pages <= 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "of_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_without_summary": {
+      "defect": "Passes over a file that has no summary.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "        Some(true)\n    } else {\n        None",
+          "replace": "        Some(false)\n    } else {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "without_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_may_be_in": {
+      "defect": "Passes over a file that does not tell its range.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "Some(any) => any, None => true",
+          "replace": "Some(any) => any, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "may_be_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_newest": {
+      "defect": "Keeps the earlier of two times.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "Some(held) if held > time => held,",
+          "replace": "Some(held) if held < time => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "newest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_names_pages": {
+      "defect": "Names pages of a file that is not sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "    sealed && routed\n",
+          "replace": "    let _ = sealed;\n    routed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "names_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_footprint_same_kind": {
+      "defect": "Takes two kinds of one length for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/footprint_step.rs",
+          "function": "same_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

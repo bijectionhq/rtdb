@@ -7,6 +7,12 @@ mod column;
 pub use column::{read_text_column, tstzrange_field};
 mod json_input;
 use json_input::read_json;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod text_step;
+use text_step::{ArrayMove, Escaped, FloatWord, IntervalShape, OidFamily};
+
+type TextReader = fn(&str) -> Result<Value>;
 
 /// The caller covers decoding allocations and the returned value with its own reservation.
 /// Unknown OIDs remain UTF-8 strings.
@@ -19,42 +25,91 @@ pub fn read_text(oid: u32, text: &str) -> Result<Value> {
 
 /// Returns no reader when the input text is the UTF-8 value.
 pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
+    match text_step::oid_family(oid) {
+        OidFamily::Number => number_reader(oid),
+        OidFamily::Time => time_reader(oid),
+        OidFamily::Plain => plain_reader(oid),
+        OidFamily::Array => array_reader(oid),
+        OidFamily::Unread => unread_type(oid),
+        OidFamily::Text => None,
+    }
+}
+
+fn number_reader(oid: u32) -> Option<TextReader> {
     Some(match oid {
-        16 => |text| parse_boolean(text).map(Value::Bool),
         21 => |text| text.parse().map(Value::I16).map_err(invalid),
         23 => |text| text.parse().map(Value::I32).map_err(invalid),
         20 => |text| text.parse().map(Value::I64).map_err(invalid),
         700 => |text| float32(text).map(Value::F32),
         701 => |text| float(text).map(Value::F64),
         1700 => decimal,
-        17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
-        2950 => |text| parse_uuid(text).map(Value::Uuid),
-        1082 => |text| Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::parse_iso(text)?, rtdb_value::calendar::DateUnit::Day)),
-        1083 => |text| Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
+        _ => return None,
+    })
+}
+
+fn time_reader(oid: u32) -> Option<TextReader> {
+    Some(match oid {
+        1082 => read_date,
+        1083 => read_time,
         1114 => |text| Value::timestamp(local_timestamp_micros(text)?, TimeUnit::Microsecond, None),
         1184 => timestamp,
-        1186 => |text| {
-            let (months, days, nanoseconds) = interval(text)?;
-            Ok(match interval_type(days, nanoseconds) {
-                ScalarType::Interval(IntervalUnit::YearMonth) => Value::IntervalYearMonth(months),
-                ScalarType::IntervalMonthDayMicro => Value::IntervalMonthDayMicro { months, days, nanoseconds },
-                _ => Value::IntervalMonthDayNano { months, days, nanoseconds },
-            })
-        },
+        1186 => read_interval,
         11112 => |text| Ok(Value::Duration { value: crate::interval::duration_micros(text)?, unit: TimeUnit::Microsecond }),
+        3910 => read_period,
+        _ => return None,
+    })
+}
+
+fn plain_reader(oid: u32) -> Option<TextReader> {
+    Some(match oid {
+        16 => |text| parse_boolean(text).map(Value::Bool),
+        17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
+        2950 => |text| parse_uuid(text).map(Value::Uuid),
+        114 | 3802 => read_json,
+        _ => return None,
+    })
+}
+
+fn array_reader(oid: u32) -> Option<TextReader> {
+    Some(match oid {
         1007 => |text| read_value_array(23, text),
         1016 => |text| read_value_array(20, text),
         1009 => |text| read_value_array(25, text),
-        114 | 3802 => read_json,
-        3910 => |text| Ok(match read_tstzrange(text)? {
-            Some(period) => Value::TimestampTzRange(period),
-            None => Value::Null,
-        }),
+        _ => return None,
+    })
+}
+
+fn unread_type(oid: u32) -> Option<TextReader> {
+    Some(match oid {
         26 => |_| Err(unsupported_text_type(26)),
         2205 => |_| Err(unsupported_text_type(2205)),
         24 => |_| Err(unsupported_text_type(24)),
         16384 => |_| Err(unsupported_text_type(16384)),
         _ => return None,
+    })
+}
+
+fn read_date(text: &str) -> Result<Value> {
+    Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::parse_iso(text)?, rtdb_value::calendar::DateUnit::Day))
+}
+
+fn read_time(text: &str) -> Result<Value> {
+    Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
+}
+
+fn read_interval(text: &str) -> Result<Value> {
+    let (months, days, nanoseconds) = interval(text)?;
+    Ok(match text_step::interval_shape(days, nanoseconds, nanoseconds % 1000) {
+        IntervalShape::Months => Value::IntervalYearMonth(months),
+        IntervalShape::DayMicros => Value::IntervalMonthDayMicro { months, days, nanoseconds },
+        IntervalShape::DayNanos => Value::IntervalMonthDayNano { months, days, nanoseconds },
+    })
+}
+
+fn read_period(text: &str) -> Result<Value> {
+    Ok(match read_tstzrange(text)? {
+        Some(period) => Value::TimestampTzRange(period),
+        None => Value::Null,
     })
 }
 
@@ -71,9 +126,28 @@ fn unsupported_text_type(oid: u32) -> Anomaly {
     Anomaly::from_code(crate::errors::UNSUPPORTED_TEXT_TYPE, format!("Pinned PgType has no text reader for OID {oid}"))
 }
 
-fn parse_boolean(text: &str) -> Result<bool> { Ok(match text.trim().to_ascii_lowercase().as_str() { "tr" | "yes" | "tru" | "true" | "on" | "ye" | "t" | "y" | "1" => true, "f" | "fa" | "fal" | "fals" | "false" | "no" | "n" | "off" | "0" => false, _ => return Err(invalid("Invalid PostgreSQL boolean")) }) }
-pub(crate) fn float32(text: &str) -> Result<f32> { Ok(match text { "Infinity" | "+Infinity" => f32::INFINITY, "-Infinity" => f32::NEG_INFINITY, "NaN" => f32::NAN, _ => text.parse().map_err(invalid)? }) }
-pub(crate) fn float(text: &str) -> Result<f64> { match text { "Infinity" | "+Infinity" => Ok(f64::INFINITY), "-Infinity" => Ok(f64::NEG_INFINITY), "NaN" => Ok(f64::NAN), _ => text.parse().map_err(invalid) } }
+fn parse_boolean(text: &str) -> Result<bool> {
+    text_step::boolean_word(text.trim().to_ascii_lowercase().as_bytes()).ok_or_else(|| invalid("Invalid PostgreSQL boolean"))
+}
+
+pub(crate) fn float32(text: &str) -> Result<f32> {
+    match text_step::float_word(text.as_bytes()) {
+        FloatWord::Infinity => Ok(f32::INFINITY),
+        FloatWord::NegativeInfinity => Ok(f32::NEG_INFINITY),
+        FloatWord::NotANumber => Ok(f32::NAN),
+        FloatWord::Digits => text.parse().map_err(invalid),
+    }
+}
+
+pub(crate) fn float(text: &str) -> Result<f64> {
+    match text_step::float_word(text.as_bytes()) {
+        FloatWord::Infinity => Ok(f64::INFINITY),
+        FloatWord::NegativeInfinity => Ok(f64::NEG_INFINITY),
+        FloatWord::NotANumber => Ok(f64::NAN),
+        FloatWord::Digits => text.parse().map_err(invalid),
+    }
+}
+
 fn decimal(text: &str) -> Result<Value> { crate::numeric::parse(text)?.into_value() }
 
 fn parse_decimal(text: &str) -> Result<DecimalValue> {
@@ -82,35 +156,40 @@ fn parse_decimal(text: &str) -> Result<DecimalValue> {
 
 pub(super) fn bytea(text: &str) -> Result<Cow<'_, [u8]>> {
     if let Some(hex) = text.strip_prefix("\\x") {
-        let digit = |byte| char::from(byte).to_digit(16).map(|value| value as u8)
-            .ok_or_else(|| invalid("Invalid bytea hexadecimal digit"));
-        let mut bytes = Vec::with_capacity(hex.len() / 2);
-        let mut input = hex.bytes();
-        while let Some(high) = input.next() {
-            if matches!(high, b' ' | b'\t' | b'\n' | b'\r') { continue; }
-            let high = digit(high)?;
-            let low = input.next().ok_or_else(|| invalid("Odd-length bytea hexadecimal value"))?;
-            bytes.push((high << 4) | digit(low)?);
-        }
-        return Ok(Cow::Owned(bytes));
+        return bytea_hex(hex).map(Cow::Owned);
     }
-
-    let mut input = text.as_bytes();
+    let input = text.as_bytes();
     if !input.contains(&b'\\') { return Ok(Cow::Borrowed(input)); }
-    let mut bytes = Vec::with_capacity(input.len());
-    loop {
-        let (byte, rest) = match input {
-            [b'\\', b'\\', rest @ ..] => (b'\\', rest),
-            [b'\\', high @ b'0'..=b'3', middle @ b'0'..=b'7', low @ b'0'..=b'7', rest @ ..] =>
-                (((*high - b'0') << 6) | ((*middle - b'0') << 3) | (*low - b'0'), rest),
-            [b'\\', ..] => return Err(invalid("Invalid bytea escape sequence")),
-            [byte, rest @ ..] => (*byte, rest),
-            [] => break,
-        };
-        bytes.push(byte);
-        input = rest;
+    bytea_escaped(input).map(Cow::Owned)
+}
+
+fn bytea_hex(hex: &str) -> Result<Vec<u8>> {
+    let not_a_digit = || invalid("Invalid bytea hexadecimal digit");
+    let mut bytes = Vec::with_capacity(hex.len() / 2);
+    let mut input = hex.bytes();
+    while let Some(high) = input.next() {
+        if text_step::hex_space(high) { continue; }
+        // A pair that begins with no digit is refused as such, also where it is cut short.
+        text_step::hex_digit(high).ok_or_else(not_a_digit)?;
+        let low = input.next().ok_or_else(|| invalid("Odd-length bytea hexadecimal value"))?;
+        bytes.push(text_step::hex_pair(high, low).ok_or_else(not_a_digit)?);
     }
-    Ok(Cow::Owned(bytes))
+    Ok(bytes)
+}
+
+fn bytea_escaped(input: &[u8]) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(input.len());
+    let mut at = 0;
+    loop {
+        match text_step::escaped(input, at) {
+            Escaped::End => return Ok(bytes),
+            Escaped::Refused => return Err(invalid("Invalid bytea escape sequence")),
+            Escaped::Byte { byte, next } => {
+                bytes.push(byte);
+                at = next;
+            }
+        }
+    }
 }
 
 #[test]
@@ -150,9 +229,11 @@ fn timestamp(text: &str) -> Result<Value> {
 }
 
 pub(super) fn interval_type(days: i32, nanoseconds: i64) -> ScalarType {
-    if nanoseconds % 1000 != 0 { ScalarType::Interval(IntervalUnit::MonthDayNano) }
-    else if nanoseconds != 0 || days != 0 { ScalarType::IntervalMonthDayMicro }
-    else { ScalarType::Interval(IntervalUnit::YearMonth) }
+    match text_step::interval_shape(days, nanoseconds, nanoseconds % 1000) {
+        IntervalShape::DayNanos => ScalarType::Interval(IntervalUnit::MonthDayNano),
+        IntervalShape::DayMicros => ScalarType::IntervalMonthDayMicro,
+        IntervalShape::Months => ScalarType::Interval(IntervalUnit::YearMonth),
+    }
 }
 
 /// Visits the decoded members of a one-dimensional PostgreSQL text array.
@@ -200,58 +281,106 @@ where
     crate::array_argument(Arc::new(PrimitiveArray::<T>::new(values.into(), validity)))
 }
 
-pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut visit: impl FnMut(Option<std::borrow::Cow<'a, str>>) -> Result<()>) -> Result<()> {
-    use std::borrow::Cow;
-
+pub(crate) fn visit_array_elements<'a>(text: &'a str, strict_quotes: bool, mut visit: impl FnMut(Option<Cow<'a, str>>) -> Result<()>) -> Result<()> {
     let text = text.trim();
     if text.is_empty() || text == "{}" { return Ok(()); }
     let inner = text.strip_prefix('{').and_then(|text| text.strip_suffix('}'))
         .ok_or_else(|| invalid("PostgreSQL array must be one-dimensional"))?;
-    let mut start = 0;
-    let mut copied = 0;
-    let mut decoded: Option<String> = None;
-    let mut quoted = false;
-    let mut escaped = false;
-    let mut after_quote = false;
-    let part = |from: usize, end: usize| inner.get(from..end).ok_or_else(|| invalid("Invalid PostgreSQL array element"));
-    let finish = |from: usize, end: usize, copied: usize, decoded: Option<String>| -> Result<_> {
-        if let Some(mut decoded) = decoded {
-            decoded.push_str(part(copied, end)?);
+    let mut member = ArrayMember::new(inner, strict_quotes);
+    for (index, character) in inner.char_indices() {
+        if let Some(ended) = member.read(index, character)? { visit(ended)?; }
+    }
+    if text_step::unterminated(member.quoted, member.escaped) { return Err(invalid("Unterminated PostgreSQL array element")); }
+    visit(member.finish(inner.len())?)
+}
+
+/// A decoded member of an array, or `None` for `NULL`.
+type Element<'a> = Option<Cow<'a, str>>;
+
+/// The member of an array text that is being read.
+struct ArrayMember<'a> {
+    inner: &'a str,
+    strict: bool,
+    start: usize,
+    /// Up to where `decoded` holds the member.
+    copied: usize,
+    /// The member without its quotes and escapes, once it has one.
+    decoded: Option<String>,
+    quoted: bool,
+    escaped: bool,
+    after_quote: bool,
+}
+
+impl<'a> ArrayMember<'a> {
+    fn new(inner: &'a str, strict: bool) -> Self {
+        Self { inner, strict, start: 0, copied: 0, decoded: None, quoted: false, escaped: false, after_quote: false }
+    }
+
+    /// Reads one character, and gives back the member that it ends.
+    fn read(&mut self, index: usize, character: char) -> Result<Option<Element<'a>>> {
+        if std::mem::take(&mut self.escaped) { return Ok(None); }
+        match text_step::array_move(character, character.is_whitespace(), self.quoted, self.strict, self.after_quote) {
+            ArrayMove::Trailing => return Err(invalid("Invalid PostgreSQL array element after closing quote")),
+            ArrayMove::Nested => return Err(invalid("Nested PostgreSQL arrays are unsupported by the pinned type reader")),
+            ArrayMove::Separator => return self.separate(index).map(Some),
+            ArrayMove::Opening => self.open(index)?,
+            ArrayMove::Quote => self.quote(index)?,
+            ArrayMove::Escape => self.escape(index)?,
+            ArrayMove::Text => {}
+        }
+        Ok(None)
+    }
+
+    fn part(&self, from: usize, end: usize) -> Result<&'a str> {
+        self.inner.get(from..end).ok_or_else(|| invalid("Invalid PostgreSQL array element"))
+    }
+
+    /// Copies the text before the quote or the escape at `index`, which is one byte itself.
+    fn copy(&mut self, index: usize) -> Result<()> {
+        let part = self.part(self.copied, index)?;
+        self.decoded.get_or_insert_with(String::new).push_str(part);
+        self.copied = index + 1;
+        Ok(())
+    }
+
+    fn open(&mut self, index: usize) -> Result<()> {
+        if self.decoded.is_some() || !self.part(self.start, index)?.trim().is_empty() {
+            return Err(invalid("Invalid quote in PostgreSQL array element"));
+        }
+        self.quote(index)
+    }
+
+    fn quote(&mut self, index: usize) -> Result<()> {
+        self.copy(index)?;
+        self.after_quote = self.quoted;
+        self.quoted = !self.quoted;
+        Ok(())
+    }
+
+    fn escape(&mut self, index: usize) -> Result<()> {
+        self.copy(index)?;
+        self.escaped = true;
+        Ok(())
+    }
+
+    fn separate(&mut self, index: usize) -> Result<Element<'a>> {
+        let ended = self.finish(index)?;
+        self.start = index + 1;
+        self.copied = index + 1;
+        self.after_quote = false;
+        Ok(ended)
+    }
+
+    fn finish(&mut self, end: usize) -> Result<Element<'a>> {
+        if let Some(mut decoded) = self.decoded.take() {
+            decoded.push_str(self.part(self.copied, end)?);
             return Ok(Some(Cow::Owned(decoded)));
         }
-        let raw = part(from, end)?.trim();
-        Ok((!raw.eq_ignore_ascii_case("NULL")).then_some(Cow::Borrowed(raw)))
-    };
-    for (index, character) in inner.char_indices() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match character {
-            _ if strict_quotes && after_quote && character != ',' && !character.is_whitespace() =>
-                return Err(invalid("Invalid PostgreSQL array element after closing quote")),
-            '"' if strict_quotes && !quoted && (decoded.is_some() || !part(start, index)?.trim().is_empty()) =>
-                return Err(invalid("Invalid quote in PostgreSQL array element")),
-            '\\' | '"' => {
-                let buffer = decoded.get_or_insert_with(String::new);
-                buffer.push_str(part(copied, index)?);
-                copied = index + 1;
-                if character == '"' { quoted = !quoted; after_quote = !quoted; } else { escaped = true; }
-            }
-            ',' if !quoted => {
-                visit(finish(start, index, copied, decoded.take())?)?;
-                start = index + 1;
-                copied = start;
-                after_quote = false;
-            }
-            '{' | '}' if !quoted => return Err(invalid("Nested PostgreSQL arrays are unsupported by the pinned type reader")),
-            _ => {}
-        }
-
+        let raw = self.part(self.start, end)?.trim();
+        Ok((!text_step::null_member(raw.as_bytes())).then_some(Cow::Borrowed(raw)))
     }
-    if quoted || escaped { return Err(invalid("Unterminated PostgreSQL array element")); }
-    visit(finish(start, inner.len(), copied, decoded)?)
 }
+
 /// The period that `text` writes, or `None` for `empty`, which is the text of a range that holds no instant.
 ///
 /// A period holds its start and not its end, so it is `[from,to)`. An absent bound is an open end, which no instant reaches, so
@@ -269,39 +398,73 @@ pub fn read_tstzrange(text: &str) -> Result<Option<Period>> {
         None => (inner.strip_suffix(']').ok_or_else(shape)?, true),
     };
     let (from, to) = inner.split_once(',').ok_or_else(shape)?;
-    if !from_held && !from.is_empty() || to_held && !to.is_empty() { return Err(shape()); }
+    if !text_step::period_brackets(from_held, from.is_empty(), to_held, to.is_empty()) { return Err(shape()); }
     let bound = |text: &str| if text.is_empty() { Ok(None) } else { zoned_timestamp_micros(text).map(|(micros, _)| Some(micros)) };
     Period::new(bound(from)?, bound(to)?).map(Some).ok_or_else(|| invalid("A period must start before it ends"))
 }
 
-
 fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> Result<Value> {
-    let string = || serde_json::from_str::<String>(raw).map_err(invalid);
-    Ok(match kind {
-        "xt:long" => Value::I64(if let Ok(integer) = raw.parse::<i64>() { integer } else { string()?.parse().map_err(invalid)? }),
-        "xt:double" => Value::F64(if let Ok(text) = string() { float(&text)? } else { float(raw)? }),
-        "xt:decimal" => decimal(&string()?)?,
-        "xt:instant" => match timestamp(&string()?)? { Value::Timestamp { value, unit, .. } => Value::instant(value, unit, "UTC"), other => other },
-        "xt:timestamptz" => zoned_timestamp(&string()?)?,
-        "xt:timestamp" => read_text(1114, &string()?)?, "xt:date" => read_text(1082, &string()?)?, "xt:time" => read_text(1083, &string()?)?,
-        "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
-        "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
-        "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::set(values.into_values()) },
-        _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
+    if let Some(oid) = json_tag_oid(kind) { return read_text(oid, &json_text(raw)?); }
+    match kind {
+        "xt:long" => json_long(raw),
+        "xt:double" => json_double(raw),
+        "xt:decimal" => decimal(&json_text(raw)?),
+        "xt:instant" => json_instant(raw),
+        "xt:keyword" => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(json_text(raw)?))),
+        "xt:set" => json_set(read_set()?),
+        _ => Err(Anomaly::from_code(crate::errors::UNSUPPORTED_JSON_LD_VALUE, format!("JSON-LD {kind} cannot be imported as a native document value"))),
+    }
+}
+
+/// The type whose text a tagged JSON string is.
+fn json_tag_oid(kind: &str) -> Option<u32> {
+    Some(match kind {
+        "xt:timestamptz" => 1184,
+        "xt:timestamp" => 1114,
+        "xt:date" => 1082,
+        "xt:time" => 1083,
+        "xt:duration" => 11112,
+        "xt:interval" => 1186,
+        "xt:uuid" => 2950,
+        _ => return None,
     })
 }
+
+fn json_text(raw: &str) -> Result<String> {
+    serde_json::from_str::<String>(raw).map_err(invalid)
+}
+
+fn json_long(raw: &str) -> Result<Value> {
+    if let Ok(integer) = raw.parse::<i64>() { return Ok(Value::I64(integer)); }
+    json_text(raw)?.parse().map(Value::I64).map_err(invalid)
+}
+
+fn json_double(raw: &str) -> Result<Value> {
+    if let Ok(text) = json_text(raw) { float(&text).map(Value::F64) } else { float(raw).map(Value::F64) }
+}
+
+fn json_instant(raw: &str) -> Result<Value> {
+    Ok(match timestamp(&json_text(raw)?)? {
+        Value::Timestamp { value, unit, .. } => Value::instant(value, unit, "UTC"),
+        other => other,
+    })
+}
+
+fn json_set(members: Value) -> Result<Value> {
+    let Value::List(values) = members else { return Err(invalid("JSON-LD set requires an array")); };
+    Ok(Value::set(values.into_values()))
+}
+
 fn json_number(text: &str) -> Result<Value> {
     if let Ok(integer) = text.parse::<i64>() {
         Ok(Value::I64(integer))
-    } else if !text.contains(['.', 'e', 'E']) && text.trim_start_matches('-').len() <= 64 {
+    } else if text_step::json_decimal(text.contains(['.', 'e', 'E']), text.trim_start_matches('-').len()) {
         decimal(text)
     } else {
         Ok(Value::F64(float(text)?))
     }
 }
-fn zoned_timestamp(text: &str) -> Result<Value> {
-    timestamp(text)
-}
+
 pub(super) fn parse_uuid(text: &str) -> Result<[u8; 16]> {
     Ok(*uuid::Uuid::parse_str(text).map_err(invalid)?.as_bytes())
 }

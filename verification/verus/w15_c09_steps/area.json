@@ -1,0 +1,1120 @@
+{
+  "summary": "Pure decisions for memory snapshots, router lifecycle rows, vector reads, refusal carriage, row deadline pages and the writer desk.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory/snapshot.rs",
+    "rust/crates/tx/src/typed/routers.rs",
+    "rust/crates/typed/src/query/vector.rs",
+    "rust/crates/value/src/error.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::snapshot_step::format_read": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::opening_sound": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::restores_sound": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::cut_retained": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::time_regresses": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::timed_soundly": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::position_decided": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::receipt_rooted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::receipt_redacted": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::turn_restorable": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::erases_reflected": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::known_at": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::sample_stands": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::table_unnamed": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::row_new": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::event_placed": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::holds_somewhere": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::posting_kept": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::event_form": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+    "proof::routers_step::carried_bytes": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::request_tag": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::restore_marker": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::transition_at": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::activation_of": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::calibration_current": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::record_dated": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::offers_router": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::units_framed": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::routers_step::change_counts": "rust/crates/tx/src/typed/routers/routers_step.rs",
+    "proof::vector_step::inspected_total": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::covered_count": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::source_kept": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::code_bytes": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::id_start": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::entry_named": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::covered_end": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::population_full": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::past_limit": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::flat_place_limit": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::may_certify": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::finish": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::carriage_step::carries_doubt": "rust/crates/value/src/error/carriage_step.rs",
+    "proof::carriage_step::diagnostic_fields": "rust/crates/value/src/error/carriage_step.rs",
+    "proof::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
+    "proof::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
+    "proof::due_step::cut_time": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::due_step::cut_opens": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::due_step::issues_token": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::due_step::token_room": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::due_step::timer_selected": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::due_step::due_micros": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+    "proof::desk_step::wakes_residency": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::later_witness": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::models_found": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::retirement_stands": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::decision_visible": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::version_placed": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs"
+  },
+  "controls": {
+    "w15_c09_snapshot_step_format_read": {
+      "defect": "Reads a snapshot of a later format.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "found == reads\n}",
+          "replace": "found >= reads\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "format_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_opening_sound": {
+      "defect": "Opens a history whose floor lies above its head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "birth <= floor && floor <= head\n}",
+          "replace": "birth <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "opening_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_restores_sound": {
+      "defect": "Refuses a list of restores that is sound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "    true\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "restores_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_cut_retained": {
+      "defect": "Keeps a cut below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "floor <= at && at <= head\n}",
+          "replace": "at <= head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "cut_retained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_time_regresses": {
+      "defect": "Takes two cuts at one time for a regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "=> time < previous,",
+          "replace": "=> time <= previous,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "time_regresses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_timed_soundly": {
+      "defect": "Lets the cut before the first commit have a time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "timed == (at != 0)",
+          "replace": "timed || at == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "timed_soundly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_position_decided": {
+      "defect": "Takes position zero for a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "position != 0 && position <= head",
+          "replace": "position <= head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "position_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_receipt_rooted": {
+      "defect": "Roots a receipt of another history.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "pub(super) fn receipt_rooted(same_position: bool, inherited: bool, since: usize, epoch: usize) -> bool {\n    same_position && inherited && since <= epoch",
+          "replace": "pub(super) fn receipt_rooted(same_position: bool, inherited: bool, since: usize, epoch: usize) -> bool {\n    same_position && since <= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "receipt_rooted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_receipt_redacted": {
+      "defect": "Keeps the reads of a receipt whose fold an erase reached.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "!units_open || fold_reached",
+          "replace": "!units_open"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "receipt_redacted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_turn_restorable": {
+      "defect": "Restores two reservations with one turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "turn != 0 && turn <= sequence && !taken",
+          "replace": "turn != 0 && turn <= sequence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "turn_restorable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_erases_reflected": {
+      "defect": "Refuses a cut that reflects every erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "reflected <= epoch\n}",
+          "replace": "reflected < epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "erases_reflected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_known_at": {
+      "defect": "Hides what a cut itself wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "version <= at\n}",
+          "replace": "version < at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "known_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_sample_stands": {
+      "defect": "Keeps a sample that an erase removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "pub(super) fn sample_stands(version: u64, at: u64, erased: bool) -> bool {\n    version <= at && !erased",
+          "replace": "pub(super) fn sample_stands(version: u64, at: u64, erased: bool) -> bool {\n    version <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "sample_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_table_unnamed": {
+      "defect": "Names a table over what a dropped one left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "!defined && !dropped",
+          "replace": "!defined"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "table_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_row_new": {
+      "defect": "Admits a row without an event.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "events != 0 && !held",
+          "replace": "!held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "row_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_event_placed": {
+      "defect": "Refuses two events of a row at one version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "pub(super) fn event_placed(at: u64, cut: u64, last: Option<u64>) -> bool {\n    if at == 0 || at > cut {\n        return false;\n    }\n    match last {\n        Some(last) => last <= at",
+          "replace": "pub(super) fn event_placed(at: u64, cut: u64, last: Option<u64>) -> bool {\n    if at == 0 || at > cut {\n        return false;\n    }\n    match last {\n        Some(last) => last < at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "event_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_holds_somewhere": {
+      "defect": "Keeps a version that holds at no instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "pub(super) fn holds_somewhere(from: i64, to: Option<i64>) -> bool {\n    match to {\n        Some(to) => from < to",
+          "replace": "pub(super) fn holds_somewhere(from: i64, to: Option<i64>) -> bool {\n    match to {\n        Some(to) => from <= to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "holds_somewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_posting_kept": {
+      "defect": "Drops postings from a full snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "full || version_kept",
+          "replace": "version_kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "posting_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_snapshot_step_event_form": {
+      "defect": "Reads an erased event in a row that was not purged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "find": "2 if purged => EventForm::Erased",
+          "replace": "2 => EventForm::Erased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_step.rs",
+          "function": "event_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_carried_bytes": {
+      "defect": "Leaves the units of a request out of its size.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "{ u64::MAX } else { body + units }",
+          "replace": "{ u64::MAX } else { body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "carried_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_request_tag": {
+      "defect": "Gives a retirement the tag of a taint.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "pub(super) fn request_tag(kind: ChangeKind) -> u8 {\n    match kind {\n        ChangeKind::Stage => 0,\n        ChangeKind::Activate => 1,\n        ChangeKind::Taint => 2,\n        ChangeKind::Retire => 3",
+          "replace": "pub(super) fn request_tag(kind: ChangeKind) -> u8 {\n    match kind {\n        ChangeKind::Stage => 0,\n        ChangeKind::Activate => 1,\n        ChangeKind::Taint => 2,\n        ChangeKind::Retire => 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "request_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_restore_marker": {
+      "defect": "Tells a restore where there was none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "None => 0",
+          "replace": "None => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "restore_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_transition_at": {
+      "defect": "Moves readers to a staged router.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "Phase::Staged => None",
+          "replace": "Phase::Staged => Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "transition_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_activation_of": {
+      "defect": "Takes a tainting for an activation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "Phase::Staged | Phase::Tainted | Phase::Retired => None",
+          "replace": "Phase::Staged | Phase::Tainted | Phase::Retired => Some(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "activation_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_calibration_current": {
+      "defect": "Keeps the calibration of a router that is not active.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "(Some(_), None) => false",
+          "replace": "(Some(_), None) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "calibration_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_record_dated": {
+      "defect": "Reads a staged row of another version than its id names.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "Phase::Staged => staged_at == at",
+          "replace": "Phase::Staged => staged_at <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "record_dated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_offers_router": {
+      "defect": "Offers a router that was tainted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "Phase::Tainted | Phase::Retired => false",
+          "replace": "Phase::Tainted | Phase::Retired => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "offers_router",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_units_framed": {
+      "defect": "Reads half a unit at the end of a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "bytes % 32 == 0\n}",
+          "replace": "bytes % 16 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "units_framed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_routers_step_change_counts": {
+      "defect": "Misses a calibration that is not ordered yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "find": "!positioned || within",
+          "replace": "within"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/typed/routers/routers_step.rs",
+          "function": "change_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_inspected_total": {
+      "defect": "Leaves the entries of one part out of the work of a read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ None } else { Some(held + local) }",
+          "replace": "{ None } else { Some(held) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "inspected_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_covered_count": {
+      "defect": "Counts an entry that is not covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ 1 } else { 0 }",
+          "replace": "{ 1 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "covered_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_source_kept": {
+      "defect": "Skips a place with one candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "covered != 0",
+          "replace": "covered > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "source_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_code_bytes": {
+      "defect": "Leaves the last dimensions out of a code.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ whole } else { whole + 1 }",
+          "replace": "{ whole } else { whole }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "code_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_id_start": {
+      "defect": "Reads the id from the byte before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "9 + 4 * (depth as usize)",
+          "replace": "8 + 4 * (depth as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "id_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_entry_named": {
+      "defect": "Reads an entry with bytes after its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "id != 0 && trailing == 0",
+          "replace": "id != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "entry_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_covered_end": {
+      "defect": "Reads the code of a vector as covered fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ None } else { Some(payload - 8 - code) }",
+          "replace": "{ None } else { Some(payload - 8) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "covered_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_population_full": {
+      "defect": "Stops a ranking that has a router at the flat limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "pub(super) fn population_full(flat: bool, examined: u64, limit: u64) -> bool {\n    flat && examined == limit",
+          "replace": "pub(super) fn population_full(flat: bool, examined: u64, limit: u64) -> bool {\n    examined == limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "population_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_past_limit": {
+      "defect": "Refuses the last row that a limit admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "examined > limit\n}",
+          "replace": "examined >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "past_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_flat_place_limit": {
+      "defect": "Gives a flat place no room beside the rows already scored.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ u64::MAX } else { examined + place }",
+          "replace": "{ u64::MAX } else { examined }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "flat_place_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_may_certify": {
+      "defect": "Certifies a page without a calibration.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "calibrated && bounded",
+          "replace": "bounded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "may_certify",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_vector_step_finish": {
+      "defect": "Serves a page that does not keep its recall.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "find": "{ Finish::Approximate } else { Finish::Uncertified }",
+          "replace": "{ Finish::Approximate } else { Finish::Approximate }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_carriage_step_carries_doubt": {
+      "defect": "Leaves a field out of a form that has no names.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "find": "!names_fields || doubted",
+          "replace": "doubted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "function": "carries_doubt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_carriage_step_diagnostic_fields": {
+      "defect": "Counts one field where two follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "find": "{ 2 } else { 1 }",
+          "replace": "{ 1 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "function": "diagnostic_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_carriage_step_context_as_text": {
+      "defect": "Writes JSON text into a form that describes itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "find": "!describes_itself\n}",
+          "replace": "describes_itself\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "function": "context_as_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_carriage_step_name_bytes": {
+      "defect": "Leaves a kept name out of the memory of a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "find": "Some(bytes) => bytes",
+          "replace": "Some(_) => 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/carriage_step.rs",
+          "function": "name_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_cut_time": {
+      "defect": "Tells a time for the cut before every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "{ Some(time) } else { None }",
+          "replace": "{ Some(time) } else { Some(time) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_cut_opens": {
+      "defect": "Asks for a proof of the cut before every record.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "Some(at) => at > 0",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "cut_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_issues_token": {
+      "defect": "Seals a watermark without an issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "continues || marks",
+          "replace": "continues"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "issues_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_token_room": {
+      "defect": "Leaves the tag out of the room for a token.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "{ body + 1 } else { body }",
+          "replace": "{ body } else { body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "token_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_timer_selected": {
+      "defect": "Lists a timer of another purpose.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "Some(same) => same_table && same",
+          "replace": "Some(_) => same_table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "timer_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_due_step_due_micros": {
+      "defect": "Tells milliseconds as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "find": "    millis * 1000\n",
+          "replace": "    millis\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/row_deadlines/due_step.rs",
+          "function": "due_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_wakes_residency": {
+      "defect": "Keeps residency asleep when the seat moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "moved || (needs_reseal && !needed_reseal)",
+          "replace": "needs_reseal && !needed_reseal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "wakes_residency",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_later_witness": {
+      "defect": "Goes back behind the time that stands beside a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "Some(at) if at > beside => at",
+          "replace": "Some(at) => at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "later_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_append_records": {
+      "defect": "Takes the larger of two limits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "{ log } else { seal }",
+          "replace": "{ seal } else { log }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "append_records",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_models_found": {
+      "defect": "Erases a model that has no lifecycle row.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "pub(super) fn models_found(found: usize, named: usize) -> bool {\n    found == named",
+          "replace": "pub(super) fn models_found(found: usize, named: usize) -> bool {\n    found <= named"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "models_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_applied_plainly": {
+      "defect": "Skips the deadlines of a submission that cancelled one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "pub(super) fn applied_plainly(edited: usize, cancelled: usize, erased: usize) -> bool {\n    edited == 0 && cancelled == 0 && erased == 0",
+          "replace": "pub(super) fn applied_plainly(edited: usize, cancelled: usize, erased: usize) -> bool {\n    edited == 0 && erased == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "applied_plainly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_retirement_stands": {
+      "defect": "Lets a retirement stand that came with the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "retired_at > erased_at\n}",
+          "replace": "retired_at >= erased_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "retirement_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_decision_visible": {
+      "defect": "Tells a decision before the head shows it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "live && held >= position",
+          "replace": "live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "decision_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_version_placed": {
+      "defect": "Places an append on a stream that has no version there.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "version_placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_anchors_alone": {
+      "defect": "Drops the anchor of a staging root that stands alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "!staging_root || !beside_batch",
+          "replace": "!staging_root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "anchors_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c09_desk_step_edits_only_rows": {
+      "defect": "Misses a catalog edit in the other branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "pub(super) fn edits_only_rows(from_adapter: bool, then_edits: bool, otherwise_edits: bool) -> bool {\n    !from_adapter && !then_edits && !otherwise_edits",
+          "replace": "pub(super) fn edits_only_rows(from_adapter: bool, then_edits: bool, otherwise_edits: bool) -> bool {\n    !from_adapter && !then_edits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "edits_only_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

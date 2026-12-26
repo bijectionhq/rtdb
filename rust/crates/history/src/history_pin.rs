@@ -12,6 +12,9 @@ use crate::{history_pin_step, pin_charge};
 #[path = "history_pin_bound_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_pin_bound_step;
+#[path = "history_pin_order_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod history_pin_order_step;
 use rtdb_value::budget::count_admits_one;
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Remedy, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, lapse::{WitnessedLower, WitnessedUpper}, timestamp::Timestamp};
 
@@ -801,7 +804,8 @@ pub fn feed_renewal(
 ))]
 fn longer(held: HistoryPinState, until: Timestamp, asked: Option<PinSettling>) -> Option<Timestamp> {
     if until.0 > held.expires.0 { return Some(until); }
-    if held.settling.is_none() && renewed_arming(held.settling, asked).is_some() { Some(held.expires) } else { None }
+    let arms = renewed_arming(held.settling, asked).is_some();
+    if history_pin_order_step::records_release(held.settling.is_some(), arms) { Some(held.expires) } else { None }
 }
 
 /// Whether a pin of the cut at `time` may last until `expires`: some time, and at most `most`.
@@ -880,7 +884,7 @@ fn renewed(held: HistoryPinState, pin: HistoryPinState) -> Option<HistoryPinStat
     if !one { return None; }
     Some(HistoryPinState {
         expires: if held.expires.0 < pin.expires.0 { pin.expires } else { held.expires },
-        at: match held.at { Some(_) => held.at, None => pin.at },
+        at: history_pin_order_step::first_record(held.at, pin.at),
         settling: renewed_arming(held.settling, pin.settling),
         ..held
     })
@@ -1129,8 +1133,9 @@ fn cursor_asks(
     held: Option<HistoryPinState>, pin: HistoryPinState, position: u64, witnessed: Option<WitnessedLower>,
 ) -> Option<CursorAsk> {
     let (Some(after), Some(enrolled)) = (pin.after, pin.at) else { return None };
-    if pin.cursor_started.is_none() || pin.settling.is_some() || !matches!(pin.class, PinClass::Read)
-        || after >= position || enrolled > position || !pin.holds(witnessed)
+    let read = matches!(pin.class, PinClass::Read);
+    if !history_pin_order_step::is_enrollment(pin.cursor_started.is_some(), pin.settling.is_some(), read, after, position)
+        || enrolled > position || !pin.holds(witnessed)
     {
         return None;
     }
@@ -1381,11 +1386,7 @@ pub fn refused_class(refusal: &Anomaly) -> Option<PinClass> {
         && (held.at matches Some(old) ==> old < pin.at->Some_0) ==> out,
 ))]
 fn supersedes(held: HistoryPinState, pin: HistoryPinState) -> bool {
-    let later = match (held.at, pin.at) {
-        (Some(old), Some(new)) => old < new,
-        (None, Some(_)) => true,
-        (_, None) => false,
-    };
+    let later = history_pin_order_step::enrolled_later(held.at, pin.at);
     held.cursor_started.is_some() && later && reads_on(held, pin) && held.expires.0 <= pin.expires.0
 }
 

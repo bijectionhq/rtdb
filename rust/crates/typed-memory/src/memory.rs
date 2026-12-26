@@ -63,6 +63,8 @@ mod decided;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_step;
 mod ended_rows;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod engine_step;
 mod epochs;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_turn;
@@ -88,6 +90,7 @@ mod source_step;
 pub use decided::DecidedSubmit;
 pub use retention::{CursorPin, IndexedSealedChanges};
 
+use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
@@ -510,23 +513,22 @@ impl EventList {
 
     /// Mask a put and clear a delete's units without copying the discarded payload.
     fn purge(&mut self, index: usize) {
-        let event = match &mut self.slots {
-            EventSlots::Single(event) if index == 0 => event,
-            EventSlots::Many(slots) => &mut Arc::make_mut(slots)[index].event,
-            _ => panic!("event index out of bounds: {index}"),
-        };
-        let kind = match event.operation {
-            EventOperation::Put(_) => memory_step::EventOpKind::Put,
-            EventOperation::Delete(_) => memory_step::EventOpKind::Delete,
-            EventOperation::Erased => memory_step::EventOpKind::Erased,
-        };
-        let operation = match memory_step::decide_purge_slot(kind) {
+        let operation = match memory_step::decide_purge_slot(self[index].operation.kind()) {
             memory_step::PurgeSlotAction::ToErased => EventOperation::Erased,
             memory_step::PurgeSlotAction::ClearDeleteUnits => EventOperation::Delete(BTreeSet::new()),
             memory_step::PurgeSlotAction::NoOp => return,
         };
         self.purged |= matches!(operation, EventOperation::Erased);
+        let event = self.slot_mut(index);
         *event = Arc::new(Event { operation, ..**event });
+    }
+
+    fn slot_mut(&mut self, index: usize) -> &mut Arc<Event> {
+        match &mut self.slots {
+            EventSlots::Single(event) if index == 0 => event,
+            EventSlots::Many(slots) => &mut Arc::make_mut(slots)[index].event,
+            _ => panic!("event index out of bounds: {index}"),
+        }
     }
 
     #[cfg(test)]
@@ -700,6 +702,11 @@ impl Table {
         }
     }
 
+    /// Whether a reader with `access` to the table reads `row`.
+    fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
+        access.admits(self.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
+    }
+
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
         let (key, index) = self.version_keys.get(version)?;
         Some(&self.rows.get(key)?[*index])
@@ -727,6 +734,33 @@ impl Entry {
         let matches_prev = index > 0 && same(&self.feed[index - 1]);
         let matches_next = self.feed.get(index + 1).is_some_and(same);
         memory_step::is_sole_edit(index, matches_prev, matches_next)
+    }
+
+    /// The table and the versions of the row at `key`, where this commit erased none of them.
+    fn held_past_erase(&self, table: &TableName, key: &[u8]) -> Option<(&Table, &EventList)> {
+        if self.erased.of(table).any(|(marked, _)| marked == key) { return None; }
+        let held: &Table = self.state.tables.get(table)?;
+        Some((held, held.rows.get(key)?))
+    }
+
+    /// The place in the feed of the schema event of `table`, where this commit has one.
+    fn schema_event(&self, table: &TableName) -> Option<usize> {
+        self.changes.get(table)?.wholesale?;
+        let index = self.feed.partition_point(|event| event.change.table < *table);
+        let event = self.feed.get(index)?;
+        (event.change.table == *table && matches!(event.change.action, ChangeAction::Schema)).then_some(index)
+    }
+
+    /// Whether `event` of this commit is the marker of an erase that named the row of `stored`, whose storage key is `key`.
+    fn marks_row(&self, event: &StoredChange, stored: &StoredChange, key: &[u8]) -> bool {
+        event.row() == stored.row() && matches!(event.change.action, ChangeAction::Erased)
+            && self.erased.of(&stored.change.table).any(|(erased, _)| erased == key)
+    }
+
+    /// Whether the erase behind the marker `event` ends the feed of a reader who is not told its name.
+    fn ends_unnamed(&self, event: &StoredChange, scope: &ReaderScope, starts_empty: bool) -> bool {
+        let (reads, may_read) = self.erased.reads_row(&event.change.table, event.visibility.as_ref(), &event.change.place, scope);
+        erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
     }
 
     /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
@@ -779,6 +813,19 @@ impl ErasedAddresses {
             })
     }
 
+    /// What the removed rows say of a reader of `rows`, one entry for each address that it follows.
+    fn row_erases(&self, at: u64, state: &State, rows: Option<&Selection>, scope: &ReaderScope) -> Vec<IntervalErase> {
+        self.by_table.iter().filter(|(table, _)| rows.is_none_or(|rows| rows.table == **table)).flat_map(|(table, addresses)| {
+            let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
+            addresses.iter().filter_map(move |(key, _)| {
+                let (place, _) = rtdb_value::place::split_key(key)?;
+                if rows.is_some_and(|rows| !rows.admits_place(place)) { return None; }
+                let (reads, may_read) = self.reads_row(table, visibility, place, scope);
+                Some(IntervalErase { at, reads, may_read })
+            })
+        }).collect()
+    }
+
     fn of(&self, table: &TableName) -> impl Iterator<Item = &(Vec<u8>, ValidTime)> + Clone {
         self.by_table.get(table).into_iter().flatten()
     }
@@ -809,21 +856,24 @@ impl ErasedAddresses {
         let selection = witness.selection();
         let predicate = selection.predicate();
         let places = witness.footprint().read_places(&selection.table.table_ref());
-        let held = |table: &TableName, reads: &dyn Fn(&[u8]) -> bool| {
-            let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
-            self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
-                .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
-        };
         let took = |place: &[u8]| match &places {
             ReadPlaces::Selected => predicate.admits_place(place),
             ReadPlaces::Captured(places) => places.contains(place),
             ReadPlaces::Unknown => true,
         };
-        held(&selection.table, &took)
+        self.hid_row(&selection.table, state, scope, took)
             || witness.footprint().memberships().any(|membership| {
                 let table = &membership.section.table;
-                TableName::new(&table.schema, &table.table).is_none_or(|table| held(&table, &|place| place == membership.place.as_slice()))
+                TableName::new(&table.schema, &table.table)
+                    .is_none_or(|table| self.hid_row(&table, state, scope, |place| place == membership.place.as_slice()))
             })
+    }
+
+    /// Whether a row of `table` was removed that its reader may have seen, at a place that `reads` takes.
+    fn hid_row(&self, table: &TableName, state: &State, scope: &ReaderScope, reads: impl Fn(&[u8]) -> bool) -> bool {
+        let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
+        self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
+            .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
     }
 }
 
@@ -876,6 +926,22 @@ impl<'a> CommitPuts<'a> {
         }
         Self { at, by_series }
     }
+
+    fn turn_to(&mut self, at: u64, feed: &'a [StoredChange], table: &TableName) {
+        if self.at != at { *self = Self::of(at, feed, table); }
+    }
+
+    /// What is known of the samples under `edit`, the edit at `ordinal`, once the puts of its own commit before it are seen.
+    fn cover(
+        &self, edit: &rtdb_typed::instant::Edit, ordinal: u64, erased: &BTreeSet<UnitDigest>, mut covered: Covered,
+    ) -> Covered {
+        for (put, sample) in self.by_series.get(&(edit.place.as_slice(), edit.series_id.as_slice())).into_iter().flatten() {
+            if engine_step::put_under(*put, ordinal, edit.op.covers(sample.at_micros)) {
+                covered = engine_step::cover(covered, sample.is_erased(|unit| erased.contains(unit)));
+            }
+        }
+        covered
+    }
 }
 
 type FeedPosition = (u64, u64);
@@ -912,31 +978,16 @@ impl KeyedHistory {
         feed: &mut [StoredChange], before: &State, after: &State, registry: &ReactionRegistry, keys: &RowIidKey,
         erased: &BTreeSet<UnitDigest>, taken: Taken<'_>,
     ) -> Result<()> {
-        let declared = rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
-            before.reactions.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
-        ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))?;
+        let declared = Self::declared_keys(before, after, registry)?;
         if declared.is_empty() { return Ok(()); }
         for event in feed {
             let change = &event.change;
-            let Some(columns) = declared.get(&change.table) else { continue; };
-            let prior;
-            let row = match &change.action {
-                ChangeAction::Put(row) => Some(row),
-                _ if !change.before.is_empty() => change.before.first(),
-                _ => {
-                    prior = before.tables.get(&change.table).and_then(|table| {
-                        let key = rtdb_value::place::row_key(&change.place, &change.id);
-                        let history = table.rows.get(&key)?;
-                        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.read_row(&table.def))
-                    });
-                    prior.as_deref()
-                }
-            };
-            let Some(row) = row else { continue; };
+            let Some((columns, row)) = declared.get(&change.table)
+                .and_then(|columns| Self::changed_row(change, before, erased).map(|row| (columns, row))) else { continue; };
             let table = change.table.table_ref();
             for column in columns {
                 let name = column.column();
-                let encoded = column.encode_row(row)?;
+                let encoded = column.encode_row(&row)?;
                 // A row that was deleted and put again can have another value in the column. An erase of images with different
                 // values names no lane of it, and every lane of the place hears of the erase.
                 if matches!(change.action, ChangeAction::Erased) && !Self::takes_only(before, change, taken, column, &encoded) { continue; }
@@ -944,6 +995,29 @@ impl KeyedHistory {
             }
         }
         Ok(())
+    }
+
+    /// The columns that the reactions of either state, or of the submission, read a key from.
+    fn declared_keys(
+        before: &State, after: &State, registry: &ReactionRegistry,
+    ) -> Result<BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>> {
+        rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
+            before.reactions.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
+        ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))
+    }
+
+    /// The row whose columns name the lanes of `change`: the one it puts, or the newest readable one that it ended.
+    fn changed_row<'a>(change: &'a RowChange, before: &'a State, erased: &BTreeSet<UnitDigest>) -> Option<Cow<'a, Row>> {
+        if let ChangeAction::Put(row) = &change.action { return Some(Cow::Borrowed(row)); }
+        if let Some(row) = change.before.first() { return Some(Cow::Borrowed(row)); }
+        let table = before.tables.get(&change.table)?;
+        let history = table.rows.get(&rtdb_value::place::row_key(&change.place, &change.id))?;
+        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.read_row(&table.def))
+    }
+
+    /// The value of the row that `event` put in `column`. An image that nobody can read has none.
+    fn value_of(event: &Event, def: &Defined, column: &rtdb_typed::changes::DeclaredReactionKey) -> Option<Vec<u8>> {
+        event.read_row(def).and_then(|row| column.encode_row(&row).ok())
     }
 
     /// Whether every image that the erase `change` takes has the value `encoded` in `column`. A delete that it takes counts
@@ -959,11 +1033,13 @@ impl KeyedHistory {
         let mut value = None;
         for event in history.iter() {
             if !matches!(event.operation, EventOperation::Delete(_)) {
-                value = event.read_row(&table.def).and_then(|row| column.encode_row(&row).ok());
+                value = Self::value_of(event, &table.def, column);
             }
-            if !taken.takes(&change.table, &key, event) { continue; }
-            found = true;
-            if value.as_deref() != Some(encoded) { return false; }
+            match engine_step::taken_image(taken.takes(&change.table, &key, event), value.as_deref() == Some(encoded)) {
+                TakenImage::Kept => {}
+                TakenImage::Same => found = true,
+                TakenImage::Other => return false,
+            }
         }
         found
     }
@@ -986,10 +1062,7 @@ impl KeyedHistory {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
-            if let imbl::ordmap::Entry::Occupied(mut held) = self.erases.entry((change.table.clone(), change.place.clone())) {
-                held.get_mut().remove(&(version, index as u64 + 1));
-                if held.get().is_empty() { held.remove(); }
-            }
+            self.forget_erase(change, (version, index as u64 + 1));
             for (selector, hash) in event.coordinates(keys) {
                 let namespace = (change.table.clone(), change.place.clone(), selector);
                 if let imbl::ordmap::Entry::Occupied(mut held) = self.postings.entry(namespace) {
@@ -997,6 +1070,13 @@ impl KeyedHistory {
                     if held.get().is_empty() { held.remove(); }
                 }
             }
+        }
+    }
+
+    fn forget_erase(&mut self, change: &RowChange, at: FeedPosition) {
+        if let imbl::ordmap::Entry::Occupied(mut held) = self.erases.entry((change.table.clone(), change.place.clone())) {
+            held.get_mut().remove(&at);
+            if held.get().is_empty() { held.remove(); }
         }
     }
 
@@ -1082,6 +1162,16 @@ enum EventOperation {
     Delete(BTreeSet<Vec<u8>>),
     /// A put whose image was purged.
     Erased,
+}
+
+impl EventOperation {
+    fn kind(&self) -> memory_step::EventOpKind {
+        match self {
+            Self::Put(_) => memory_step::EventOpKind::Put,
+            Self::Delete(_) => memory_step::EventOpKind::Delete,
+            Self::Erased => memory_step::EventOpKind::Erased,
+        }
+    }
 }
 
 fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
@@ -1256,15 +1346,35 @@ impl MemoryDatabase {
         let at = basis.cut().position();
         let retained = basis.into_coverage();
         let mut family = self.erasures.lock().expect("memory erase ledger");
+        let mut state = self.inherited_state(&family, retained, share)?;
+        self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
+        let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
+        let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
+        child.reservation_limits = self.reservation_limits;
+        child.binding_proposal_window = self.binding_proposal_window;
+        #[cfg(any(test, feature = "test-support"))]
+        {
+            child.fault_hook = self.fault_hook.clone();
+        }
+        child.purge_inherited(&family.closed_units(DatabaseId(id)));
+        // A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
+        if engine_step::keeps_receipts(matches!(share, ForkShare::Branch(_)), !matches!(share, ForkShare::Branch(None))) {
+            child.receipts = self.receipts_through(at);
+            child.redact_receipts(&family);
+        }
+        self.retention.fork(at, &mut child.retention);
+        Ok(child)
+    }
+
+    /// The state that a child is born with, before the deadlines pass on.
+    fn inherited_state(&self, family: &purge::Family, retained: &Arc<State>, share: ForkShare<'_>) -> Result<Arc<State>> {
         let mut state = Arc::clone(retained);
         // No epoch the parent published is reused, at the inherited cut or any later one.
         Arc::make_mut(&mut state).epochs = Arc::new(self.state.epochs.advanced_all());
         if state.generation_floors != self.state.generation_floors {
             Arc::make_mut(&mut state).generation_floors = self.state.generation_floors.clone();
         }
-        if let Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
-            Arc::make_mut(&mut state).carries = Arc::new(reflected);
-        }
+        self.reflect_into(Arc::make_mut(&mut state), family, retained)?;
         let through = state.time.unwrap_or(Timestamp::MIN);
         if state.carries.settled.values().any(|time| *time > through) {
             let state = Arc::make_mut(&mut state);
@@ -1274,46 +1384,45 @@ impl MemoryDatabase {
             admit_fork_filter(filter)?;
             Arc::make_mut(&mut state).inherit(filter)?;
         }
-        if !state.reactions.is_empty() || !state.deadlines.is_empty() {
-            use rtdb_history::succession::{Owed, Succession};
+        Ok(state)
+    }
 
-            let state = Arc::make_mut(&mut state);
-            let succession = match share {
-                ForkShare::Branch(_) => Succession::Branch,
-                ForkShare::Continue => Succession::Continue,
-            };
-            if succession.takes_over(Owed::RowDeadlines) {
-                let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
-                    .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-                state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
-            } else {
-                state.end_deadlines();
-            }
+    /// Settles in `state`, a copy of `retained`, the erases of the lineage that it does not reflect yet.
+    fn reflect_into(&self, state: &mut State, family: &purge::Family, retained: &State) -> Result<()> {
+        if let Cow::Owned(reflected) = family.reflect(DatabaseId(self.id), retained)? {
+            state.carries = Arc::new(reflected);
         }
-        let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
-        let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
-        child.reservation_limits = self.reservation_limits;
-        child.binding_proposal_window = self.binding_proposal_window;
-        #[cfg(any(test, feature = "test-support"))]
-        {
-            child.fault_hook = self.fault_hook.clone();
+        Ok(())
+    }
+
+    /// Gives the deadlines and reactions of `state` to the child `id` that goes on with the database, and ends them in a branch.
+    fn pass_on_deadlines(&self, state: &mut State, id: [u8; 16], at: u64, share: ForkShare<'_>) -> Result<()> {
+        use rtdb_history::succession::{Owed, Succession};
+
+        if state.reactions.is_empty() && state.deadlines.is_empty() { return Ok(()); }
+        let succession = match share {
+            ForkShare::Branch(_) => Succession::Branch,
+            ForkShare::Continue => Succession::Continue,
+        };
+        if succession.takes_over(Owed::RowDeadlines) {
+            let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
+                .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
+            state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
+        } else {
+            state.end_deadlines();
         }
-        let erased = family.closed_units(DatabaseId(id));
-        if !erased.is_empty() {
-            child.purge_payloads(&erased);
-            // No reader of the child has a cursor before its birth, so nothing there has to name an erased row.
-            for at in ended_rows::EndedRows::at_floor(&child.history).drop_from(&mut child.history) {
-                if let Some(member) = &child.member { member.remember(at, &child.history[&at]); }
-            }
-            child.state = Arc::clone(&child.history[&child.head].state);
+        Ok(())
+    }
+
+    /// Purges what the lineage erased from a child that nobody read yet.
+    fn purge_inherited(&mut self, erased: &BTreeSet<UnitDigest>) {
+        if erased.is_empty() { return; }
+        self.purge_payloads(erased);
+        // No reader of the child has a cursor before its birth, so nothing there has to name an erased row.
+        for at in ended_rows::EndedRows::at_floor(&self.history).drop_from(&mut self.history) {
+            if let Some(member) = &self.member { member.remember(at, &self.history[&at]); }
         }
-        // A filtered child can lack the rows that a recorded answer tells of, so there a key may be decided once more.
-        if !matches!(share, ForkShare::Branch(Some(_))) {
-            child.receipts = self.receipts_through(at);
-            child.redact_receipts(&family);
-        }
-        self.retention.fork(at, &mut child.retention);
-        Ok(child)
+        self.state = Arc::clone(&self.history[&self.head].state);
     }
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
@@ -1321,8 +1430,8 @@ impl MemoryDatabase {
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
         // A lane that is pending at the cap would have to tell again what lies below the floor.
-        if let Some(after) = retained.reaction_history_after().filter(|after| after.0 < self.retention.floor) {
-            self.retained(after.0)?;
+        if let Some(after) = engine_step::lost_reaction(retained.reaction_history_after().map(|after| after.0), self.retention.floor) {
+            self.retained(after)?;
         }
         let family = Arc::clone(&self.erasures);
         let family = family.lock().expect("memory erase ledger");
@@ -1334,21 +1443,26 @@ impl MemoryDatabase {
         let mut state = retained.clone();
         state.keep_surviving(&self.state);
         state.generation_floors = self.state.generation_floors.clone();
-        if let Cow::Owned(reflected) = family.reflect(id, retained)? {
-            state.carries = Arc::new(reflected);
-        }
+        self.reflect_into(&mut state, &family, retained)?;
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
         self.restore_deadlines(&mut state, cap, marker, &erased)?;
         state.end_shown_erased(time, &erased);
         state.time = Some(time);
-        state.incarnation = self.state.incarnation.saturating_add(1);
+        state.incarnation = engine_step::next_incarnation(self.state.incarnation);
         // The epochs never rewind with the state: every one advances from the head's, so none a client observed recurs.
         state.epochs = Arc::new(self.state.epochs.advanced_all());
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
+        self.undo_after(cap, cap_time);
+        self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
+        Ok(self.cut())
+    }
+
+    /// Drops what the embedded host keeps beside its history of the cuts after `cap`.
+    fn undo_after(&mut self, cap: u64, cap_time: Timestamp) {
         self.named_global_history.retain(|_, history| {
             history.retain(|version| version.0 <= cap);
             !history.is_empty()
@@ -1362,8 +1476,6 @@ impl MemoryDatabase {
         if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
-        self.publish(marker, state, Effects { changes, ..Effects::default() }, &ancestry::Step::Restored(cap));
-        Ok(self.cut())
     }
 
     /// The receipts of the decisions at or below the retained cut `at`, for a child born there. Its state holds what they
@@ -1548,18 +1660,9 @@ impl MemoryDatabase {
         let mut erases = Vec::new();
         for (&erased_at, entry) in self.history.range((Excluded(cap), Included(at))) {
             erases.extend(entry.erased.series_erases(erased_at, &entry.state, rows, scope));
-            for (table, addresses) in &entry.erased.by_table {
-                if rows.is_some_and(|rows| rows.table != *table) { continue; }
-                let visibility = entry.state.tables.get(table).and_then(|table| table.visibility.as_ref());
-                for (key, _) in addresses {
-                    let Some((place, _)) = rtdb_value::place::split_key(key) else { continue };
-                    if rows.is_some_and(|rows| !rows.admits_place(place)) { continue; }
-                    let (reads, may_read) = entry.erased.reads_row(table, visibility, place, scope);
-                    erases.push(IntervalErase { at: erased_at, reads, may_read });
-                }
-            }
+            erases.extend(entry.erased.row_erases(erased_at, &entry.state, rows, scope));
         }
-        for erase in erases.iter_mut().filter(|erase| opened.is_some_and(|opened| erase.at <= opened)) {
+        for erase in erases.iter_mut().filter(|erase| engine_step::told_before_opening(erase.at, opened)) {
             (erase.reads, erase.may_read) = (false, false);
         }
         IntervalErases::whole(cap, at, erases)
@@ -1582,10 +1685,7 @@ impl MemoryDatabase {
     ) -> Result<Vec<Selected>> {
         if !matches!(told.action, ChangeAction::Erased) { return Ok(Vec::new()); }
         let RowChange { table, place, id, .. } = &stored.change;
-        let (entry, key) = (&self.history[&at], rtdb_value::place::row_key(place, id));
-        if entry.erased.of(table).any(|(marked, _)| *marked == key) { return Ok(Vec::new()); }
-        let Some(held) = entry.state.tables.get(table) else { return Ok(Vec::new()) };
-        let Some(events) = held.rows.get(&key) else { return Ok(Vec::new()) };
+        let Some((held, events)) = self.history[&at].held_past_erase(table, &rtdb_value::place::row_key(place, id)) else { return Ok(Vec::new()) };
         let visibility = stored.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let origin = if access == RowAccess::All { PutOrigin::Again } else { PutOrigin::Unstated };
@@ -1605,34 +1705,29 @@ impl MemoryDatabase {
     fn names_series<'a>(
         &'a self, at: u64, stored: &StoredChange, erased: &BTreeSet<UnitDigest>, puts: &mut CommitPuts<'a>,
     ) -> bool {
-        use rtdb_typed::instant::Op;
-
         let ChangeAction::InstantSeries(edit) = &stored.change.action else { return true };
-        let closed = |unit: &UnitDigest| erased.contains(unit);
-        let put = match &edit.op {
-            Op::Put(sample) if !sample.is_erased(closed) => return true,
-            Op::Put(_) => true,
-            Op::Point(_) | Op::Span { .. } => false,
-        };
+        if shows_sample(edit, erased) { return true; }
+        let put = matches!(edit.op, rtdb_typed::instant::Op::Put(_));
+        let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&edit.table));
+        let mut covered = self.covered_before(at, edit, erased);
+        covered.reached |= marked;
+        if !covered.stands && !erased.is_empty() {
+            puts.turn_to(at, &self.history[&at].feed, &edit.table);
+            covered = puts.cover(edit, stored.series_ordinal, erased, covered);
+        }
+        names_series(RemovalSeen { altered: put || edit.lost_key(marked), erased: covered.reached, stands: covered.stands })
+    }
+
+    /// What is known of the samples that `edit` covers in the state before the commit `at`.
+    fn covered_before(&self, at: u64, edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<UnitDigest>) -> Covered {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
         let before = self.history.range(..at).next_back().and_then(|(_, entry)| entry.state.instant_series.get(&key));
-        let (mut stands, mut reached) = (false, false);
-        if let Some(((first, last), live)) = edit.op.extent().zip(before) {
-            for (_, (_, sample)) in live.range(first..=last) {
-                if sample.is_erased(closed) { reached = true; } else { stands = true; }
-            }
+        let mut covered = Covered { stands: false, reached: false };
+        let Some(((first, last), live)) = edit.op.extent().zip(before) else { return covered };
+        for (_, (_, sample)) in live.range(first..=last) {
+            covered = engine_step::cover(covered, sample.is_erased(|unit| erased.contains(unit)));
         }
-        let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&edit.table));
-        reached |= marked;
-        if !stands && !erased.is_empty() {
-            if puts.at != at { *puts = CommitPuts::of(at, &self.history[&at].feed, &edit.table); }
-            for (ordinal, sample) in puts.by_series.get(&(edit.place.as_slice(), edit.series_id.as_slice())).into_iter().flatten() {
-                if *ordinal < stored.series_ordinal && edit.op.covers(sample.at_micros) {
-                    if sample.is_erased(closed) { reached = true; } else { stands = true; }
-                }
-            }
-        }
-        names_series(RemovalSeen { altered: put || edit.lost_key(marked), erased: reached, stands })
+        covered
     }
 
     /// The last version of a page after `cursor` that holds rows of one table alone: the one before the next commit
@@ -1667,13 +1762,9 @@ impl MemoryDatabase {
         later.into_iter().flatten().any(|(at, ordinal)| {
             let entry = &self.history[&at];
             let event = &entry.feed[(ordinal - 1) as usize];
-            let marker = event.row() == stored.row() && matches!(event.change.action, ChangeAction::Erased)
-                && entry.erased.of(table).any(|(erased, _)| *erased == key);
-            marker && event.column_coordinates.get(column).is_none_or(|hash| !keyed.range().contains(*hash))
-                && {
-                    let (reads, may_read) = entry.erased.reads_row(table, event.visibility.as_ref(), &stored.change.place, scope);
-                    erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
-                }
+            let followed = event.column_coordinates.get(column).map(|hash| keyed.range().contains(*hash));
+            engine_step::marker_elsewhere(entry.marks_row(event, stored, &key), followed)
+                && entry.ends_unnamed(event, scope, starts_empty)
         })
     }
 
@@ -1697,14 +1788,11 @@ impl MemoryDatabase {
     fn schema_events<'a>(
         &'a self, table: &'a TableName, start: Bound<u64>, skip: usize, through: u64,
     ) -> impl Iterator<Item = FeedPosition> + 'a {
-        self.history.range((start, Included(through)))
-            .filter(|(_, entry)| entry.changes.get(table).is_some_and(|changes| changes.wholesale.is_some()))
-            .filter_map(move |(&at, entry)| {
-                let index = entry.feed.partition_point(|event| event.change.table < *table);
-                let event = entry.feed.get(index).filter(|event| event.change.table == *table)?;
-                let read = matches!(start, Included(first) if first == at) && index < skip;
-                (matches!(event.change.action, ChangeAction::Schema) && !read).then_some((at, index as u64 + 1))
-            })
+        let resumed = if let Included(first) = start { Some(first) } else { None };
+        self.history.range((start, Included(through))).filter_map(move |(&at, entry)| {
+            let index = entry.schema_event(table)?;
+            (!engine_step::told_already(resumed, at, index, skip)).then_some((at, index as u64 + 1))
+        })
     }
 
     /// `opened` is the head at which a reader who held nothing opened its feed.
@@ -2139,15 +2227,14 @@ impl MemoryDatabase {
         // A member of a registry can lie outside the named places. The footprint holds the ranges of its place.
         let members = witness.footprint().memberships().next().is_some();
         let access = scope.for_table(table.visibility.is_some());
-        let label = table.visibility.as_ref().map(|label| label.column.as_str());
         let from = (witness.cut().system_time.0.saturating_add(1), Vec::new());
         self.state.expiries_by_table.get(&selection.table)?.range(from..)
-            .take_while(|(expiry, _)| until.is_none_or(|until| *expiry <= until.0))
+            .take_while(|(expiry, _)| engine_step::within_walk(*expiry, until.map(|until| until.0)))
             .find_map(|(expiry, key)| {
                 table.visible(table.rows.get(key)?, |event| event.erased(erased))
-                    .filter(|(row, _)| row.expires == Some(*expiry)
-                        && (members || predicate.admits_place(&row.place)) && valid.admits(&row.valid)
-                        && access.admits(label.and_then(|column| row.visibility_label(column))))
+                    .filter(|(row, _)| engine_step::can_end_answer(
+                        row.expires == Some(*expiry), members || predicate.admits_place(&row.place), valid.admits(&row.valid), table.admits(access, row),
+                    ))
                     .find_map(|(row, _)| rtdb_typed::witness_expiry::ends_answer(
                         witness.footprint(), matcher, &table.def, table.generation, row.into_owned(), self.head,
                     ))
@@ -2164,43 +2251,64 @@ impl MemoryDatabase {
         let table = basis.tables.get(&selection.table)?;
         let target = index_targets(&table.def, table.generation, witness.cut().system_time.0).find(|target| target.key == *section)?;
         let access = scope.for_table(table.visibility.is_some());
-        let label = table.visibility.as_ref().map(|label| label.column.as_str());
         let cut = witness.cut();
-        let time = footprint.total_time();
         let start = footprint.summary_frame(section, cut).live_at;
-        let moving = time.is_some_and(|time| time.frame.moving_valid_time);
+        let moving = footprint.total_time().is_some_and(|time| time.frame.moving_valid_time);
+        let slices = Self::clock_slices(witness, table, &target, access, (start, erased), Self::clocked_keys(witness, basis, table, (!moving).then_some(start)));
+        let kept = if moving { Self::kept_counts(witness, basis, table, access) } else { Vec::new() };
+        footprint.summary_clock(cut, selection.valid.section_window(), slices, kept)
+    }
+
+    /// The entries of the rows at `keys` that live at `start` and that no closed unit hides.
+    fn clock_slices(
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, table: &Table,
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed::model::ColumnDef>, access: RowAccess<'_>,
+        (start, erased): (Timestamp, &BTreeSet<UnitDigest>), keys: BTreeSet<&Vec<u8>>,
+    ) -> Vec<rtdb_index::section::SignedEntry> {
         let mut slices = Vec::new();
-        let keys: BTreeSet<_> = if moving {
-            footprint.summary_places().flat_map(|place| {
+        for events in keys.into_iter().filter_map(|key| table.rows.get(key)) {
+            for (row, event) in table.visible(events, |event| event.erased(erased)) {
+                if row.live_at(start.0) && table.admits(access, &row) {
+                    rtdb_typed::index_projection::summary_slice(target, row.into_owned(), event.version, witness.cut(), &mut slices);
+                }
+            }
+        }
+        slices
+    }
+
+    /// The keys whose rows can change a total as time goes on: those that end after `ends_after`, or every one of its places
+    /// where the valid time of the total moves too.
+    fn clocked_keys<'t>(
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &'t State, table: &'t Table, ends_after: Option<Timestamp>,
+    ) -> BTreeSet<&'t Vec<u8>> {
+        let Some(start) = ends_after else {
+            return witness.footprint().summary_places().flat_map(|place| {
                 let (from, to) = rtdb_typed::seek::place_rows(&place);
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
-            }).collect()
-        } else {
-            basis.expiries_by_table.get(&selection.table).into_iter()
-                .flat_map(|expiries| expiries.range((start.0.saturating_add(1), Vec::new())..))
-                .filter_map(|(expiry, key)| (*expiry > start.0).then_some(key)).collect()
+            }).collect();
         };
-        for key in keys {
-            let Some(events) = table.rows.get(key) else { continue; };
-            for (row, event) in table.visible(events, |event| event.erased(erased)) {
-                if row.live_at(start.0) && access.admits(label.and_then(|column| row.visibility_label(column))) {
-                    rtdb_typed::index_projection::summary_slice(&target, row.into_owned(), event.version, cut, &mut slices);
-                }
-            }
-        }
+        basis.expiries_by_table.get(&witness.selection().table).into_iter()
+            .flat_map(|expiries| expiries.range((start.0.saturating_add(1), Vec::new())..))
+            .filter_map(|(expiry, key)| (*expiry > start.0).then_some(key)).collect()
+    }
+
+    /// The counts that the ended rows of the witnessed places left up to its cut.
+    fn kept_counts(
+        witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, basis: &State, table: &Table, access: RowAccess<'_>,
+    ) -> Vec<KeptCount> {
+        let footprint = witness.footprint();
+        let predicate = witness.selection().predicate();
+        let label = table.visibility.as_ref().map(|label| label.column.as_str());
+        let Some(section) = footprint.summary_section() else { return Vec::new() };
+        let Some(total) = TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, access, label) else { return Vec::new() };
+        let places: BTreeSet<_> = footprint.summary_places().collect();
         let mut kept = Vec::new();
-        let predicate = selection.predicate();
-        if moving && let Some(total) = TotalBasis::of_witness(witness, &predicate, &table.def.def, table.generation, access, label) {
-            let places: BTreeSet<_> = footprint.summary_places().collect();
-            for place in places.into_iter().filter(|place| total.carries_at(place)) {
-                let lo = (section.clone(), place.clone(), Timestamp::MIN);
-                let hi = (section.clone(), place.clone(), cut.system_time);
-                for ((_, _, time), count) in basis.carries.kept_counts.range(lo..=hi) {
-                    kept.push(KeptCount::new(&place, *time, *count));
-                }
-            }
+        for place in places.into_iter().filter(|place| total.carries_at(place)) {
+            let lo = (section.clone(), place.clone(), Timestamp::MIN);
+            let hi = (section.clone(), place.clone(), witness.cut().system_time);
+            kept.extend(basis.carries.kept_counts.range(lo..=hi).map(|((_, _, time), count)| KeptCount::new(&place, *time, *count)));
         }
-        footprint.summary_clock(cut, selection.valid.section_window(), slices, kept)
+        kept
     }
 }
 
@@ -2288,6 +2396,21 @@ impl Event {
         self.units().is_some_and(|units| carries_any(units, erased))
     }
 
+    fn sight(&self, erased: &BTreeSet<UnitDigest>) -> PriorSight {
+        engine_step::prior_sight(
+            matches!(self.operation, EventOperation::Put(_)), self.erased(erased), matches!(self.operation, EventOperation::Delete(_)),
+        )
+    }
+
+    /// The image that an edit over this version replaces. A delete left none.
+    fn prior_image(&self, erased: &BTreeSet<UnitDigest>) -> Option<PriorImage<&Self>> {
+        match self.sight(erased) {
+            PriorSight::Readable => Some(PriorImage::Readable(self)),
+            PriorSight::Masked => Some(PriorImage::Masked),
+            PriorSight::Gone => None,
+        }
+    }
+
     fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
         AdapterOrigin::Committed { database: (self.owner != database).then_some(self.owner), position: self.at }
     }
@@ -2369,6 +2492,28 @@ fn visible_slices_of(events: &EventList) -> impl Iterator<Item = (ValidTime, &Ev
     single.into_iter().chain(slices)
 }
 
+type Slice<'e> = (ValidTime, &'e Event);
+
+/// The slices that an edit over `valid` can meet. A row with one version has at most one, which stands apart.
+fn edited_slices(events: &EventList, valid: ValidTime) -> (Option<Slice<'_>>, Vec<Slice<'_>>) {
+    match events.last() {
+        None => (None, Vec::new()),
+        Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
+        Some(last) if events.len() == 1 =>
+            (engine_step::slice_nonempty(last.valid.from, last.valid.to).then_some((last.valid, last)), Vec::new()),
+        Some(_) => (None, slices_under(events, valid)),
+    }
+}
+
+/// The slices of the versions that an edit over `valid` can meet, each with its full extent.
+fn slices_under(events: &EventList, valid: ValidTime) -> Vec<Slice<'_>> {
+    if engine_step::reads_whole_history(valid == ValidTime::ALWAYS, valid.from) {
+        return prior_images(events.iter().rev().map(|event| (event.valid, Some(event))), ValidTime::ALWAYS);
+    }
+    let (from, to) = span(valid);
+    prior_images(events.window(from, to).map(|event| (event.valid, Some(event))), ValidTime::ALWAYS)
+}
+
 fn change_bytes(change: &RowChange) -> usize {
     let address = change.table.schema.len().saturating_add(change.table.name.len())
         .saturating_add(change.place.len()).saturating_add(change.id.len());
@@ -2437,30 +2582,9 @@ impl StoredChange {
     ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
-        let admitted = |row: &Row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column)));
+        let admitted = |row: &Row| self.admits(access, row);
         let (mut change, ended) = self.masked(erased, access == RowAccess::All, admitted);
-        // A put that an erase hides is told by the images that it ended alone, as a put of a label that the reader lacks. A
-        // selection that takes none of them hears nothing.
-        let masked_put = self.removal.masked_put || matches!(&self.change.action, ChangeAction::Put(row) if row_erased(row, erased));
-        let visible = match &change.action {
-            ChangeAction::InstantSeries(edit) => rtdb_typed::changes::admits_series_event(edit, scope, visibility),
-            ChangeAction::Put(row) => admitted(row),
-            ChangeAction::Delete | ChangeAction::Erased => memory_step::decide_change_visible(
-                memory_step::ChangeVisKind::DeleteOrErased,
-                access == RowAccess::All,
-                masked_put,
-                ended,
-                change.before.iter().any(|row| admitted(row)),
-                visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place))),
-            ),
-            ChangeAction::Touched | ChangeAction::ErasedAddress => memory_step::decide_change_visible(
-                memory_step::ChangeVisKind::TouchedOrErasedAddress, access == RowAccess::All, false, false, false, false,
-            ),
-            // It names the table alone, and a reader whom the new declaration excludes must learn of it.
-            ChangeAction::Schema => memory_step::decide_change_visible(
-                memory_step::ChangeVisKind::Schema, false, false, false, false, false,
-            ),
-        };
+        let visible = self.is_visible(&change, ended, scope, erased);
         change.before.retain(|row| admitted(row));
         if !named { change.action = ChangeAction::ErasedAddress; }
         let origin = if access == RowAccess::All && matches!(change.action, ChangeAction::Put(_)) {
@@ -2469,6 +2593,46 @@ impl StoredChange {
             PutOrigin::Unstated
         };
         change.select_valid(selection, valid, visible, time.0, def, origin, Row::clone)
+    }
+
+    /// Whether the reader of `scope` hears of `change`, this change under the closed units. `ended` says whether it names a
+    /// masked removal to a reader of an image that it ended.
+    fn is_visible(&self, change: &RowChange<&Row>, ended: bool, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>) -> bool {
+        let visibility = self.visibility.as_ref();
+        let access = scope.for_table(visibility.is_some());
+        let kind = match &change.action {
+            ChangeAction::InstantSeries(edit) => return rtdb_typed::changes::admits_series_event(edit, scope, visibility),
+            ChangeAction::Put(row) => return self.admits(access, row),
+            ChangeAction::Delete | ChangeAction::Erased => memory_step::ChangeVisKind::DeleteOrErased,
+            ChangeAction::Touched | ChangeAction::ErasedAddress => memory_step::ChangeVisKind::TouchedOrErasedAddress,
+            // It names the table alone, and a reader whom the new declaration excludes must learn of it.
+            ChangeAction::Schema => memory_step::ChangeVisKind::Schema,
+        };
+        memory_step::decide_change_visible(
+            kind, access == RowAccess::All, self.hides_put(erased), ended,
+            change.before.iter().any(|row| self.admits(access, row)), self.admits_place(access),
+        )
+    }
+
+    fn admits(&self, access: RowAccess<'_>, row: &Row) -> bool {
+        access.admits(self.visibility.as_ref().and_then(|label| row.visibility_label(&label.column)))
+    }
+
+    /// Whether the label of the rows is their place, and the reader reads this one.
+    fn admits_place(&self, access: RowAccess<'_>) -> bool {
+        self.visibility.as_ref()
+            .is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&self.change.place)))
+    }
+
+    /// Whether this is a put that an erase hides. It is told by the images that it ended alone, as a put of a label that the
+    /// reader lacks. A selection that takes none of them hears nothing.
+    fn hides_put(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+        self.removal.masked_put || puts_erased(&self.change.action, erased)
+    }
+
+    /// Whether an erase hides an image that this change ended.
+    fn hides_image(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+        self.removal.masks_image || self.change.before.iter().any(|row| row_erased(row, erased))
     }
 
     fn row(&self) -> (&TableName, &[u8], &[u8]) {
@@ -2507,37 +2671,41 @@ impl StoredChange {
         if let ChangeAction::InstantSeries(edit) = &mut change.action {
             rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
         }
-        match &change.action {
-            ChangeAction::Put(row) if row_erased(row, erased) => {
-                change.before.retain(|row| !row_erased(row, erased));
-                match memory_step::decide_masked_put(unrestricted) {
-                    memory_step::MaskedPutAction::ErasedClearBefore => {
-                        change.action = ChangeAction::Erased;
-                        change.before.clear();
-                    }
-                    memory_step::MaskedPutAction::DeleteKeepBefore => {
-                        change.action = ChangeAction::Delete;
-                    }
-                }
-            }
-            ChangeAction::Delete => {
-                let masks_image = self.removal.masks_image || change.before.iter().any(|row| row_erased(row, erased));
-                change.before.retain(|row| !row_erased(row, erased));
-                let masks_delete = self.removal.masked || !self.removal.units.is_disjoint(erased);
-                let ended = change.before.iter().any(|row| admitted(row));
-                match memory_step::decide_masked_delete(masks_delete, masks_image, unrestricted, ended) {
-                    memory_step::MaskedDeleteAction::Unchanged => {}
-                    memory_step::MaskedDeleteAction::PlainDelete => return (change, ended),
-                    memory_step::MaskedDeleteAction::ErasedClearBefore => {
-                        change.action = ChangeAction::Erased;
-                        change.before.clear();
-                        return (change, ended);
-                    }
-                }
-            }
-            _ => change.before.retain(|row| !row_erased(row, erased)),
+        let masks_image = self.hides_image(erased);
+        let masked_put = puts_erased(&self.change.action, erased);
+        change.before.retain(|row| !row_erased(row, erased));
+        if masked_put {
+            Self::mask_put(&mut change, unrestricted);
+        } else if matches!(change.action, ChangeAction::Delete) {
+            let masks_delete = engine_step::masks_removal(self.removal.masked, self.removal.units.is_disjoint(erased));
+            let ended = change.before.iter().any(|row| admitted(row));
+            let action = memory_step::decide_masked_delete(masks_delete, masks_image, unrestricted, ended);
+            return Self::mask_delete(change, action, ended);
         }
         (change, false)
+    }
+
+    fn mask_put(change: &mut RowChange<&Row>, unrestricted: bool) {
+        match memory_step::decide_masked_put(unrestricted) {
+            memory_step::MaskedPutAction::ErasedClearBefore => {
+                change.action = ChangeAction::Erased;
+                change.before.clear();
+            }
+            memory_step::MaskedPutAction::DeleteKeepBefore => change.action = ChangeAction::Delete,
+        }
+    }
+
+    /// Shows a delete as `action` says. `ended` says whether its reader reads an image that it ended.
+    fn mask_delete(mut change: RowChange<&Row>, action: memory_step::MaskedDeleteAction, ended: bool) -> (RowChange<&Row>, bool) {
+        match action {
+            memory_step::MaskedDeleteAction::Unchanged => return (change, false),
+            memory_step::MaskedDeleteAction::PlainDelete => {}
+            memory_step::MaskedDeleteAction::ErasedClearBefore => {
+                change.action = ChangeAction::Erased;
+                change.before.clear();
+            }
+        }
+        (change, ended)
     }
 
     /// Drops what the closed units mask from the retained change and keeps how it is shown. A masked put stays as a delete that
@@ -2549,31 +2717,31 @@ impl StoredChange {
             self.change.id.clone_from(&edit.series_id);
             return;
         }
-        match &self.change.action {
-            ChangeAction::Put(row) if row_erased(row, erased) => {
-                self.change.action = ChangeAction::Delete;
-                self.removal.masks_image = true;
-                self.removal.masked_put = true;
-                self.change.before.retain(|row| !row_erased(row, erased));
-            }
-            ChangeAction::Delete => {
-                self.removal.masks_image |= self.change.before.iter().any(|row| row_erased(row, erased));
-                if !self.removal.units.is_disjoint(erased) {
-                    self.removal.masked = true;
-                    self.removal.units.clear();
-                }
-                self.change.before.retain(|row| !row_erased(row, erased));
-            }
-            _ => {
-                self.removal.masks_image |= self.change.before.iter().any(|row| row_erased(row, erased));
-                self.change.before.retain(|row| !row_erased(row, erased));
-            }
+        self.removal.masks_image = self.hides_image(erased);
+        self.change.before.retain(|row| !row_erased(row, erased));
+        if puts_erased(&self.change.action, erased) {
+            self.change.action = ChangeAction::Delete;
+            self.removal.masks_image = true;
+            self.removal.masked_put = true;
+        } else if matches!(self.change.action, ChangeAction::Delete) && !self.removal.units.is_disjoint(erased) {
+            self.removal.masked = true;
+            self.removal.units.clear();
         }
     }
 }
 
 fn carries_any(units: &BTreeSet<Vec<u8>>, erased: &BTreeSet<UnitDigest>) -> bool {
     !erased.is_empty() && units.iter().any(|unit| erased.contains(&UnitDigest::of(unit)))
+}
+
+/// Whether a change puts a row that a closed unit hides.
+fn puts_erased(action: &ChangeAction, erased: &BTreeSet<UnitDigest>) -> bool {
+    matches!(action, ChangeAction::Put(row) if row_erased(row, erased))
+}
+
+/// Whether an edit of a series puts a sample that no erase took.
+fn shows_sample(edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<UnitDigest>) -> bool {
+    matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if !sample.is_erased(|unit| erased.contains(unit)))
 }
 
 fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
@@ -2595,27 +2763,24 @@ impl Table {
 
     fn visit_selected_events<'e>(&'e self, predicate: &Predicate, mut visit: impl FnMut(&'e EventList)) {
         if let Some(keys) = predicate.pinned_keys() {
-            for key in &keys {
-                if let Some(events) = self.rows.get(key) {
-                    visit(events);
-                }
-            }
-            return;
+            return keys.iter().filter_map(|key| self.rows.get(key)).for_each(visit);
         }
-        let places: BTreeSet<&[u8]> = match predicate.named_places() {
-            NamedPlaces::Every => {
-                self.rows.values().for_each(visit);
-                return;
-            }
-            NamedPlaces::Listed(places) => places.all().iter().map(Vec::as_slice).collect(),
-            NamedPlaces::Families { .. } | NamedPlaces::Members =>
-                self.places().filter(|place| predicate.admits_place(place)).collect(),
-        };
+        let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
             let range = rtdb_typed::seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }
+        }
+    }
+
+    /// The places that `predicate` selects, or none where it takes every place.
+    fn selected_places<'p>(&'p self, predicate: &'p Predicate) -> Option<BTreeSet<&'p [u8]>> {
+        match predicate.named_places() {
+            NamedPlaces::Every => None,
+            NamedPlaces::Listed(places) => Some(places.all().iter().map(Vec::as_slice).collect()),
+            NamedPlaces::Families { .. } | NamedPlaces::Members =>
+                Some(self.places().filter(|place| predicate.admits_place(place)).collect()),
         }
     }
 
@@ -2678,24 +2843,7 @@ impl Table {
     fn overlapping<'e>(
         &self, events: &'e EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>,
     ) -> impl Iterator<Item = (Cow<'e, Row>, &'e Event)> {
-        let (single, slices) = match events.last() {
-            None => (None, Vec::new()),
-            Some(last) if last.valid == ValidTime::ALWAYS => (Some((last.valid, last)), Vec::new()),
-            Some(last) if events.len() == 1 => {
-                let non_empty = last.valid.from < last.valid.to.unwrap_or(i64::MAX);
-                (non_empty.then_some((last.valid, last)), Vec::new())
-            }
-            Some(_) => {
-                let full = valid == ValidTime::ALWAYS || valid.from == i64::MAX;
-                let (from, to) = span(valid);
-                let history = full.then(|| events.iter().rev());
-                let window = (!full).then(|| events.window(from, to));
-                (None, prior_images(
-                    history.into_iter().flatten().chain(window.into_iter().flatten()).map(|event| (event.valid, Some(event))),
-                    ValidTime::ALWAYS,
-                ))
-            }
-        };
+        let (single, slices) = edited_slices(events, valid);
         single.into_iter().chain(slices).filter_map(move |(slice, event)| {
             if !slice.overlaps(&valid) || event.erased(erased) { return None; }
             Some((event.stored_slice(&self.def, slice)?, event))
@@ -2704,29 +2852,20 @@ impl Table {
 
     fn feed_before(&self, events: &EventList, valid: ValidTime, erased: &BTreeSet<UnitDigest>) -> (Vec<Row>, bool) {
         if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
-            if valid.from >= valid.to.unwrap_or(i64::MAX) {
-                return (Vec::new(), false);
-            }
-            return match &last.operation {
-                EventOperation::Put(row) if row_erased(row, erased) => (Vec::new(), true),
-                EventOperation::Put(_) => (
+            if !engine_step::slice_nonempty(valid.from, valid.to) { return (Vec::new(), false); }
+            return match last.sight(erased) {
+                PriorSight::Readable => (
                     vec![last.stored_slice(&self.def, valid).expect("a readable predecessor is a put").into_owned()],
                     false,
                 ),
-                EventOperation::Erased => (Vec::new(), true),
-                EventOperation::Delete(_) => (Vec::new(), false),
+                PriorSight::Masked => (Vec::new(), true),
+                PriorSight::Gone => (Vec::new(), false),
             };
         }
         let (from, to) = span(valid);
         let edits = events.newest_first(usize::MAX, from, to).map(|(position, _)| {
             let event = &events[events.len() - 1 - position];
-            let image = match &event.operation {
-                EventOperation::Put(row) if row_erased(row, erased) => Some(PriorImage::Masked),
-                EventOperation::Put(_) => Some(PriorImage::Readable(event)),
-                EventOperation::Erased => Some(PriorImage::Masked),
-                EventOperation::Delete(_) => None,
-            };
-            (event.valid, image)
+            (event.valid, event.prior_image(erased))
         });
         let before = change_before_images(edits, valid);
         (before.readable.into_iter().map(|(valid, event)| {
@@ -2740,34 +2879,14 @@ impl Table {
     ) {
         let existing = self.rows.get(&key);
         {
-            let visible_previous: Vec<_> = existing.map(|history| self.overlapping(history, event.valid, erased).collect()).unwrap_or_default();
-            if stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped {
-                let any_erased = event.erased(erased)
-                    || existing.is_some_and(|history| history.purged
-                        || !erased.is_empty() && !self.unit_keys.is_empty() && history.iter().any(|prior| prior.erased(erased)));
-                if any_erased {
-                    self.stats.mark_erased();
-                } else {
-                    for (old_row, _) in &visible_previous {
-                        self.stats.remove_row(&self.def.def, old_row);
-                    }
-                    if let Some(new_row) = event.read_row(&self.def) {
-                        self.stats.insert_row(&self.def.def, &new_row);
-                    }
-                }
+            let visible_previous: Vec<_> = existing.into_iter().flat_map(|history| self.overlapping(history, event.valid, erased)).collect();
+            match self.count_action(&event, existing, erased) {
+                CountAction::Skip => {}
+                CountAction::DropAll => self.stats.mark_erased(),
+                CountAction::Replace => count_versions(&mut self.stats, &self.def, &event, &visible_previous),
             }
-            if !self.def.def.indexes.is_empty() || self.def.live_staged(stamp.1).next().is_some() {
-                let mut held = visible_previous.iter().map(|(row, prior)| Asserted {
-                    remaining: vec![span(row.valid)], image: prior.image(&self.def).expect("an asserted image is a put"),
-                }).collect();
-                let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
-                let image = event.image(&self.def);
-                derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
-            }
-            for (row, _) in visible_previous {
-                changed.overwrite(Version(event.at), row.into_owned(), event.valid);
-            }
-            changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
+            self.index_version(&event, &visible_previous, stamp, delta);
+            record_images(changed, &event, visible_previous);
         }
         if let Some(row) = event.row() {
             let table = &self.def.def.table;
@@ -2776,16 +2895,62 @@ impl Table {
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
         self.unit_keys.extend(event.units().into_iter().flatten().map(|unit| rtdb_typed::seek::units_key(unit, &key)));
-        if existing.is_none()
-            && let Some((place, _)) = rtdb_value::place::split_key(&key)
-        {
-            self.place_directory.entry(rtdb_typed::seek::places_key(place))
-                .or_insert_with(|| place.to_vec());
-        }
+        let is_new = existing.is_none();
         let mut events = existing.cloned().unwrap_or_default();
+        if is_new { self.list_place(&key); }
         self.version_keys.insert(event.version, (key.clone(), events.len()));
         events.push(event);
         self.rows.insert(key, events);
+    }
+
+    /// What the statistics of the table do with `event`.
+    fn count_action(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<UnitDigest>) -> CountAction {
+        let counted = stats::TableStats::is_eligible(&self.def.def, &self.visibility) && !self.stats.sketches_dropped;
+        engine_step::count_action(counted, counted && self.erase_reached(event, existing, erased))
+    }
+
+    /// Whether an erase reached `event` or a version of `existing`, the row that it is written to.
+    fn erase_reached(&self, event: &Event, existing: Option<&EventList>, erased: &BTreeSet<UnitDigest>) -> bool {
+        event.erased(erased) || existing.is_some_and(|history| history.purged
+            || engine_step::asks_versions(!erased.is_empty(), !self.unit_keys.is_empty())
+                && history.iter().any(|prior| prior.erased(erased)))
+    }
+
+    /// Adds to `delta` what `event` changes in the indexes of the table. `previous` are the slices that it can replace.
+    fn index_version(&self, event: &Event, previous: &[(Cow<'_, Row>, &Event)], stamp: (u64, i64), delta: &mut IndexDelta) {
+        if self.def.def.indexes.is_empty() && self.def.live_staged(stamp.1).next().is_none() { return; }
+        let mut held = previous.iter().map(|(row, prior)| Asserted {
+            remaining: vec![span(row.valid)], image: prior.image(&self.def).expect("an asserted image is a put"),
+        }).collect();
+        let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
+        let image = event.image(&self.def);
+        derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+    }
+
+    /// Lists the place of a row that the table did not hold.
+    fn list_place(&mut self, key: &[u8]) {
+        if let Some((place, _)) = rtdb_value::place::split_key(key) {
+            self.place_directory.entry(rtdb_typed::seek::places_key(place))
+                .or_insert_with(|| place.to_vec());
+        }
+    }
+}
+
+/// Records the images that `event` ends and the one that it puts.
+fn record_images(changed: &mut TableChanges, event: &Event, previous: Vec<(Cow<'_, Row>, &Event)>) {
+    for (row, _) in previous {
+        changed.overwrite(Version(event.at), row.into_owned(), event.valid);
+    }
+    changed.images.extend(event.row().cloned().map(|row| (Version(event.at), row)));
+}
+
+/// Counts the row that `event` puts in place of the `previous` ones.
+fn count_versions(stats: &mut stats::TableStats, def: &Defined, event: &Event, previous: &[(Cow<'_, Row>, &Event)]) {
+    for (old_row, _) in previous {
+        stats.remove_row(&def.def, old_row);
+    }
+    if let Some(new_row) = event.read_row(def) {
+        stats.insert_row(&def.def, &new_row);
     }
 }
 

@@ -27,6 +27,10 @@ use crate::model::{FencePremises, GuardedWrite};
 
 pub use super::canonical::RecordedRequest;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recorded_step;
+use recorded_step as step;
+
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
 impl Answered {
@@ -115,11 +119,13 @@ impl RecordedSubmission {
 
     /// The whole submission but its blinding, where it had no guard and no alternative and was applied.
     pub fn sole(&self) -> Option<&Submit> {
-        (self.answered == Answered::Applied(Branch::Primary) && self.premises.is_none() && self.alternative.is_none())
+        step::keeps_whole(self.answered == Answered::Applied(Branch::Primary), self.premises.is_some(), self.alternative.is_some())
             .then_some(&self.submit)
     }
 
-    pub(crate) fn has_alternative(&self) -> bool { self.alternative.is_some() || self.answered.kept() == Some(Branch::Alternative) }
+    pub(crate) fn has_alternative(&self) -> bool {
+        step::has_second(self.alternative.is_some(), self.answered.kept() == Some(Branch::Alternative))
+    }
 
     /// The commitment to every part, the kept arm's from the arm itself.
     pub(crate) fn commitments(&self) -> Result<Commitments> {
@@ -141,7 +147,7 @@ impl RecordedSubmission {
 
     /// Whether everything the submission applied is erasure ([`rtdb_typed::submit::erases_only`]).
     pub(crate) fn erased_only(&self) -> bool {
-        matches!(self.answered, Answered::Applied(_)) && self.condition_adds.is_empty()
+        step::applied_alone(matches!(self.answered, Answered::Applied(_)), self.condition_adds.len())
             && rtdb_typed::submit::erases_only(&self.submit.ops, None)
     }
 
@@ -183,19 +189,10 @@ impl RecordedSubmission {
     }
 
     fn of_message(message: proto::RecordedSubmission) -> Result<Self> {
-        use proto::recorded_submission::Kept;
         let digest = |bytes: Option<Vec<u8>>| bytes.map(|bytes| array(bytes, "request commitment")).transpose();
         let retry_key = RetryIdentity::decode_ledger_bytes(&required(message.retry_key, "a submission's retry key")?)
             .map_err(|_| invalid_record())?;
-        let (answered, arm) = match message.kept {
-            Some(Kept::AppliedPrimary(arm)) => (Answered::Applied(Branch::Primary), arm),
-            Some(Kept::AppliedAlternative(arm)) => (Answered::Applied(Branch::Alternative), arm),
-            Some(Kept::FullPrimary(arm)) => (Answered::Full(Branch::Primary), arm),
-            Some(Kept::FullAlternative(arm)) => (Answered::Full(Branch::Alternative), arm),
-            None => (Answered::Refused, proto::RequestArm::default()),
-        };
-        let primary = answered.kept() == Some(Branch::Primary);
-        let alternative = answered.kept() == Some(Branch::Alternative);
+        let (answered, arm) = answered_arm(message.kept);
         let lineage = message.fence_lineage.map(|name| FenceLineageName::new(&name).ok_or_else(invalid_record)).transpose()?;
         let submission = Self {
             principal: array(required(message.principal, "a submission's principal")?, "principal")?,
@@ -215,9 +212,7 @@ impl RecordedSubmission {
                 within: message.within.map(typed::history_window_of).transpose()?,
             },
             condition_adds: arm.condition_adds.into_iter().map(typed::bounded_add_of).collect::<Result<_>>()?,
-            fit: (!arm.fit.is_empty())
-                .then(|| AdmittedBoundFit::new(arm.fit.into_iter().map(typed::bound_group_of).collect::<Result<_>>()?).ok_or_else(invalid_record))
-                .transpose()?,
+            fit: fit_of(arm.fit)?,
             denies_procedure: arm.denies_procedure.is_some(),
             premises: digest(message.premises)?,
             primary: digest(message.primary)?,
@@ -225,27 +220,67 @@ impl RecordedSubmission {
             blinding: digest(message.blinding)?.map(PartBlinding::new),
             names_binding: message.names_binding.is_some(),
         };
-        let kept_names_binding = submission.submit.binding_points().next().is_some();
-        if submission.fence_actor.is_some() != submission.submit.needs_actor()
-            || (submission.submit.has_fence_writes() && submission.submit.fence_lineage.is_none())
-            // The lineage may be for a fence that a withheld arm writes. With no arm withheld it is the kept arm's.
-            || (primary && submission.alternative.is_none() && !submission.submit.fence_lineage_matches_writes())
-            || (submission.publication_intent.is_some() && submission.publication_manifest.is_none())
-            // Each arm is either kept or committed to.
-            || submission.primary.is_some() == primary || (submission.alternative.is_some() && alternative)
-            || (submission.blinding.is_some() && answered == Answered::Refused)
-            // The kept arm's points are the submission's. With no arm withheld they are all of them.
-            || (kept_names_binding && !submission.names_binding)
-            || (primary && submission.alternative.is_none() && submission.names_binding != kept_names_binding)
-            // An alternative has a condition, which the premises commit to.
-            || (submission.has_alternative() && submission.premises.is_none())
-            || (!submission.condition_adds.is_empty() && !(primary && submission.alternative.is_some()))
-            || ((submission.fit.is_some() || submission.denies_procedure) && !alternative)
+        let primary = answered.kept() == Some(Branch::Primary);
+        let alternative = answered.kept() == Some(Branch::Alternative);
+        if !submission.fences_agree() || submission.arms_contradict(primary, alternative)
+            || submission.withheld_contradicts(primary) || !submission.condition_agrees(primary, alternative)
         {
             return Err(invalid_record());
         }
         Ok(submission)
     }
+
+    /// Whether a record names the actor, the lineage and the manifest that its fences and its publication need.
+    fn fences_agree(&self) -> bool {
+        step::fences_named(
+            self.fence_actor.is_some(), self.submit.needs_actor(), self.submit.has_fence_writes(), self.submit.fence_lineage.is_some(),
+        ) && step::intent_stands(self.publication_intent.is_some(), self.publication_manifest.is_some())
+    }
+
+    /// Whether an arm is both kept and committed to or neither, or an alternative lacks its condition.
+    fn arms_contradict(&self, primary: bool, alternative: bool) -> bool {
+        let (submission, answered) = (self, self.answered);
+        // An alternative has a condition, which the premises commit to.
+        !step::condition_committed(submission.has_alternative(), submission.premises.is_some())
+            // Each arm is either kept or committed to.
+            || submission.primary.is_some() == primary || (submission.alternative.is_some() && alternative)
+            || (submission.blinding.is_some() && answered == Answered::Refused)
+    }
+
+    /// Whether the record tells of a lineage or a binding point that no arm of it can have, or keeps back one that its arm has.
+    fn withheld_contradicts(&self, primary: bool) -> bool {
+        let submission = self;
+        let kept_names_binding = submission.submit.binding_points().next().is_some();
+        // The lineage may be for a fence that a withheld arm writes. With no arm withheld it is the kept arm's.
+        !step::lineage_stands(primary, submission.alternative.is_some(), submission.submit.fence_lineage_matches_writes())
+            // The kept arm's points are the submission's. With no arm withheld they are all of them.
+            || (kept_names_binding && !submission.names_binding)
+            || (primary && submission.alternative.is_none() && submission.names_binding != kept_names_binding)
+    }
+
+    /// Whether the record keeps of a condition only what selected the kept arm.
+    fn condition_agrees(&self, primary: bool, alternative: bool) -> bool {
+        step::adds_stand(self.condition_adds.len(), primary, self.alternative.is_some())
+            && step::selection_stands(self.fit.is_some(), self.denies_procedure, alternative)
+    }
+}
+
+/// The answer that a message tells by its kept arm, and that arm. A refusal keeps none.
+fn answered_arm(kept: Option<proto::recorded_submission::Kept>) -> (Answered, proto::RequestArm) {
+    use proto::recorded_submission::Kept;
+    match kept {
+        Some(Kept::AppliedPrimary(arm)) => (Answered::Applied(Branch::Primary), arm),
+        Some(Kept::AppliedAlternative(arm)) => (Answered::Applied(Branch::Alternative), arm),
+        Some(Kept::FullPrimary(arm)) => (Answered::Full(Branch::Primary), arm),
+        Some(Kept::FullAlternative(arm)) => (Answered::Full(Branch::Alternative), arm),
+        None => (Answered::Refused, proto::RequestArm::default()),
+    }
+}
+
+/// The fit that a kept arm tells, `None` where it names no group.
+fn fit_of(groups: Vec<proto::BoundGroup>) -> Result<Option<AdmittedBoundFit>> {
+    if groups.is_empty() { return Ok(None); }
+    AdmittedBoundFit::new(groups.into_iter().map(typed::bound_group_of).collect::<Result<_>>()?).map(Some).ok_or_else(invalid_record)
 }
 
 impl Recorded {
@@ -269,15 +304,21 @@ impl Recorded {
     /// What a record of `request` keeps under `answered`. An ordinary request keeps no part, whatever its answer: `canonical`
     /// is committed to, and the record holds the effects it had.
     fn of(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Self> {
-        let body = match &request.adapter {
+        Ok(Self {
+            key: request.key.clone(), anchor: request.anchor,
+            custody_edep: request.adapter.as_ref().and_then(|adapter| adapter.custody_edep),
+            client_admission: request.client_admission_digest(), body: Self::body_of(request, canonical, answered)?,
+        })
+    }
+
+    fn body_of(request: &GuardedWrite, canonical: &CanonicalRequest, answered: Answered) -> Result<Body> {
+        Ok(match &request.adapter {
             None => Body::Native(Sha256::new_with_prefix(NATIVE_COMMITMENT).chain_update(canonical.as_bytes()).finalize().into()),
             Some(adapter) => {
                 let submit = &adapter.submit;
                 let kept = answered.kept();
                 let (primary, alternative) = (kept == Some(Branch::Primary), kept == Some(Branch::Alternative));
-                // Replay reads that an arm writes a fence from the lineage alone.
-                if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
-                let commitments = commitments(submit);
+                let commitments = fenced_commitments(submit)?;
                 let ops = match kept_arm::arm_of(answered, &submit.ops, submit.selected_ops(Branch::Alternative)) {
                     KeptArm::Whole(ops) => ops.to_vec(),
                     KeptArm::Nothing => Vec::new(),
@@ -286,11 +327,8 @@ impl Recorded {
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
                     fences: adapter.fences.clone(),
-                    // The counters of a withheld arm took no add, so only the kept arm's need the actor.
-                    fence_actor: adapter.fence_actor.filter(|_| submit.fence_lineage.is_some()
-                        || ops.iter().any(|op| matches!(op, Mutation::AddOwnerCounter(_)))),
-                    publication_manifest: adapter.publication_manifest,
-                    publication_intent: adapter.publication_intent,
+                    fence_actor: kept_actor(adapter.fence_actor, submit, &ops),
+                    publication_manifest: adapter.publication_manifest, publication_intent: adapter.publication_intent,
                     answered,
                     premises: commitments.premises,
                     primary: (!primary).then_some(commitments.primary),
@@ -307,16 +345,11 @@ impl Recorded {
                         alternative: None,
                         within: submit.within,
                     },
-                    condition_adds: if primary { submit.selected_adds(Branch::Primary).to_vec() } else { Vec::new() },
-                    fit: submit.fit_condition().filter(|_| alternative).cloned(),
-                    denies_procedure: alternative && submit.procedure_digest().is_some(),
+                    condition_adds: kept_adds(submit, primary),
+                    fit: kept_fit(submit, alternative),
+                    denies_procedure: step::denies(alternative, submit.procedure_digest().is_some()),
                 }))
             }
-        };
-        Ok(Self {
-            key: request.key.clone(), anchor: request.anchor,
-            custody_edep: request.adapter.as_ref().and_then(|adapter| adapter.custody_edep),
-            client_admission: request.client_admission_digest(), body,
         })
     }
 
@@ -350,11 +383,33 @@ impl Recorded {
             },
         };
         // A part the message has no field for would be skipped above and is refused here.
-        if (custody_edep.is_some() && recorded.submission().is_none()) || recorded.encode().as_bytes() != bytes {
+        if !step::custody_stands(custody_edep.is_some(), recorded.submission().is_some()) || recorded.encode().as_bytes() != bytes {
             return Err(invalid_record());
         }
         Ok(recorded)
     }
+}
+
+/// The commitments to the parts of a submission. Replay reads that an arm writes a fence from the lineage alone.
+fn fenced_commitments(submit: &Submit) -> Result<Commitments> {
+    if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
+    Ok(commitments(submit))
+}
+
+/// The fit that selected the alternative arm, where the record keeps that arm.
+fn kept_fit(submit: &Submit, alternative: bool) -> Option<AdmittedBoundFit> {
+    submit.fit_condition().filter(|_| alternative).cloned()
+}
+
+/// The actor that a record keeps. The counters of a withheld arm took no add, so only the kept arm's need the actor.
+fn kept_actor(actor: Option<FenceActor>, submit: &Submit, ops: &[Mutation]) -> Option<FenceActor> {
+    let counts = ops.iter().any(|op| matches!(op, Mutation::AddOwnerCounter(_)));
+    actor.filter(|_| step::keeps_actor(submit.fence_lineage.is_some(), counts))
+}
+
+/// The adds of the primary arm's condition, where the record keeps that arm.
+fn kept_adds(submit: &Submit, primary: bool) -> Vec<BoundedAdd> {
+    if primary { submit.selected_adds(Branch::Primary).to_vec() } else { Vec::new() }
 }
 
 impl RecordedRequest {

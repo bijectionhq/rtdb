@@ -22,6 +22,7 @@ use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
+use rtdb_typed::read::TypedAnswer;
 
 type SharedChange = InterestChange<Arc<Row>>;
 
@@ -29,6 +30,10 @@ use crate::protocol::{
     Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, KeyedInterest, TableRead, Target}, proto::{self, refusal::Reason},
 };
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pages_step;
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
@@ -115,13 +120,14 @@ async fn project_change_window<A>(
     for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows.selection.table)) {
         if !opened.insert(table) { continue; }
         let FeedDefinition { defined, through } = source.definition(table, scan_after, scan_receipt.is_some()).await?;
-        page_end = Some(page_end.map_or(through, |end| end.min(through)));
+        page_end = Some(pages_step::page_end(page_end, through));
         if let Some(defined) = defined { tables.insert(table.clone(), defined); }
     }
     let coalesced = read.interests.latest_rows().next().is_some();
     let defined = |name: &TableName| tables.get(name).ok_or(Reason::Internal(proto::Empty {}));
     for rows in read.interests.latest_rows() {
-        if read.event_pages.is_none() || tables.get(&rows.selection().table).is_some_and(|table| table.def.valid_time()) {
+        let valid_time = tables.get(&rows.selection().table).is_some_and(|table| table.def.valid_time());
+        if pages_step::refuses_latest(read.event_pages.is_some(), valid_time) {
             return Err(Reason::InvalidRequest(Default::default()));
         }
     }
@@ -180,7 +186,7 @@ async fn project_change_window<A>(
             // Each scan answers for the rows of its own table and scope: the feed passes the restore only if none of them
             // expires, and of two restores it is told the one that every scan passed.
             AdapterChanges::Restored { past, cap_time } => {
-                if restored.is_none_or(|(held, _)| past.at() < held.at()) { restored = Some((past, cap_time)); }
+                if pages_step::earlier_restore(restored.map(|(held, _)| held.at()), past.at()) { restored = Some((past, cap_time)); }
             }
             AdapterChanges::Expired { end, time, restores } => return Err(cursor_expired(to_wire(database), end, time, restores)),
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
@@ -212,7 +218,7 @@ async fn project_change_window<A>(
             ProjectedChanges::Restored
         });
     }
-    if read.through.is_some_and(|requested| requested > seen) {
+    if pages_step::past_seen(read.through, seen) {
         return Err(Reason::Unindexed(proto::Empty {}));
     }
     let (mut through, end) = frontier;
@@ -240,8 +246,8 @@ async fn project_change_window<A>(
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
         let def = tables.get(name);
         for mut touch in touches {
-            if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key) || touch.withheld
-                || (!touch.visible && touch.before.is_empty())
+            if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key)
+                || !pages_step::tellable(touch.withheld, touch.visible, !touch.before.is_empty())
             {
                 continue;
             }
@@ -290,7 +296,7 @@ async fn project_change_window<A>(
                 AdapterChange::ErasedSample => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::ErasedUnnamed => HostedChange::ErasedUnnamed { table: name.clone() },
                 AdapterChange::InstantSeries(edit) => row_change(ChangeAction::InstantSeries(edit.clone()), &mut defaults)?,
-                AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
+                AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| pages_step::names_one_key(end, &touch.key)) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
                 AdapterChange::Put { cells, valid } => {
@@ -301,9 +307,12 @@ async fn project_change_window<A>(
                 AdapterChange::Erase { .. } | AdapterChange::ErasedImage | AdapterChange::ErasedRemoval => row_change(ChangeAction::Erased, &mut defaults)?,
             };
             let transition_cut = touch.transition_cut.filter(|cut| {
-                cut.database == database && cut.position() == touch.at && touch.visible && !touch.origin.masked()
-                    && def.is_some_and(|def| def.added.values().all(|added| *added < touch.at))
-                    && !(touch.at == read.after && read.after_event.is_some())
+                pages_step::states_transition(
+                    cut.database == database && cut.position() == touch.at,
+                    touch.visible, touch.origin.masked(),
+                    def.is_some_and(|def| def.added.values().all(|added| *added < touch.at)),
+                    touch.at == read.after && read.after_event.is_some(),
+                )
             });
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let images = match &change {
@@ -368,9 +377,8 @@ async fn project_change_window<A>(
         // A private scan boundary may name an event no interest can read. Resume it internally.
         return Ok(ProjectedChanges::Continue((through, key)));
     }
-    let limit = group_limit(read.limit_groups);
-    if groups.len() > limit {
-        let last = groups.keys().nth(limit.saturating_sub(1)).copied().ok_or_else(incomplete)?;
+    if let Some(last) = pages_step::last_commit(groups.len(), group_limit(read.limit_groups)) {
+        let last = groups.keys().nth(last).copied().ok_or_else(incomplete)?;
         groups.retain(|at, _| *at <= last);
         through = last;
     }
@@ -422,7 +430,7 @@ async fn project_change_window<A>(
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
             certificate: None, frame: None, owner_complete_through: None, inherited: None,
             after: read.after,
-            through: Some(proto::Cut { database_id: to_wire(database), position: Some(last), time_micros: (last > 0).then_some(time.0) }),
+            through: Some(proto::Cut { database_id: to_wire(database), position: Some(last), time_micros: pages_step::cut_time(last, time.0) }),
             groups: encoded.groups,
             rows: encoded.rows,
             sealed: None,
@@ -635,7 +643,7 @@ pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut)
         return Err(Reason::IncompleteHistory(proto::Empty {}));
     }
     let position = cut.basis.position();
-    Ok(proto::Cut { database_id: to_wire(cut.basis.database), position: Some(position), time_micros: (position > 0).then_some(cut.system_time.0) })
+    Ok(proto::Cut { database_id: to_wire(cut.basis.database), position: Some(position), time_micros: pages_step::cut_time(position, cut.system_time.0) })
 }
 
 pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut> {
@@ -685,31 +693,13 @@ pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
     witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_database::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
-    use rtdb_typed::query::Answer;
-    let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
-        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
-        None => edep::Opening::SingleLog,
-    };
+    let opening = evidence_opening(evidence.as_ref())?;
     let edep_evidence = edep::encode(read.custody_edep, opening, read.cut.basis.position())
         .map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
-        let resume = match &answer.answer {
-            Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. } => {
-                let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
-                Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() })
-            }
-            _ => None,
-        };
-        let witness = match witnesses {
-            Some(sealed) => FootprintWitness::sealed(sealed.get(index).and_then(Option::as_deref)),
-            None => FootprintWitness::Unasked,
-        };
-        let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
-            typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume, read.memory.memory())
-        } else {
-            typed_wire::sealed_answer_to_wire(answer, witness, resume, read.memory.memory())
-        }.map_err(|status| unanswered(&status))?;
+        let resume = section_resume(answer, &cut, tokens).await?;
+        let mut wire = answer_to_wire(read, index, answer, witnesses, resume)?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);
     }
@@ -721,7 +711,7 @@ pub async fn typed_read_page(
     Ok(proto::ReadPage {
         cut: Some(cut),
         answers,
-        complete: read.scan.is_none() || !read.answers.iter().any(|answer| matches!(answer.answer, Answer::SectionRows { .. })),
+        complete: pages_step::whole_read(read.scan.is_some(), read.answers.iter().any(answers_section_rows)),
         evidence,
         work: read.work.iter().map(query_work).collect(),
         register_version: read.register.version(),
@@ -737,6 +727,40 @@ pub async fn typed_read_page(
         signed_cut: None,
         order_time_micros: read.order_time.map(|time| time.as_micros()),
     })
+}
+
+fn evidence_opening(evidence: Option<&proto::ReadCutEvidence>) -> Outcome<edep::Opening> {
+    match evidence.and_then(|evidence| evidence.certificate.as_ref()) {
+        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error)),
+        None => Ok(edep::Opening::SingleLog),
+    }
+}
+
+fn answers_section_rows(answer: &TypedAnswer) -> bool {
+    matches!(answer.answer, rtdb_typed::query::Answer::SectionRows { .. })
+}
+
+/// The sealed cursor of an answer whose section goes on.
+async fn section_resume(
+    answer: &TypedAnswer, cut: &proto::Cut, tokens: &rtdb_database::read_tokens::ReadTokens,
+) -> Outcome<Option<proto::SectionCursor>> {
+    use rtdb_typed::query::Answer;
+    let (Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. }) = &answer.answer else { return Ok(None) };
+    let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
+    Ok(Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() }))
+}
+
+fn answer_to_wire(
+    read: &AdapterRows, index: usize, answer: &TypedAnswer, witnesses: Option<&[Option<Vec<u8>>]>, resume: Option<proto::SectionCursor>,
+) -> Outcome<proto::Answer> {
+    let witness = match witnesses {
+        Some(sealed) => FootprintWitness::sealed(sealed.get(index).and_then(Option::as_deref)),
+        None => FootprintWitness::Unasked,
+    };
+    match read.columnar_answers.get(&index) {
+        Some(columnar) => typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume, read.memory.memory()),
+        None => typed_wire::sealed_answer_to_wire(answer, witness, resume, read.memory.memory()),
+    }.map_err(|status| unanswered(&status))
 }
 
 /// Why a read has no page although its rows were read. An answer that needs more memory than the node ever gives to one read
@@ -774,75 +798,34 @@ pub(crate) fn bounded_read_page(page: proto::ReadPage, ceiling: Option<u64>) -> 
 
 fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepEvidence>) {
     use proto::answer::Answer;
-    if let Some(footprint) = &mut answer.summary_footprint {
-        footprint.edep_evidence = dependency.cloned();
-    }
-    let footprint = match &mut answer.answer {
-        Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_mut(),
-        Some(Answer::Nearest(rows)) => rows.footprint.as_mut(),
+    depend(&mut answer.summary_footprint, dependency);
+    match &mut answer.answer {
+        Some(Answer::Rows(rows) | Answer::Ranked(rows)) => depend(&mut rows.footprint, dependency),
+        Some(Answer::Nearest(rows)) => depend(&mut rows.footprint, dependency),
         Some(Answer::Fused(rows)) => {
-            for component in &mut rows.components {
-                if let Some(footprint) = &mut component.footprint {
-                    footprint.edep_evidence = dependency.cloned();
-                }
-            }
-            rows.footprint.as_mut()
+            rows.components.iter_mut().for_each(|component| depend(&mut component.footprint, dependency));
+            depend(&mut rows.footprint, dependency);
         }
-        Some(Answer::Joined(joined)) => {
-            for side in joined.right.iter_mut() {
-                if let Some(footprint) = &mut side.footprint {
-                    footprint.edep_evidence = dependency.cloned();
-                }
-            }
-            joined.left.as_mut().and_then(|left| left.footprint.as_mut())
+        Some(Answer::Joined(joined)) => joined.left.iter_mut().chain(joined.right.iter_mut())
+            .for_each(|side| depend(&mut side.footprint, dependency)),
+        Some(Answer::SectionPage(page)) => {
+            if let Some(proto::answer::section_page::Fragment::Rows(rows)) = &mut page.fragment { depend(&mut rows.footprint, dependency); }
         }
-        Some(Answer::SectionPage(page)) => match &mut page.fragment {
-            Some(proto::answer::section_page::Fragment::Rows(rows)) => rows.footprint.as_mut(),
-            _ => None,
-        },
-        _ => None,
-    };
+        _ => {}
+    }
+}
+
+/// Names what a footprint, where there is one, depends on.
+fn depend(footprint: &mut Option<proto::ReadFootprint>, dependency: Option<&proto::EdepEvidence>) {
     if let Some(footprint) = footprint {
         footprint.edep_evidence = dependency.cloned();
     }
 }
 
 pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
-    use proto::query_work::AccessPath as Wire;
-    use rtdb_typed::read::AccessPath;
-
-    let access = match work.access {
-        AccessPath::NoAccess => Wire::NoAccess,
-        AccessPath::PlaceSeek => Wire::PlaceSeek,
-        AccessPath::PrimaryKeySeek => Wire::PrimaryKeySeek,
-        AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
-        AccessPath::UnitsSeek => Wire::UnitsSeek,
-        AccessPath::WholeTable => Wire::WholeTable,
-        AccessPath::Text => Wire::Text,
-        AccessPath::VectorExact => Wire::VectorExact,
-        AccessPath::VectorApproximate => Wire::VectorApproximate,
-        AccessPath::Spatial => Wire::Spatial,
-        AccessPath::Fuse => Wire::Fuse,
-        AccessPath::Total => Wire::Total,
-    };
-    use proto::query_work::Executor as WireExecutor;
-    use rtdb_typed::read::Executor;
-    let executor = match work.executor {
-        Executor::TypedPages => WireExecutor::TypedPages,
-        Executor::IndexOnlyCount => WireExecutor::IndexOnlyCount,
-        Executor::IndexOnlyRows => WireExecutor::IndexOnlyRows,
-        Executor::LateMaterialize => WireExecutor::LateMaterialize,
-        Executor::PrimaryColumnar => WireExecutor::PrimaryColumnar,
-        Executor::PrimaryArrowFilter => WireExecutor::PrimaryArrowFilter,
-        Executor::StrictScan => WireExecutor::StrictScan,
-    };
-    use proto::query_work::ExactFallback as WireFallback;
-    use rtdb_typed::read::ExactFallback;
-    let exact_fallback = match work.exact_fallback {
-        None => WireFallback::Unspecified,
-        Some(ExactFallback::ReaderLabels) => WireFallback::ReaderLabels,
-        Some(ExactFallback::NoActiveRouter) => WireFallback::NoActiveRouter,
-    };
+    let access = access_to_wire(work.access);
+    let executor = executor_to_wire(work.executor);
+    let exact_fallback = fallback_to_wire(work.exact_fallback);
     proto::QueryWork {
         exact_fallback: exact_fallback as i32,
         executor: executor as i32,
@@ -865,6 +848,52 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
         member_roots: work.member_roots,
         submit: None,
         plan: work.plan.as_ref().map(typed_wire::work::plan_receipt_to_wire),
+    }
+}
+
+fn access_to_wire(access: rtdb_typed::read::AccessPath) -> proto::query_work::AccessPath {
+    use proto::query_work::AccessPath as Wire;
+    use rtdb_typed::read::AccessPath;
+
+    match access {
+        AccessPath::NoAccess => Wire::NoAccess,
+        AccessPath::PlaceSeek => Wire::PlaceSeek,
+        AccessPath::PrimaryKeySeek => Wire::PrimaryKeySeek,
+        AccessPath::OrderedIndexSeek => Wire::OrderedIndexSeek,
+        AccessPath::UnitsSeek => Wire::UnitsSeek,
+        AccessPath::WholeTable => Wire::WholeTable,
+        AccessPath::Text => Wire::Text,
+        AccessPath::VectorExact => Wire::VectorExact,
+        AccessPath::VectorApproximate => Wire::VectorApproximate,
+        AccessPath::Spatial => Wire::Spatial,
+        AccessPath::Fuse => Wire::Fuse,
+        AccessPath::Total => Wire::Total,
+    }
+}
+
+fn executor_to_wire(executor: rtdb_typed::read::Executor) -> proto::query_work::Executor {
+    use proto::query_work::Executor as Wire;
+    use rtdb_typed::read::Executor;
+
+    match executor {
+        Executor::TypedPages => Wire::TypedPages,
+        Executor::IndexOnlyCount => Wire::IndexOnlyCount,
+        Executor::IndexOnlyRows => Wire::IndexOnlyRows,
+        Executor::LateMaterialize => Wire::LateMaterialize,
+        Executor::PrimaryColumnar => Wire::PrimaryColumnar,
+        Executor::PrimaryArrowFilter => Wire::PrimaryArrowFilter,
+        Executor::StrictScan => Wire::StrictScan,
+    }
+}
+
+fn fallback_to_wire(fallback: Option<rtdb_typed::read::ExactFallback>) -> proto::query_work::ExactFallback {
+    use proto::query_work::ExactFallback as Wire;
+    use rtdb_typed::read::ExactFallback;
+
+    match fallback {
+        None => Wire::Unspecified,
+        Some(ExactFallback::ReaderLabels) => Wire::ReaderLabels,
+        Some(ExactFallback::NoActiveRouter) => Wire::NoActiveRouter,
     }
 }
 

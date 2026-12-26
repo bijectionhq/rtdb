@@ -12,6 +12,10 @@ use rtdb_value::error::{Anomaly, Result};
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
+#[path = "names_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod names_step;
+
 /// The database chosen when a native session omits its catalog.
 pub const DEFAULT_DATABASE: &str = "rtdb";
 
@@ -128,11 +132,11 @@ impl Alphabet {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has(byte)))]
     fn holds(self, byte: u8) -> bool {
         match self {
-            Self::Lower => matches!(byte, b'a'..=b'z'),
-            Self::Digits => matches!(byte, b'0'..=b'9'),
-            Self::Hex => matches!(byte, b'0'..=b'9' | b'a'..=b'f'),
+            Self::Lower => names_step::is_lower(byte),
+            Self::Digits => names_step::is_digit(byte),
+            Self::Hex => names_step::is_hex(byte),
             Self::Segment => matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'),
-            Self::RootId => matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.'),
+            Self::RootId => names_step::is_root_byte(byte),
         }
     }
 }
@@ -190,9 +194,9 @@ fn is_zone_id(id: &[u8]) -> bool {
             one_run(Alphabet::Digits, id@, n, dash as int, d);
         }
     }
-    id.len() <= 63 && 0 < number && number < dash && id.len() - dash > 3
+    names_step::zone_spans(id.len(), number, dash)
         && id[number] != b'0'
-        && id[dash] == b'-' && id[dash + 1] == b'a' && id[dash + 2] == b'z'
+        && names_step::zone_mark(id, dash)
         && id[dash + 3] != b'0'
         && run(Alphabet::Digits, id, dash + 3) == id.len()
 }
@@ -400,7 +404,7 @@ pub struct NodeId(Uuid);
 
 impl NodeId {
     pub fn new(id: Uuid) -> Result<Self> {
-        if id.is_nil() {
+        if !names_step::names_node(id.as_u128()) {
             return Err(Anomaly::from_code(rtdb_value::errors::INVALID_NODE_ID, "A node id must be a nonzero UUID"));
         }
         Ok(Self(id))

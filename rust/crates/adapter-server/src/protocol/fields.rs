@@ -6,6 +6,10 @@ use std::collections::BTreeSet;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shape_step;
 pub(crate) use shape_step::Bound;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fields_step;
+use fields_step as step;
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
@@ -60,7 +64,7 @@ pub fn internal(message: &'static str) -> Status {
 
 /// A database id a lifecycle reply names.
 pub(crate) fn database_id(bytes: &[u8], context: &'static str) -> Result<(), Status> {
-    if bytes.len() != 16 {
+    if !step::id_sized(bytes.len()) {
         return Err(internal(context));
     }
     Ok(())
@@ -68,7 +72,7 @@ pub(crate) fn database_id(bytes: &[u8], context: &'static str) -> Result<(), Sta
 
 pub fn retry_key(key: &[u8]) -> Result<(), Status> {
     require(
-        (16..=64).contains(&key.len()),
+        step::retry_key_sized(key.len()),
         "adapter retry key must be 16 to 64 bytes",
     )
 }
@@ -79,7 +83,7 @@ pub fn retry_identity(wire: Option<&proto::RetryKey>) -> Result<rtdb_value::retr
 
 pub(crate) fn table(table: Option<&proto::Table>) -> Result<(), Status> {
     require(
-        table.is_some_and(|table| !table.schema.is_empty() && !table.name.is_empty()),
+        table.is_some_and(|table| step::both_named(table.schema.len(), table.name.len())),
         "adapter table requires a schema and name",
     )
 }
@@ -97,7 +101,13 @@ pub fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Stat
 /// the batch holding the cut (`previous_last < covers <= last`), or a covering seal of a batch end at or above it, or,
 /// while the segment holds no batch, a segment that begins above it.
 pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
-    let Some(sealed) = sealed else { return Ok(()) };
+    match sealed {
+        Some(sealed) => seal_covers(sealed, covers),
+        None => Ok(()),
+    }
+}
+
+fn seal_covers(sealed: &proto::SealEvidence, covers: u64) -> Result<(), Status> {
     let invalid = || internal("adapter seal evidence is malformed or does not cover its cut");
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let exact = sealed.kind() == proto::SealKind::Exact;
@@ -148,6 +158,8 @@ pub fn interest(interest: &proto::Interest) -> Result<&proto::Selection, Status>
     Ok(selection)
 }
 
+fn invalid_provenance() -> Status { internal("invalid adapter read provenance") }
+
 pub fn read_provenance(
     cut: &proto::Cut,
     evidence: Option<&proto::ReadCutEvidence>,
@@ -155,114 +167,178 @@ pub fn read_provenance(
 ) -> Result<(), Status> {
     use proto::read_cut_evidence::Anchor;
 
-    let invalid = || internal("invalid adapter read provenance");
     if !valid_read_cut(cut) {
-        return Err(invalid());
+        return Err(invalid_provenance());
     }
     let valid_anchor = match evidence {
         None => !require_cut,
-        Some(evidence) if evidence.certificate.is_some() && evidence.anchor.is_none() => {
-            cut.position != Some(0) && evidence.sealed.is_none() && evidence.frame.is_none()
-        }
-        Some(evidence) => match &evidence.anchor {
-            Some(Anchor::Record(record)) => cut.position != Some(0) && record.frame_digest.len() == 32,
-            Some(Anchor::Genesis(_)) => cut.position == Some(0),
-            Some(Anchor::Birth(_)) => {
-                let database = cut.database_id.as_ref().try_into().map_err(|_| invalid())?;
-                return rtdb_adapter_api::evidence::certificate::verify_birth_cut(evidence, cut, database)
-                    .map(|_| ()).map_err(|_| invalid());
-            }
-            None => false,
-        },
+        Some(evidence) if matches!(evidence.anchor, Some(Anchor::Birth(_))) => return birth_provenance(cut, evidence),
+        Some(evidence) => anchored(cut, evidence),
     };
     if !valid_anchor {
-        return Err(invalid());
+        return Err(invalid_provenance());
     }
     sealed_at(
         evidence.and_then(|evidence| evidence.sealed.as_ref()), evidence.and_then(|evidence| evidence.frame.as_ref()), cut,
     )
 }
 
-pub fn valid_read_cut(cut: &proto::Cut) -> bool {
-    cut.told().is_ok_and(|cut| cut.position != 0 || cut.time_micros.is_none())
+/// The provenance of a cut that a database was born at, which its birth alone proves.
+fn birth_provenance(cut: &proto::Cut, evidence: &proto::ReadCutEvidence) -> Result<(), Status> {
+    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid_provenance())?;
+    rtdb_adapter_api::evidence::certificate::verify_birth_cut(evidence, cut, database)
+        .map(|_| ()).map_err(|_| invalid_provenance())
 }
+
+/// Whether the evidence names an origin of its cut. A birth names none here: [`birth_provenance`] judges it.
+fn anchored(cut: &proto::Cut, evidence: &proto::ReadCutEvidence) -> bool {
+    use proto::read_cut_evidence::Anchor;
+
+    match &evidence.anchor {
+        Some(Anchor::Record(record)) => step::anchored(step::Origin::Record(record.frame_digest.len()), cut.position),
+        Some(Anchor::Genesis(_)) => step::anchored(step::Origin::Genesis, cut.position),
+        Some(Anchor::Birth(_)) => false,
+        None => step::certificate_alone(
+            evidence.certificate.is_some(), evidence.sealed.is_some(), evidence.frame.is_some(), cut.position,
+        ),
+    }
+}
+
+pub fn valid_read_cut(cut: &proto::Cut) -> bool {
+    cut.told().is_ok_and(|cut| step::time_stated(cut.position, cut.time_micros.is_some()))
+}
+
+/// The deliveries of a page so far, after the place of the last one within its commit.
+type Delivered<'a> = (Option<(&'a [u8], u64)>, usize);
+
+/// What every event of a changes page is judged against.
+struct Paged<'a, A> {
+    page: &'a proto::RowChangePage,
+    interests: &'a InterestIndex<A>,
+    database: &'a bytes::Bytes,
+    through: u64,
+    event_pages: bool,
+}
+
+fn invalid_changes() -> Status { internal("invalid adapter changes page") }
 
 /// Validate the ordered groups and count receipt-and-interest deliveries in positioned mode.
 pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64, event_pages: bool) -> Result<usize, Status> {
-    use proto::row_event::Event;
-
-    let invalid = || internal("invalid adapter changes page");
-    let database = &page.through.as_ref().ok_or_else(invalid)?.database_id;
+    let database = &page.through.as_ref().ok_or_else(invalid_changes)?.database_id;
     if !page.range_completeness.is_empty() && !interests.range_completeness(through, page.through_event.is_some())
         .eq(page.range_completeness.iter().cloned())
     {
-        return Err(invalid());
+        return Err(invalid_changes());
     }
+    let paged = Paged { page, interests, database, through, event_pages };
     let mut previous = None;
-    let mut last_position = None;
-    let mut deliveries = 0;
+    let mut delivered = (None, 0);
     for group in &page.groups {
-        let at = group.at.ok_or_else(invalid)?;
-        if previous.is_some_and(|previous| at <= previous) || at > through || group.events.is_empty() {
-            return Err(invalid());
+        let at = group.at.ok_or_else(invalid_changes)?;
+        if !step::group_advances(previous, at, through, group.events.len()) {
+            return Err(invalid_changes());
         }
         previous = Some(at);
-        last_position = None;
-        for event in &group.events {
-            let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
-            if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-                cut.database_id != *database || cut.position != Some(at)
-            }) {
-                return Err(invalid());
-            }
-            let interest = event.interest.ok_or_else(invalid)?;
-            let position = (receipt.event_key.as_ref(), interest);
-            let past = page.after_event.as_ref().map(|after| position > (after.event_key.as_ref(), after.interest));
-            if !rtdb_typed::changes::owed(at, page.after, past)
-                || event_pages && last_position.is_some_and(|last| position < last)
-            {
-                return Err(invalid());
-            }
-            if event_pages && last_position != Some(position) {
-                deliveries += 1;
-            }
-            last_position = Some(position);
-            let selection = interests.get(interest).ok_or_else(invalid)?;
-            let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
-            let partial = page.after_event.is_some() && at == page.after || page.through_event.is_some() && at == through;
-            if table != Some(true) || event.event.is_none()
-                || !typed_wire::changes::transition_shape(event, partial)
-                || !typed_wire::changes::replaced_shape(event)
-                || !typed_wire::changes::named_later_shape(event)
-                || event.transition.is_some() && !matches!(interests.target(interest), Some(super::interests::Target::Selection(_)))
-                || (matches!(event.event, Some(Event::Put(_))) || !event.before.is_empty()) && selection.projection == rtdb_typed::interest::ChangeProjection::Ids
-                || !event.before.is_empty() && !matches!(event.event, Some(Event::Put(_) | Event::Delete(_)))
-                || matches!(event.event, Some(Event::ErasedAddress(_))) && (!event.place.is_empty() || !event.id.is_empty())
-            {
-                return Err(invalid());
-            }
-        }
+        delivered = paged.deliver(at, &group.events, delivered.1)?;
     }
-    if let Some(end) = &page.through_event {
-        if !event_pages || previous != Some(through) || last_position != Some((end.event_key.as_ref(), end.interest)) {
+    paged.stops(previous, delivered.0)?;
+    Ok(delivered.1)
+}
+
+impl<'a, A> Paged<'a, A> {
+    /// Counts the events of the commit at `at` on top of `deliveries`.
+    fn deliver(&self, at: u64, events: &'a [proto::RowEvent], deliveries: usize) -> Result<Delivered<'a>, Status> {
+        events.iter().try_fold((None, deliveries), |delivered, event| self.deliver_event(at, event, delivered))
+    }
+
+    fn deliver_event(
+        &self, at: u64, event: &'a proto::RowEvent, (mut last_position, mut deliveries): Delivered<'a>,
+    ) -> Result<Delivered<'a>, Status> {
+        let (page, event_pages, invalid) = (self.page, self.event_pages, invalid_changes);
+        let (receipt, interest) = self.received(at, event)?;
+        let position = (receipt.event_key.as_ref(), interest);
+        let past = page.after_event.as_ref().map(|after| position > (after.event_key.as_ref(), after.interest));
+        if !rtdb_typed::changes::owed(at, page.after, past)
+            || event_pages && last_position.is_some_and(|last| position < last)
+        {
             return Err(invalid());
         }
+        if event_pages && last_position != Some(position) {
+            deliveries += 1;
+        }
+        last_position = Some(position);
+        self.require_shown(at, event, interest)?;
+        Ok((last_position, deliveries))
     }
-    Ok(deliveries)
+
+    /// The receipt of an event and the interest that it answers. The receipt is of the commit at `at`.
+    fn received(&self, at: u64, event: &'a proto::RowEvent) -> Result<(&'a proto::ChangeWriterReceipt, u64), Status> {
+        let database = self.database;
+        let receipt = event.writer_receipt.as_ref().ok_or_else(invalid_changes)?;
+        if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
+            cut.database_id != *database || cut.position != Some(at)
+        }) {
+            return Err(invalid_changes());
+        }
+        Ok((receipt, event.interest.ok_or_else(invalid_changes)?))
+    }
+
+    /// Refuses an event that its interest did not ask for, or whose parts do not fit each other.
+    fn require_shown(&self, at: u64, event: &proto::RowEvent, interest: u64) -> Result<(), Status> {
+        let selection = self.interests.get(interest).ok_or_else(invalid_changes)?;
+        let of_table = event.table.as_ref().is_some_and(|table| typed_wire::table_to_wire(&selection.table) == *table);
+        let partial = step::partly_shown(
+            self.page.after_event.is_some(), self.page.after, self.page.through_event.is_some(), self.through, at,
+        );
+        let selected = event.transition.is_none()
+            || matches!(self.interests.target(interest), Some(super::interests::Target::Selection(_)));
+        let ids_only = selection.projection == rtdb_typed::interest::ChangeProjection::Ids;
+        match of_table && selected && event_shaped(event, partial) && event_images(event, ids_only) {
+            true => Ok(()),
+            false => Err(invalid_changes()),
+        }
+    }
+
+    /// Refuses a page whose end within a commit is not the last event that it shows.
+    fn stops(&self, previous: Option<u64>, last: Option<(&[u8], u64)>) -> Result<(), Status> {
+        let Some(end) = &self.page.through_event else { return Ok(()) };
+        let last_named = last == Some((end.event_key.as_ref(), end.interest));
+        match step::stops_within(self.event_pages, previous, self.through, last_named) {
+            true => Ok(()),
+            false => Err(invalid_changes()),
+        }
+    }
+}
+
+fn event_shaped(event: &proto::RowEvent, partial: bool) -> bool {
+    event.event.is_some() && typed_wire::changes::transition_shape(event, partial)
+        && typed_wire::changes::replaced_shape(event) && typed_wire::changes::named_later_shape(event)
+}
+
+/// Whether an event brings the images that its interest asked for, and an erased address no key of its row.
+fn event_images(event: &proto::RowEvent, ids_only: bool) -> bool {
+    use proto::row_event::Event;
+
+    let shown = match event.event {
+        Some(Event::Put(_)) => step::Shown::Put,
+        Some(Event::Delete(_)) => step::Shown::Delete,
+        _ => step::Shown::Other,
+    };
+    let keyed_address = matches!(event.event, Some(Event::ErasedAddress(_))) && (!event.place.is_empty() || !event.id.is_empty());
+    step::images_asked(shown, !event.before.is_empty(), ids_only) && !keyed_address
 }
 
 pub fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
     crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
         birth.child().0.as_slice() == cut.database_id.as_ref()
-            && match birth.point() {
-                Some(point) => Some(point.cut.basis.version.0) == cut.position && point.time_micros() == cut.time_micros,
-                None => cut.position == Some(0) && cut.time_micros.is_none(),
-            }
+            && step::born_at(
+                birth.point().map(|point| (point.cut.basis.version.0, point.time_micros())), cut.position, cut.time_micros,
+            )
     })
 }
 
 pub fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, database: &[u8]) -> Result<&'a proto::ScopeRef, Status> {
-    scope.filter(|scope| !scope.pool.is_empty() && !scope.cell.is_empty())
+    scope.filter(|scope| step::both_named(scope.pool.len(), scope.cell.len()))
         .and_then(|scope| scope.r#ref.as_ref())
         .filter(|reference| reference.database_id.as_ref() == database)
         .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))
@@ -275,13 +351,14 @@ pub const MAX_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30
 pub const MAX_HEADS: usize = 1024;
 
 pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
-    interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY && *end > interval.start)
+    step::interval_fits(
+        interval.start.len(), interval.end.as_ref().map(|end| end.len()),
+        interval.end.as_ref().is_none_or(|end| *end > interval.start), rtdb_log::feed_key::MAX_FEED_KEY,
+    )
 }
 
 pub(crate) fn feed_component(name: &str) -> bool {
-    !name.is_empty() && !matches!(name, "." | "..")
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+    step::feed_name(name.as_bytes())
 }
 
 pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
@@ -294,7 +371,7 @@ pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
     let mut seen = BTreeSet::new();
     for interval in intervals {
         require_at_most(
-            interval.end.as_ref().map_or(0, |end| end.len()).max(interval.start.len()),
+            step::longest_key(interval.start.len(), interval.end.as_ref().map(|end| end.len())),
             rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes,
             "invalid adapter pool feed intervals",
         )?;
@@ -310,7 +387,7 @@ pub(crate) fn pool_watch_position(
     pool: &str, position: &proto::PoolWatchPosition,
 ) -> Result<Option<rtdb_pool_feed::FeedPosition>, Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
-    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
+    require(shape_step::one_to(position.intervals.len(), rtdb_log::feed_key::MAX_FEED_INTERVALS)
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
     if position.feed_position.is_empty() {
         return Ok(None);

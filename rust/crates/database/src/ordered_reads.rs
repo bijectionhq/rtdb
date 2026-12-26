@@ -15,6 +15,9 @@ use {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_line;
 pub use erase_line::EraseLine;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ordered_reads_step;
+use ordered_reads_step::{self as step, Asked};
 
 use super::{read_capture::{CapturedHead, HeadAt}, read_files::{DatabaseFiles, ReadBudget}};
 
@@ -67,7 +70,8 @@ impl<'a> OrderedRanges<'a> {
         let seek = self.storage.seek_row_window(&self.head, table, range, reverse, wanted, allowance, &mut budget.0).await?;
         tracing::trace!(target: "rtdb::operator::typed_seek", pages_decoded = seek.work.pages, versions_decoded = seek.work.versions);
         let exhausted = seek.exhausted;
-        let entries = seek.entries.into_iter().next()
+        let mut answers = seek.entries;
+        let entries = step::only_answer(answers.len()).map(|at| answers.swap_remove(at))
             .ok_or_else(|| crate::errors::broken_read("A seek of one storage-key range answered none"))?;
         Ok(RowKeyWindow { entries, exhausted })
     }
@@ -127,7 +131,7 @@ impl<'a> OrderedRanges<'a> {
     pub fn history(&self, table: &TableRef, events: &[StoredEvent], access: RowAccess<'_>) -> Vec<StoredEvent> {
         let erased_from = SeenRangeErase::of(events);
         events.iter()
-            .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
+            .filter(|event| step::shown_at(event.system_from.0, self.cut.system_time.0, erased_from.covers(event)))
             .filter_map(|event| {
                 let mut event = rtdb_fold_persisted::erasure::masked_stored_event(&self.erasures, table, event.clone())?;
                 rtdb_fold_persisted::erasure::project_read_event(&mut event, access);
@@ -259,9 +263,12 @@ impl<'a> RangeErasures<'a> {
         self.named_rows().ok().flatten().and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten()
             .filter_map(move |boundary| {
                 let at = self.order.erase_on_history(boundary.issuer, boundary.version.0)?;
-                let on_shared_line = boundary.issuer == self.order.head().basis.database_id()
-                    || self.order.shared_ancestor_through(boundary.issuer).is_some_and(|through| boundary.version.0 <= through);
-                Some((at.0, matches!(&boundary.target, LedgerTarget::Exact(_)) || !on_shared_line, self.line(boundary)))
+                let has_image = step::notice_has_image(
+                    matches!(&boundary.target, LedgerTarget::Exact(_)),
+                    step::issued_here(boundary.issuer, self.order.head().basis.database_id()),
+                    self.order.shared_ancestor_through(boundary.issuer), boundary.version.0,
+                );
+                Some((at.0, has_image, self.line(boundary)))
             })
     }
 
@@ -318,17 +325,18 @@ impl SeenRangeErase {
 /// Resolves a read's position within the published history window.
 pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
     use crate::read_selector::ReadSelector;
-    let selector = at.map_or_else(ReadSelector::latest, |position| {
-        ReadSelector::exact(Basis::new(head.cut().basis.database_id(), position))
-    });
+    let selector = match step::asked(at) {
+        Asked::Latest => ReadSelector::latest(),
+        Asked::Exact(position) => ReadSelector::exact(Basis::new(head.cut().basis.database_id(), position)),
+    };
     super::read_capture::resolve(head, storage, selector).await.map(|cut| Cut {
         basis: cut.basis,
-        system_time: cut.recorded_time.unwrap_or(Timestamp::MIN),
+        system_time: Timestamp(step::cut_time(cut.recorded_time.map(|time| time.0))),
     }).map_err(|error| {
-        match (at, &error.kind) {
-            (Some(_), _) if error.code.name == rtdb_value::error::HISTORY_WINDOW =>
-                Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is below the published history floor"),
-            _ => error,
+        if step::cut_retired(at, error.code.name == rtdb_value::error::HISTORY_WINDOW) {
+            Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is below the published history floor")
+        } else {
+            error
         }
     })
 }

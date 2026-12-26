@@ -31,6 +31,9 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit_step;
 mod format;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyring_step;
 mod rotation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
@@ -225,13 +228,7 @@ pub struct KeyringName(String);
 impl KeyringName {
     pub fn new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        let valid = !name.is_empty()
-            && !matches!(name.as_str(), "." | "..")
-            && name.len() <= 200
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'));
-        if valid {
+        if keyring_step::names_keyring(name.as_bytes()) {
             Ok(Self(name))
         } else {
             Err(Error::Invalid(format!("keyring name {name:?}")))
@@ -290,7 +287,7 @@ impl Keyring {
     /// Records `name` as object `object`'s; refuses [`Error::Invalid`] where the ordinal already names another object.
     pub fn name_object(&mut self, object: u32, name: &str) -> Result<()> {
         Leaf { object, page: 0 }.index()?;
-        if name.is_empty() || name.len() > usize::from(u16::MAX) {
+        if !keyring_step::names_object(name.len()) {
             return Err(Error::Invalid("an object name".into()));
         }
         let held = self.names.get(&object);
@@ -309,7 +306,7 @@ impl Keyring {
     /// A cached read can still decrypt chunks that a concurrent erase punctured.
     pub(super) fn require_intact(&self, ordinal: u16) -> Result<()> {
         let object = Subtree::object(u32::from(ordinal))?;
-        if self.punctures.iter().any(|&gone| object.contains(gone) || gone.contains(object)) {
+        if self.punctures.iter().any(|&gone| keyring_step::punctures(object.contains(gone), gone.contains(object))) {
             return Err(Error::Punctured);
         }
         Ok(())
@@ -618,6 +615,7 @@ pub enum Settled {
 fn jitter(attempt: u32, entropy: &dyn Entropy) -> Result<Duration> {
     let mut byte = [0; 2];
     entropy.fill_bytes(&mut byte).map_err(|_| Error::Unavailable("keyring retry entropy unavailable".into()))?;
-    let bound = 1u64 << attempt.min(7);
-    Ok(Duration::from_millis(u64::from(u16::from_be_bytes(byte)) % bound + 1))
+    let [high, low] = byte;
+    let draw = keyring_step::drawn(high, low);
+    Ok(Duration::from_millis(keyring_step::wait_millis(draw, keyring_step::wait_bound(attempt))))
 }
