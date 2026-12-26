@@ -1973,11 +1973,10 @@ rust/crates/adapter-server/src/verbs/directory.rs	floor_base	shell	compares the 
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_entry_stands	shell	maps each outcome to its check
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_reply	shell	pairs each answer with its query; footprint_entry_stands decides
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
-rust/crates/adapter-server/src/verbs/directory.rs	forked_head	shell	verify_fork_birth decides; compares the birth of the floor with the one of the head
 rust/crates/adapter-server/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-server/src/verbs/directory.rs	genesis_floor	shell	computes the chain for a decoded id and passes its match to segment_named and genesis_fits
 rust/crates/adapter-server/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
-rust/crates/adapter-server/src/verbs/directory.rs	head_birth	shell	verify_birth, created_head and forked_head decide; compares the database and the cell with the asked ones
+rust/crates/adapter-server/src/verbs/directory.rs	head_birth	shell	projects verified birth and floor evidence into created_fits or forked_fits after checking the requested database and cell
 rust/crates/adapter-server/src/verbs/directory.rs	head_evidence	shell	pairs each answer with its query; head_answers decides
 rust/crates/adapter-server/src/verbs/directory.rs	head_last_restore	shell	projects the verified opening into restore_matches and opening_reaches
 rust/crates/adapter-server/src/verbs/directory.rs	head_restores	shell	restorable_floor and head_last_restore decide

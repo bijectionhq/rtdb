@@ -332,6 +332,45 @@ pub(super) fn counter_fits(name: usize, present: bool, moment: usize, also_group
     name != 0 && !also_group && measurement(present, moment)
 }
 
+/// What the floor claims about a birth. The floor itself is checked separately by restorable_floor.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum FloorOrigin {
+    /// Neither an Exact frame nor absent evidence makes a birth claim.
+    Independent,
+    /// Length of the segment id and whether it names the genesis of this birth.
+    Genesis(usize, bool),
+    /// Whether the verified fork proof describes this birth.
+    Fork(bool),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (epoch <= version && match origin {
+        FloorOrigin::Independent => true,
+        FloorOrigin::Genesis(bytes, same) => bytes == 0 || same,
+        FloorOrigin::Fork(_) => false,
+    }),
+))]
+pub(super) fn created_fits(epoch: u64, version: u64, origin: FloorOrigin) -> bool {
+    if epoch > version { return false; }
+    match origin {
+        FloorOrigin::Independent => true,
+        FloorOrigin::Genesis(bytes, same) => same || bytes == 0,
+        FloorOrigin::Fork(_) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (origin is Independent || origin == FloorOrigin::Fork(true)),
+))]
+pub(super) fn forked_fits(origin: FloorOrigin) -> bool {
+    match origin {
+        FloorOrigin::Independent => true,
+        FloorOrigin::Genesis(_, _) => false,
+        FloorOrigin::Fork(same) => same,
+    }
+}
+
 /// Only an Exact seal can anchor the frame of a nonzero floor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -388,6 +427,21 @@ pub(super) fn fork_floor_fits(imported: bool, predecessor: u64, start: u64, at: 
 #[cfg(test)]
 mod tests {
     use super::{bound_fits, footprint_fits};
+
+    #[test]
+    fn a_birth_claim_identifies_the_origin_and_belongs_to_the_head() {
+        use super::{FloorOrigin::*, created_fits, forked_fits};
+        assert!(created_fits(3, 3, Independent));
+        assert!(!created_fits(4, 3, Independent));
+        assert!(created_fits(3, 3, Genesis(0, false)));
+        assert!(created_fits(3, 3, Genesis(16, true)));
+        assert!(!created_fits(3, 3, Genesis(16, false)));
+        assert!(!created_fits(3, 3, Fork(true)));
+        assert!(!forked_fits(Genesis(0, false)));
+        assert!(forked_fits(Independent));
+        assert!(forked_fits(Fork(true)));
+        assert!(!forked_fits(Fork(false)));
+    }
 
     #[test]
     fn only_the_open_log_can_justify_evidence_above_the_head() {

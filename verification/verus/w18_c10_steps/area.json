@@ -46,6 +46,8 @@
     "proof::directory_step::segment_named": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::genesis_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::fork_floor_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::created_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::forked_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::refusal_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -105,6 +107,7 @@
     "proof::laws::ordinals_come_back_as_they_went": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::an_id_of_zeros_names_no_database": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::accepted_owner_pages_advance": "verification/verus/w18_c10_steps/laws.rs",
+    "proof::laws::birth_claims_exclude_one_origin": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_head_never_moves_and_stands": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::incarnations_open_in_order": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::words_of_one_length_end_a_window_once": "verification/verus/w18_c10_steps/laws.rs",
@@ -332,6 +335,57 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "fork_floor_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "creation_skips_genesis": {
+      "defect": "A nonempty segment id names a different genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "FloorOrigin::Genesis(bytes, same) => same || bytes == 0",
+          "replace": "FloorOrigin::Genesis(bytes, same) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "created_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "future_creation_epoch": {
+      "defect": "A creation claims a writer epoch after the head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "if epoch > version { return false; }",
+          "replace": "if epoch < version { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "created_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrelated_fork_floor": {
+      "defect": "A different fork is accepted as evidence of this birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "FloorOrigin::Fork(same) => same",
+          "replace": "FloorOrigin::Fork(same) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "forked_fits",
           "category": "postcondition not satisfied"
         }
       ]

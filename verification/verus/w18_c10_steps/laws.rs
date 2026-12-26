@@ -31,6 +31,13 @@ fn accepted_owner_pages_advance(place: directory_step::PagePlace, proved: bool) 
     assert(fits && advances ==> place.asked < place.through && proved);
 }
 
+/// Only a floor making no birth claim is compatible with both origins.
+fn birth_claims_exclude_one_origin(origin: directory_step::FloorOrigin, epoch: u64, version: u64) {
+    let created = directory_step::created_fits(epoch, version, origin);
+    let forked = directory_step::forked_fits(origin);
+    assert((created && forked) <==> (origin is Independent && epoch <= version));
+}
+
 /// One head is never told both as moved and as the expected one.
 proof fn a_head_never_moves_and_stands(expected: Option<u64>, head: u64)
     ensures !(directory_step::moved(expected, head) && directory_step::stands(expected, head)),

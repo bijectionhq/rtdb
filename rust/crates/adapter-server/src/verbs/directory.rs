@@ -503,31 +503,6 @@ pub(crate) fn head_evidence(
 
 fn invalid_birth() -> Status { internal("invalid adapter head birth evidence") }
 
-/// A database that was created has the floor of its own genesis, if it has a genesis floor, and none of a fork.
-fn created_head(
-    writer_epoch: u64, version: u64, floor: &proto::RestorableFloor, genesis: &logkeeper_contract::SegmentGenesis,
-) -> Result<(), Status> {
-    use proto::restorable_floor::Evidence;
-    let own = match &floor.evidence {
-        Some(Evidence::ForkBirth(_)) => false,
-        Some(Evidence::Genesis(start)) => start.segment_id.is_empty()
-            || start.segment_id.as_ref() == genesis.id().0.to_be_bytes().as_slice(),
-        _ => true,
-    };
-    if writer_epoch <= version && own { Ok(()) } else { Err(invalid_birth()) }
-}
-
-/// A fork has no genesis floor, and the birth in its floor is the one of its head.
-fn forked_head(floor: &proto::RestorableFloor, fork: rtdb_history::lineage::ForkedBirth) -> Result<(), Status> {
-    use proto::restorable_floor::Evidence;
-    let own = match &floor.evidence {
-        Some(Evidence::Genesis(_)) => false,
-        Some(Evidence::ForkBirth(proof)) => seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| birth == fork),
-        _ => true,
-    };
-    if own { Ok(()) } else { Err(invalid_birth()) }
-}
-
 pub(crate) fn head_birth(
     database_id: &[u8], scope: &proto::ServingScope, version: u64, floor: &proto::RestorableFloor, birth: &proto::BirthEvidence,
 ) -> Result<(), Status> {
@@ -535,10 +510,25 @@ pub(crate) fn head_birth(
     if header.database().0.as_slice() != database_id || genesis.db.cell.as_str() != scope.cell.as_str() {
         return Err(invalid_birth());
     }
-    match header {
-        rtdb_history::lineage::Birth::Created { writer_epoch, .. } => created_head(writer_epoch.0, version, floor, &genesis),
-        rtdb_history::lineage::Birth::Forked(fork) => forked_head(floor, fork),
-    }
+    use directory_step::FloorOrigin;
+    use proto::restorable_floor::Evidence;
+    use rtdb_history::lineage::Birth;
+
+    let origin = match &floor.evidence {
+        Some(Evidence::Genesis(start)) => FloorOrigin::Genesis(
+            start.segment_id.len(), start.segment_id.as_ref() == genesis.id().0.to_be_bytes().as_slice(),
+        ),
+        Some(Evidence::ForkBirth(proof)) => FloorOrigin::Fork(match &header {
+            Birth::Forked(fork) => seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| &birth == fork),
+            Birth::Created { .. } => false,
+        }),
+        None | Some(Evidence::Exact(_)) => FloorOrigin::Independent,
+    };
+    let fits = match header {
+        Birth::Created { writer_epoch, .. } => directory_step::created_fits(writer_epoch.0, version, origin),
+        Birth::Forked(_) => directory_step::forked_fits(origin),
+    };
+    if fits { Ok(()) } else { Err(invalid_birth()) }
 }
 
 /// The marker and the cap of a restore of this database.
