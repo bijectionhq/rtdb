@@ -1139,7 +1139,8 @@ rust/crates/database/src/adapter.rs	rust/crates/database	kernel	34	0	0	1	0	1	0	3
 rust/crates/database/src/adapter/adapter_step.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w17_c09_steps
 rust/crates/database/src/attached.rs	rust/crates/database	kernel+test	29	0	0	2	0	0	1	18	8	0	0	0	-
 rust/crates/database/src/attached/catalog_step.rs	rust/crates/database	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w18_c09_steps
-rust/crates/database/src/attached/driver.rs	rust/crates/database	kernel	9	0	0	1	0	4	1	2	0	1	0	0	-
+rust/crates/database/src/attached/driver.rs	rust/crates/database	kernel	11	0	0	1	0	0	1	8	0	1	0	0	-
+rust/crates/database/src/attached/driver_step.rs	rust/crates/database	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	w25_c07_steps
 rust/crates/database/src/attached/open_limit.rs	rust/crates/database	kernel	1	1	0	0	0	0	0	0	0	0	1	0	read_selection
 rust/crates/database/src/attached/placement.rs	rust/crates/database	kernel	1	1	0	0	0	0	0	0	0	0	1	0	read_selection
 rust/crates/database/src/attached/tenant_access.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	attachment_access
@@ -3843,7 +3844,8 @@ rust/crates/session/src/restart.rs	rust/crates/session	kernel+test	20	0	0	0	0	0	
 rust/crates/session/src/restart/step.rs	rust/crates/session	kernel+test	11	1	4	0	0	0	0	0	3	3	5	0	read_restarts
 rust/crates/session/src/restart/told_step.rs	rust/crates/session	kernel+test	6	0	3	0	0	0	0	0	1	2	3	0	loss_told
 rust/crates/session/src/scan_dispatch.rs	rust/crates/session	kernel+test	7	0	0	0	0	0	1	5	1	0	0	0	-
-rust/crates/session/src/scoped_writer.rs	rust/crates/session	kernel	10	0	0	1	0	4	0	4	0	1	0	0	-
+rust/crates/session/src/scoped_writer.rs	rust/crates/session	kernel	11	0	0	1	0	0	0	9	0	1	0	0	-
+rust/crates/session/src/scoped_writer/admission_step.rs	rust/crates/session	kernel+test	3	1	1	0	0	0	0	0	1	0	2	0	w25_c06_steps
 rust/crates/session/src/serving/held_query_delivery.rs	rust/crates/session	kernel	4	0	0	1	0	2	0	1	0	0	0	0	-
 rust/crates/session/src/serving/multi.rs	rust/crates/session	kernel	32	0	0	8	0	1	1	22	0	0	0	0	-
 rust/crates/session/src/serving/multi/cut_step.rs	rust/crates/session	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	w21_c04_steps
@@ -3859,7 +3861,8 @@ rust/crates/session/src/session/state/session_state_step.rs	rust/crates/session	
 rust/crates/session/src/settings.rs	rust/crates/session	kernel+test	52	0	0	14	0	7	0	13	18	0	0	0	-
 rust/crates/session/src/settings/carried_step.rs	rust/crates/session	kernel	3	3	0	0	0	0	0	0	0	0	3	0	carried_settings
 rust/crates/session/src/settings/clock.rs	rust/crates/session	kernel	4	3	0	0	0	0	0	0	0	1	3	0	session_values
-rust/crates/session/src/settings/known.rs	rust/crates/session	kernel+test	7	0	0	0	0	4	0	0	3	0	0	0	-
+rust/crates/session/src/settings/known.rs	rust/crates/session	kernel+test	11	0	0	0	0	0	0	7	3	1	0	0	-
+rust/crates/session/src/settings/known_step.rs	rust/crates/session	kernel+test	11	7	2	0	0	0	0	0	1	1	9	0	w25_c05_steps
 rust/crates/session/src/settings/settings_step.rs	rust/crates/session	kernel	15	12	0	0	0	0	0	0	0	3	12	0	w19_c07_steps
 rust/crates/session/src/settings/timeout_step.rs	rust/crates/session	kernel	3	3	0	0	0	0	0	0	0	0	3	0	session_values;w19_c07_steps
 rust/crates/session/src/settings/zone_step.rs	rust/crates/session	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	zone_way_out

@@ -10,12 +10,14 @@ use vstd::prelude::*;
 verus! {
 
 /// A client tag speaks for a write only beside the record of the Permit that admitted it.
+// lean-link: session_admission
 pub(super) open spec fn vouched(recorded: bool, tagged: bool) -> bool { tagged ==> recorded }
 
 }
 
 /// Whether a request carries a client tag that no Permit stands behind.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !vouched(recorded, tagged)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !vouched(recorded, tagged)))]
+// lean-link: session_admission = RTDB.Query.ExplicitSession.missingPermit
 pub(super) fn is_unrecorded(recorded: bool, tagged: bool) -> bool {
     tagged && !recorded
 }

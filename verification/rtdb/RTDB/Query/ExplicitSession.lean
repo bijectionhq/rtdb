@@ -2,6 +2,28 @@ import Std
 
 namespace RTDB.Query.ExplicitSession
 
+def missingPermit (recorded tagged : Bool) : Prop := tagged = true ∧ recorded = false
+
+theorem a_tagged_write_must_carry_its_permit (recorded : Bool) :
+    ¬ missingPermit recorded true ↔ recorded = true := by
+  cases recorded <;> simp [missingPermit]
+
+def settingValue : Bool → Bool → Option Bool
+  | true, _ => some true
+  | false, true => some false
+  | false, false => none
+
+def settingAgrees (read : Option Bool) (wanted : Bool) : Prop :=
+  ∃ value, read = some value ∧ value = wanted
+
+theorem a_fixed_setting_needs_the_requested_word (yes no wanted : Bool) :
+    settingAgrees (settingValue yes no) wanted ↔
+      (wanted = true ∧ yes = true) ∨ (wanted = false ∧ yes = false ∧ no = true) := by
+  cases yes <;> cases no <;> cases wanted <;> simp [settingAgrees, settingValue]
+
+#print axioms a_tagged_write_must_carry_its_permit
+#print axioms a_fixed_setting_needs_the_requested_word
+
 inductive Access where
   | unspecified
   | readOnly

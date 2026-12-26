@@ -24402,6 +24402,8 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::attached::driver::driver_step::attaching": "rust/crates/database/src/attached/driver_step.rs",
+        "rtdb_database::attached::driver::driver_step::counted_slots": "rust/crates/database/src/attached/driver_step.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::teller": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -80905,6 +80907,17 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::scoped_writer::admission_step::admitted": "rust/crates/session/src/scoped_writer/admission_step.rs",
+        "rtdb_session::scoped_writer::admission_step::is_unrecorded": "rust/crates/session/src/scoped_writer/admission_step.rs",
+        "rtdb_session::settings::known::known_step::abbreviates": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::begins_with": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::contains": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::is_kept": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::is_unlimited": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::of_application": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::says": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::truth": "rust/crates/session/src/settings/known_step.rs",
+        "rtdb_session::settings::known::known_step::verdict": "rust/crates/session/src/settings/known_step.rs",
         "rtdb_session::admission::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::lookup_gate": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::request_answer": "rust/crates/session/src/admission/admission_step.rs",

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_tag_alone_is_sufficient",
+    "file": "rust/crates/session/src/scoped_writer/admission_step.rs",
+    "find": "out == !vouched(recorded, tagged)",
+    "replace": "out == false",
+    "theorem": "link_is_unrecorded"
+  },
+  {
+    "name": "an_unrecognized_word_means_off",
+    "file": "rust/crates/session/src/settings/known_step.rs",
+    "find": "if yes || no { Some(yes) } else { None }",
+    "replace": "Some(yes)",
+    "theorem": "link_truth_spec"
+  },
+  {
+    "name": "a_missing_word_matches_every_setting",
+    "file": "rust/crates/session/src/settings/known_step.rs",
+    "find": "out == (read == Some(wanted))",
+    "replace": "out == (read != Some(!wanted))",
+    "theorem": "link_says"
+  }
+]

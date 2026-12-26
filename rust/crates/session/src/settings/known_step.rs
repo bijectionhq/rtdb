@@ -26,6 +26,11 @@ pub open spec fn holds(whole: Seq<u8>, wanted: u8) -> bool {
     exists|i: int| 0 <= i < whole.len() && #[trigger] whole[i] == wanted
 }
 
+// lean-link: session_admission = RTDB.Query.ExplicitSession.settingValue
+pub open spec fn truth_spec(yes: bool, no: bool) -> Option<bool> {
+    if yes || no { Some(yes) } else { None }
+}
+
 pub open spec fn judged<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {
     match stands {
         Some((only, same)) => if same { Verdict::Taken } else { Verdict::Fixed(only) },
@@ -108,6 +113,7 @@ pub(crate) fn abbreviates(word: &[u8], value: &[u8], least: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == truth_spec(yes, no),
         yes ==> out == Some(true),
         !yes && no ==> out == Some(false),
         !yes && !no ==> out is None,
@@ -118,8 +124,9 @@ pub(crate) fn truth(yes: bool, no: bool) -> Option<bool> {
 
 /// Whether a value was read, and as the `wanted` one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> read == Some(wanted),
+    ensures out == (read == Some(wanted)),
 ))]
+// lean-link: session_admission = RTDB.Query.ExplicitSession.settingAgrees
 pub(crate) fn says(read: Option<bool>, wanted: bool) -> bool {
     match read {
         Some(value) => value == wanted,
@@ -148,4 +155,15 @@ pub(crate) fn verdict<T>(stands: Option<(T, bool)>, kept: bool) -> Verdict<T> {
         Some((only, same)) => if same { Verdict::Taken } else { Verdict::Fixed(only) },
         None => if kept { Verdict::Taken } else { Verdict::Unknown },
     }
+}
+
+#[cfg(test)]
+#[test]
+fn an_unrecognized_word_cannot_satisfy_either_fixed_value() {
+    for wanted in [false, true] {
+        assert!(!says(truth(false, false), wanted));
+        assert!(says(truth(wanted, !wanted), wanted));
+        assert!(!says(truth(!wanted, wanted), wanted));
+    }
+    assert_eq!(truth(true, true), Some(true));
 }
