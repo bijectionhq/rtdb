@@ -160,7 +160,7 @@ rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs	rust/crat
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	rust/crates/adapter-server	kernel+test	62	0	0	1	0	0	0	46	14	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w10_admr_steps
 rust/crates/adapter-server/src/cell/heads/route/page_step.rs	rust/crates/adapter-server	kernel+test	19	11	0	0	0	0	0	0	3	5	11	0	directory_page;w24_c07_steps
-rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	rust/crates/adapter-server	kernel+test	48	0	0	1	0	6	2	31	7	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	rust/crates/adapter-server	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs	rust/crates/adapter-server	kernel+test	20	0	0	0	0	1	6	8	5	0	0	0	-
@@ -169,7 +169,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs	ru
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	rust/crates/adapter-server	kernel+test	47	0	0	2	0	0	2	37	6	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs	rust/crates/adapter-server	kernel+test	6	2	2	0	0	0	0	0	2	0	4	0	watch_opening
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/subscription_step.rs	rust/crates/adapter-server	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c09_steps
-rust/crates/adapter-server/src/cell/heads/route/reach_step.rs	rust/crates/adapter-server	kernel+test	12	6	0	0	0	0	0	0	3	3	6	0	directory_reach
+rust/crates/adapter-server/src/cell/heads/route/reach_step.rs	rust/crates/adapter-server	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	directory_reach
 rust/crates/adapter-server/src/cell/heads/route/route_feed.rs	rust/crates/adapter-server	kernel+test	12	0	0	0	0	0	0	9	3	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/route_feed/route_feed_step.rs	rust/crates/adapter-server	kernel	12	9	0	0	0	0	0	0	0	3	9	0	w23_c02_steps
 rust/crates/adapter-server/src/cell/heads/route/route_step.rs	rust/crates/adapter-server	kernel	18	13	0	0	0	0	0	0	0	5	13	0	w10_admr_steps

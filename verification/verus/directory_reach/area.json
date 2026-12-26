@@ -38,6 +38,7 @@
     "proof::reach_step::same_owner": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
     "proof::laws::no_other_capability_reads_a_pool": "verification/verus/directory_reach/laws.rs",
     "proof::laws::an_unjudged_right_serves_nothing": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::envelope_scope": "verification/verus/directory_reach/laws.rs",
     "proof::laws::no_capability_of_another_cell_reaches_a_read": "verification/verus/directory_reach/laws.rs",
     "proof::laws::the_journal_is_open_to_a_whole_cell_alone": "verification/verus/directory_reach/laws.rs",
     "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
@@ -257,6 +258,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "envelope_demands_a_capability": {
+      "defect": "The envelope refuses a configured reader without a capability.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "find": "CellRead::Envelope => true,",
+        "replace": "CellRead::Envelope => false,"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+        "function": "cell_reach",
+        "category": "postcondition not satisfied"
+      }]
     },
     "another_cell_is_answered": {
       "defect": "A capability of another cell gets answers from this one.",

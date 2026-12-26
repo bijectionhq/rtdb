@@ -1142,6 +1142,8 @@ rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	sealed	shell	thin 
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	selection	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	supports_owner_feeds	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	update_cursor_pin	shell	thin owner-feed wrapper delegating pure routing, authority, and certification decisions to owner_feed_step/reach_step/lapse_step
+rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	envelope	shell	copies limits and headroom from the same publication and projects optional writer estimates from its single capacity sample
+rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs	pool_envelope	shell	delegates admission to reaches_cell before reading the membership source and reports an unavailable publication
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	admit	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cell_item_bytes_refusal	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	check_transport	shell	maps the transport limit and first-item verdict to a feed refusal

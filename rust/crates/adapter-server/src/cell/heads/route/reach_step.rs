@@ -180,6 +180,18 @@ mod tests {
     }
 
     #[test]
+    fn a_configured_reader_can_see_capacity_without_the_route_journal() {
+        assert!(cell_reach(CellRead::Envelope, None));
+        for read in [CellRead::Database, CellRead::Journal, CellRead::Footprint] {
+            assert!(!cell_reach(read, None));
+        }
+        for cell in [true, false] {
+            let held = CellHeld { cell, cell_wide: false, right: false, every_label: false };
+            assert_eq!(cell_reach(CellRead::Envelope, Some(held)), cell);
+        }
+    }
+
+    #[test]
     fn the_journal_needs_a_ceiling_over_the_whole_cell() {
         let held = CellHeld { cell: true, cell_wide: false, right: true, every_label: true };
         assert!(!cell_reach(CellRead::Journal, Some(held)));

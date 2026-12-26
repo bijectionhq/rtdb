@@ -4076,6 +4076,12 @@
           "find": "same_pool && counter_reader(capability, unrestricted)",
           "replace": "counter_reader(capability, unrestricted)"
         },
+        "envelope_demands_a_capability": {
+          "function": "rtdb_adapter_server::cell::heads::route::reach_step::cell_reach",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "CellRead::Envelope => true,",
+          "replace": "CellRead::Envelope => false,"
+        },
         "counter_missing_reader": {
           "function": "rtdb_adapter_server::cell::heads::route::owner_counters_step::counter_installed",
           "file": "rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs",

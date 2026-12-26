@@ -2947,6 +2947,18 @@ class ControlPlaneShellTests(ShellCase):
             ("FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => return None,",),
         )
 
+    def test_pool_envelope_preserves_the_cell_gate_and_the_published_estimates(self):
+        self.check_rejected_replacements(
+            "membership", "the serving envelope checks the principal before reading its publication",
+            "CellRead::Envelope, self.principal.capability(), false",
+            ("CellRead::Envelope, None, false", "CellRead::Journal, self.principal.capability(), false"),
+        )
+        self.check_rejected_replacements(
+            "membership", "writer estimates and headroom come from one published pool",
+            "writer_capacity.and_then(|capacity| capacity.submits_per_second())",
+            ("writer_capacity.and_then(|capacity| capacity.submits_per_batch_milli)", "Some(0)"),
+        )
+
     def test_pool_feed_close_reports_unavailable(self):
         self.check_rejected_replacements(
             "pool-feed",
