@@ -15,6 +15,7 @@ pub enum Right {
 
 /// The facts carried by each origin of a recorded write permit.
 #[derive(Clone, Copy)]
+// lean-link: recorded_permit
 pub enum RecordedActor {
     Configured { key: bool, valid: bool },
     Capability { valid: bool },
@@ -45,6 +46,7 @@ pub open spec fn within(asked: (bool, bool), kept: (bool, bool)) -> bool {
     (asked.0 ==> kept.0) && (asked.1 ==> kept.1)
 }
 
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.supported
 pub open spec fn recordable_spec(version: u32, unidentified: bool, actor: RecordedActor) -> bool {
     version == 1 && !unidentified && match actor {
         RecordedActor::Configured { key, valid } => valid && !key,
@@ -133,6 +135,7 @@ pub(super) fn spells_key(text: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !(blank || has_nul),
 ))]
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.subject
 pub(super) fn subject_stands(blank: bool, has_nul: bool) -> bool {
     !blank && !has_nul
 }
@@ -166,6 +169,7 @@ pub(crate) fn recordable(version: u32, identifier: &[u8; 32], actor: RecordedAct
         out ==> web && host,
         out <==> web && host && !(user_info || query || fragment),
 ))]
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.issuer
 pub(super) fn issuer_stands(web: bool, host: bool, user_info: bool, query: bool, fragment: bool) -> bool {
     web && host && !user_info && !query && !fragment
 }
@@ -175,6 +179,7 @@ pub(super) fn issuer_stands(web: bool, host: bool, user_info: bool, query: bool,
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> valid && home != Some(false),
 ))]
+// lean-link: recorded_permit = RTDB.Trust.RecordedPermit.inRealm
 pub(super) fn admits_here(valid: bool, home: Option<bool>) -> bool {
     match home {
         Some(here) => valid && here,

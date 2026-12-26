@@ -1153,7 +1153,7 @@ rust/crates/domain/src/revision.rs	rust/crates/domain	kernel+test	7	0	0	2	0	4	0	
 rust/crates/domain/src/tenant.rs	rust/crates/domain	kernel+test	49	0	0	10	0	0	0	32	5	2	0	0	-
 rust/crates/domain/src/tenant/layout.rs	rust/crates/domain	kernel	2	0	1	0	0	0	0	0	0	1	1	0	-
 rust/crates/domain/src/tenant/renaming.rs	rust/crates/domain	kernel	4	1	0	0	0	0	0	0	0	3	1	0	audience_renaming
-rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w15_c02_steps
+rust/crates/domain/src/tenant/tenant_step.rs	rust/crates/domain	kernel	17	11	4	0	0	0	0	0	0	2	15	0	w15_c02_steps
 rust/crates/effects/src/act.rs	rust/crates/effects	kernel+test	14	0	0	0	0	3	1	6	3	1	0	0	-
 rust/crates/effects/src/actor.rs	rust/crates/effects	kernel+test	15	0	0	0	0	3	3	0	9	0	0	0	-
 rust/crates/effects/src/actor/exclusive.rs	rust/crates/effects	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-

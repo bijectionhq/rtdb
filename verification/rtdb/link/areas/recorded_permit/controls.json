@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_configured_key_needs_no_chain",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "RecordedActor::Configured { key, valid } => valid && !key,",
+    "replace": "RecordedActor::Configured { key, valid } => valid,",
+    "theorem": "link_recordable_spec"
+  },
+  {
+    "name": "a_permit_needs_no_identifier",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "version == 1 && !unidentified && match actor",
+    "replace": "version == 1 && match actor",
+    "theorem": "link_recordable_spec"
+  },
+  {
+    "name": "a_local_name_may_contain_nul",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "    !blank && !has_nul\n",
+    "replace": "    !blank\n",
+    "theorem": "link_subject_stands"
+  },
+  {
+    "name": "an_issuer_can_have_user_info",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "web && host && !user_info && !query && !fragment",
+    "replace": "web && host && !query && !fragment",
+    "theorem": "link_issuer_stands"
+  },
+  {
+    "name": "a_foreign_cell_may_open_the_actor",
+    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+    "find": "Some(here) => valid && here,",
+    "replace": "Some(here) => valid,",
+    "theorem": "link_admits_here"
+  }
+]

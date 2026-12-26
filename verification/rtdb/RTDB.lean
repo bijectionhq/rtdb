@@ -228,6 +228,7 @@ import RTDB.Query.All
 import RTDB.Trust.CertificateEnd
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
+import RTDB.Trust.RecordedPermit
 import RTDB.Trust.RootStaleness
 import RTDB.Transaction.ClaimPair
 import RTDB.Transaction.SeriesInstant
