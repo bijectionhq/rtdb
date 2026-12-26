@@ -58,6 +58,13 @@ fn nested_frame_round_trip(input: &[u8], width: usize) {
     }
 }
 
+/// A reusable record in any form rules out the unwitnessed mode.
+fn evidence_requires_a_witness(answer: usize, recipe: usize, contributors: bool) {
+    let recorded = crate::admission_rule::has_record(answer, recipe, contributors);
+    let allowed = crate::admission_rule::permits_record(true, recorded);
+    assert(allowed <==> answer == 0 && recipe == 0 && !contributors);
+}
+
 /// Depth 0 refuses further descent, and a positive depth strictly decreases.
 fn depth_zero_refuses_and_positive_decreases(depth: usize)
 {

@@ -1,4 +1,5 @@
 //! A delivery coordinate can only accompany a positive page byte ceiling.
+use rtdb_wire::admission_rule::{DeliveryLimit, delivery_limit, exact_bytes};
 use crate::data::v1::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
 #[derive(Debug, PartialEq)]
@@ -29,8 +30,11 @@ impl LimitExceeded {
         let kind = LimitKind::try_from(self.kind).map_err(|_| Malformed::UnknownClass)?;
         if kind == LimitKind::Unspecified { return Err(Malformed::UnknownClass); }
         let Some(item) = &self.feed_item else { return Ok(Bound::Ordinary { kind, limit: self.limit }) };
-        if kind != LimitKind::PageBytes { return Err(Malformed::NonPage); }
-        let bytes = self.limit.filter(|n| *n > 0).ok_or(Malformed::MissingBytes)?;
+        let bytes = match delivery_limit(kind == LimitKind::PageBytes, self.limit) {
+            DeliveryLimit::NonPage => return Err(Malformed::NonPage),
+            DeliveryLimit::MissingBytes => return Err(Malformed::MissingBytes),
+            DeliveryLimit::Bytes(bytes) => bytes,
+        };
         let item = match item.position.as_ref().ok_or(Malformed::MissingPosition)? {
             Position::Row(row) => {
                 let commit = row.commit.as_ref().ok_or(Malformed::InvalidCommit)?.told().map_err(|_| Malformed::InvalidCommit)?;
@@ -39,12 +43,12 @@ impl LimitExceeded {
                 Delivery::Row {
                     database: commit.database, position: commit.position,
                     time_micros: commit.time_micros.ok_or(Malformed::InvalidCommit)?,
-                    event_key: event.event_key.as_ref().try_into().map_err(|_| Malformed::InvalidEvent)?,
+                    event_key: exact_bytes(&event.event_key).ok_or(Malformed::InvalidEvent)?,
                     interest: event.interest,
                 }
             }
             Position::Cell(cell) => Delivery::Cell {
-                database: cell.database_id.as_ref().try_into().map_err(|_| Malformed::InvalidDatabase)?,
+                database: exact_bytes(&cell.database_id).ok_or(Malformed::InvalidDatabase)?,
                 head_version: cell.head_version, source_id: cell.source_id, source_sequence: cell.source_sequence,
             },
         };
@@ -62,6 +66,7 @@ mod tests {
         let mut reply = LimitExceeded { kind: LimitKind::PageSize as i32, limit: None, feed_item: Some(FeedItemPosition::default()) };
         assert_eq!(reply.admitted_bound(), Err(Malformed::NonPage));
         reply.kind = LimitKind::PageBytes as i32;
+        assert_eq!(reply.admitted_bound(), Err(Malformed::MissingBytes));
         reply.limit = Some(0);
         assert_eq!(reply.admitted_bound(), Err(Malformed::MissingBytes));
         reply.limit = Some(123);

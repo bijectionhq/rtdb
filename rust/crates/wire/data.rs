@@ -72,9 +72,10 @@ impl Answer {
 
     /// The request determines whether the response can carry evidence to present later.
     pub fn agrees_on_witness(&self, unwitnessed: bool) -> bool {
-        (!unwitnessed || !carries_record(self)) && self.stated_footprints().all(|footprint| {
-            matches!(footprint.dependency, Some(read_footprint::Dependency::Unwitnessed(_))) == unwitnessed
-        })
+        rtdb_wire::admission_rule::permits_record(unwitnessed, carries_record(self))
+            && self.stated_footprints().all(|footprint| {
+                matches!(footprint.dependency, Some(read_footprint::Dependency::Unwitnessed(_))) == unwitnessed
+            })
     }
 }
 
@@ -84,6 +85,7 @@ pub(crate) fn carries_record(wire: &Answer) -> bool {
         Some(answer::Answer::Fused(fused)) => fused.components.as_slice(),
         _ => &[],
     };
-    !wire.recorded_answer.is_empty() || !wire.answer_recipe.is_empty() || wire.count_contributors.is_some()
-        || fused.iter().any(|component| !component.recorded_answer.is_empty() || !component.answer_recipe.is_empty())
+    use rtdb_wire::admission_rule::has_record;
+    has_record(wire.recorded_answer.len(), wire.answer_recipe.len(), wire.count_contributors.is_some())
+        || fused.iter().any(|component| has_record(component.recorded_answer.len(), component.answer_recipe.len(), false))
 }

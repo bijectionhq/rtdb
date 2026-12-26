@@ -205,3 +205,18 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
     let ordinary = ReadStatus::encode_busy("rtdb.error/busy", super::ANOMALY_ERASED_SINCE_BASIS);
     assert!(matches!(ReadStatus::decode(&ordinary), Ok(ReadStatus::Other { .. })));
 }
+
+#[test]
+fn unwitnessed_answers_cannot_hide_a_recipe_in_a_fusion_component() {
+    let mut answer = wire::Answer::default();
+    assert!(answer.agrees_on_witness(true));
+    answer.answer = Some(Answer::Fused(wire::answer::Fused {
+        components: vec![wire::answer::fused::Component {
+            answer_recipe: Bytes::from_static(b"recipe"),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }));
+    assert!(!answer.agrees_on_witness(true));
+    assert!(answer.agrees_on_witness(false));
+}

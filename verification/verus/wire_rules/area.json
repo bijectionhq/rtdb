@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
     "rust/crates/wire/src/admission.rs",
-    "rust/crates/wire/src/grpc/pool.rs"
+    "rust/crates/wire/src/grpc/pool.rs",
+    "rust/crates/wire/data.rs",
+    "rust/crates/wire/limit.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -41,7 +43,11 @@
     "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
-    "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::nested_frame_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::evidence_requires_a_witness": "verification/verus/wire_rules/laws.rs",
+    "proof::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
     "field_kind_conflates_map_with_message": {
@@ -432,6 +438,74 @@
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "nested_frame_round_trip",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "zero_delivery": {
+      "defect": "A zero page ceiling can name a delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "None | Some(0) => DeliveryLimit::MissingBytes",
+          "replace": "None => DeliveryLimit::MissingBytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "non_page_delivery": {
+      "defect": "A non-page limit can name a delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "if !page {",
+          "replace": "if !page && limit.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignored_recipe": {
+      "defect": "A recipe alone is treated as no record.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "answer != 0 || recipe != 0 || contributors",
+          "replace": "answer != 0 || contributors"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "has_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwitnessed_record": {
+      "defect": "An unwitnessed response may carry a record.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "!(unwitnessed && recorded)",
+          "replace": "!unwitnessed || recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "permits_record",
+          "category": "postcondition not satisfied"
         }
       ]
     }

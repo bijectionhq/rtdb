@@ -122,3 +122,45 @@ pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     proof! { assert(arr@ =~= bytes@); }
     Some(arr)
 }
+
+/// Only a positive page byte ceiling can explain why a feed item did not fit.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum DeliveryLimit {
+    NonPage,
+    MissingBytes,
+    Bytes(u64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is NonPage <==> !page,
+        out is MissingBytes <==> page && (limit is None || limit == Some(0u64)),
+        out is Bytes <==> page && limit is Some && limit != Some(0u64),
+        out matches DeliveryLimit::Bytes(n) ==> limit == Some(n) && n > 0,
+))]
+pub fn delivery_limit(page: bool, limit: Option<u64>) -> DeliveryLimit {
+    if !page {
+        return DeliveryLimit::NonPage;
+    }
+    match limit {
+        None | Some(0) => DeliveryLimit::MissingBytes,
+        Some(n) => DeliveryLimit::Bytes(n),
+    }
+}
+
+/// A recipe and a contributor page are evidence even without recorded answer bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> answer == 0 && recipe == 0 && !contributors,
+))]
+pub fn has_record(answer: usize, recipe: usize, contributors: bool) -> bool {
+    answer != 0 || recipe != 0 || contributors
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !unwitnessed || !recorded,
+))]
+pub fn permits_record(unwitnessed: bool, recorded: bool) -> bool {
+    !(unwitnessed && recorded)
+}

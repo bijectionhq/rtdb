@@ -7897,6 +7897,8 @@ rust/crates/value/src/word_bits.rs	xor_window	verus	keep	r-w1-core	Window of the
 rust/crates/value/src/zone.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/value/src/zone/offsets.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 rust/crates/value/src/zone/zone_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
+rust/crates/wire/data.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
+rust/crates/wire/limit.rs	wire_rules	verus	keep	r-w11-adapter	Shared answer witness and delivery limit admission (wire_rules)	design	active
 rust/crates/wire/src/admission.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of admission_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/admission_rule.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: admission proof-arm matching and fixed-width extraction (Verus wire_rules)	design	active
 rust/crates/wire/src/error_codec.rs	error_table	verus	keep	r-w1-core	What was written of a refusal is what is read, an effect that is not said is unknown, and a missing number is never the first case [rtdb-wire]	design	active
