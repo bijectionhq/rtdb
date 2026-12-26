@@ -4,7 +4,7 @@
 
 use std::cmp::Ordering;
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 #[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub(super) const SECONDS: u64 = 60;
@@ -41,6 +41,15 @@ pub open spec fn needs_victim_spec(keys: nat) -> bool {
 // lean-link: recent_counts = RTDB.System.RecentCounts.before
 pub open spec fn before_spec(left: nat, right: nat, earlier: bool) -> bool {
     left > right || (left == right && earlier)
+}
+
+/// Entries arrive in key order. All earlier entries must be strictly heavier.
+pub open spec fn first_minimum<K>(entries: Seq<(&K, &u64)>, end: int, at: int) -> bool {
+    &&& 0 <= at < end <= entries.len()
+    &&& forall|i: int| 0 <= i < end ==> {
+        &&& *entries[at].1 <= *(#[trigger] entries[i]).1
+        &&& i < at ==> *entries[at].1 < *entries[i].1
+    }
 }
 }
 
@@ -91,4 +100,64 @@ pub(super) fn advance(stamp: u64, second: u64, previous: u64, count: u64) -> (bo
 ))]
 pub(super) fn needs_victim(keys: usize) -> bool {
     keys == KEYS
+}
+
+/// A hit in a full bucket keeps every key. A miss displaces the first lightest key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires entries.obeys_prophetic_iter_laws(), entries.decrease() is Some,
+    ensures
+        (out is Some) == (!present && entries.remaining().len() > 0),
+        out matches Some(key) ==> exists|at: int|
+            #[trigger] first_minimum(entries.remaining(), entries.remaining().len() as int, at)
+            && key == entries.remaining()[at].0,
+))]
+pub(super) fn victim<'a, K: 'a, I: Iterator<Item = (&'a K, &'a u64)>>(entries: I, present: bool) -> Option<&'a K> {
+    if present { return None; }
+    let mut rest = entries;
+    let mut best: Option<(&K, &u64)> = None;
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost all = IteratorSpec::remaining(&rest);
+        let ghost mut seen: int = 0;
+        let ghost mut at: int = 0;
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            !present, all == entries.remaining(), 0 <= seen <= all.len(),
+            IteratorSpec::remaining(&rest) == all.skip(seen),
+            IteratorSpec::obeys_prophetic_iter_laws(&rest),
+            IteratorSpec::decrease(&rest) is Some,
+            match best {
+                None => seen == 0,
+                Some(pair) => first_minimum(all, seen, at) && pair == all[at],
+            },
+        decreases IteratorSpec::decrease(&rest)->Some_0,
+    ))]
+    loop {
+        let Some(next) = rest.next() else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(seen == all.len());
+                if best is Some { assert(first_minimum(all, all.len() as int, at)); }
+            }
+            return match best { Some((key, _)) => Some(key), None => None };
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(next == all[seen]); }
+        let replace = match best { None => true, Some((_, count)) => *next.1 < *count };
+        if replace {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|i: int| 0 <= i < seen implies *next.1 < *(#[trigger] all[i]).1 by {}
+                at = seen;
+            }
+            best = Some(next);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(first_minimum(all, seen + 1, at));
+            assert(all.skip(seen).drop_first() =~= all.skip(seen + 1));
+            seen = seen + 1;
+        }
+    }
 }

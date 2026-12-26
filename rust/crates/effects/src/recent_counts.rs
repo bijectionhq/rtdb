@@ -44,8 +44,8 @@ impl<K: Ord + Copy> RecentCounts<K> {
             *bucket = Bucket { second, ..Bucket::default() };
         }
         bucket.total = total;
-        if window::needs_victim(bucket.keys.len()) && !bucket.keys.contains_key(&key)
-            && let Some((&lightest, _)) = bucket.keys.iter().min_by_key(|(_, count)| *count)
+        if window::needs_victim(bucket.keys.len())
+            && let Some(&lightest) = window::victim(bucket.keys.iter(), bucket.keys.contains_key(&key))
         {
             bucket.keys.remove(&lightest);
         }
@@ -110,6 +110,20 @@ mod tests {
         assert_eq!(observed.total, 5 * (KEYS as u64 + 1) + 1);
         let expected = std::iter::once((KEYS, 6)).chain((0..KEYS - 1).map(|key| (key, 5))).collect::<Vec<_>>();
         assert_eq!(observed.heaviest, expected);
+    }
+
+    #[test]
+    fn a_miss_at_capacity_evicts_the_first_minimum_and_keeps_all_demand() {
+        let mut counts = RecentCounts::default();
+        for key in (0..KEYS).rev() {
+            counts.record(3, key, if key == 2 || key == 7 { 1 } else { 4 });
+        }
+        counts.record(3, KEYS, 1);
+        let observed = counts.observe(3);
+        assert_eq!(observed.total, (KEYS as u64 - 2) * 4 + 3);
+        assert_eq!(observed.heaviest.len(), KEYS);
+        assert!(!observed.heaviest.iter().any(|&(key, _)| key == 2));
+        assert_eq!(&observed.heaviest[KEYS - 2..], &[(7, 1), (KEYS, 1)]);
     }
 
     #[test]

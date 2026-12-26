@@ -5,6 +5,7 @@
   "required_functions": {
     "proof::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::count_then_key": "verification/verus/recent_counts/proof.rs",
+    "proof::window::victim": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::live": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::add": "rust/crates/effects/src/recent_counts/window.rs",
@@ -15,6 +16,21 @@
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
+    "a_miss_displaces_the_last_minimum": {
+      "defect": "A later key of equal demand displaces the first minimum.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"*next.1 < *count","replace":"*next.1 <= *count"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"victim","category":"assertion failed"}]
+    },
+    "a_miss_displaces_a_heavier_key": {
+      "defect": "The bucket sheds its largest demand instead of its smallest.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"*next.1 < *count","replace":"*next.1 > *count"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"victim","category":"assertion failed"}]
+    },
+    "full_bucket_loses_its_selected_key": {
+      "defect": "The walk reports no victim even after visiting a nonempty bucket.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"Some((key, _)) => Some(key)","replace":"Some((_, _)) => None"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"victim","category":"postcondition not satisfied"}]
+    },
     "equal_counts_hide_the_key_order": {
       "defect": "A count tie claims an outright win before the keys can be compared.",
       "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"if left > right { Ordering::Less }","replace":"if left >= right { Ordering::Less }"}],

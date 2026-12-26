@@ -28230,6 +28230,7 @@
         "rtdb_effects::recent_counts::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::live": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::victim": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::actor::tla::tla_step::ascii_digit": "rust/crates/effects/src/actor/tla_step.rs",
         "rtdb_effects::actor::tla::tla_step::ascii_letter": "rust/crates/effects/src/actor/tla_step.rs",
@@ -28251,6 +28252,12 @@
         "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs"
       },
       "controls": {
+        "nonempty_bucket_keeps_every_key_on_a_miss": {
+          "function": "rtdb_effects::recent_counts::window::victim",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "Some((key, _)) => Some(key)",
+          "replace": "Some((_, _)) => None"
+        },
         "equal_demand_masks_the_key_order": {
           "function": "rtdb_effects::recent_counts::window::demand_order",
           "file": "rust/crates/effects/src/recent_counts/window.rs",

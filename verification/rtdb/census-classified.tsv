@@ -9601,6 +9601,7 @@ rust/crates/effects/src/plaintext_hold.rs	holds	shell	passes the stored hold and
 rust/crates/effects/src/plaintext_hold.rs	new	shell	requires owner_fits on the full hold and wait in nanoseconds before storing the start and hold
 rust/crates/effects/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
 rust/crates/effects/src/recent_counts.rs	default	shell	recent-counts checks the two constructors install only zero totals and empty maps in every slot
+rust/crates/effects/src/recent_counts.rs	record	shell	recent-counts binds the slot, reset and total to advance, gives victim the ordered entries and hit verdict at capacity, and adds demand only to the incoming key
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port
 rust/crates/effects/src/system.rs	monotonic	shell	opens the host timeline port
