@@ -860,6 +860,26 @@ class ControlPlaneShellTests(ShellCase):
                 ("::Applied(_) => Ok(proposed),\n            SendOutcome::NotApplied => Ok(proposed), ",),
             ),
             (
+                "every page adds exactly its supplied key count to the same set",
+                "keys = take_page(keys, page.keys)?;",
+                ("keys = take_page(BTreeSet::new(), page.keys)?;", ""),
+            ),
+            (
+                "every page adds exactly its supplied key count to the same set",
+                "revocations_step::distinct_page(prior, supplied, keys.len())",
+                ("true", "revocations_step::distinct_page(prior, supplied, prior + supplied)"),
+            ),
+            (
+                "an unknown create reads the same write and verifies only a settled row",
+                "revocations_step::settled_row(found(register.settle(&prepared).await))",
+                ("Some(proposed)", "revocations_step::settled_row(found(register.settle(&another).await))"),
+            ),
+            (
+                "an unknown create reads the same write and verifies only a settled row",
+                "verify_revocation_row(cell, &key, row)",
+                ("Ok(row)",),
+            ),
+            (
                 "both full scans must agree before reading the immutable rows",
                 "if keys != scan(&register, &prefix).await? {",
                 ("if false {",),

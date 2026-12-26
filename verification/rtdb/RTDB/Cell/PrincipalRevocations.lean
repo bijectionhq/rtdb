@@ -90,6 +90,32 @@ def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Boo
 def identified (identity : Nat) (sameCell : Bool) : Bool :=
   sameCell && decide (identity ≠ 0)
 
+def distinctPage (prior supplied total : Nat) : Prop :=
+  prior ≤ total ∧ total - prior = supplied
+
+/-- The outer option records settlement, the inner option an observed row. -/
+def hasWinner {Entry : Type} (settlement : Option (Option Entry)) : Prop :=
+  ∃ row, settlement = some (some row)
+
+theorem a_repeated_key_invalidates_the_page {prior supplied total : Nat}
+    (repeated : total < prior + supplied) : ¬ distinctPage prior supplied total := by
+  unfold distinctPage
+  omega
+
+theorem adjacent_pages_account_for_every_name {prior first middle second total : Nat}
+    (left : distinctPage prior first middle) (right : distinctPage middle second total) :
+    distinctPage prior (first + second) total := by
+  unfold distinctPage at *
+  omega
+
+theorem an_absent_or_unsettled_row_has_no_winner (Entry : Type) :
+    ¬ hasWinner (Entry := Entry) none ∧ ¬ hasWinner (Entry := Entry) (some none) := by
+  simp [hasWinner]
+
+#print axioms a_repeated_key_invalidates_the_page
+#print axioms adjacent_pages_account_for_every_name
+#print axioms an_absent_or_unsettled_row_has_no_winner
+
 structure Page where
   unreadable : Nat
   missingNames : Bool

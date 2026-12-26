@@ -20160,6 +20160,7 @@
         "rtdb_cell_records::records::sweep_step::next_tenure": "rust/crates/cell-records/src/records/sweep_step.rs",
         "rtdb_cell_records::records::sweep_step::sweeps_again": "rust/crates/cell-records/src/records/sweep_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::complete_page": "rust/crates/cell-records/src/records/revocations_step.rs",
+        "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::distinct_page": "rust/crates/cell-records/src/records/revocations_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
         "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
@@ -21944,6 +21945,12 @@
           "file": "rust/crates/cell-records/src/records/revocations_step.rs",
           "find": "!(missing_names || unreadable != 0 || prefixes != 0)",
           "replace": "!(unreadable != 0 || prefixes != 0)"
+        },
+        "w21_c09_revocations_distinct_page": {
+          "function": "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::distinct_page",
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "total >= prior && total - prior == supplied",
+          "replace": "total >= prior && total - prior <= supplied"
         },
         "w21_c09_revocations_identified_row": {
           "function": "rtdb_cell_records::records::terminal_principal_revocations::revocations_step::identified_row",

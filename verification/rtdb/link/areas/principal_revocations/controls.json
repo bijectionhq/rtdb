@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_repeated_key_counts_twice",
+    "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "find": "    prior + supplied == total\n",
+    "replace": "    prior + supplied >= total\n",
+    "theorem": "link_distinct_page_spec"
+  },
+  {
+    "name": "settlement_without_a_row_has_a_winner",
+    "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "find": "    settlement == Some(true)\n",
+    "replace": "    settlement != None\n",
+    "theorem": "link_has_winner"
+  },
+  {
     "name": "a_revoked_member_can_act",
     "file": "rust/crates/cell-records/src/records/revocations_step.rs",
     "find": "    member && !revoked",

@@ -4832,7 +4832,9 @@ rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_prin
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	read_revocation	shell	reads one row and hands it to verify_revocation_row
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	require_current_actor	shell	may_act decides; reads the current observation of the cell
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	revocation_key	shell	names the register key of one principal
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	revoke_principal	shell	sends the prepared create and reads its winner on conflict or verifies the exact settled_row after uncertainty
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	scan	shell	reads pages under ListingWalk and passes only complete_page results to take_page
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	take_page	shell	extends the scan set with every listed key and accepts only distinct_page growth
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	unavailable	shell	wraps the supplied wording in STORE
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	verify_revocation_row	shell	identified_row checks identity and cell before the exact principal key is compared
 rust/crates/cell-records/src/registers.rs	control_records	shell	Lends the shared register objects and observation guard and forwards the optional route appender unchanged.

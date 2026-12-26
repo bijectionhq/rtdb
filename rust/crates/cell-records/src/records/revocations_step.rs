@@ -33,6 +33,24 @@ pub open spec fn complete_page_spec(unreadable: u64, missing_names: bool, prefix
 pub open spec fn identified_row_spec(identity: u128, same_cell: bool) -> bool {
     0 < identity && same_cell
 }
+
+// lean-link: principal_revocations = RTDB.Cell.PrincipalRevocations.distinctPage
+pub open spec fn distinct_page_spec(prior: usize, supplied: usize, total: usize) -> bool {
+    prior + supplied == total
+}
+
+// lean-link: principal_revocations = RTDB.Cell.PrincipalRevocations.hasWinner
+pub open spec fn has_winner(settlement: Option<bool>) -> bool {
+    settlement == Some(true)
+}
+}
+
+/// Each supplied key must enlarge the set, including the first key after a page boundary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == distinct_page_spec(prior, supplied, total),
+))]
+pub(crate) fn distinct_page(prior: usize, supplied: usize, total: usize) -> bool {
+    total >= prior && total - prior == supplied
 }
 
 /// An incomplete page cannot establish that a principal is absent.
@@ -62,7 +80,12 @@ pub(crate) fn may_act(member: bool, revoked: bool) -> bool {
 
 /// The row that stands for good at the key. A revocation without one stays unsettled.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match found {
+    ensures out is Some <==> has_winner(match found {
+        Found::Own(_) => Some(true),
+        Found::Other(row) => Some(row is Some),
+        Found::Open => None,
+    }),
+    out == (match found {
         Found::Own(row) => Some(row),
         Found::Other(row) => row,
         Found::Open => None,

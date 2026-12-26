@@ -170,7 +170,7 @@ async fn scan(
         if !revocations_step::complete_page(page.unreadable, page.missing_names, page.child_prefixes.len()) {
             return Err(unavailable("The terminal revocation prefix has incomplete or invalid coverage"));
         }
-        take_page(&mut keys, page.keys)?;
+        keys = take_page(keys, page.keys)?;
         cursor = match page.tail {
             ChildTail::End => return Ok(keys),
             ChildTail::More(ChildCursor::Provider(token)) => {
@@ -183,13 +183,14 @@ async fn scan(
     }
 }
 
-fn take_page(keys: &mut BTreeSet<RegisterKey>, page: impl IntoIterator<Item = RegisterKey>) -> Result<()> {
-    for key in page {
-        if !keys.insert(key) {
-            return Err(unavailable("The terminal revocation scan repeated a key"));
-        }
+fn take_page(mut keys: BTreeSet<RegisterKey>, page: Vec<RegisterKey>) -> Result<BTreeSet<RegisterKey>> {
+    let prior = keys.len();
+    let supplied = page.len();
+    keys.extend(page);
+    if !revocations_step::distinct_page(prior, supplied, keys.len()) {
+        return Err(unavailable("The terminal revocation scan repeated a key"));
     }
-    Ok(())
+    Ok(keys)
 }
 
 fn verify_revocation_row(
@@ -235,6 +236,26 @@ mod tests {
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[test]
+    fn a_repeated_key_invalidates_the_page_and_its_accumulated_prefix() {
+        let cell = Cell::new("cell-one");
+        let a = revocation_key(&cell, [1; 32]).unwrap();
+        let b = revocation_key(&cell, [2; 32]).unwrap();
+        let keys = take_page(BTreeSet::new(), vec![a.clone()]).unwrap();
+        assert!(take_page(keys.clone(), vec![b.clone(), a]).is_err());
+        assert!(take_page(keys.clone(), vec![b.clone(), b.clone()]).is_err());
+        assert_eq!(take_page(keys, vec![b]).unwrap().len(), 2);
+        assert!(!revocations_step::distinct_page(usize::MAX, 1, 0));
+    }
+
+    #[test]
+    fn a_settlement_answers_only_with_the_observed_winner() {
+        assert_eq!(revocations_step::settled_row(Found::Own(3)), Some(3));
+        assert_eq!(revocations_step::settled_row(Found::Other(Some(7))), Some(7));
+        assert_eq!(revocations_step::settled_row::<u8>(Found::Other(None)), None);
+        assert_eq!(revocations_step::settled_row::<u8>(Found::Open), None);
+    }
 
     #[test]
     fn no_partial_listing_or_foreign_row_certifies_a_terminal_observation() {

@@ -35,6 +35,7 @@
     "proof::optimizer_step::ended": "rust/crates/typed/src/optimizer_step.rs",
     "proof::revocations_step::may_act": "rust/crates/cell-records/src/records/revocations_step.rs",
     "proof::revocations_step::complete_page": "rust/crates/cell-records/src/records/revocations_step.rs",
+    "proof::revocations_step::distinct_page": "rust/crates/cell-records/src/records/revocations_step.rs",
     "proof::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
     "proof::laws::only_a_settled_local_revocation_can_be_checked": "verification/verus/w21_c09_steps/laws.rs",
     "proof::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
@@ -360,6 +361,23 @@
         {
           "file": "rust/crates/cell-records/src/records/revocations_step.rs",
           "function": "complete_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c09_revocations_distinct_page": {
+      "defect": "A repeated key within a page or across pages counts toward a complete scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "find": "total >= prior && total - prior == supplied",
+          "replace": "total >= prior && total - prior <= supplied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/revocations_step.rs",
+          "function": "distinct_page",
           "category": "postcondition not satisfied"
         }
       ]
