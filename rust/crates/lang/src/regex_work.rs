@@ -102,9 +102,76 @@ pub(crate) fn empty_match(end: usize, width: usize, last: Option<usize>) -> (Opt
     (next, emit)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The base-ten value of the first n bytes, or a negative value if they contain a non-digit.
+pub open spec fn capture_number(text: Seq<u8>, n: nat) -> int
+    decreases n,
+{
+    if n == 0 { 0 }
+    else if 48 <= text[n - 1] <= 57 {
+        10 * capture_number(text, (n - 1) as nat) + (text[n - 1] - 48)
+    } else { -1 }
+}
+
+}
+
+/// A capture index has to remain strictly below the number of capture slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (48 <= byte <= 57 && 10 * group + (byte - 48) < count),
+    out matches Some(next) ==> (next == 10 * group + (byte - 48) && next < count),
+))]
+fn extend_capture(group: usize, byte: u8, count: usize) -> Option<usize> {
+    if byte < 48 || byte > 57 { return None; }
+    let next = 10 * (group as u128) + ((byte - 48) as u128);
+    if next < count as u128 { Some(next as usize) } else { None }
+}
+
+/// Consume digits until the next one would name a missing capture.
+/// A zero width leaves the caller to distinguish a bad first digit from a nonnumeric template.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the byte index.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.1 <= text@.len(),
+    out.0 == capture_number(text@, out.1 as nat),
+    out.1 > 0 ==> out.0 < count,
+    out.1 < text@.len() ==> (
+        capture_number(text@, out.1 as nat + 1) < 0 ||
+        capture_number(text@, out.1 as nat + 1) >= count
+    ),
+))]
+pub(crate) fn capture_prefix(text: &[u8], count: usize) -> (usize, usize) {
+    let (mut group, mut used) = (0usize, 0usize);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            used <= text@.len(),
+            group == capture_number(text@, used as nat),
+            used > 0 ==> group < count,
+        decreases text@.len() - used,
+    ))]
+    while used < text.len() {
+        match extend_capture(group, text[used], count) {
+            Some(next) => group = next,
+            None => return (group, used),
+        }
+        used += 1;
+    }
+    (group, used)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_takes_only_the_defined_capture_prefix() {
+        assert_eq!(capture_prefix(b"0129", 13), (12, 3));
+        assert_eq!(capture_prefix(b"12", 12), (1, 1));
+        assert_eq!(capture_prefix(b"3", 3), (0, 0));
+        assert_eq!(capture_prefix(b"0x", 1), (0, 1));
+        assert_eq!(capture_prefix(b"", 1), (0, 0));
+        assert_eq!(extend_capture(usize::MAX, b'0', usize::MAX), None);
+    }
 
     #[test]
     fn pattern_and_replacement_capacity_saturate_without_wrapping() {

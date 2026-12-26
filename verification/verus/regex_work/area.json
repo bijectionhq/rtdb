@@ -1,8 +1,10 @@
 {
-  "summary": "Each admitted regex flag sets its own bit and preserves every earlier bit. Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
+  "summary": "Numeric replacement references consume exactly the consecutive digits that keep the index in range. Each admitted regex flag sets its own bit and preserves every earlier bit. Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
@@ -11,6 +13,32 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "capture_past_end": {
+      "defect": "Admit the first capture index after the last slot.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if next < count as u128",
+        "replace": "if next <= count as u128"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "extend_capture",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "lose_capture_prefix": {
+      "defect": "A literal suffix makes the preceding capture disappear.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "None => return (group, used),",
+        "replace": "None => return (0, used),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "capture_prefix",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "empty_match_wrong": {
       "defect": "Resume inside a multibyte character after an empty match.",
       "mutate": [{

@@ -252,24 +252,13 @@ fn replacement_parts<'a>(
             continue;
         }
         let (prefix, rest) = template.split_at(1);
-        let numeric = rest.starts_with(|ch: char| ch.is_ascii_digit());
-        if numeric {
-            let count = regex.captures_len();
-            let digits = rest.bytes().take_while(u8::is_ascii_digit);
-            let mut group = 0;
-            let mut consumed = 0;
-            for digit in digits {
-                let next = group * 10 + usize::from(digit - b'0');
-                if next >= count {
-                    if consumed == 0 {
-                        return Err(invalid_replacement(format!(
-                            "Replacement references undefined capture group {next}"
-                        )));
-                    }
-                    break;
-                }
-                group = next;
-                consumed += 1;
+        if let Some(first) = rest.bytes().next().filter(u8::is_ascii_digit) {
+            let (group, consumed) = crate::regex_work::capture_prefix(rest.as_bytes(), regex.captures_len());
+            if consumed == 0 {
+                let next = first - b'0';
+                return Err(invalid_replacement(format!(
+                    "Replacement references undefined capture group {next}"
+                )));
             }
             try_push(&mut parts, ReplacementPart::Group(group))?;
             template = rest.split_at(consumed).1;
