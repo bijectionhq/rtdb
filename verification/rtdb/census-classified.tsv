@@ -28116,6 +28116,7 @@ rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Projects name, wildcard and column syntax and renders the literal or diagnostic chosen by constant_written
 rust/crates/sql/src/expression.rs	character_length_function	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	children	shell	Projects direct AST operands, leaving subqueries to their binders and delegating modifier scope to pattern_children.
 rust/crates/sql/src/expression.rs	compared	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	comparison_operands	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -28124,6 +28125,7 @@ rust/crates/sql/src/expression.rs	exact_sum_input	shell	Visits non-null scalars 
 rust/crates/sql/src/expression.rs	expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_bound	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	expr_in	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	expr_key	shell	Indexes assigned parameter slots by source span and feeds lexer slices and slot text to key_token in token order.
 rust/crates/sql/src/expression.rs	expr_with_demand	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	field_access	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	fraction_candidate	shell	Projects the syntax of a sole percentile operand and its unary child for fraction_fits

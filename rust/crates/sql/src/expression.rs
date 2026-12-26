@@ -981,19 +981,25 @@ pub(crate) fn expr_key(source: &str, expr: &ast::Expr) -> String {
         }
     }
     let mut key = String::with_capacity(raw.len());
-    for token in tokens {
-        if !key.is_empty() {
-            key.push(' ');
-        }
-        match parameters.get(&(expr.span.start + token.start)) {
-            Some(index) => {
-                key.push('$');
-                key.push_str(&index.to_string());
-            }
-            None => key.push_str(token.slice(raw)),
-        }
+    for (ordinal, token) in tokens.into_iter().enumerate() {
+        let slot = parameters.get(&(expr.span.start + token.start)).map(usize::to_string);
+        key = step::key_token(key, ordinal, token.slice(raw), slot.as_deref());
     }
     key
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn expression_keys_use_absolute_slots_and_preserve_quoted_spaces() {
+    let source = "    ? /* ? */ + 'a  b' + $02";
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut budget = rtdb_sql_syntax::ParseBudget::new(memory);
+    let mut expression = rtdb_sql_syntax::parse_expr(source, &mut budget).unwrap();
+    let ast::ExprKind::Binary { left, .. } = &mut expression.kind else { panic!() };
+    let ast::ExprKind::Binary { left, .. } = &mut left.kind else { panic!() };
+    let ast::ExprKind::Parameter { index } = &mut left.kind else { panic!() };
+    *index = Some(7);
+    assert_eq!(expr_key(source, &expression), "$7 + 'a  b' + $2");
 }
 
 fn object_name_str(name: &ast::ObjectName) -> String {
@@ -1562,9 +1568,11 @@ pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
         | ast::ExprKind::Period { from: left, to: right } => vec![left, right],
         ast::ExprKind::Between { expr, low, high, .. } => vec![expr, low, high],
         ast::ExprKind::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
-        ast::ExprKind::Like { expr, pattern, .. } => vec![expr, pattern],
+        ast::ExprKind::Like { expr, pattern, escape, .. } => {
+            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Escape(escape.as_deref()))
+        }
         ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => {
-            [expr.as_ref(), pattern.as_ref()].into_iter().chain(flag.as_deref()).collect()
+            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Flag(flag.as_deref()))
         }
         ast::ExprKind::Case { operand, branches, otherwise } => operand
             .as_deref()
@@ -1588,6 +1596,9 @@ pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
             [expr.as_ref(), placing.as_ref(), from.as_ref()].into_iter().chain(length.as_deref()).collect()
         }
         ast::ExprKind::Trim { chars, expr, .. } => std::iter::once(expr.as_ref()).chain(chars.as_deref()).collect(),
-        _ => Vec::new(),
+        ast::ExprKind::Literal(_) | ast::ExprKind::BinaryString { .. } | ast::ExprKind::Ident(_)
+        | ast::ExprKind::CompoundIdent(_) | ast::ExprKind::Parameter { .. } | ast::ExprKind::Niladic(_)
+        | ast::ExprKind::ArraySubquery(_) | ast::ExprKind::Subquery(_) | ast::ExprKind::Exists { .. }
+        | ast::ExprKind::NestOne(_) | ast::ExprKind::NestMany(_) => Vec::new(),
     }
 }

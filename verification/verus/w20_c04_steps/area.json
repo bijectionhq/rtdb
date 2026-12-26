@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::expression_step::key_token": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::pattern_children": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
@@ -80,6 +82,16 @@
     "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
+    "drop_expression_key_separator": {
+      "defect": "Adjacent tokens can collapse into a single token in the replacement key.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if ordinal != 0 { key.push_str(\" \"); }","replace":"if ordinal > 1 { key.push_str(\" \"); }"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"key_token","category":"postcondition not satisfied"}]
+    },
+    "bind_escape_in_place_of_flag": {
+      "defect": "LIKE exposes its escape as a bound operand and LIKE_REGEX drops its flag.",
+      "mutate": [{"file":"rust/crates/sql/src/expression/expression_step.rs","find":"if let PatternOption::Flag(Some(flag)) = option","replace":"if let PatternOption::Escape(Some(flag)) = option"}],
+      "expect": [{"file":"rust/crates/sql/src/expression/expression_step.rs","function":"pattern_children","category":"postcondition not satisfied"}]
+    },
     "loss_accepts_nil_database": {
       "defect": "Admit the nil UUID as the name of a lost database.",
       "mutate": [

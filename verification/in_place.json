@@ -83470,7 +83470,9 @@
         "rtdb_sql::expression::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::key_token": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::pattern_children": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
@@ -83977,6 +83979,18 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if current_layer < usize::MAX && current_layer + 1 < total_layers {",
           "replace": "if current_layer < usize::MAX && current_layer + 1 <= total_layers {"
+        },
+        "sql_key_uses_placeholder_spelling": {
+          "function": "rtdb_sql::expression::expression_step::key_token",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "key.push_str(digits);",
+          "replace": "key.push_str(token);"
+        },
+        "sql_pattern_swaps_modifier_scopes": {
+          "function": "rtdb_sql::expression::expression_step::pattern_children",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if let PatternOption::Flag(Some(flag)) = option",
+          "replace": "if let PatternOption::Escape(Some(flag)) = option"
         },
         "sql_qualified_hidden_builtin": {
           "function": "rtdb_sql::expression::expression_step::name_allowed",

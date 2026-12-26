@@ -6,6 +6,58 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Tokens are separated only at their boundaries.
+/// A bound parameter uses its assigned slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == {
+        let prefix = if ordinal == 0 { key@ } else { key@ + " "@ };
+        match slot {
+            Some(digits) => prefix + "$"@ + digits@,
+            None => prefix + token@,
+        }
+    },
+))]
+pub(super) fn key_token(mut key: String, ordinal: usize, token: &str, slot: Option<&str>) -> String {
+    if ordinal != 0 { key.push_str(" "); }
+    match slot {
+        Some(digits) => {
+            key.push_str("$");
+            key.push_str(digits);
+        }
+        None => key.push_str(token),
+    }
+    key
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PatternOption<T> { Escape(Option<T>), Flag(Option<T>) }
+
+/// LIKE reserves slots for ESCAPE in the parser but binds only its input and pattern.
+/// LIKE_REGEX binds its optional flag after those two operands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.len() >= 2,
+    out@[0] == value && out@[1] == pattern,
+    match option {
+        PatternOption::Flag(Some(flag)) => out@.len() == 3 && out@[2] == flag,
+        PatternOption::Escape(_) | PatternOption::Flag(None) => out@.len() == 2,
+    },
+))]
+pub(super) fn pattern_children<T>(value: T, pattern: T, option: PatternOption<T>) -> Vec<T> {
+    let mut operands = Vec::new();
+    operands.push(value);
+    operands.push(pattern);
+    if let PatternOption::Flag(Some(flag)) = option { operands.push(flag); }
+    operands
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn pattern_modifiers_have_different_binding_scopes() {
+    assert_eq!(pattern_children(1, 2, PatternOption::Escape(Some(3))), [1, 2]);
+    assert_eq!(pattern_children(1, 2, PatternOption::Flag(None)), [1, 2]);
+    assert_eq!(pattern_children(1, 2, PatternOption::Flag(Some(3))), [1, 2, 3]);
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
