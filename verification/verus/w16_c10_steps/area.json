@@ -16,6 +16,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::names::kind_byte": "rust/crates/format/src/derived/names.rs",
+    "proof::names::index_byte": "rust/crates/format/src/derived/names.rs",
+    "proof::names::names_kind": "rust/crates/format/src/derived/names.rs",
+    "proof::names::names_index": "rust/crates/format/src/derived/names.rs",
+    "proof::names::patched_by": "rust/crates/format/src/derived/names.rs",
+    "proof::names::a_kind_is_one_component": "rust/crates/format/src/derived/names.rs",
+    "proof::laws::kind_as_index": "verification/verus/w16_c10_steps/laws.rs",
     "proof::segments_step::has_ended": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::starts_before": "rust/crates/format/src/timeline_segments/segments_step.rs",
     "proof::segments_step::may_contain": "rust/crates/format/src/timeline_segments/segments_step.rs",
@@ -88,6 +95,31 @@
     "proof::laws::the_redacted_leg_is_last": "verification/verus/w16_c10_steps/laws.rs"
   },
   "controls": {
+    "kind_accepts_separator": {
+      "defect": "A derived kind may escape its storage component.",
+      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "byte == b'-' || byte == b'_'", "replace": "byte == b'-' || byte == b'/'"}],
+      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "kind_byte", "category": "postcondition not satisfied"}]
+    },
+    "index_refuses_dot": {
+      "defect": "An index containing a dot fails its alphabet check.",
+      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": " || byte == b'.' }", "replace": " }"}],
+      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "index_byte", "category": "postcondition not satisfied"}]
+    },
+    "kind_rejects_last_letter": {
+      "defect": "A kind beginning with z is refused.",
+      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "b'z' < first", "replace": "b'z' <= first"}],
+      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "names_kind", "category": "postcondition not satisfied"}]
+    },
+    "index_refuses_limit": {
+      "defect": "A 256-byte index name is refused.",
+      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "name.len() > LONGEST_INDEX", "replace": "name.len() >= LONGEST_INDEX"}],
+      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "names_index", "category": "postcondition not satisfied"}]
+    },
+    "empty_patch_is_present": {
+      "defect": "An empty key selects patched metadata.",
+      "mutate": [{"file": "rust/crates/format/src/derived/names.rs", "find": "if key.is_empty() { None } else { Some(key) }", "replace": "Some(key)"}],
+      "expect": [{"file": "rust/crates/format/src/derived/names.rs", "function": "patched_by", "category": "postcondition not satisfied"}]
+    },
     "w16_c10_segments_has_ended": {
       "defect": "A segment still holds the instant at which it ends.",
       "mutate": [

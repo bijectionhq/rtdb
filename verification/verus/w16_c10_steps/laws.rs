@@ -5,6 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every admitted kind fits the side-index alphabet. Only the length
+/// limit can keep that same byte sequence from naming an index.
+fn kind_as_index(name: &[u8]) {
+    if crate::names::names_kind(name) {
+        let index = crate::names::names_index(name);
+        assert forall|i: int| 0 <= i < name@.len() implies crate::names::in_index(#[trigger] name@[i]) by {
+            assert(crate::names::in_kind(name@[i]));
+        }
+        assert(index == (name@.len() <= 256));
+    }
+}
+
 /// A segment that has ended stays ended.
 proof fn an_ended_segment_stays_ended(end: Option<i64>, at: i64, later: i64)
     requires segments_step::ended(end, at), at <= later,
