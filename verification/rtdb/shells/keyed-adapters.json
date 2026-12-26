@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/keyed.rs"],
+      "require": {
+        "a crossed interval stops before opening the standard map range": "fn bounds<[^{}]+\\{\\s*if !keyed_step::leaves_room\\(after\\.zip\\(through\\)\\.map\\(\\|\\(after, through\\)\\| after >= through\\)\\) \\{ return None; \\}\\s*Some\\(\\(bound\\(keyed_step::lower_edge\\(after\\)\\), bound\\(keyed_step::upper_edge\\(through\\)\\)\\)\\)\\s*\\}",
+        "the lower edge excludes and the upper edge includes": "fn bound<K>\\(edge: Edge<K>\\) -> Bound<K> \\{\\s*match edge \\{\\s*Edge::Past\\(key\\) => Bound::Excluded\\(key\\),\\s*Edge::Upto\\(key\\) => Bound::Included\\(key\\),\\s*Edge::Open => Bound::Unbounded,\\s*\\}\\s*\\}",
+        "the first passing entry is sought in ascending order": "fn first_where<[^{}]+\\{\\s*self\\.range::<K, _>\\(bounds\\(after, through\\)\\?\\)\\.find\\(\\|\\(key, value\\)\\| test\\(key, value\\)\\)\\s*\\}",
+        "the standard map reads and writes exactly the requested key": "Tables<K, V> for BTreeMap<K, V> \\{\\s*fn get\\([^{}]+\\{ BTreeMap::get\\(self, key\\) \\}\\s*fn set\\([^{}]+\\{ self\\.insert\\(key, made\\); \\}\\s*\\}",
+        "the persistent map borrows for lookup and owns the inserted key": "Tables<K, V> for imbl::OrdMap<S, V>\\s*where S: Ord \\+ Clone, K: KeyOf<S>, V: Clone \\{\\s*fn get\\([^{}]+\\{ key\\.with_ref\\(\\|k\\| imbl::OrdMap::get\\(self, k\\)\\) \\}\\s*fn set\\([^{}]+\\{ self\\.insert\\(key\\.into_stored\\(\\), made\\); \\}\\s*\\}",
+        "taking a persistent entry removes it and returns its value": "Rows<K, V> for imbl::OrdMap<K, V> \\{\\s*fn take\\([^{}]+\\{ self\\.remove\\(key\\) \\}\\s*\\}",
+        "standard membership returns the result of the requested operation": "Members<T> for BTreeSet<S>\\s*where S: Ord, T: KeyOf<S> \\{\\s*fn holds\\([^{}]+\\{ item\\.with_ref\\(\\|k\\| self\\.contains\\(k\\)\\) \\}\\s*fn enter\\([^{}]+\\{ self\\.insert\\(item\\.into_stored\\(\\)\\) \\}\\s*fn leave\\([^{}]+\\{ item\\.with_ref\\(\\|k\\| self\\.remove\\(k\\)\\) \\}\\s*\\}",
+        "persistent membership distinguishes replacement from first insertion": "Members<T> for imbl::OrdSet<S>\\s*where S: Ord \\+ Clone, T: KeyOf<S> \\{\\s*fn holds\\([^{}]+\\{ item\\.with_ref\\(\\|k\\| self\\.contains\\(k\\)\\) \\}\\s*fn enter\\([^{}]+\\{ keyed_step::is_new\\(self\\.insert\\(item\\.into_stored\\(\\)\\)\\.is_some\\(\\)\\) \\}\\s*fn leave\\([^{}]+\\{ item\\.with_ref\\(\\|k\\| self\\.remove\\(k\\)\\)\\.is_some\\(\\) \\}\\s*\\}",
+        "persistent group creation and emptiness use the same set": "EmptyGroup<T> for imbl::OrdSet<S>\\s*where S: Ord \\+ Clone, T: KeyOf<S> \\{\\s*fn none\\(\\) -> Self \\{ imbl::OrdSet::new\\(\\) \\}\\s*fn is_none\\(&self\\) -> bool \\{ self\\.is_empty\\(\\) \\}\\s*\\}"
+      }
+    }
+  ]
+}

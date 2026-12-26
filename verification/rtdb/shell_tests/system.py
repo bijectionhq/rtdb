@@ -9,6 +9,28 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_keyed_adapter_forwarding(self):
+        for law, original, mutant in (
+            ("a crossed interval stops before opening the standard map range", "after >= through", "after > through"),
+            ("the lower edge excludes and the upper edge includes", "Bound::Excluded(key)", "Bound::Included(key)"),
+            ("the lower edge excludes and the upper edge includes", "Bound::Included(key)", "Bound::Excluded(key)"),
+            ("the first passing entry is sought in ascending order", "bounds(after, through)?).find", "bounds(after, through)?).rev().find"),
+            ("the standard map reads and writes exactly the requested key", "BTreeMap::get(self, key)", "None"),
+            ("the standard map reads and writes exactly the requested key", "self.insert(key, made);", ""),
+            ("the persistent map borrows for lookup and owns the inserted key", "imbl::OrdMap::get(self, k)", "None"),
+            ("the persistent map borrows for lookup and owns the inserted key", "self.insert(key.into_stored(), made);", ""),
+            ("taking a persistent entry removes it and returns its value", "self.remove(key)", "None"),
+            ("standard membership returns the result of the requested operation",
+             "{ self.insert(item.into_stored()) }", "{ !self.insert(item.into_stored()) }"),
+            ("persistent membership distinguishes replacement from first insertion",
+             "keyed_step::is_new(self.insert(item.into_stored()).is_some())", "self.insert(item.into_stored()).is_some()"),
+            ("persistent membership distinguishes replacement from first insertion",
+             "item.with_ref(|k| self.remove(k)).is_some()", "item.with_ref(|k| self.remove(k)).is_none()"),
+            ("persistent group creation and emptiness use the same set",
+             "fn is_none(&self) -> bool { self.is_empty() }", "fn is_none(&self) -> bool { true }"),
+        ):
+            self.check_rejected_replacements("keyed-adapters", law, original, (mutant,))
+
     def test_budget_counter_forwarding(self):
         for law, original, mutant in (
             ("raise propagates a failed exchange before updating the peak",
