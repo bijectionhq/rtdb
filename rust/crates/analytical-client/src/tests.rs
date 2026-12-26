@@ -270,3 +270,15 @@ fn unwitnessed_answers_cannot_hide_a_recipe_in_a_fusion_component() {
     assert!(!answer.agrees_on_witness(true));
     assert!(answer.agrees_on_witness(false));
 }
+
+#[test]
+fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
+    use rtdb_value::error::{Anomaly, IncorrectKind, Kind, NotFoundKind};
+    let status = |kind: Kind| {
+        let detail = Anomaly::from_code(kind.code(), "missing");
+        ReadStatus::decode(&rtdb_wire::error_codec::encode_error_bytes(&detail))
+    };
+    assert_eq!(status(Kind::Incorrect(IncorrectKind::UnknownBasis)), Ok(ReadStatus::SelectionUnavailable));
+    assert_eq!(status(Kind::NotFound(NotFoundKind::CutRetired)), Ok(ReadStatus::SelectionUnavailable));
+    assert!(matches!(status(Kind::NotFound(NotFoundKind::MissingObject)), Ok(ReadStatus::Other { .. })));
+}

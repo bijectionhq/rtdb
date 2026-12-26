@@ -2010,6 +2010,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects ea
 rust/crates/analytical-client/src/admission.rs	position	shell	projects binary and timestamp values and arity into cursor_position
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error
 rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
+rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/analytical-client/src/refusal.rs	page_size_exceeded	shell	passes the limit kind of a LimitExceeded refusal to refusal_step::smaller_page
 rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest

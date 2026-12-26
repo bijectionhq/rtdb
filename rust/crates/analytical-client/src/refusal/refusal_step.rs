@@ -4,7 +4,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::lex;
+use rtdb_value::{error::{IncorrectKind, Kind, NotFoundKind}, lex};
 use std::cmp::Ordering;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -46,5 +46,37 @@ pub(super) fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
     match code {
         Some(name) => matches!(lex::compare(name, erased), Ordering::Equal),
         None => false,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Status {
+    Unavailable,
+    Erased,
+    Other,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn missing_selection(kind: Kind) -> bool {
+    (kind matches Kind::Incorrect(reason) && reason is UnknownBasis)
+        || (kind matches Kind::NotFound(reason) && (reason is NotFound || reason is Database
+            || reason is Table || reason is CutRetired || reason is CutUnsealable || reason is IncompleteHistory))
+}
+}
+
+/// Only a missing selection takes precedence over an exact erasure diagnostic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Unavailable <==> missing_selection(*kind),
+        out is Erased <==> !missing_selection(*kind) && (code matches Some(name) && name@ == erased@),
+        out is Other <==> !missing_selection(*kind) && !(code matches Some(name) && name@ == erased@),
+))]
+pub(super) fn status(kind: &Kind, code: Option<&[u8]>, erased: &[u8]) -> Status {
+    match kind {
+        Kind::Incorrect(IncorrectKind::UnknownBasis)
+        | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::Database | NotFoundKind::Table
+            | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory) => Status::Unavailable,
+        _ => if erased_since_basis(code, erased) { Status::Erased } else { Status::Other },
     }
 }

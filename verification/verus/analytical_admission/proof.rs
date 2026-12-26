@@ -2,6 +2,14 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+pub mod error {
+    pub use crate::kind::*;
+}
+
 #[path = "../../../rust/crates/value/src/lex.rs"]
 mod lex;
 mod laws;

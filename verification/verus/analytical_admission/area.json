@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::select_cut": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -25,6 +26,23 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
+    "missing_object_is_not_a_lost_cut": {
+      "defect": "A missing object is reported as an unavailable selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "NotFoundKind::CutRetired | NotFoundKind::CutUnsealable",
+          "replace": "NotFoundKind::MissingObject | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "oversized_frame": {
       "defect": "A frame past the read limit is decoded.",
       "mutate": [

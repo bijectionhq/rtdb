@@ -1,6 +1,6 @@
 use rtdb_value::{
     custody_observation::observed,
-    error::{Anomaly, BusyKind, IncorrectKind, Kind, NotFoundKind},
+    error::{Anomaly, BusyKind, Kind},
 };
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
 
@@ -103,17 +103,14 @@ impl ReadStatus {
     pub fn decode(bytes: &[u8]) -> Result<Self, ReadError> {
         fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
         let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
-        if matches!(error.kind, Kind::Incorrect(IncorrectKind::UnknownBasis)
-            | Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::Database | NotFoundKind::Table
-                | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable | NotFoundKind::IncompleteHistory))
-        {
-            return Ok(Self::SelectionUnavailable);
-        }
         let busy_code = error.busy_code();
-        if refusal_step::erased_since_basis(busy_code.map(str::as_bytes), ANOMALY_ERASED_SINCE_BASIS.as_bytes()) {
-            return Ok(Self::ErasedSinceBasis { message: error.message });
+        match refusal_step::status(&error.kind, busy_code.map(str::as_bytes), ANOMALY_ERASED_SINCE_BASIS.as_bytes()) {
+            refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),
+            refusal_step::Status::Erased => Ok(Self::ErasedSinceBasis { message: error.message }),
+            refusal_step::Status::Other => {
+                let busy_code = busy_code.map(str::to_owned);
+                Ok(Self::Other { message: error.message, busy_code })
+            }
         }
-        let busy_code = busy_code.map(str::to_owned);
-        Ok(Self::Other { message: error.message, busy_code })
     }
 }

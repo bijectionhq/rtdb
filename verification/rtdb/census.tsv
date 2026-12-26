@@ -273,10 +273,10 @@ rust/crates/analytical-client/build.rs	rust/crates/analytical-client	test	1	0	0	
 rust/crates/analytical-client/src/admission.rs	rust/crates/analytical-client	kernel+test	7	0	0	0	0	1	0	3	3	0	0	0	-
 rust/crates/analytical-client/src/admission/reply_step.rs	rust/crates/analytical-client	kernel	9	7	1	0	0	0	0	0	0	1	8	0	analytical_admission
 rust/crates/analytical-client/src/lib.rs	rust/crates/analytical-client	kernel	6	0	0	0	0	1	0	0	0	5	0	0	-
-rust/crates/analytical-client/src/refusal.rs	rust/crates/analytical-client	kernel	6	0	0	0	0	2	0	2	0	2	0	0	-
-rust/crates/analytical-client/src/refusal/refusal_step.rs	rust/crates/analytical-client	kernel	4	4	0	0	0	0	0	0	0	0	4	0	analytical_admission
+rust/crates/analytical-client/src/refusal.rs	rust/crates/analytical-client	kernel	6	0	0	0	0	1	0	3	0	2	0	0	-
+rust/crates/analytical-client/src/refusal/refusal_step.rs	rust/crates/analytical-client	kernel	6	5	0	0	0	0	0	0	0	1	5	0	analytical_admission
 rust/crates/analytical-client/src/request.rs	rust/crates/analytical-client	kernel	8	0	0	0	0	1	0	7	0	0	0	0	-
-rust/crates/analytical-client/src/tests.rs	rust/crates/analytical-client	test	16	0	0	0	0	0	0	0	16	0	0	0	-
+rust/crates/analytical-client/src/tests.rs	rust/crates/analytical-client	test	17	0	0	0	0	0	0	0	17	0	0	0	-
 rust/crates/auth/src/auth_step.rs	rust/crates/auth	kernel	21	15	0	0	0	0	0	0	0	6	15	0	auth_db_engine_steps
 rust/crates/auth/src/chain.rs	rust/crates/auth	kernel+test	9	0	0	1	0	1	0	3	4	0	0	0	-
 rust/crates/auth/src/lib.rs	rust/crates/auth	kernel+test	198	0	0	21	0	0	0	125	41	11	0	0	-
@@ -4507,7 +4507,7 @@ rust/crates/value/src/error/diagnostics.rs	rust/crates/value	kernel	2	2	0	0	0	0	
 rust/crates/value/src/error/facts.rs	rust/crates/value	kernel+test	31	0	0	8	0	0	0	20	3	0	0	0	-
 rust/crates/value/src/error/facts/facts_step.rs	rust/crates/value	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w18_c04_steps
 rust/crates/value/src/error/key.rs	rust/crates/value	kernel+test	6	2	0	0	0	0	0	0	3	1	2	0	key_doubt;writer_asked
-rust/crates/value/src/error/kind.rs	rust/crates/value	kernel	22	6	0	0	0	0	0	0	0	16	6	0	anomaly_kind;error_codes;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;row_failure;section_failure
+rust/crates/value/src/error/kind.rs	rust/crates/value	kernel	22	6	0	0	0	0	0	0	0	16	6	0	analytical_admission;anomaly_kind;error_codes;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;row_failure;section_failure
 rust/crates/value/src/error/pool_need.rs	rust/crates/value	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
 rust/crates/value/src/error/reading.rs	rust/crates/value	kernel	21	21	0	0	0	0	0	0	0	0	21	0	refusal_reading
 rust/crates/value/src/error/remedy.rs	rust/crates/value	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
@@ -4625,7 +4625,7 @@ rust/crates/value/src/ordered_hex.rs	rust/crates/value	kernel+test	11	0	0	3	0	5	
 rust/crates/value/src/ordered_hex/fixed.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	page_reach;root_name;witness_record
 rust/crates/value/src/ordered_hex/shortest.rs	rust/crates/value	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/value/src/ordered_step.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w11_fccfv_steps
-rust/crates/value/src/outcome.rs	rust/crates/value	kernel+test	22	6	6	0	0	0	0	0	2	8	12	0	anomaly_kind;burst_step;error_codes;ingress_route;outcome;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;repeat_ask;retained_watch_ack;row_failure;seat_recovery;section_failure;segment_boundary;transaction_basis
+rust/crates/value/src/outcome.rs	rust/crates/value	kernel+test	22	6	6	0	0	0	0	0	2	8	12	0	analytical_admission;anomaly_kind;burst_step;error_codes;ingress_route;outcome;publication_told;receipt_lifetime;receipt_visibility;recovery_lasting;refusal_reading;repeat_ask;retained_watch_ack;row_failure;seat_recovery;section_failure;segment_boundary;transaction_basis
 rust/crates/value/src/page.rs	rust/crates/value	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	paging;whole_walk
 rust/crates/value/src/page_merge.rs	rust/crates/value	kernel+test	13	6	0	1	0	0	0	0	5	1	6	0	paging
 rust/crates/value/src/pause.rs	rust/crates/value	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
