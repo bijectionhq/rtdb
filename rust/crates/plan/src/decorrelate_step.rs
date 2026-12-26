@@ -3,6 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::AggregateOp;
 use crate::binary_op::BinaryOp;
 use crate::join_push::JoinKind;
 #[cfg(verus_keep_ghost)]
@@ -108,19 +109,37 @@ pub(crate) fn singleton_outer_inputs<R, C>(kind: JoinKind, left: R, right: R, co
     }
 }
 
-/// Whether an aggregate satisfies the structural preconditions of `keyed_collection`.
+/// What a projected collector returns when the dependent key has no group.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum EmptyCollection { Null, EmptyList }
+
+/// Only an ungrouped collector copied into the projection can take the keyed rewrite.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter && !distinct),
+    out == Some(EmptyCollection::Null) <==> ((*op) is ArrayAgg
+        && groups_empty && !has_filter && !distinct && projected == output),
+    out == Some(EmptyCollection::EmptyList) <==> ((*op) is VecAgg
+        && order_by_empty && groups_empty && !has_filter && !distinct && projected == output),
 ))]
-pub(crate) fn keyed_collection_agg_ok(
+pub(crate) fn keyed_collection_empty<F>(
+    op: &AggregateOp<F>,
     groups_empty: bool,
-    is_array_agg: bool,
-    is_vec_agg: bool,
     order_by_empty: bool,
     has_filter: bool,
     distinct: bool,
-) -> bool {
-    groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter && !distinct
+    projected: u32,
+    output: u32,
+) -> Option<EmptyCollection> {
+    if !groups_empty || has_filter || distinct || projected != output { return None; }
+    match op {
+        AggregateOp::ArrayAgg => Some(EmptyCollection::Null),
+        AggregateOp::VecAgg => if order_by_empty { Some(EmptyCollection::EmptyList) } else { None },
+        AggregateOp::Count | AggregateOp::CountStar | AggregateOp::Sum | AggregateOp::SqlSum
+        | AggregateOp::Average | AggregateOp::Min | AggregateOp::Max | AggregateOp::Every | AggregateOp::Any
+        | AggregateOp::VariancePopulation | AggregateOp::VarianceSample | AggregateOp::StddevPopulation
+        | AggregateOp::StddevSample | AggregateOp::Percentile { .. } => None,
+    }
 }
 
 /// Interprets a conjunct testing a mark column: `Some(false)` keeps true marks, `Some(true)` keeps false marks.
@@ -283,4 +302,19 @@ fn decorrelation_preserves_the_outer_input_and_the_retained_condition() {
     }
     assert_eq!(lifted_join(None::<u32>), (Cross, None));
     assert_eq!(lifted_join(Some(false)), (Inner, Some(false)));
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn a_missing_group_produces_the_empty_result_of_the_projected_collector() {
+    let empty = |op: AggregateOp<()>, ordered: bool, filtered, distinct, column| {
+        keyed_collection_empty(&op, true, !ordered, filtered, distinct, column, 17)
+    };
+    assert_eq!(empty(AggregateOp::ArrayAgg, true, false, false, 17), Some(EmptyCollection::Null));
+    assert_eq!(empty(AggregateOp::VecAgg, false, false, false, 17), Some(EmptyCollection::EmptyList));
+    assert_eq!(empty(AggregateOp::VecAgg, true, false, false, 17), None);
+    assert_eq!(empty(AggregateOp::ArrayAgg, false, false, true, 17), None);
+    assert_eq!(empty(AggregateOp::ArrayAgg, false, true, false, 17), None);
+    assert_eq!(empty(AggregateOp::ArrayAgg, false, false, false, 18), None);
+    assert_eq!(empty(AggregateOp::Count, false, false, false, 17), None);
 }

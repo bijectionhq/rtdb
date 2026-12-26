@@ -74827,7 +74827,7 @@
         "rtdb_plan::control::control_step::transaction_setting": "rust/crates/plan/src/control_step.rs",
         "rtdb_plan::control::control_step::write_operands": "rust/crates/plan/src/control_step.rs",
         "rtdb_plan::decorrelate_step::filtered_left_unnest_mode": "rust/crates/plan/src/decorrelate_step.rs",
-        "rtdb_plan::decorrelate_step::keyed_collection_agg_ok": "rust/crates/plan/src/decorrelate_step.rs",
+        "rtdb_plan::decorrelate_step::keyed_collection_empty": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::lift_join_uncorrelated_safe": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::lifted_join": "rust/crates/plan/src/decorrelate_step.rs",
         "rtdb_plan::decorrelate_step::mark_test_polarity": "rust/crates/plan/src/decorrelate_step.rs",
@@ -75300,10 +75300,28 @@
           "replace": "    if is_plain_literals && is_plain_list && outer_pred_ok {"
         },
         "decorr_keyed_collection_allows_distinct": {
-          "function": "rtdb_plan::decorrelate_step::keyed_collection_agg_ok",
+          "function": "rtdb_plan::decorrelate_step::keyed_collection_empty",
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter && !distinct\n}",
-          "replace": "    groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter\n}"
+          "find": "if !groups_empty || has_filter || distinct || projected != output",
+          "replace": "if !groups_empty || has_filter || projected != output"
+        },
+        "decorr_keyed_collection_foreign_projection": {
+          "function": "rtdb_plan::decorrelate_step::keyed_collection_empty",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "if !groups_empty || has_filter || distinct || projected != output",
+          "replace": "if !groups_empty || has_filter || distinct"
+        },
+        "decorr_keyed_collection_array_as_vector": {
+          "function": "rtdb_plan::decorrelate_step::keyed_collection_empty",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "AggregateOp::ArrayAgg => Some(EmptyCollection::Null),",
+          "replace": "AggregateOp::ArrayAgg => Some(EmptyCollection::EmptyList),"
+        },
+        "decorr_keyed_collection_orders_vector": {
+          "function": "rtdb_plan::decorrelate_step::keyed_collection_empty",
+          "file": "rust/crates/plan/src/decorrelate_step.rs",
+          "find": "if order_by_empty { Some(EmptyCollection::EmptyList) } else { None }",
+          "replace": "Some(EmptyCollection::EmptyList)"
         },
         "decorr_lift_join_uncorrelated_ignores_fallible": {
           "function": "rtdb_plan::decorrelate_step::lift_join_uncorrelated_safe",

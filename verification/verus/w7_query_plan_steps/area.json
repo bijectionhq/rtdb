@@ -89,7 +89,7 @@
     "proof::decorrelate_step::small_literal_row_count_ok": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::singleton_outer_product_ok": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::singleton_outer_inputs": "rust/crates/plan/src/decorrelate_step.rs",
-    "proof::decorrelate_step::keyed_collection_agg_ok": "rust/crates/plan/src/decorrelate_step.rs",
+    "proof::decorrelate_step::keyed_collection_empty": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::mark_test_polarity": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::unnest_comparison_allowed": "rust/crates/plan/src/decorrelate_step.rs",
     "proof::decorrelate_step::filtered_left_unnest_mode": "rust/crates/plan/src/decorrelate_step.rs",
@@ -106,6 +106,7 @@
     "proof::laws::batch_join_dispatch_and_spill_bounds_hold": "verification/verus/w7_query_plan_steps/laws.rs",
     "proof::laws::arithmetic_rounding_and_calendar_bounds_hold": "verification/verus/w7_query_plan_steps/laws.rs",
     "proof::laws::catalog_resolution_and_scope_guards_hold": "verification/verus/w7_query_plan_steps/laws.rs",
+    "proof::laws::keyed_collection_matches_catalog": "verification/verus/w7_query_plan_steps/laws.rs",
     "proof::laws::decorrelate_bounds_and_lift_safety_hold": "verification/verus/w7_query_plan_steps/laws.rs"
   },
   "controls": {
@@ -1470,17 +1471,56 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "find": "    groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter && !distinct\n}",
-          "replace": "    groups_empty && (is_array_agg || (is_vec_agg && order_by_empty)) && !has_filter\n}"
+          "find": "if !groups_empty || has_filter || distinct || projected != output",
+          "replace": "if !groups_empty || has_filter || projected != output"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/plan/src/decorrelate_step.rs",
-          "function": "keyed_collection_agg_ok",
+          "function": "keyed_collection_empty",
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "decorr_keyed_collection_foreign_projection": {
+      "defect": "The collection is substituted for a different projected column.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "if !groups_empty || has_filter || distinct || projected != output",
+        "replace": "if !groups_empty || has_filter || distinct"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "keyed_collection_empty",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decorr_keyed_collection_array_as_vector": {
+      "defect": "ARRAY_AGG produces an empty list for an unmatched key.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "AggregateOp::ArrayAgg => Some(EmptyCollection::Null),",
+        "replace": "AggregateOp::ArrayAgg => Some(EmptyCollection::EmptyList),"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "keyed_collection_empty",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "decorr_keyed_collection_orders_vector": {
+      "defect": "An ordered VEC_AGG passes the keyed rewrite.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "find": "if order_by_empty { Some(EmptyCollection::EmptyList) } else { None }",
+        "replace": "Some(EmptyCollection::EmptyList)"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/decorrelate_step.rs",
+        "function": "keyed_collection_empty",
+        "category": "postcondition not satisfied"
+      }]
     },
     "decorr_mark_polarity_flips_true": {
       "defect": "Mark test polarity returns Some(true) for plain/IS TRUE mark conjuncts.",

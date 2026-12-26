@@ -1,5 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_lang;
+
+#[path = "../../../rust/crates/lang/src/scalar_id.rs"]
+mod scalar_id;
+#[path = "../../../rust/crates/lang/src/call_id.rs"]
+mod call_id;
+pub use call_id::AggregateId;
+#[path = "../../../rust/crates/plan/src/relation/aggregate_op.rs"]
+mod aggregate_op;
+pub use aggregate_op::AggregateOp;
+
 #[path = "../../../rust/crates/query/src/snapshot_step.rs"]
 mod snapshot_step;
 #[path = "../../../rust/crates/query-operators/src/batch_keys_step.rs"]

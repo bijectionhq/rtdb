@@ -3,6 +3,7 @@
 //! and plan (`catalog`, `rules::decorrelate`).
 
 use crate::arithmetic_step;
+use crate::AggregateOp;
 use crate::batch_join_step;
 use crate::batch_keys_step;
 use crate::catalog_step;
@@ -143,6 +144,18 @@ fn catalog_resolution_and_scope_guards_hold(
         catalog_step::MatchVerdict::Unique => { assert(match_count == 1); }
         catalog_step::MatchVerdict::Ambiguous => { assert(match_count >= 2); }
     }
+}
+
+/// The missing-key result agrees with the catalog entry of the projected operator.
+fn keyed_collection_matches_catalog<F>(
+    op: &AggregateOp<F>, groups_empty: bool, unordered: bool, filtered: bool, distinct: bool,
+    projected: u32, output: u32,
+) {
+    let id = op.id();
+    let result = decorrelate_step::keyed_collection_empty(op, groups_empty, unordered, filtered, distinct, projected, output);
+    let eligible = groups_empty && !filtered && !distinct && projected == output;
+    assert(result == Some(decorrelate_step::EmptyCollection::Null) <==> (eligible && id is ArrayAgg));
+    assert(result == Some(decorrelate_step::EmptyCollection::EmptyList) <==> (eligible && unordered && id is VecAgg));
 }
 
 /// The singleton rewrite puts the non-extended side first and excludes cardinality checks.

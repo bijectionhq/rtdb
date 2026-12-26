@@ -24020,7 +24020,6 @@ rust/crates/plan/src/rules/decorrelate.rs	is_boolean_or_null	shell	thin decorrel
 rust/crates/plan/src/rules/decorrelate.rs	is_unnest_int_or_null	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	joined_field	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	keyed_collection	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
-rust/crates/plan/src/rules/decorrelate.rs	keyed_collection_agg_valid	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	kinds	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lateral	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step
 rust/crates/plan/src/rules/decorrelate.rs	lateral_base_and_computed	shell	thin decorrelation rewrite shell delegating guards and mode decisions to verified decorrelate_step

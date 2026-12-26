@@ -7,7 +7,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use crate::decorrelate_step::{self, ComputedGuardPolarity, LeftUnnestMode, WidenAction};
+use crate::decorrelate_step::{self, ComputedGuardPolarity, EmptyCollection, LeftUnnestMode, WidenAction};
 use crate::{apply_shapes::{self, CountFilter, JoinPlan, MarkComparison, MarkCondition, MarkPlan, Operator, Way}, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order, then}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
     rule_shapes};
 use super::{Rewrite, all_of, conjuncts, selection};
@@ -523,7 +523,7 @@ fn collection_target_field<'a>(apply: &'a Applied<'_>, projected: &NamedExpr, de
 #[allow(clippy::too_many_arguments)]
 fn build_keyed_collection_plan(
     input: &Arc<Relation>, base: Arc<Relation>, key: &Field, capture: Expr,
-    aggregate: &AggregateExpr, target: &Field, list_type: LogicalType, vector: bool, ids: &mut Ids,
+    aggregate: &AggregateExpr, target: &Field, list_type: LogicalType, empty: EmptyCollection, ids: &mut Ids,
 ) -> Result<Option<Arc<Relation>>> {
     let outer = hidden(ids.next()?, "_outer_order", LogicalType::Scalar(ScalarType::I64));
     let group = hidden(ids.next()?, "_collection_key", key.data_type.clone());
@@ -535,37 +535,40 @@ fn build_keyed_collection_plan(
     let Some(joined_plan) = apply_shapes::joined(ApplyKind::Left, numbered, grouped, Some(Expr::binary(BinaryOp::Eq, capture, group.expression()))) else { return Ok(None) };
     let joined = build_join(joined_plan)?;
     let collected = joined_field(&joined, aggregate.field.id)?.expression();
-    let collected = if vector {
-        Expr::Case { branches: vec![(Expr::unary(UnaryOp::IsNull, collected.clone()), Expr::cast_target(Expr::List(Vec::new()), CastTarget::fixed(list_type)))], otherwise: Box::new(collected) }
-    } else { collected };
+    let collected = match empty {
+        EmptyCollection::Null => collected,
+        EmptyCollection::EmptyList => Expr::Case {
+            branches: vec![(Expr::unary(UnaryOp::IsNull, collected.clone()), Expr::cast_target(Expr::List(Vec::new()), CastTarget::fixed(list_type)))],
+            otherwise: Box::new(collected),
+        },
+    };
     let expressions = carried_fields(input).chain([NamedExpr { field: target.clone(), expr: collected }]).collect();
     Ok(Some(Arc::new(Arc::new(joined.sort(vec![ascending(&outer)])?).project(expressions)?)))
 }
 
-fn keyed_collection_agg_valid(aggregate: &AggregateExpr, groups: &[NamedExpr], projected: &NamedExpr, input: &Relation) -> bool {
-    let vector = aggregate.function == AggregateFunction::VecAgg;
-    let agg_ok = decorrelate_step::keyed_collection_agg_ok(
-        groups.is_empty(), aggregate.function == AggregateFunction::ArrayAgg, vector,
-        aggregate.order_by.is_empty(), aggregate.filter.is_some(), aggregate.distinct,
-    );
-    agg_ok && matches!(&projected.expr, Expr::Column { id, .. } if *id == aggregate.field.id) && small_literal_rows(input).is_some()
-}
-
 fn match_keyed_collection_agg<'a>(
     dependent: &'a Arc<Relation>, input: &Relation,
-) -> Option<(&'a Arc<Relation>, &'a AggregateExpr, NamedExpr, ColumnId, bool)> {
+) -> Option<(&'a Arc<Relation>, &'a AggregateExpr, NamedExpr, ColumnId, EmptyCollection)> {
     let (outputs, aggregate) = peel_projections(dependent)?;
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return None };
     let ([aggregate], [projected]) = (aggregates.as_slice(), outputs.as_slice()) else { return None };
     let Some(Expr::Column { id: argument, .. }) = &aggregate.argument else { return None };
-    if !keyed_collection_agg_valid(aggregate, groups, projected, input) { return None; }
-    Some((source, aggregate, projected.clone(), *argument, aggregate.function == AggregateFunction::VecAgg))
+    let Expr::Column { id, .. } = &projected.expr else { return None };
+    let empty = decorrelate_step::keyed_collection_empty(
+        &aggregate.function, groups.is_empty(), aggregate.order_by.is_empty(),
+        aggregate.filter.is_some(), aggregate.distinct, id.0, aggregate.field.id.0,
+    )?;
+    small_literal_rows(input)?;
+    Some((source, aggregate, projected.clone(), *argument, empty))
 }
 
-fn collection_list_type(base: &Relation, aggregate: &AggregateExpr, argument: ColumnId, vector: bool) -> Option<(LogicalType, LogicalType)> {
+fn collection_list_type(base: &Relation, aggregate: &AggregateExpr, argument: ColumnId, empty: EmptyCollection) -> Option<(LogicalType, LogicalType)> {
     let argument_field = base.schema().get(argument)?;
     let list_type = LogicalType::list(argument_field.data_type.clone());
-    let declared = if vector { list_type.clone() } else { list_type.clone().maybe() };
+    let declared = match empty {
+        EmptyCollection::Null => list_type.clone().maybe(),
+        EmptyCollection::EmptyList => list_type.clone(),
+    };
     if aggregate.field.data_type != declared || aggregate.order_by.iter().any(|order| !i64_column(base.schema(), &order.expr)) {
         return None;
     }
@@ -574,11 +577,11 @@ fn collection_list_type(base: &Relation, aggregate: &AggregateExpr, argument: Co
 
 // Group the dependent rows before joining, so the collector never sees a synthetic null-extended row.
 fn keyed_collection(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
-    let Some((source, aggregate, projected, argument, vector)) = match_keyed_collection_agg(apply.dependent, apply.input) else { return Ok(None) };
+    let Some((source, aggregate, projected, argument, empty)) = match_keyed_collection_agg(apply.dependent, apply.input) else { return Ok(None) };
     let Some((base, key, capture, _)) = literal_key_source(source, apply.input.schema(), &apply.correlation)? else { return Ok(None) };
-    let Some((list_type, declared)) = collection_list_type(&base, aggregate, argument, vector) else { return Ok(None) };
+    let Some((list_type, declared)) = collection_list_type(&base, aggregate, argument, empty) else { return Ok(None) };
     let Some(target) = collection_target_field(apply, &projected, &declared) else { return Ok(None) };
-    let Some(plan) = build_keyed_collection_plan(apply.input, base, &key, capture, aggregate, target, list_type, vector, ids)? else { return Ok(None) };
+    let Some(plan) = build_keyed_collection_plan(apply.input, base, &key, capture, aggregate, target, list_type, empty, ids)? else { return Ok(None) };
     apply.answered_by(plan)
 }
 
