@@ -1,9 +1,31 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
-use crate::{anomaly_step, arguments_step, collector_step, handle_step, place_census_step};
+use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collector_step, handle_step, place_census_step};
 
 verus! {
+
+fn reachable_drops_need_a_guard(before: u64, default_time: bool, required: bool) {
+    let dropped = backfill_span::reachable_drop(before, default_time);
+    let missing = backfill_span::missing_means_backfill(required, dropped);
+    let nullable = backfill_span::may_lack_column(dropped, false);
+    assert(missing <==> (required && (before == 0 || default_time)));
+    assert(nullable ==> !missing);
+}
+
+fn backfill_charges_never_wrap(prior: usize, name: usize, header: usize, value: usize, stored: usize) {
+    let retyped = backfill_span::retyped_bytes(prior, name);
+    let total = backfill_span::column_bytes(retyped, name, header, value, stored);
+    assert(total >= retyped && retyped >= prior);
+    assert(total == usize::MAX || total == prior + 2 * name + 384 + header + value + stored);
+}
+
+fn substituted_cells_preserve_their_roles(columns: usize, cell: u32, literal: u32) {
+    let inputs = backfill_step::goes_beneath(columns, Some((cell, literal)));
+    if let Some((stored, fallback)) = inputs {
+        assert(columns == 1 && stored == cell && fallback == literal);
+    }
+}
 
 fn charges_add_in_any_order(one: usize, other: usize) {
     let forward = arguments_step::plus(one, other);

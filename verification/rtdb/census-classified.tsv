@@ -19232,7 +19232,9 @@ rust/crates/plan/src/allocation.rs	expression_allocation_bound	shell	Grows the c
 rust/crates/plan/src/allocation.rs	multiply	shell	ByteSum::times and bytes_or decide overflow and invoke the schema refusal
 rust/crates/plan/src/allocation.rs	oversized	shell	Constructs the fixed RUNTIME_SCHEMA_SIZE anomaly for ByteSum
 rust/crates/plan/src/backfill.rs	backfill_bytes	shell	Folds retained sizes with retyped_bytes and column_bytes and propagates component errors
-rust/crates/plan/src/backfill.rs	literal_bytes	shell	Extracts the eight-byte array from a binary literal by checked slice conversion
+rust/crates/plan/src/backfill.rs	literal_bytes	shell	Projects the binary literal into record_field::fixed for an exact eight-byte read
+rust/crates/plan/src/backfill.rs	passes_rows	shell	Folds backfill_step::never_fails over positional and recognized backfill expressions
+rust/crates/plan/src/backfill.rs	reads_as	shell	Passes table identities and comparisons of columns and history to backfill_step::reads_alike
 rust/crates/plan/src/backfill.rs	shown	shell	Builds COALESCE or CASE using missing_means_backfill and BackfillSpan::bytes
 rust/crates/plan/src/backfill.rs	shown_column_type	shell	Applies nullable type construction according to reachable_drop and may_lack_column
 rust/crates/plan/src/backfill.rs	version_of	shell	Builds the substring expression at WRITTEN_VERSION

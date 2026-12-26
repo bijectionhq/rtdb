@@ -44704,6 +44704,12 @@
         "rtdb_plan::apply_shapes::lifts_over": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::mark_joined": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::marked": "rust/crates/plan/src/apply_shapes.rs",
+        "rtdb_plan::backfill::backfill_step::goes_beneath": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
+        "rtdb_plan::backfill::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -45356,6 +45362,42 @@
           "file": "rust/crates/plan/src/bound_reach.rs",
           "find": "Some(None) => return None,",
           "replace": "Some(None) => 0,"
+        },
+        "backfill_disjoins_lower_bound": {
+          "function": "rtdb_plan::backfill::backfill_step::span_form",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "Junction::Or => !lower,",
+          "replace": "Junction::Or => true,"
+        },
+        "backfill_compares_two_columns": {
+          "function": "rtdb_plan::backfill::backfill_step::holds_constant",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "(Operand::Column, Operand::Constant) |",
+          "replace": "(Operand::Column, _) |"
+        },
+        "backfill_pushes_negated_membership": {
+          "function": "rtdb_plan::backfill::backfill_step::list_test",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "!negated && matches!(subject,",
+          "replace": "matches!(subject,"
+        },
+        "backfill_substitutes_two_columns": {
+          "function": "rtdb_plan::backfill::backfill_step::goes_beneath",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "if columns == 1 { parts }",
+          "replace": "if columns >= 1 { parts }"
+        },
+        "backfill_allows_unknown_projection": {
+          "function": "rtdb_plan::backfill::backfill_step::never_fails",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "    positional || backfill\n}",
+          "replace": "    positional || !backfill\n}"
+        },
+        "backfill_reuses_plan_across_drop": {
+          "function": "rtdb_plan::backfill::backfill_step::reads_alike",
+          "file": "rust/crates/plan/src/backfill/backfill_step.rs",
+          "find": "same_table && columns && backfills && drops",
+          "replace": "same_table && columns && backfills"
         },
         "plan_skip_stored_type": {
           "function": "rtdb_plan::backfill_span::column_bytes",

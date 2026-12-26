@@ -4373,6 +4373,7 @@ rust/crates/plan/src/backfill.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEA
 rust/crates/plan/src/backfill.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	inferred	active
 rust/crates/plan/src/backfill/backfill_step.rs	w19_c05_steps	verus	keep	r-w1-core	W19-C05: Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes. (w19_c05_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill visibility, drop reach and allocation accounting (w19_c05_steps)	design	active
 rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
 rust/crates/plan/src/can_fail.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active
@@ -6704,6 +6705,7 @@ rust/crates/value/src/aligned.rs	aligned_frame	verus	keep	r-w1-core	RTDB.Read.Al
 rust/crates/value/src/aligned/layout.rs	aligned_frame	verus	keep	r-w1-core	RTDB.Read.AlignedFrame: exact directory, padding, epoch and allocation bounds for RTDBAF01	design	active
 rust/crates/value/src/big_endian.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/value/src/big_endian.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/big_endian.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version bytes in written order (w19_c05_steps)	design	active
 rust/crates/value/src/big_endian.rs	batch_key	verus	keep	r-w2-fold	The last row at or below that of a position is the row of its last batch	design	active
 rust/crates/value/src/big_endian.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	design	active
 rust/crates/value/src/big_endian.rs	byte_reader	verus	keep	r-w1-core	The one cursor over untrusted bytes (no Lean rule): taken and left bytes are the input, a refusal takes nothing, and accepted bytes are the encodings of what was read (byte_reader)	design	active
@@ -7531,6 +7533,7 @@ rust/crates/value/src/lex.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared in
 rust/crates/value/src/lex.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/value/src/lex.rs	analytical_admission	verus	keep	r-w11-adapter	PrimaryRows reply bounds, exact committed cut and strictly advancing continuation (analytical_admission)	design	active
 rust/crates/value/src/lex.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
+rust/crates/value/src/lex.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version comparisons preserve byte order (w19_c05_steps)	design	active
 rust/crates/value/src/lex.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
 rust/crates/value/src/lex.rs	byte_keys	verus	keep	r-w1-core	The order of byte strings as keys, and what a map holds under one (no Lean rule) (byte_keys)	design	active
 rust/crates/value/src/lex.rs	capability_chain	verus	keep	r-w4-query	Shared input of capability_chain	design	active
@@ -7849,6 +7852,7 @@ rust/crates/value/src/record_field.rs	header_image	verus	keep	r-w1-core	The byte
 rust/crates/value/src/record_field.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active
 rust/crates/value/src/record_field.rs	lineage_body	verus	keep	r-w1-core	A lineage manifest has one form, and what was written reads back (lineage_body)	design	active
 rust/crates/value/src/record_field.rs	record_field	verus	keep	r-w1-core	a stored value has one width and stored entries have one order [spec/rtdb.allium]	design	active
+rust/crates/value/src/record_field.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version literals hold exactly eight bytes (w19_c05_steps)	design	active
 rust/crates/value/src/record_field.rs	staged_payload	verus	keep	r-w1-core	Canonical staged payload page sequences, reopening and minimum direct reference stock [P7-05]	design	active
 rust/crates/value/src/record_field.rs	stored_words	verus	keep	r-w1-core	A stored word is read as it was written, and a number that no word has says nothing (stored_words)	design	active
 rust/crates/value/src/record_field.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active

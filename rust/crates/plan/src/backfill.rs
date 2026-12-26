@@ -10,6 +10,10 @@ use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
 use crate::{backfill_span::{BackfillSpan, SpanBytes, WRITTEN_VERSION, may_lack_column, missing_means_backfill, reachable_drop}, tests_beneath::{Beneath, beneath}, BinaryOp, Expr, Field, NamedExpr, Relation, Scan, ScalarId, TableBinding, TemporalFilter, UnaryOp};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod backfill_step;
+use backfill_step::{Junction, Operand};
+
 /// One backfilled column as a table's binding holds it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BackfilledColumn {
@@ -66,35 +70,51 @@ fn within(written: Expr, span: SpanBytes) -> Result<Expr> {
 /// The bytes of a version that a test compares with.
 fn literal_bytes(expr: &Expr) -> Option<[u8; 8]> {
     let Expr::Literal(Value::Binary(bytes)) = expr else { return None };
-    bytes.as_slice().try_into().ok()
+    rtdb_value::record_field::fixed(bytes)
 }
 
 /// The written basis and the span that `condition` tests, where [`within`] made it.
 fn span_of(condition: &Expr) -> Option<(&Expr, SpanBytes)> {
     let Expr::Binary { op, left, right } = condition else { return None };
     let Expr::Binary { op: BinaryOp::Lt, right: added, .. } = right.as_ref() else { return None };
-    let (written, from) = match (op, left.as_ref()) {
-        (BinaryOp::And, Expr::Binary { op: BinaryOp::GtEq, left: version, right: from }) => {
+    let junction = match op {
+        BinaryOp::And => Junction::And,
+        BinaryOp::Or => Junction::Or,
+        _ => Junction::Other,
+    };
+    let (written, from) = match left.as_ref() {
+        Expr::Binary { op: BinaryOp::GtEq, left: version, right: from } => {
             let Expr::Call { args, .. } = version.as_ref() else { return None };
             (args.first()?, Some(literal_bytes(from)?))
         }
-        (BinaryOp::Or, Expr::Unary { op: UnaryOp::IsNull, expr: written }) => (written.as_ref(), None),
+        Expr::Unary { op: UnaryOp::IsNull, expr: written } => (written.as_ref(), None),
         _ => return None,
     };
+    if !backfill_step::span_form(junction, from.is_some()) { return None; }
     let span = SpanBytes { from, added: literal_bytes(added)? };
     within(written.clone(), span).is_ok_and(|made| made == *condition).then_some((written, span))
 }
 
+/// The stored column and literal carried by a recognized backfill projection.
+fn backfill_parts(expr: &Expr) -> Option<(&Expr, &Expr)> {
+    match expr {
+        Expr::Coalesce(items) => {
+            let [stored @ Expr::Column { .. }, value @ Expr::Literal(_)] = items.as_slice() else { return None };
+            Some((stored, value))
+        }
+        Expr::Case { branches, otherwise } => {
+            let [(condition, value @ Expr::Literal(_))] = branches.as_slice() else { return None };
+            let stored @ Expr::Column { .. } = otherwise.as_ref() else { return None };
+            let (Expr::Column { .. }, _) = span_of(condition)? else { return None };
+            Some((stored, value))
+        }
+        _ => None,
+    }
+}
+
 /// Whether `expr` shows a backfill over a scanned cell. Such an expression fails for no row.
 pub(crate) fn shows_backfill(expr: &Expr) -> bool {
-    match expr {
-        Expr::Coalesce(items) => matches!(items.as_slice(), [Expr::Column { .. }, Expr::Literal(_)]),
-        Expr::Case { branches, otherwise } => {
-            let ([(condition, Expr::Literal(_))], Expr::Column { .. }) = (branches.as_slice(), otherwise.as_ref()) else { return false };
-            span_of(condition).is_some_and(|(written, _)| matches!(written, Expr::Column { .. }))
-        }
-        _ => false,
-    }
+    backfill_parts(expr).is_some()
 }
 
 /// The test of the stored cells that every row passes whose shown cell passes `predicate`, a comparison of one backfilled
@@ -106,14 +126,9 @@ pub(crate) fn shows_backfill(expr: &Expr) -> bool {
 pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> Option<Expr> {
     if !compares_with_constants(predicate) { return None; }
     let columns = predicate.referenced_columns();
-    let (Some(id), 1) = (columns.first(), columns.len()) else { return None };
+    let id = columns.first()?;
     let shown = &expressions.iter().find(|named| named.field.id == *id)?.expr;
-    if !shows_backfill(shown) { return None; }
-    let (stored, value) = match shown {
-        Expr::Coalesce(items) => (items.first()?, items.last()?),
-        Expr::Case { branches, otherwise } => (otherwise.as_ref(), &branches.first()?.1),
-        _ => return None,
-    };
+    let (stored, value) = backfill_step::goes_beneath(columns.len(), backfill_parts(shown))?;
     let of = |cell: &Expr| {
         let mut test = predicate.clone();
         test.rewrite(&mut |expr| if matches!(expr, Expr::Column { id: column, .. } if *column == *id) { *expr = cell.clone(); });
@@ -128,13 +143,18 @@ pub(crate) fn beneath_backfill(predicate: &Expr, expressions: &[NamedExpr]) -> O
 }
 
 fn compares_with_constants(predicate: &Expr) -> bool {
-    let column = |expr: &Expr| matches!(expr, Expr::Column { .. });
-    let constant = |expr: &Expr| matches!(expr, Expr::Literal(_) | Expr::Parameter { .. });
+    let operand = |expr: &Expr| match expr {
+        Expr::Column { .. } => Operand::Column,
+        Expr::Literal(_) | Expr::Parameter { .. } => Operand::Constant,
+        _ => Operand::Computed,
+    };
     match predicate {
         Expr::Binary { op: BinaryOp::Or, left, right } => compares_with_constants(left) && compares_with_constants(right),
         Expr::Binary { op: BinaryOp::Eq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, left, right } =>
-            column(left) && constant(right) || constant(left) && column(right),
-        Expr::In { expr, values, negated: false } => column(expr) && values.iter().all(constant),
+            backfill_step::holds_constant(operand(left), operand(right)),
+        Expr::In { expr, values, negated } => backfill_step::list_test(
+            operand(expr), *negated, values.iter().all(|value| matches!(operand(value), Operand::Constant)),
+        ),
         _ => false,
     }
 }
@@ -142,7 +162,7 @@ fn compares_with_constants(predicate: &Expr) -> bool {
 /// Whether a filter or a row bound over a projection of `expressions` answers the same beneath it: each output is a copy
 /// of an input or shows a backfill, so that none fails for a row that the filter leaves out.
 pub(crate) fn passes_rows(expressions: &[NamedExpr]) -> bool {
-    expressions.iter().all(|named| named.is_positional() || shows_backfill(&named.expr))
+    expressions.iter().all(|named| backfill_step::never_fails(named.is_positional(), shows_backfill(&named.expr)))
 }
 
 impl TableBinding {
@@ -168,7 +188,10 @@ impl TableBinding {
 
     /// Whether a plan made for `other` reads this table as it was made to.
     pub fn reads_as(&self, other: &Self) -> bool {
-        self.oid == other.oid && self.columns == other.columns && self.backfilled == other.backfilled && self.dropped == other.dropped
+        backfill_step::reads_alike(
+            self.oid, other.oid, self.columns == other.columns,
+            self.backfilled == other.backfilled, self.dropped == other.dropped,
+        )
     }
 
     pub fn backfilled(&self) -> &BTreeMap<String, BackfilledColumn> { &self.backfilled }
@@ -400,6 +423,29 @@ mod tests {
         let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
         let late = Expr::binary(BinaryOp::Eq, expressions[0].field.expression(), Expr::Literal(Value::I64(7)));
         assert!(matches!(beneath_backfill(&late, expressions), Some(Expr::Binary { op: BinaryOp::And, .. })));
+    }
+
+    #[test]
+    fn a_disjunction_must_test_only_one_backfilled_column() {
+        let relation = shown(table(true, None), &["late", "a"]);
+        let RelationNode::Project { expressions, .. } = relation.node() else { panic!("{relation:?}") };
+        let equals = |at: usize| Expr::binary(
+            BinaryOp::Eq, Expr::Literal(Value::I64(7)), expressions[at].field.expression(),
+        );
+        assert!(beneath_backfill(&Expr::binary(BinaryOp::Or, equals(0), equals(0)), expressions).is_some());
+        assert!(beneath_backfill(&Expr::binary(BinaryOp::Or, equals(0), equals(1)), expressions).is_none());
+    }
+
+    #[test]
+    fn plan_reuse_observes_drops_and_backfill_history() {
+        let original = table(true, Some(INT));
+        assert!(original.reads_as(&original));
+        let mut changed = original.clone();
+        changed.dropped.before = 1;
+        assert!(!changed.reads_as(&original));
+        let mut changed = original.clone();
+        changed.backfilled.get_mut("late").unwrap().backfill.added = 7;
+        assert!(!changed.reads_as(&original));
     }
 
     #[test]

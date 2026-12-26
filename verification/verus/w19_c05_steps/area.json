@@ -17,18 +17,22 @@
     "silent"
   ],
   "required_functions": {
-    "proof::backfill_step::missing_cell_tells": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::version_literal": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
+    "proof::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_step::span_form": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::holds_constant": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_step::list_test": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::goes_beneath": "rust/crates/plan/src/backfill/backfill_step.rs",
     "proof::backfill_step::never_fails": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::reachable_drop": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::may_lack_cell": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_span::reachable_drop": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_step::reads_alike": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::plus": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::with_retyped": "rust/crates/plan/src/backfill/backfill_step.rs",
-    "proof::backfill_step::with_column": "rust/crates/plan/src/backfill/backfill_step.rs",
+    "proof::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::laws::backfill_charges_never_wrap": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::reachable_drops_need_a_guard": "verification/verus/w19_c05_steps/laws.rs",
+    "proof::laws::substituted_cells_preserve_their_roles": "verification/verus/w19_c05_steps/laws.rs",
     "proof::arguments_step::row_breach": "rust/crates/columnar/src/arguments_step.rs",
     "proof::arguments_step::batch_breach": "rust/crates/columnar/src/arguments_step.rs",
     "proof::arguments_step::single_row_limits": "rust/crates/columnar/src/arguments_step.rs",
@@ -85,6 +89,51 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "backfill_disjoins_lower_bound": {
+      "defect": "The lower version check can pass without checking the upper version.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "Junction::Or => !lower,", "replace": "Junction::Or => true,"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "span_form", "category": "postcondition not satisfied"}]
+    },
+    "backfill_compares_two_columns": {
+      "defect": "A second column is treated as a constant.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "(Operand::Column, Operand::Constant) |", "replace": "(Operand::Column, _) |"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "holds_constant", "category": "postcondition not satisfied"}]
+    },
+    "backfill_pushes_negated_membership": {
+      "defect": "NOT IN is admitted as a positive membership test.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "!negated && matches!(subject,", "replace": "matches!(subject,"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "list_test", "category": "postcondition not satisfied"}]
+    },
+    "backfill_substitutes_two_columns": {
+      "defect": "A disjunction over two columns is rewritten using just the first one.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "if columns == 1 { parts }", "replace": "if columns >= 1 { parts }"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "goes_beneath", "category": "postcondition not satisfied"}]
+    },
+    "backfill_allows_unknown_projection": {
+      "defect": "An unrecognized computation may move past a row bound.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "    positional || backfill\n}", "replace": "    positional || !backfill\n}"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "never_fails", "category": "postcondition not satisfied"}]
+    },
+    "backfill_reuses_plan_across_drop": {
+      "defect": "Plans built before a drop are considered interchangeable with later ones.",
+      "mutate": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "find": "same_table && columns && backfills && drops", "replace": "same_table && columns && backfills"}],
+      "expect": [{"file": "rust/crates/plan/src/backfill/backfill_step.rs", "function": "reads_alike", "category": "postcondition not satisfied"}]
+    },
+    "backfill_charge_loses_prior_names": {
+      "defect": "The column charge forgets earlier retyped names.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "column_bytes(retyped, name,", "replace": "column_bytes(prior, name,"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "backfill_charges_never_wrap", "category": "assertion failed"}]
+    },
+    "backfill_guard_discards_drop": {
+      "defect": "Historical reads of a required column rely only on a missing cell.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "missing_means_backfill(required, dropped)", "replace": "missing_means_backfill(required, None)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "reachable_drops_need_a_guard", "category": "assertion failed"}]
+    },
+    "backfill_swaps_stored_and_shown": {
+      "defect": "The fallback value is used as the stored cell.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "Some((cell, literal))", "replace": "Some((literal, cell))"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "substituted_cells_preserve_their_roles", "category": "assertion failed"}]
+    },
     "census_page_fits": {
       "defect": "A full page is refused.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "{ limit <= maximum }", "replace": "{ limit < maximum }"}],
