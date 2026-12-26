@@ -15,7 +15,26 @@ theorem link_binds (level : RTDB.Query.Precedence.Level) (floor : UInt8) :
   rw [decide_eq_true_eq, ← link_power]
   exact UInt8.le_iff_toNat_le
 
+/-- The machine increment used for the right operand cannot wrap, even at the tightest level. -/
+theorem right_floor (level : RTDB.Query.Precedence.Level) :
+    (power level + 1).toNat = RTDB.Query.Precedence.power level + 1 := by
+  cases level <;> rfl
+
+/-- In the right operand the generated test admits exactly the tighter levels. -/
+theorem right_operand (next parent : RTDB.Query.Precedence.Level) :
+    binds next (power parent + 1) ↔ parent.rank < next.rank := by
+  rw [link_binds, right_floor, RTDB.Query.Precedence.binds_right_iff]
+
+/-- Consecutive JSON steps associate to the left even inside a signed expression. -/
+theorem json_chain :
+    binds .json (power .sign) ∧ ¬ binds .json (power .json + 1) := by
+  rw [link_binds, link_power, RTDB.Query.Precedence.binds_left_iff, right_operand]
+  decide
+
 #print axioms link_power
 #print axioms link_binds
+#print axioms right_floor
+#print axioms right_operand
+#print axioms json_chain
 
 end RTDB.Link.sql_precedence
