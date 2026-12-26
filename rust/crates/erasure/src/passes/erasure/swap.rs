@@ -20,7 +20,7 @@ use super::{
     EraseOutcome, data_object, follows, sealed_object,
     audit::{ContentAudit, Read},
     fold::{Followers, fold_file},
-    patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
+    patch::{FileView, Patcher, PublishedDependencies, WrittenPatch},
     plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
     posting_wait::PostingWait,
 };
@@ -776,7 +776,7 @@ impl<'a> EraseSwap<'a> {
             let published = PublishedPatches::publish(&keys, issuer, erased.position).await?;
             let mut pieces = Pieces::of(written.into());
             while let Some(patch) = pieces.next(&mut attempt.held) {
-                if !self.moves_on(attempt, &patch.record).await? { return Ok(SwapAttempt::MarginSpent); }
+                if !self.moves_on(attempt, patch.record.key()).await? { return Ok(SwapAttempt::MarginSpent); }
                 for leaf in patch.pages {
                     let puncture = puncture(&scope, &leaf.object, BTreeSet::from([leaf.page]), false);
                     let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
@@ -784,12 +784,12 @@ impl<'a> EraseSwap<'a> {
                 }
                 let whole = |object: &ObjectKey| puncture(&scope, object, BTreeSet::new(), true);
                 let (metadata, metadata_seal, over) = patch.metadata;
-                let dependencies = published_dependencies(self.storage.store(), &patch.record, patch.record_digest).await?;
-                if replacements.insert(patch.record.clone(), dependencies).is_some() {
+                let (record, dependencies) = patch.record.published_dependencies(self.storage.store()).await?;
+                if replacements.insert(record.clone(), dependencies).is_some() {
                     return Err(super::corrupt("Duplicate metadata patch in one swap"));
                 }
                 let puncture = whole(&metadata);
-                let successor = PageSuccessor { page: 0, successor: published.successor(&patch.record, 0), over };
+                let successor = PageSuccessor { page: 0, successor: published.successor(&record, 0), over };
                 add_edit(&mut edits, metadata, metadata_seal, ObjectChange::Successors { successors: NonEmptySuccessors::one(successor), puncture })?;
                 for (object, seal) in patch.derived {
                     if let Some(puncture) = whole(&object) {
@@ -1150,7 +1150,8 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
     let store = rtdb_unit_store::memory::writer();
     let key = ObjectKey::new("data/test/patches/00000000000000000000000000000001/0000000000000001-x.meta").unwrap();
     let successor = Successor { patch: key.to_string(), page: 0, scope: [1; 16], segment: 1 };
-    assert!(published_dependencies(&store, &key, [0; 32]).await.is_err());
+    let wrong = || super::patch::WrittenMetadata::from_bytes(key.clone(), b"other descriptor");
+    assert!(wrong().published_dependencies(&store).await.is_err());
     let database_id = Uuid::new_v4();
     let name = |sequence| PhysicalObjectName { database_id, sequence };
     let object = |sequence| publication::PhysicalObject {
@@ -1169,9 +1170,11 @@ async fn partial_swap_protects_the_entire_metadata_replacement_or_refuses_cleanu
     broken.metadata.as_mut().unwrap().name = None;
     assert!(broken.physical_keys().collect::<Result<BTreeSet<_>>>().is_err());
     super::patch::put_metadata_patch(&store, key.clone(), file).await.unwrap();
-    let digest = rtdb_store::sha256(&store.read_object(&key, ObjectRead::Whole).await.unwrap());
-    assert!(published_dependencies(&store, &key, [0; 32]).await.is_err());
-    let observed = published_dependencies(&store, &key, digest).await.unwrap();
+    let bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap();
+    assert!(wrong().published_dependencies(&store).await.is_err());
+    let written_record = super::patch::WrittenMetadata::from_bytes(key.clone(), &bytes);
+    let (record, observed) = written_record.published_dependencies(&store).await.unwrap();
+    assert_eq!(record, key);
     let edit = || ObjectErasure {
         object: ObjectKey::new("source").unwrap(),
         seal: UnitSeal { lineage: rtdb_keys::names::LineageId([1; 16]), keyring: [2; 16], object: 1 },

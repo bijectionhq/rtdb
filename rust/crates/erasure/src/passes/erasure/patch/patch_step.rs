@@ -88,3 +88,14 @@ pub(super) fn has_fixed_pages(parquet: bool, indexed: bool) -> bool {
 pub(super) fn names_patches(parquet: bool, patches: usize) -> bool {
     !parquet && patches > 0
 }
+
+/// Only matching readback can return the descriptor for decoding under its original key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if expected@ == observed@ { Ok((key, bytes)) } else { Err(key) }),
+))]
+pub(super) fn readback<K, T>(key: K, expected: [u8; 32], observed: [u8; 32], bytes: T) -> Result<(K, T), K> {
+    let same = expected == observed;
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(expected@ =~= observed@); } }
+    if same { Ok((key, bytes)) } else { Err(key) }
+}

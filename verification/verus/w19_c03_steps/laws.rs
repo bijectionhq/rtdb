@@ -5,6 +5,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A mismatch at any digest position withholds the descriptor and reports its exact key.
+fn a_changed_digest_rejects_the_descriptor(expected: [u8; 32], observed: [u8; 32], at: usize, key: u64, bytes: Vec<u8>)
+    requires at < 32, expected@[at as int] != observed@[at as int],
+{
+    let answer = patch_step::readback(key, expected, observed, bytes);
+    assert(answer == Err::<(u64, Vec<u8>), u64>(key));
+}
+
 /// An exclusive lower endpoint and an inclusive upper endpoint admit a key exactly in this order.
 fn crossed_bounds_are_empty(after: u64, through: u64) {
     let room = crate::keyed_step::leaves_room(Some(after >= through));

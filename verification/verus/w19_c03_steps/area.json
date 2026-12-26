@@ -30,6 +30,7 @@
     "proof::catalog_step::owes_commitment": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
     "proof::catalog_step::covers_floor": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
     "proof::catalog_step::drops_some": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
+    "proof::patch_step::readback": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::format_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::place_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::with_row": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
@@ -40,6 +41,7 @@
     "proof::patch_step::has_fixed_pages": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
     "proof::checkpoint_step::stands_for": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
+    "proof::laws::a_changed_digest_rejects_the_descriptor": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::crossed_bounds_are_empty": "verification/verus/w19_c03_steps/laws.rs",
     "proof::laws::missed_erase_search": "verification/verus/w19_c03_steps/laws.rs",
     "proof::plan_page_step::withheld": "rust/crates/database/src/feeds/adapter_read/plan_page_step.rs",
@@ -311,6 +313,23 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs",
           "function": "drops_some",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c03_patch_readback": {
+      "defect": "Releases a changed descriptor for dependency registration.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    if same { Ok((key, bytes)) } else { Err(key) }\n",
+          "replace": "    Ok((key, bytes))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "readback",
           "category": "postcondition not satisfied"
         }
       ]

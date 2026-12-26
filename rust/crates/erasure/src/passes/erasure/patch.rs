@@ -144,23 +144,33 @@ impl PublishedDependencies {
     }
 }
 
-/// Bind the exact encoded descriptor (including sections, seals and roles) before
-/// reducing it to names for claim retention. The publication keys must be live.
-pub(super) async fn published_dependencies(
-    store: &UnitStore, key: &ObjectKey, digest: [u8; 32],
-) -> Result<PublishedDependencies> {
-    let bytes = store.read_object(key, ObjectRead::Whole).await?;
-    if rtdb_store::sha256(&bytes) != digest {
-        return Err(corrupt(format!("Published metadata differs from the written patch {key}")));
+/// The key and digest travel together until readback releases the key for registration.
+pub(super) struct WrittenMetadata {
+    key: ObjectKey,
+    digest: [u8; 32],
+}
+
+impl WrittenMetadata {
+    pub(super) fn from_bytes(key: ObjectKey, bytes: &[u8]) -> Self {
+        Self { key, digest: rtdb_store::sha256(bytes) }
     }
-    let replacement = Replacement::decode(key, &bytes)?;
-    let whole: BTreeSet<ObjectKey> = replacement.file.physical_keys().collect::<Result<_>>()?;
-    let overlay_pages: BTreeSet<(ObjectKey, u32)> = replacement
-        .overlay
-        .iter()
-        .flat_map(|pages| pages.values().map(|page| (page.patch.clone(), page.page)))
-        .collect();
-    Ok(PublishedDependencies { whole, overlay_pages })
+
+    pub(super) fn key(&self) -> &ObjectKey { &self.key }
+
+    /// Check the entire descriptor, including sections, seals and roles, before projecting names.
+    pub(super) async fn published_dependencies(self, store: &UnitStore) -> Result<(ObjectKey, PublishedDependencies)> {
+        let bytes = store.read_object(&self.key, ObjectRead::Whole).await?;
+        let (key, bytes) = patch_step::readback(self.key, self.digest, rtdb_store::sha256(&bytes), bytes)
+            .map_err(|key| corrupt(format!("Published metadata differs from the written patch {key}")))?;
+        let replacement = Replacement::decode(&key, &bytes)?;
+        let whole: BTreeSet<ObjectKey> = replacement.file.physical_keys().collect::<Result<_>>()?;
+        let overlay_pages: BTreeSet<(ObjectKey, u32)> = replacement
+            .overlay
+            .iter()
+            .flat_map(|pages| pages.values().map(|page| (page.patch.clone(), page.page)))
+            .collect();
+        Ok((key, PublishedDependencies { whole, overlay_pages }))
+    }
 }
 
 /// Writes, through `sealing`, a metadata patch at `key` replacing a file's metadata with `file`'s.
@@ -249,8 +259,7 @@ pub(super) struct WrittenPatch {
     pub(super) pages: Vec<PatchedLeaf>,
     /// The metadata object the metadata patch `record` replaces, and the successors its first page held when read.
     pub(super) metadata: (ObjectKey, UnitSeal, BTreeSet<Successor>),
-    pub(super) record: ObjectKey,
-    pub(super) record_digest: [u8; 32],
+    pub(super) record: WrittenMetadata,
     /// The file's derived files, built over the rows its patches erase, and each index section it rewrote.
     pub(super) derived: Vec<(ObjectKey, UnitSeal)>,
     /// How many of the file's index sections it rewrote without the erased versions' entries.
@@ -480,16 +489,16 @@ impl<'a> Patcher<'a> {
         };
         let overlay = patch_step::names_patches(parquet, next_overlay.len()).then_some(next_overlay);
         let record = Replacement { file: replacement, overlay }.encode()?;
-        let record_digest = rtdb_store::sha256(&record);
         let record_key = patch_key(self.storage.domain_name(), issuer, position, PatchKind::Metadata)?;
-        erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
+        let written = WrittenMetadata::from_bytes(record_key, &record);
+        erase_ledger::put_unit(sealing, written.key().clone(), Bytes::from(record)).await?;
         let rewritten = replaced_sections.len();
         let derived = derived_objects(site.descriptor, self.storage.incidents())?.into_iter().filter(|(object, _)| object != site.metadata)
             .chain(replaced_sections).chain(parquet.then(|| (site.original.clone(), site.seal))).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
         let over = successors_over(self.storage.units(), site.metadata, metadata_seal, 0, site.follows).await?;
-        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, record_digest, derived, sections: rewritten })
+        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: written, derived, sections: rewritten })
     }
 }
 
@@ -501,6 +510,17 @@ fn published_read(expected: Option<&ExpectedObject>) -> ObjectRead<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readback_releases_the_key_and_payload_only_on_a_full_digest_match() {
+        let expected = [17; 32];
+        assert_eq!(patch_step::readback(7, expected, expected, vec![1, 2]), Ok((7, vec![1, 2])));
+        for at in 0..32 {
+            let mut observed = expected;
+            observed[at] ^= 1;
+            assert_eq!(patch_step::readback(7, expected, observed, vec![1, 2]), Err(7));
+        }
+    }
 
     fn object(sequence: u64) -> publication::PhysicalObject {
         publication::PhysicalObject {

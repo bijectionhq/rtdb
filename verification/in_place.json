@@ -27122,6 +27122,7 @@
         "rtdb_erasure::passes::erasure::patch::patch_step::names_patches": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::passes_bounds": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::place_bytes": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+        "rtdb_erasure::passes::erasure::patch::patch_step::readback": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::replaces_at_once": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::patch::patch_step::with_row": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
         "rtdb_erasure::passes::erasure::plan::plan_step::condemned_file_eligible": "rust/crates/erasure/src/passes/erasure/plan/plan_step.rs",
@@ -28737,6 +28738,12 @@
           "file": "rust/crates/erasure/src/passes/collection/checkpoint_step.rs",
           "find": "        Some(at) => same && names && at == through,\n",
           "replace": "        Some(at) => same && at == through,\n"
+        },
+        "w19_c03_patch_readback": {
+          "function": "rtdb_erasure::passes::erasure::patch::patch_step::readback",
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "    if same { Ok((key, bytes)) } else { Err(key) }\n",
+          "replace": "    Ok((key, bytes))\n"
         },
         "w19_c03_patch_format_bytes": {
           "function": "rtdb_erasure::passes::erasure::patch::patch_step::format_bytes",

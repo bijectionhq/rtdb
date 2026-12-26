@@ -1344,7 +1344,14 @@ class ReclamationShellTests(ShellCase):
     def test_cross_ring_publication_precedes_retirement_and_audit(self):
         for law, original, changed in (
             ("metadata dependency names come from a digest matched published descriptor",
-             "rtdb_store::sha256(&bytes) != digest", "false"),
+             "patch_step::readback(self.key, self.digest, rtdb_store::sha256(&bytes), bytes)",
+             "patch_step::readback(self.key, self.digest, self.digest, bytes)"),
+            ("metadata dependency names come from a digest matched published descriptor",
+             "WrittenMetadata::from_bytes(record_key, &record)", "WrittenMetadata::from_bytes(record_key, &[])"),
+            ("readback precedes registration and a serving only publisher must follow before retirement",
+             "replacements.insert(record.clone(), dependencies)", "replacements.insert(metadata.clone(), dependencies)"),
+            ("readback precedes registration and a serving only publisher must follow before retirement",
+             "published.successor(&record, 0)", "published.successor(&metadata, 0)"),
             ("a merged link publishes before its deferred puncture and consumes its record once",
              "written.remove(&key)", "written.get(&key)"),
             ("a merged link publishes before its deferred puncture and consumes its record once",

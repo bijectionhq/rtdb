@@ -10103,10 +10103,12 @@ rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole o
 rust/crates/erasure/src/passes/erasure/patch.rs	decode	shell	reads the parts of a stored patch, and refuses one without a metadata object
 rust/crates/erasure/src/passes/erasure/patch.rs	derived_objects	shell	gathers the keys and seals of a file, and refuses an unsealed one
 rust/crates/erasure/src/passes/erasure/patch.rs	encode	shell	writes the parts of a patch
+rust/crates/erasure/src/passes/erasure/patch.rs	extension	shell	Maps the two patch kinds to their fixed filename suffixes
+rust/crates/erasure/src/passes/erasure/patch.rs	from_bytes	shell	Retains the written key with the store digest of the entire encoded descriptor
 rust/crates/erasure/src/passes/erasure/patch.rs	of	shell	gathers keys, a kind or named rows; patch_step::place_bytes, with_row and named_bytes size the reservation
 rust/crates/erasure/src/passes/erasure/patch.rs	overlay_keys	shell	Projects the patch key from every overlay page
 rust/crates/erasure/src/passes/erasure/patch.rs	patch_key	shell	Formats the issuer, erase position, fresh identifier and kind extension and forwards key validation
-rust/crates/erasure/src/passes/erasure/patch.rs	published_dependencies	shell	reads one patch, refuses other bytes, and gathers its keys
+rust/crates/erasure/src/passes/erasure/patch.rs	published_dependencies	shell	Reads the whole descriptor and passes its digest to patch_step::readback before decoding the returned key and bytes and projecting dependency names
 rust/crates/erasure/src/passes/erasure/patch.rs	published_read	shell	reads a whole object as its descriptor records it, where one does
 rust/crates/erasure/src/passes/erasure/patch.rs	put_metadata_patch	shell	one put of the encoded patch; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/erasure/src/passes/erasure/patch.rs	read_metadata_patch	shell	reads one patch, and refuses another kind
