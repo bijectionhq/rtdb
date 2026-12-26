@@ -1,5 +1,17 @@
 [
   {
+    "name": "percent_checkpoint_moves_past_a_later_match",
+    "find": "(ordered : pos ≤ later)",
+    "replace": "(ordered : later ≤ pos)",
+    "theorem": "percent_absorbs_later"
+  },
+  {
+    "name": "empty_pattern_ignores_unread_input",
+    "find": "| [], pos => pos = input.length",
+    "replace": "| [], pos => pos ≤ input.length",
+    "theorem": "indexed_iff"
+  },
+  {
     "name": "percent_must_skip_one_byte",
     "find": "pos ≤ stop ∧ stop ≤ input.length",
     "replace": "pos < stop ∧ stop ≤ input.length",

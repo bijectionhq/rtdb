@@ -74,7 +74,7 @@ theorem percent_absorbs_later (pattern input : List UInt8) (pos later : Nat)
     indexed input (37 :: pattern) pos := by
   rw [indexed] at accepted ⊢
   rcases accepted with ⟨wild, stop, lower, upper, rest⟩ | ⟨bound, single, _⟩
-  · exact .inl ⟨wild, stop, Nat.le_trans ordered lower, upper, rest⟩
+  · exact .inl ⟨wild, stop, by omega, upper, rest⟩
   · have impossible := (link_consumes_spec 37 input[later]).mp single
     exact (impossible.1 rfl).elim
 
