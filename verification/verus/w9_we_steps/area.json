@@ -19,6 +19,9 @@
   "required_functions": {
     "proof::erasure_step::overlay_after": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::laws::data_replacement_forgets_older_overlays": "verification/verus/w9_we_steps/laws.rs",
+    "proof::erasure_step::record_sweep": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::staging_hit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::laws::empty_work_and_staging_do_not_excuse_missing_evidence": "verification/verus/w9_we_steps/laws.rs",
     "proof::erasure_step::departed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::can_retire": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "proof::erasure_step::disposal_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -117,6 +120,16 @@
       "defect": "A data replacement uses page links over its predecessor.",
       "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"if writes_data { return None; }", "replace":"if writes_data { return previous; }"}],
       "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"overlay_after", "category":"postcondition not satisfied"}]
+    },
+    "lost_idle_claim_gets_sweep": {
+      "defect": "A claim with no work records a sweep despite losing pages.",
+      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"sections != 0 || (claimed && !lost)", "replace":"sections != 0 || claimed"}],
+      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"record_sweep", "category":"postcondition not satisfied"}]
+    },
+    "unheld_staging_ignored": {
+      "defect": "An unheld payload carrying an erased unit does not block the receipt.",
+      "mutate": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find":"intersects && !held", "replace":"intersects && held"}],
+      "expect": [{"file":"rust/crates/erasure/src/passes/erasure/erasure_step.rs", "function":"staging_hit", "category":"postcondition not satisfied"}]
     },
     "retire_a_clear_live_image": {
       "defect": "A member with a clear image is treated as departed.",

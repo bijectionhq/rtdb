@@ -482,6 +482,22 @@ theorem passed_audit_clears_every_obligation {Object : Type} (required : Object 
   | true => rfl
   | false => exact Bool.noConfusion (finished.symm.trans (unread o needed ⟨clean, h⟩))
 
+def RecordSweep (patched punctured sketches sections : Nat) (claimed lost : Bool) : Prop :=
+  patched > 0 ∨ punctured > 0 ∨ sketches > 0 ∨ sections > 0 ∨ (claimed = true ∧ lost = false)
+
+def StagingHit (covered intersects : Bool) : Prop := covered = false ∧ intersects = true
+
+theorem an_empty_sweep_requires_a_lossless_claim (claimed lost : Bool) :
+    RecordSweep 0 0 0 0 claimed lost ↔ claimed = true ∧ lost = false := by
+  simp [RecordSweep]
+
+theorem an_intersecting_key_requires_root_protection {covered : Bool}
+    (clear : ¬ StagingHit covered true) : covered = true := by
+  cases covered <;> simp [StagingHit] at *
+
+#print axioms an_empty_sweep_requires_a_lossless_claim
+#print axioms an_intersecting_key_requires_root_protection
+
 /-- Earlier claimants missing from both sets of live images need a disposal record. -/
 def Departed (holding clear : Bool) : Prop := holding = false ∧ clear = false
 

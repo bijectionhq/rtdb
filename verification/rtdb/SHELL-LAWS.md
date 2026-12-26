@@ -262,7 +262,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-family-admission`](shells/owner-family-admission.json) | 7 | 4 | - | `database`, `fold-persisted`, `session`, `writer` |
 | [`owner-feed-routed`](shells/owner-feed-routed.json) | 11 | 0 | - | `adapter-server`, `rust/release` |
 | [`owner-idle-time-floor`](shells/owner-idle-time-floor.json) | 1 | 0 | - | `adapter-server` |
-| [`owner-mask-fence`](shells/owner-mask-fence.json) | 19 | 0 | - | `cow-tree`, `erasure`, `fold-persisted`, `reclaim-ledger`, `value` |
+| [`owner-mask-fence`](shells/owner-mask-fence.json) | 20 | 0 | - | `cow-tree`, `erasure`, `fold-persisted`, `reclaim-ledger`, `value` |
 | [`owner-page-ct`](shells/owner-page-ct.json) | 2 | 0 | - | `adapter-server` |
 | [`owner-page-handoff`](shells/owner-page-handoff.json) | 1 | 0 | - | `writer` |
 | [`owner-page-mark`](shells/owner-page-mark.json) | 1 | 0 | - | `writer` |

@@ -9,6 +9,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Count actual work even after page loss. Without work only a lossless claim needs a record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (patched > 0 || punctured > 0 || sketches > 0 || sections > 0 || (claimed && !lost)),
+))]
+// lean-link: erase_review = RTDB.Erase.Review.RecordSweep
+pub(super) fn record_sweep(
+    patched: usize, punctured: usize, sketches: usize, sections: usize, claimed: bool, lost: bool,
+) -> bool {
+    patched != 0 || punctured != 0 || sketches != 0 || sections != 0 || (claimed && !lost)
+}
+
+/// The root answers for keys it protects. A lost predecessor has no root in this window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!held && intersects)))]
+// lean-link: erase_review = RTDB.Erase.Review.StagingHit
+pub(super) fn staging_hit(held: bool, intersects: bool) -> bool {
+    intersects && !held
+}
+
 /// Only an earlier claimant absent from both current root sets needs disposal evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!holding && !clear)))]
 // lean-link: erase_review = RTDB.Erase.Review.Departed
@@ -170,6 +188,22 @@ pub fn disposed_archive_action(lease_past: bool) -> DisposedArchiveAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_pages_never_count_as_an_empty_sweep_and_unprotected_keys_still_count() {
+        for claimed in [false, true] {
+            assert!(!record_sweep(0, 0, 0, 0, claimed, true));
+            assert_eq!(record_sweep(0, 0, 0, 0, claimed, false), claimed);
+            assert!(record_sweep(0, 0, 0, usize::MAX, claimed, true));
+            assert!(record_sweep(0, 0, 1, 0, claimed, true));
+            assert!(record_sweep(0, 1, 0, 0, claimed, true));
+            assert!(record_sweep(1, 0, 0, 0, claimed, true));
+        }
+        assert!(staging_hit(false, true));
+        assert!(!staging_hit(true, true));
+        assert!(!staging_hit(false, false));
+        assert!(!staging_hit(true, false));
+    }
 
     #[test]
     fn a_data_replacement_severs_every_earlier_page_link() {

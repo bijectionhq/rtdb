@@ -14,6 +14,14 @@ use vstd::prelude::*;
 
 verus! {
 
+fn empty_work_and_staging_do_not_excuse_missing_evidence(claimed: bool, lost: bool, hit: bool) {
+    let written = record_sweep(0, 0, 0, 0, claimed, lost);
+    assert(written <==> (claimed && !lost));
+    let predecessor = staging_hit(false, hit);
+    let member = staging_hit(true, hit);
+    assert(predecessor == hit && !member);
+}
+
 fn data_replacement_forgets_older_overlays<T>(prior: Option<T>, patch: Option<T>, later: Option<T>) {
     let replaced = overlay_after(prior, patch, true);
     assert(replaced is None);

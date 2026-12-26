@@ -10599,9 +10599,10 @@ rust/crates/erasure/src/passes/erasure.rs	rewrite_condemned_owed	shell	thin eras
 rust/crates/erasure/src/passes/erasure.rs	sealed_object	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	settle_recovery	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	settled_family_disposals	shell	Reads every settled receipt and lease before both sweeps and records only the member and end returned by disposal_credit under owner-mask-fence
+rust/crates/erasure/src/passes/erasure.rs	staged_holding	shell	Reads each staging image and pages live and lost payload records through staging_hit, propagating read failures and preserving the owning member
 rust/crates/erasure/src/passes/erasure.rs	successor	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	successor_objects	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
-rust/crates/erasure/src/passes/erasure.rs	swept	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
+rust/crates/erasure/src/passes/erasure.rs	swept	shell	Projects all four work counters, the claim and lost pages through record_sweep and preserves the same pass and loss in the progress record
 rust/crates/erasure/src/passes/erasure.rs	tell_unread	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	unsealed	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step
 rust/crates/erasure/src/passes/erasure.rs	wake_instant	shell	thin erasure pass wrapper delegating chain-bound, disposal-walk, archive-review, and follow-up decisions to erasure_step

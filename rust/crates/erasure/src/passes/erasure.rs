@@ -667,9 +667,9 @@ pub struct DestroyFrames {
 
 impl EraseOutcome {
     fn swept(&self, pass: [u8; 16], has_claim: bool) -> Option<crate::progress::EraseProgress> {
-        let changed = [self.patched, self.punctured, self.sketch_pages, self.index_sections]
-            .into_iter().any(|count| count != 0);
-        (changed || (has_claim && self.lost.is_empty())).then_some(crate::progress::EraseProgress::Swept {
+        erasure_step::record_sweep(
+            self.patched, self.punctured, self.sketch_pages, self.index_sections, has_claim, !self.lost.is_empty(),
+        ).then_some(crate::progress::EraseProgress::Swept {
             pass,
             patched: self.patched as u64,
             punctured: self.punctured as u64,
@@ -1732,7 +1732,7 @@ impl Collector {
             let held = root.protected_payloads(&reader).await?;
             let mut walk = rtdb_blob::ListingWalk::begin();
             while let Some(page) = records.staged_payload_page(member.database, &mut walk).await? {
-                if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {
+                if page.iter().any(|payload| erasure_step::staging_hit(held.contains(&payload.address), payload.units.intersects(&closed))) {
                     staged.insert(*member.database.as_bytes());
                     break;
                 }
@@ -1742,7 +1742,7 @@ impl Collector {
             if member_ids.contains(&lost) { continue; }
             let mut walk = rtdb_blob::ListingWalk::begin();
             while let Some(page) = records.staged_payload_page(lost, &mut walk).await? {
-                if page.iter().any(|payload| payload.units.intersects(&closed)) {
+                if page.iter().any(|payload| erasure_step::staging_hit(false, payload.units.intersects(&closed))) {
                     staged.insert(*lost.as_bytes());
                     break;
                 }

@@ -32039,8 +32039,10 @@
         "rtdb_erasure::passes::erasure::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::overlay_after": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::record_sweep": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::removal_state_began": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::should_reread_fresh": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::staging_hit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::successor_chain_exceeded": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::successor_hop_exhausted": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::extent::closed_end": "rust/crates/erasure/src/passes/erasure/extent.rs",
@@ -34311,6 +34313,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
           "find": "Some(overlay) => Some(overlay),",
           "replace": "Some(overlay) => previous,"
+        },
+        "lost_idle_claim_gets_sweep": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::record_sweep",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "sections != 0 || (claimed && !lost)",
+          "replace": "sections != 0 || claimed"
+        },
+        "unheld_staging_ignored": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::staging_hit",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "intersects && !held",
+          "replace": "intersects && held"
         },
         "retire_a_holding_member": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::departed",

@@ -321,6 +321,18 @@ theorem link_clear_to_write (waiting : Nat) :
     clear_to_write waiting ↔ Review.ClearToWrite waiting := by
   simp [clear_to_write, Review.ClearToWrite]
 
+theorem link_record_sweep (patched punctured sketches sections : Nat) (claimed lost : Bool) :
+    record_sweep patched punctured sketches sections claimed lost ↔
+      Review.RecordSweep patched punctured sketches sections claimed lost := by
+  cases claimed <;> cases lost <;> simp [record_sweep, Review.RecordSweep, or_assoc]
+
+theorem link_staging_hit (covered intersects : Bool) :
+    staging_hit covered intersects ↔ Review.StagingHit covered intersects := by
+  cases covered <;> cases intersects <;> simp [staging_hit, Review.StagingHit]
+
+#print axioms link_record_sweep
+#print axioms link_staging_hit
+
 theorem link_departed (holding clear : Bool) :
     departed holding clear ↔ Review.Departed holding clear := by
   cases holding <;> cases clear <;> simp [departed, Review.Departed]

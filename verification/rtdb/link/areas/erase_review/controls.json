@@ -21,6 +21,20 @@
     "theorem": "link_should_reread_fresh"
   },
   {
+    "name": "an_empty_sweep_forgets_loss",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "sections > 0 || (claimed && !lost)",
+    "replace": "sections > 0 || claimed",
+    "theorem": "link_record_sweep"
+  },
+  {
+    "name": "root_protection_is_reversed",
+    "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "find": "ensures out == (!held && intersects)",
+    "replace": "ensures out == (held && intersects)",
+    "theorem": "link_staging_hit"
+  },
+  {
     "name": "a_clear_member_is_departed",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "ensures out == (!holding && !clear)",
