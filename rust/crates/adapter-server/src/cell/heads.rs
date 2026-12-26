@@ -58,13 +58,13 @@ pub(crate) fn floor_evidence(
     database_id: &Bytes, floor: FloorEvidence,
 ) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
-    let (position, time_micros, evidence, exact_frame) = match floor {
+    use crate::protocol::seal_evidence::{FloorProof, write_floor};
+    let (position, time_micros, proof) = match floor {
         FloorEvidence::Exact { floor, boundary } => {
             let frame = boundary.frame();
             (
                 boundary.cut().position(), floor.time_micros,
-                Evidence::Exact(exact_evidence(&frame.witness)?),
-                Some(frame_evidence(&frame.frame)?),
+                FloorProof::Exact((exact_evidence(&frame.witness)?, frame_evidence(&frame.frame)?)),
             )
         }
         FloorEvidence::Genesis(segment) => {
@@ -73,7 +73,7 @@ pub(crate) fn floor_evidence(
                 chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(id)),
                 position: 0,
             });
-            (0, None, Evidence::Genesis(genesis), None)
+            (0, None, FloorProof::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
             let facts = &rtdb_history::frame_facts::AlignedFacts;
@@ -81,8 +81,14 @@ pub(crate) fn floor_evidence(
                 .ok_or_else(rtdb_log::seal_pack::malformed)?
                 .point()
                 .map_or((0, None), |cut| (cut.cut.basis.version.0, cut.time_micros()));
-            (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?), None)
+            (position, time_micros, FloorProof::Fork(fork_birth(&birth)?))
         }
+    };
+    let (proof, exact_frame) = write_floor(proof);
+    let evidence = match proof {
+        FloorProof::Exact(seal) => Evidence::Exact(seal),
+        FloorProof::Genesis(genesis) => Evidence::Genesis(genesis),
+        FloorProof::Fork(birth) => Evidence::ForkBirth(birth),
     };
     Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
 }

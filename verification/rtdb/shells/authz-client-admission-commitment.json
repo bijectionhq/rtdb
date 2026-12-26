@@ -43,7 +43,7 @@
         "rust/crates/value/src/admission.rs"
       ],
       "require": {
-        "the client tag commitment covers the original opaque bytes": "(?s)fn commitment\\(&self\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.client-admission/payload/v1\\\\0\"\\)\\s*\\.chain_update\\(&self\\.0\\)\\.finalize\\(\\)\\.into\\(\\)"
+        "the client tag commitment covers the original opaque bytes": "(?s)fn commitment\\(&self\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.client-admission/payload/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.payload\\(\\)\\)\\.finalize\\(\\)\\.into\\(\\)\\s*\\}"
       }
     }
   ]

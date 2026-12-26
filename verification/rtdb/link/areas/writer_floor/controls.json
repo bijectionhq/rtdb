@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_nonbinding_pin_can_witness_the_clamp",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "if held >= requested { PinReport::Outside }",
+    "replace": "if held > requested { PinReport::Outside }",
+    "theorem": "link_pin_report_spec"
+  },
+  {
+    "name": "a_missing_cut_can_roll",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "match cut { Some(previous) => previous != raised, None => false }",
+    "replace": "match cut { Some(previous) => previous != raised, None => true }",
+    "theorem": "link_roll_past_cut_spec"
+  },
+  {
+    "name": "restore_searches_at_the_live_head",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "Some(last) => ReactionWindow::Checkpoint(last)",
+    "replace": "Some(last) => ReactionWindow::Checkpoint(head)",
+    "theorem": "link_reaction_window_spec"
+  },
+  {
     "name": "a_present_seal_is_ignored",
     "file": "rust/crates/writer/src/runtime_step.rs",
     "find": "match seal { None => recorded, Some(last) => last }",

@@ -1,5 +1,12 @@
 [
   {
+    "name": "publish_a_foreign_opening",
+    "file": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
+    "find": "if target == owner { Some(slot) } else { None }",
+    "replace": "if target == owner { Some(slot) } else { Some(slot) }",
+    "theorem": "link_publication_slot_spec"
+  },
+  {
     "name": "inherit_only_before_the_cut",
     "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "find": "out == (marker <= cut)",

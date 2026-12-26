@@ -18,7 +18,17 @@ pub mod big_endian;
 mod ordered;
 #[path = "../../../rust/crates/value/src/index_key/field.rs"]
 mod field;
-pub mod index_key { pub use crate::field::Scalar; }
+#[path = "../../../rust/crates/value/src/index_key/place.rs"]
+mod place;
+#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+mod value;
+#[path = "../../../rust/crates/value/src/index_key/fields.rs"]
+mod fields;
+#[path = "../../../rust/crates/value/src/record_field.rs"]
+pub mod record_field;
+pub mod index_key {
+    pub use crate::{field::Scalar, fields::WideField, value::OrderedField};
+}
 #[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
 mod family;
 #[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]

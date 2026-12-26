@@ -62,6 +62,7 @@
         "rust/crates/format/src/ordered_index_key.rs"
       ],
       "require": {
+        "SQL atoms use the shared writer and advance only past a decoded field": "append_scalar\\(atom.scalar\\(\\), out\\);[\\s\\S]*?let key = \\*input;\\s*let \\(atom, rest\\) = if let Some\\(\\(field, rest\\)\\) = split_ordered_field\\(key\\) \\{\\s*\\(atom::read_shared\\(field, float_order\\).ok_or_else\\(malformed\\)\\?, rest\\)\\s*\\} else \\{\\s*let \\(field, rest\\) = split_wide_field\\(key\\).ok_or_else\\(malformed\\)\\?;\\s*\\(atom::read_wide\\(field\\), rest\\)\\s*\\};\\s*\\*input = rest;\\s*Ok\\(atom\\)",
         "an unsigned value is keyed at the width SQL reads": "Value::U64\\(value\\)\\ =>\\ Self::Integer\\(\\(\\*value\\ as\\ i64\\)\\.into\\(\\)\\),"
       }
     },

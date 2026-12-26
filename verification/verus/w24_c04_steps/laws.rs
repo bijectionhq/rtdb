@@ -98,6 +98,30 @@ proof fn every_entry_takes_room(weight: usize)
 {
 }
 
+/// The ordered index supplies each retained key's zero-based rank.
+fn the_next_age_stands_above_every_retained_age(last: u128, retained: u128, rank: usize, live: usize)
+    requires retained <= last, rank < live,
+{
+    let compact = lru::compact_to(last, live);
+    if let Some(base) = compact {
+        let packed = lru::next_age(rank as u128);
+        let issued = lru::next_age(base);
+        assert(packed == rank + 1 && packed <= base && base < issued);
+        assert(issued == live + 1);
+    } else {
+        let issued = lru::next_age(last);
+        assert(issued > retained);
+    }
+}
+
+fn compaction_preserves_the_order_of_every_pair(older: usize, younger: usize)
+    requires older < younger,
+{
+    let earlier = lru::next_age(older as u128);
+    let later = lru::next_age(younger as u128);
+    assert(earlier > 0 && earlier < later);
+}
+
 /// At the end of eviction, inserting the admitted charge and removing it gives the original usage.
 fn insertion_and_removal_balance(used: usize, requested: usize, capacity: usize) {
     let admission = lru::admitted(requested, capacity);

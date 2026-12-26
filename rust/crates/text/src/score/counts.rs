@@ -275,14 +275,19 @@ pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) ->
     out == if prefix < candidates { prefix } else { candidates },
     out <= candidates, out <= prefix,
 ))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.retainedSize
 pub(super) fn retained(prefix: usize, candidates: usize) -> usize {
     if prefix < candidates { prefix } else { candidates }
 }
 
 /// Equal scoring inputs need no interval comparison. Any other pair needs strict separation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == certifies(tied, separated)))]
+// lean-link: text_scoring = RTDB.Query.TextScoring.pairSafe
 pub(super) fn keeps_order(tied: bool, separated: Option<bool>) -> bool {
-    tied || matches!(separated, Some(true))
+    match separated {
+        Some(above) => tied || above,
+        None => tied,
+    }
 }
 
 /// A tie keeps the next bound. A strict win installs the winner's upper bound for the next comparison.

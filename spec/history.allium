@@ -624,6 +624,8 @@ entity HistoryFold {
     invariant RestoreChainReachesBirthOrFloor {
         -- Every in-place restore chains by version to its predecessor back to genesis birth or the restorable floor.
         -- The signed marker frame binds its physical home log position and version.
+        -- A retained opening can reserve a slot only in the signed database.
+        -- A competing seal can answer for the same slot only if it opens the identical restore record.
         -- A predecessor version resolves to the retained restore opening at its log position; any other predecessor is unsealable.
         -- No birth stands in for a predecessor: every birth head starts with no restore mark, a loss successor's included.
         for link in restores:

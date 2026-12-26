@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_matching_descendant_bypasses_the_write_label",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "descendant == Some(member) && writable",
+    "replace": "descendant == Some(member)",
+    "theorem": "link_probe_allowed_spec"
+  },
+  {
+    "name": "failed_closure_is_a_frozen_binding",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(reason) => Ok(BindingUnitStatus::Freezing),",
+    "theorem": "link_binding_status_spec"
+  },
+  {
     "name": "a_missing_epoch_is_current",
     "file": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "find": "{ current == Some(epoch) }",

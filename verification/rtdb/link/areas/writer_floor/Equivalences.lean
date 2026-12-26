@@ -17,6 +17,34 @@ theorem link_limits_raise_spec (held requested : Nat) :
     limits_raise_spec held requested ↔ FloorRaise.binding held requested := by
   simp [limits_raise_spec, FloorRaise.binding]
 
+def reportOf : FloorRaise.PinReport → PinReport
+  | .outside => .Outside
+  | .below => .Below
+  | .witness => .Witness
+
+theorem link_pin_report_spec (held requested clamp : Nat) :
+    pin_report_spec held requested clamp = reportOf (FloorRaise.pinReport held requested clamp) := by
+  by_cases h : held < requested
+  · have below : ¬ requested ≤ held := by omega
+    by_cases same : held = clamp
+    · subst clamp
+      simp [pin_report_spec, FloorRaise.pinReport, reportOf, h, below]
+    · simp [pin_report_spec, FloorRaise.pinReport, reportOf, h, below, same]
+  · have outside : requested ≤ held := by omega
+    simp [pin_report_spec, FloorRaise.pinReport, reportOf, h, outside]
+
+theorem link_roll_past_cut_spec (cut : Option (Option Nat)) (raised : Option Nat) :
+    roll_past_cut_spec cut raised ↔ FloorRaise.rollover cut raised := by
+  cases cut <;> simp [roll_past_cut_spec, FloorRaise.rollover]
+
+def windowOf : FloorRaise.ReactionWindow → ReactionWindow
+  | .live head floor => .Live head floor
+  | .checkpoint cap => .Checkpoint cap
+
+theorem link_reaction_window_spec (head floor : Nat) (cap : Option Nat) :
+    reaction_window_spec head floor cap = windowOf (FloorRaise.reactionWindow head floor cap) := by
+  cases cap <;> rfl
+
 theorem link_raise_end_spec (requested : Nat) (clamp : Option Nat) :
     raise_end_spec requested clamp = FloorRaise.target requested clamp := by
   cases clamp with
@@ -41,6 +69,12 @@ theorem link_collection_owed_spec (collected goal effective : Nat) :
 #print axioms link_boundary_limit_spec
 #print axioms link_within_head_spec
 #print axioms link_limits_raise_spec
+#print axioms link_pin_report_spec
+#print axioms link_roll_past_cut_spec
+#print axioms link_reaction_window_spec
+#print axioms FloorRaise.witness_is_the_clamped_cut
+#print axioms FloorRaise.a_missing_cut_cannot_roll
+#print axioms FloorRaise.a_restore_is_independent_of_the_live_window
 #print axioms link_raise_end_spec
 #print axioms link_needs_record_spec
 #print axioms link_unfinished_spec

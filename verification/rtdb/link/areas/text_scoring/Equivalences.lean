@@ -5,6 +5,17 @@ namespace RTDB.Link.text_scoring
 
 open RTDB.Query
 
+theorem link_retained (requested available : Nat) :
+    retained requested available = TextScoring.retainedSize requested available := by
+  unfold retained TextScoring.retainedSize
+  split <;> omega
+
+theorem link_keeps_order (tied : Bool) (separated : Option Bool) :
+    keeps_order tied separated ↔ TextScoring.pairSafe tied separated := by
+  cases separated with
+  | none => simp [keeps_order, TextScoring.pairSafe]
+  | some above => cases above <;> simp [keeps_order, TextScoring.pairSafe]
+
 theorem link_weighted (scores : Bool) (bits : Nat) :
     weighted scores bits = TextScoring.initial scores bits := by
   cases scores <;> simp [weighted, TextScoring.initial]
@@ -28,6 +39,8 @@ theorem link_nonzero_weight (bits : Nat) :
     split <;> omega
   simp only [nonzero_weight, TextScoring.contributing, zero]
 
+#print axioms link_retained
+#print axioms link_keeps_order
 #print axioms link_weighted
 #print axioms link_known_or
 #print axioms link_first_match

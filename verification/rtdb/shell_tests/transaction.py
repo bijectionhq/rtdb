@@ -373,7 +373,7 @@ class TransactionShellTests(ShellCase):
             ("the canonical request commits the versioned payload as a digest",
              "[CLIENT_ADMISSION_CANONICAL, &tag, &payload].concat()", "payload"),
             ("the client tag commitment covers the original opaque bytes",
-             ".chain_update(&self.0).finalize().into()", ".finalize().into()"),
+             ".chain_update(self.payload()).finalize().into()", ".finalize().into()"),
             ("the peer must open the commitment with the actual payload",
              "if request.client_admission_digest() != tag.as_ref().map(ClientAdmission::digest)", "if false"),
             ("ordered typed retries compare the admitted tag digest",

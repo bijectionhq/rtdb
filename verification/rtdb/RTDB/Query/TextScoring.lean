@@ -2,6 +2,29 @@ import RTDB.Query.Binary64
 
 namespace RTDB.Query.TextScoring
 
+def retainedSize (requested available : Nat) : Nat := min requested available
+
+/-- Ties here mean identical scoring inputs. Distinct inputs need evidence of a strict gap. -/
+def pairSafe (tied : Bool) (separated : Option Bool) : Prop :=
+  tied = true ∨ separated = some true
+
+theorem an_outsider_is_past_the_request {requested available index : Nat}
+    (present : index < available) (outside : retainedSize requested available ≤ index) :
+    requested ≤ index := by
+  unfold retainedSize at outside
+  omega
+
+/-- The endpoints abstract an ordered score scale. Touching endpoints are insufficient. -/
+theorem distinct_scores_stay_ordered {lower upper kept outsider : Nat}
+    (safe : pairSafe false (some (decide (upper < lower))))
+    (left : lower ≤ kept) (right : outsider ≤ upper) : outsider < kept := by
+  simp [pairSafe] at safe
+  omega
+
+theorem missing_score_requires_identical_inputs (tied : Bool) :
+    pairSafe tied none ↔ tied = true := by
+  simp [pairSafe]
+
 /-- Weight words are carried unchanged until the first floating point operation. -/
 def initial (scores : Bool) (absent : Nat) : Nat := if scores then absent else 0
 

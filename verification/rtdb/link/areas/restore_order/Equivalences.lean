@@ -8,6 +8,12 @@ namespace RTDB.Link.restore_order
 
 open RTDB.System
 
+theorem link_publication_slot_spec (target owner slot : Nat) :
+    publication_slot_spec target owner slot = OrderedRestore.publicationSlot target owner slot := by
+  simp [publication_slot_spec, OrderedRestore.publicationSlot, eq_comm]
+
+#print axioms link_publication_slot_spec
+
 theorem link_marked_by (marker cut : Nat) :
     marked_by marker cut ↔ OrderedRestore.markedBy marker cut := by rfl
 

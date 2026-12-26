@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Processing an erase before or after a put yields the same surviving content.
+/// The first order tests admission and the second tests retention.
+fn erase_in_either_order<T>(erase: crate::later::Precedence, put: crate::later::Precedence, body: T) {
+    let after = crate::shown::arrival(Some(erase), put, crate::event::Operation::<T, ()>::Put(body));
+    let before = crate::later::is_later(Some(erase), put);
+    assert((after is Put) == before);
+    assert(before == !crate::later::covers(erase, put));
+}
+
 /// A newer row erase makes a truncated read incomplete, even if the
 /// omitted version listed no unit and the omission count saturated.
 fn erase_after_eviction(

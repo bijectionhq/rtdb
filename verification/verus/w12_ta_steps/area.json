@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/tx/src/model.rs",
     "rust/crates/adapter-server/src/cell/service.rs",
-    "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+    "rust/crates/adapter-server/src/protocol/seal_evidence.rs",
+    "rust/crates/adapter-server/src/cell/heads.rs",
+    "rust/crates/adapter-server/src/verbs/directory.rs"
   ],
   "flags": [
     "--edition",
@@ -56,7 +58,11 @@
     "proof::seal_evidence_step::frame_fact_is_unsupported_extension": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
     "proof::laws::tx_model_floor_and_guard_sound": "verification/verus/w12_ta_steps/laws.rs",
     "proof::laws::cell_service_dispatch_and_limits_sound": "verification/verus/w12_ta_steps/laws.rs",
-    "proof::laws::seal_evidence_bounds_and_birth_sound": "verification/verus/w12_ta_steps/laws.rs"
+    "proof::laws::seal_evidence_bounds_and_birth_sound": "verification/verus/w12_ta_steps/laws.rs",
+    "proof::seal_evidence_step::write_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::seal_evidence_step::read_floor": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+    "proof::laws::floor_round_trip": "verification/verus/w12_ta_steps/laws.rs",
+    "proof::laws::admitted_floor_is_canonical": "verification/verus/w12_ta_steps/laws.rs"
   },
   "controls": {
     "w12_model_step_fence_premises_empty_ignores_incarnation": {
@@ -752,6 +758,40 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
           "function": "frame_fact_is_unsupported_extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_drops_frame": {
+      "defect": "Emits an exact floor without the frame that proves its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), Some(frame)),",
+          "replace": "FloorProof::Exact((seal, frame)) => (FloorProof::Exact(seal), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "write_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_accepts_framed_fork": {
+      "defect": "Allows an inherited birth to smuggle an unrelated exact frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "| (Some(FloorProof::Genesis(_) | FloorProof::Fork(_)), Some(_)) => None,",
+          "replace": "| (Some(FloorProof::Genesis(_)), Some(_)) => None,\n        (Some(FloorProof::Fork(birth)), Some(_)) => Some(FloorProof::Fork(birth)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "read_floor",
           "category": "postcondition not satisfied"
         }
       ]

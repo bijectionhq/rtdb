@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{OrderedField, WideField, append_scalar, split_ordered_field, split_wide_field},
+    index_key::{append_scalar, split_ordered_field, split_wide_field},
     logical::{LogicalType, ScalarType, TimeUnit},
     order::{DecimalCoeff, OrderKey, OwnedOrderKey, TotalF64},
     timestamp::Timestamp,
@@ -170,26 +170,10 @@ impl KeyCodec {
         let malformed = || format_error("Malformed ordered-index key atom");
         let key = *input;
         let (atom, rest) = if let Some((field, rest)) = split_ordered_field(key) {
-            let atom = match field {
-                OrderedField::Null => Scalar::Null,
-                OrderedField::Bool(value) => Scalar::Bool(value),
-                OrderedField::Float64(value) => Scalar::FloatOrder(float_order(value)),
-                OrderedField::Utf8(text) => Scalar::Text(text),
-                OrderedField::Binary(bytes) => Scalar::Binary(bytes),
-                OrderedField::Timestamp(micros) => Scalar::InstantMicros(micros),
-                OrderedField::Id(bytes) => Scalar::Uuid(bytes.try_into().map_err(|_| malformed())?),
-                OrderedField::Int64(_) => return Err(malformed()),
-            };
-            (atom, rest)
+            (atom::read_shared(field, float_order).ok_or_else(malformed)?, rest)
         } else {
             let (field, rest) = split_wide_field(key).ok_or_else(malformed)?;
-            let atom = match field {
-                WideField::Int128(value) => Scalar::Integer(value),
-                WideField::Decimal(precision, scale, value) => Scalar::Decimal128(precision, step::decode_scale(scale), value),
-                WideField::Day(day) => Scalar::Day(day),
-                WideField::Unordered => Scalar::Unordered,
-            };
-            (atom, rest)
+            (atom::read_wide(field), rest)
         };
         *input = rest;
         Ok(atom)
@@ -240,6 +224,35 @@ mod tests {
             for other in atoms.iter().filter(|other| *other != atom) {
                 assert!(!encode(other).starts_with(&key), "{atom:?} begins {other:?}");
             }
+        }
+    }
+
+    #[test]
+    fn only_a_complete_sql_atom_consumes_the_prefix_of_a_composite_key() {
+        let suffix = encode(&Atom::Integer(42));
+        for atom in [
+            Atom::Integer(i128::MIN), Atom::Decimal128(38, i8::MIN, i128::MAX),
+            Atom::Day(i64::MAX), Atom::Unordered, Atom::Uuid([0; 16]),
+        ] {
+            let mut key = encode(&atom);
+            for end in 0..key.len() {
+                let mut cut = &key[..end];
+                assert!(KeyCodec::decode_atom(&mut cut).is_err());
+                assert_eq!(cut, &key[..end]);
+            }
+            key.extend_from_slice(&suffix);
+            let mut input = key.as_slice();
+            assert_eq!(KeyCodec::decode_atom(&mut input).unwrap(), atom);
+            assert_eq!(input, suffix.as_slice());
+        }
+        use rtdb_value::index_key::Scalar as KeyScalar;
+        for field in [KeyScalar::Id(&[3; 15]), KeyScalar::Id(&[3; 17]), KeyScalar::Int64(-1)] {
+            let mut key = Vec::new();
+            append_scalar(field, &mut key);
+            key.extend_from_slice(&suffix);
+            let mut input = key.as_slice();
+            assert!(KeyCodec::decode_atom(&mut input).is_err());
+            assert_eq!(input, key.as_slice());
         }
     }
 

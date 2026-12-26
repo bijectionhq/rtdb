@@ -1,7 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
 use crate::{
-    binding_step::{self as binding, Standing}, pending_step as pending, reaction_retirement_step::{self as retirement, Revision},
     revocation_carry_step as carry, stability_step::{self as stability, Boxing},
 };
 use vstd::prelude::*;

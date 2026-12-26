@@ -19,6 +19,15 @@
     "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::step::parts": "rust/crates/format/src/ordered_index_key_step.rs",
+    "proof::field::append_scalar": "rust/crates/value/src/index_key/field.rs",
+    "proof::fields::field_read_back": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::split_held": "rust/crates/value/src/index_key/fields.rs",
+    "proof::fields::split_wide_field": "rust/crates/value/src/index_key/fields.rs",
+    "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
+    "proof::ordered_atom_step::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::laws::wide_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::shared_fields_respect_sql_width": "verification/verus/w20_c16_steps/laws.rs",
     "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::Scalar::family": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::decimal": "rust/crates/format/src/ordered_atom_step.rs",
@@ -94,6 +103,21 @@
       "defect": "Read the constant scale byte zero in place of the emitted byte.",
       "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "let read = step::decode_scale(byte);", "replace": "let read = step::decode_scale(0);"}],
       "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "admitted_decimal_fields_round_trip", "category": "assertion failed"}]
+    },
+    "w20_c16_wide_atom_drops_suffix": {
+      "defect": "The encoder discards all following fields before reading back the SQL atom.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"bytes.extend_from_slice(suffix);","replace":"bytes.extend_from_slice(&[]);"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"wide_atom_keeps_its_suffix","category":"assertion failed"}]
+    },
+    "w20_c16_accept_narrow_integer": {
+      "defect": "A narrow typed integer is accepted as an ordered SQL integer.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"OrderedField::Int64(_) => return None,","replace":"OrderedField::Int64(value) => Scalar::Integer(value as i128),"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"read_shared","category":"postcondition not satisfied"}]
+    },
+    "w20_c16_wide_unbiased_scale": {
+      "defect": "The SQL reader takes the sort byte for a signed decimal scale.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"step::decode_scale(scale), value","replace":"scale as i8, value"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"read_wide","category":"postcondition not satisfied"}]
     },
     "w20_c16_decimal_width": {
       "defect": "A decimal of the wrong physical width is admitted.",

@@ -1,8 +1,34 @@
 // What a raise of the history floor keeps (`spec/history.allium` `RaiseFloor`, `rtdb_writer` `raise_floor`).
 use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, needs_record, raise_end, unfinished, within_head};
+use crate::raise_step::{PinReport, ReactionWindow, pin_report, reaction_log, reaction_window, roll_past_cut};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_pin_only_witnesses_its_own_strict_clamp(held: u64, requested: u64, clamp: u64) {
+    let report = pin_report(held, requested, clamp);
+    let target = raise_end(requested, Some(held));
+    assert(report is Outside <==> target == requested);
+    assert(report is Witness <==> target < requested && target == clamp);
+}
+
+fn a_retry_requires_a_distinct_present_cut(raised: Option<u64>) {
+    let missing = roll_past_cut(None, raised);
+    let same = roll_past_cut(Some(raised), raised);
+    let empty = roll_past_cut(Some(None), raised);
+    assert(!missing && !same);
+    assert(empty <==> raised is Some);
+}
+
+fn restore_uses_the_seated_log_and_requested_cap(head: u64, floor: u64, cap: u64, seated: u64, fresh: u64) {
+    let placed = reaction_log(true, Some(seated), Some(fresh));
+    let local = reaction_log(false, Some(seated), Some(fresh));
+    let current = reaction_window(head, floor, None);
+    let restore = reaction_window(head, floor, Some(cap));
+    assert(placed is None && local == Some(seated));
+    assert(current == ReactionWindow::Live(head, floor));
+    assert(restore == ReactionWindow::Checkpoint(cap));
+}
 
 proof fn the_lowest_is_below_each(holds: Seq<u64>, n: int, j: int)
     requires 0 <= j < n <= holds.len(),

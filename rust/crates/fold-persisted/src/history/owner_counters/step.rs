@@ -8,6 +8,44 @@ use rtdb_value::signed_bytes;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
+/// A settlement has no choice of retirement marker. Only the stored field can carry a false one.
+pub(super) enum Action<Mark> {
+    Retire(Mark),
+    Retry { delay_micros: u64, attempt: u32 },
+    Park(String),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match action {
+        Action::Park(cause) => Action::Park(cause),
+        Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },
+        Action::Retire(()) => Action::Retire(true),
+    },
+))]
+pub(super) fn write_action(action: Action<()>) -> Action<bool> {
+    match action {
+        Action::Retire(()) => Action::Retire(true),
+        Action::Retry { delay_micros, attempt } => Action::Retry { delay_micros, attempt },
+        Action::Park(cause) => Action::Park(cause),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match field {
+        Some(Action::Retire(true)) => Some(Action::Retire(())),
+        Some(Action::Retry { delay_micros, attempt }) => Some(Action::Retry { delay_micros, attempt }),
+        Some(Action::Park(cause)) => Some(Action::Park(cause)),
+        Some(Action::Retire(false)) | None => None,
+    },
+))]
+pub(super) fn read_action(field: Option<Action<bool>>) -> Option<Action<()>> {
+    match field? {
+        Action::Retire(mark) => if mark { Some(Action::Retire(())) } else { None },
+        Action::Retry { delay_micros, attempt } => Some(Action::Retry { delay_micros, attempt }),
+        Action::Park(cause) => Some(Action::Park(cause)),
+    }
+}
+
 pub(super) enum Edit<A, R, S> {
     Add(A, Vec<R>),
     Settle(S, i64),

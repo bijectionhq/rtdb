@@ -18,6 +18,7 @@ use crate::protocol::proto;
 mod chain_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seal_evidence_step;
+pub(crate) use seal_evidence_step::{FloorProof, write_floor};
 pub use chain_page::{RestoreChainStart, RestoreContinuation, VerifiedChainEnd};
 use chain_page::{ChainPage, ClaimedEnd, Refused};
 
@@ -621,24 +622,34 @@ fn verify_fork_floor(
     Ok(start_position)
 }
 
+pub(crate) fn floor_proof(
+    floor: &proto::RestorableFloor,
+) -> Option<FloorProof<(&proto::SealEvidence, &proto::FrameEvidence), &proto::GenesisStart, &proto::ForkBirthEvidence>> {
+    use proto::restorable_floor::Evidence;
+    let evidence = floor.evidence.as_ref().map(|evidence| match evidence {
+        Evidence::Exact(seal) => FloorProof::Exact(seal),
+        Evidence::Genesis(genesis) => FloorProof::Genesis(genesis),
+        Evidence::ForkBirth(birth) => FloorProof::Fork(birth),
+    });
+    seal_evidence_step::read_floor(evidence, floor.exact_frame.as_ref())
+}
+
 pub fn verify_restorable_floor(
     database_id: &[u8], floor: &proto::RestorableFloor, facts: &dyn FrameFacts,
 ) -> Result<u64, SealRefused> {
-    use proto::restorable_floor::Evidence;
-
     let start = floor.cut.as_ref().ok_or(SealRefused::Malformed)?
         .told().map_err(|_| SealRefused::Malformed)?;
     if start.database.as_slice() != database_id {
         return Err(SealRefused::Malformed);
     }
-    match (floor.evidence.as_ref().ok_or(SealRefused::Malformed)?, floor.exact_frame.as_ref()) {
-        (Evidence::Exact(exact), Some(frame)) if seal_evidence_step::exact_floor_position_valid(start.position) => {
+    match floor_proof(floor).ok_or(SealRefused::Malformed)? {
+        FloorProof::Exact((exact, frame)) => {
+            if !seal_evidence_step::exact_floor_position_valid(start.position) { return Err(SealRefused::Malformed); }
             exact_floor_frame(database_id, start.position, exact, frame, facts)?;
             Ok(start.position)
         }
-        (Evidence::Genesis(genesis), None) => verify_genesis_floor(start.position, start.time_micros, genesis),
-        (Evidence::ForkBirth(proof), None) => verify_fork_floor(database_id, start.position, start.time_micros, proof),
-        _ => Err(SealRefused::Malformed),
+        FloorProof::Genesis(genesis) => verify_genesis_floor(start.position, start.time_micros, genesis),
+        FloorProof::Fork(proof) => verify_fork_floor(database_id, start.position, start.time_micros, proof),
     }
 }
 

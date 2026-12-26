@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/history/owner_counters/wire.rs"],
+      "require": {
+        "the stored settlement names its exact owner revision and action": "let action = match &settlement\\.outcome \\{\\s*Outcome::Retire => Action::Retire\\(\\(\\)\\),\\s*Outcome::Retry \\{ delay_micros, attempt \\} => Action::Retry \\{ delay_micros: \\*delay_micros, attempt: \\*attempt \\},\\s*Outcome::Park \\{ cause \\} => Action::Park\\(cause\\.clone\\(\\)\\),\\s*\\};\\s*let outcome = match step::write_action\\(action\\) \\{\\s*Action::Retire\\(mark\\) => Wire::Retire\\(mark\\),\\s*Action::Retry \\{ delay_micros, attempt \\} => Wire::Retry\\(Retry \\{ delay_micros, attempt \\}\\),\\s*Action::Park\\(cause\\) => Wire::Park\\(cause\\),\\s*\\};\\s*proto::OwnerCounterSettlement \\{\\s*address: Some\\(encode_address\\(&settlement\\.address\\)\\),\\s*revision: settlement\\.revision\\.0,\\s*serving_owner: Some\\(settlement\\.serving_owner\\),\\s*outcome: Some\\(outcome\\),",
+        "the settlement must pass action decoding and typed validation": "let field = wire\\.outcome\\.map\\(\\|field\\| match field \\{\\s*Wire::Retire\\(mark\\) => Action::Retire\\(mark\\),\\s*Wire::Retry\\(retry\\) => Action::Retry \\{ delay_micros: retry\\.delay_micros, attempt: retry\\.attempt \\},\\s*Wire::Park\\(cause\\) => Action::Park\\(cause\\),\\s*\\}\\);\\s*let outcome = match step::read_action\\(field\\)\\.ok_or_else\\(\\|\\| invalid\\([^\\n]*\\)\\)\\? \\{\\s*Action::Retire\\(\\(\\)\\) => Outcome::Retire,\\s*Action::Retry \\{ delay_micros, attempt \\} => Outcome::Retry \\{ delay_micros, attempt \\},\\s*Action::Park\\(cause\\) => Outcome::Park \\{ cause \\},\\s*\\};\\s*let settlement = Settlement \\{\\s*address: decode_address\\(wire\\.address\\)\\?,\\s*revision: Version\\(wire\\.revision\\),\\s*outcome,\\s*serving_owner: SNAPSHOT\\.required\\(wire\\.serving_owner,[^\\n]*\\)\\?,\\s*\\};\\s*if !settlement\\.valid\\(\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*Ok\\(settlement\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/catalog/roots.rs"],
       "require": {
         "new roots check the entire delta before the first page write": "let writing = roots_step::writing\\(published\\.map\\(\\|published\\| published == root\\.digest\\)\\);\\s*if matches!\\(writing, Writing::Other\\) \\{ return Ok\\(None\\); \\}\\s*let pages = delta\\.objects\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?if matches!\\(writing, Writing::New\\) \\{ require_whole_reads\\(pages\\.iter\\(\\)\\.map\\(\\|\\(_, bytes\\)\\| bytes\\.len\\(\\)\\), ROOT_PAGE_BYTES\\)\\?; \\}\\s*for \\(key, bytes\\) in pages \\{\\s*put_page\\(store, key, bytes\\)\\.await\\?;",

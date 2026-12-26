@@ -8,7 +8,7 @@ use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 
-use lru_step::{admitted, is_crowded, next_age, used_with, used_without};
+use lru_step::{admitted, compact_to, is_crowded, next_age, used_with, used_without};
 
 /// A least-recently-used cache with a caller-defined weight budget.
 #[derive(Debug)]
@@ -25,8 +25,21 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         Self { entries: HashMap::new(), order: BTreeMap::new(), next: 0, used: 0, capacity }
     }
 
+    /// Keep the two indexes in agreement when the next age would collide with the latest one.
+    fn compact_ages(&mut self) {
+        let Some(base) = compact_to(self.next, self.order.len()) else { return; };
+        for (rank, key) in std::mem::take(&mut self.order).into_values().enumerate() {
+            if let Some((_, age, _)) = self.entries.get_mut(&key) {
+                *age = next_age(rank as u128);
+                self.order.insert(*age, key);
+            }
+        }
+        self.next = base;
+    }
+
     pub fn get_mut<Q: ?Sized + Eq + Hash>(&mut self, key: &Q) -> Option<&mut V>
     where K: Borrow<Q> {
+        self.compact_ages();
         let (value, age, _) = self.entries.get_mut(key)?;
         // An entry always has its recency key. Without one, a miss is still a right answer.
         let key = self.order.remove(age)?;
@@ -44,6 +57,7 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
             let Some((_, oldest)) = self.order.pop_first() else { return; };
             if let Some((_, _, weight)) = self.entries.remove(&oldest) { self.used = used_without(self.used, weight); }
         }
+        self.compact_ages();
         self.next = next_age(self.next);
         self.order.insert(self.next, key.clone());
         self.entries.insert(key, (value, self.next, weight));
@@ -72,6 +86,37 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hit_at_the_last_age_preserves_order_and_charge_through_eviction() {
+        let mut cache = Lru::new(4);
+        cache.insert("a", 1, 2);
+        cache.next = u128::MAX - 2;
+        cache.insert("b", 2, 1);
+        cache.insert("c", 3, 0);
+        assert_eq!(cache.get_mut("a").copied(), Some(1));
+        assert_eq!(cache.order.values().copied().collect::<Vec<_>>(), ["b", "c", "a"]);
+        assert_eq!(cache.used, 4);
+        cache.insert("d", 4, 2);
+        assert_eq!(cache.order.values().copied().collect::<Vec<_>>(), ["a", "d"]);
+        assert!(cache.get_mut("b").is_none());
+        assert!(cache.get_mut("c").is_none());
+        assert_eq!(cache.used, 4);
+    }
+
+    #[test]
+    fn an_insert_after_the_last_age_keeps_every_entry_removable() {
+        let mut cache = Lru::new(3);
+        cache.next = u128::MAX - 1;
+        cache.insert(1, 1, 0);
+        cache.insert(2, 2, 2);
+        assert_eq!(cache.order.values().copied().collect::<Vec<_>>(), [1, 2]);
+        cache.remove(&1);
+        assert_eq!(cache.order.values().copied().collect::<Vec<_>>(), [2]);
+        cache.remove(&2);
+        assert_eq!(cache.used, 0);
+        assert!(cache.order.is_empty());
+    }
 
     #[test]
     fn zero_weight_uses_one_place_through_eviction_removal_and_retention() {

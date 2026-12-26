@@ -232,6 +232,28 @@ fn an_actor_neither_raises_nor_blocks_the_counter_of_another() -> Result<()> {
 }
 
 #[test]
+fn settlements_keep_every_action_and_require_positive_retirement() {
+    use crate::proto::owner_counter_settlement::Outcome as Wire;
+
+    let address = Address { tenure: TENURE, actor: ACTOR, key: add(1, 3).key };
+    for outcome in [
+        Outcome::Retire,
+        Outcome::Retry { delay_micros: MAX_RETRY_DELAY_MICROS, attempt: u32::MAX },
+        Outcome::Park { cause: "déjà livré".into() },
+    ] {
+        let settlement = Settlement { serving_owner: 0, address: address.clone(), revision: Version(u64::MAX), outcome };
+        let edit = settle(address.clone(), settlement.revision, settlement.outcome.clone());
+        assert_eq!(OwnerCounterEdit::try_decode(&edit.encode().unwrap()).unwrap(), edit);
+        let mut wire = encode_owner_counter_settlement(&settlement);
+        assert_eq!(decode_owner_counter_settlement(wire.clone()).unwrap(), settlement);
+        wire.outcome = Some(Wire::Retire(false));
+        assert!(decode_owner_counter_settlement(wire.clone()).is_err());
+        wire.outcome = None;
+        assert!(decode_owner_counter_settlement(wire).is_err());
+    }
+}
+
+#[test]
 fn edit_envelopes_keep_every_add_or_a_single_witnessed_settlement() {
     use prost::Message;
     use crate::proto::OwnerCounterEdit as Wire;

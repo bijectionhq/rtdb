@@ -4,6 +4,28 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_whole_row_erase_uses_every_shown_content_above_its_floor(self):
+        floor = "shown holds only puts above the latest whole-row erase"
+        content = "shown charges new units and holds the newest witness keyed by projected content"
+        output = "shown emits every surviving content newest first with all visited units"
+        read = "shown reads the requested row and its units and carries undecodable columns"
+        for law, original, mutant in (
+            (floor, "step::arrival(self.floor, precedence,", "step::arrival(None, precedence,"),
+            (floor, "is_later(Some(floor), *held)", "is_later(Some(*held), floor)"),
+            (content, "self.units.insert(unit)", "false"),
+            (content, "if !read.columns.contains(*column)", "if read.columns.contains(*column)"),
+            (content, "bincode::serialize(&content)", "bincode::serialize(&())"),
+            (content, "step::keep_newest(held, precedence, event)", "()"),
+            (content, "true, content.len(), event_bytes(&event)?", "true, 0, event_bytes(&event)?"),
+            (output, "std::cmp::Reverse(*precedence)", "*precedence"),
+            (output, "units: self.units,", "units: BTreeSet::new(),"),
+            (read, ".chain(units)", ""),
+            (read, "charge.hold(newest.take(read, event)?)", "Ok(())"),
+            (read, "lacks: aside.columns()", "lacks: BTreeSet::new()"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
     def test_held_stop_is_local_to_the_watched_work(self):
         for law, original, mutant in (
             ("creation and writer handoff detach the read and leave no work",
@@ -1255,6 +1277,10 @@ class ReadShellTests(ShellCase):
              ("blooms", "blooms.filter(|_| !holds_uri(&expression.data_type()) && field.name != \"_id\")")),
             ("a range holds exactly the leading values that answer", "compared_range(&place, *op, atom.borrowed().scalar())", ("prefix_range(place.clone())",)),
             ("a range holds exactly the leading values that answer", ".reduce(intersection)", (".next()",)),
+            ("SQL atoms use the shared writer and advance only past a decoded field",
+             "(atom::read_wide(field), rest)", ("(atom::read_wide(field), key)",)),
+            ("SQL atoms use the shared writer and advance only past a decoded field",
+             "atom::read_shared(field, float_order).ok_or_else(malformed)?", ("atom::read_shared(field, float_order).unwrap_or(Scalar::Null)",)),
             ("an unsigned value is keyed at the width SQL reads", "Self::Integer((*value as i64).into())", ("Self::Integer(i128::from(*value))",)),
             ("a named id reaches every id SQL finds equal to it", "Some(ids.into_iter().flat_map(|id| equal_ids(id, &column.data_type)).collect())", ("Some(ids)",)),
             ("both zeros and every spelling of a URI share a join hash", "Word::Number(bits) => number(NumberWord::double(bits)),", ("Word::Number(_) => 0,",)),

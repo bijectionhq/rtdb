@@ -142,7 +142,12 @@
     },
     "missing_score_beats_the_prefix": {
       "defect": "A different candidate with no score is treated as strictly below the retained prefix.",
-      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"tied || matches!(separated, Some(true))","replace":"tied || !matches!(separated, Some(false))"}],
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"None => tied,","replace":"None => true,"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"keeps_order","category":"postcondition not satisfied"}]
+    },
+    "overlap_beats_the_prefix": {
+      "defect": "A distinct outsider can overlap the last retained score.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Some(above) => tied || above,","replace":"Some(above) => true,"}],
       "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"keeps_order","category":"postcondition not satisfied"}]
     },
     "w22_c14_backdated_reservation": {
