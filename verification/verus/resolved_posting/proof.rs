@@ -9,6 +9,15 @@ mod taken_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/carried_step.rs"]
 mod carried_step;
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/later.rs"]
+mod later;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/given_up.rs"]
+mod given_up;
+
 mod laws;
 
 fn main() {}

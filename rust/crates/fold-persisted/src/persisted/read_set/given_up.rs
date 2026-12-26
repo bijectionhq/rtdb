@@ -31,6 +31,7 @@ pub(super) fn is_over(held: usize, most: usize) -> bool { held > most && held > 
 impl GivenUp {
     /// One version is let go. From now on the answer says that it is not the whole row.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).count == if old(self).count < usize::MAX { old(self).count + 1 } else { usize::MAX as int },
         final(self).count > 0,
         final(self).count >= old(self).count,
         final(self).emptied == (old(self).emptied || lists_none),
@@ -43,7 +44,7 @@ impl GivenUp {
 
     /// An erase of the row arrives. An answer that is not short never let a version go before it.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        !final(self).short ==> !old(self).short && old(self).count == 0,
+        final(self).short == (old(self).short || old(self).count != 0),
         old(self).count == 0 ==> final(self).short == old(self).short,
         final(self).count == old(self).count,
         final(self).emptied == old(self).emptied,

@@ -9,6 +9,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::later::is_later": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "proof::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+    "proof::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+    "proof::given_up::GivenUp::erased": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+    "proof::laws::erase_after_eviction": "verification/verus/resolved_posting/laws.rs",
     "proof::posting_step::under_erase": "rust/crates/fold-core/src/erasure/posting_step.rs",
     "proof::laws::a_hidden_posting_has_its_version_named": "verification/verus/resolved_posting/laws.rs",
     "proof::laws::a_version_that_a_restore_undid_in_the_issuer_is_found": "verification/verus/resolved_posting/laws.rs",
@@ -21,6 +26,26 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "equal_ordinal_advances": {
+      "defect": "The same erase advances the floor twice.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "find": "next.1.1 > held.1.1", "replace": "next.1.1 >= held.1.1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "function": "is_later", "category": "postcondition not satisfied"}]
+    },
+    "evict_final_version": {
+      "defect": "A zero budget lets go of the last retained carrier.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "find": "held > most && held > 1", "replace": "held > most && held > 0"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "function": "is_over", "category": "postcondition not satisfied"}]
+    },
+    "forget_second_eviction": {
+      "defect": "Count only the first omitted version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "find": "if self.count < usize::MAX", "replace": "if self.count == 0"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "function": "one", "category": "postcondition not satisfied"}]
+    },
+    "one_eviction_does_not_retry": {
+      "defect": "Skip the reread after an erase hides a single evicted version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "find": "if self.count != 0", "replace": "if self.count > 1"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs", "function": "erased", "category": "postcondition not satisfied"}]
+    },
     "a_redacted_row_is_skipped": {
       "defect": "A version that a pass emptied before the member named it is skipped, so no entry names it and no guard of the member hears of its end.",
       "mutate": [

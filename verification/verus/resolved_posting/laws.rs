@@ -5,6 +5,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A newer row erase makes a truncated read incomplete, even if the
+/// omitted version listed no unit and the omission count saturated.
+fn erase_after_eviction(
+    floor: crate::later::Precedence, erase: crate::later::Precedence,
+    held: usize, most: usize, count: usize, empty: bool,
+) {
+    let mut omitted = crate::given_up::GivenUp { count, emptied: false, short: false };
+    if crate::given_up::is_over(held, most) {
+        omitted.one(empty);
+    }
+    if crate::later::is_later(Some(floor), erase) {
+        omitted.erased();
+    }
+    assert(omitted.short == (!crate::later::covers(floor, erase) && (count > 0 || (held > most && held > 1))));
+    assert(omitted.emptied == (held > most && held > 1 && empty));
+}
+
+
 /// The posting of `version` is hidden: the erase reaches the versions up to its own.
 pub(crate) open spec fn hides(posting: Posting, erased_at: u64, version: u64) -> bool {
     posting is Hidden && version <= erased_at
