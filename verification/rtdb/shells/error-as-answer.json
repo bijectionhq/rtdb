@@ -120,7 +120,7 @@
         "rust/crates/erase-ledger/src/failed_read.rs"
       ],
       "require": {
-        "a failed read says nothing of the thing unless the error is listed": "if error\\.code\\.is_one_of\\(&\\[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY\\]\\) \\{ return Self::NotKnown; \\}[\\s\\S]*?Kind::NotFound\\(NotFoundKind::MissingObject\\) => Self::Absent,\\s*Kind::Fault\\(FaultKind::CorruptObject \\| FaultKind::KeyLost \\| FaultKind::PlainCommitment\\) => Self::Lost,\\s*(?://[^\\n]*\\s*)*_ => Self::NotKnown,"
+        "a failed read says nothing of the thing unless the error is listed": "pub fn of\\(error: &Anomaly\\) -> Self \\{\\s*(?://[^\\n]*\\s*)*let repairable = error\\.code\\.is_one_of\\(&\\[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY\\]\\);\\s*let evidence = match error\\.kind \\{\\s*Kind::NotFound\\(NotFoundKind::MissingObject\\) => Self::Absent,\\s*Kind::Fault\\(FaultKind::CorruptObject \\| FaultKind::KeyLost \\| FaultKind::PlainCommitment\\) => Self::Lost,\\s*(?://[^\\n]*\\s*)*_ => Self::NotKnown,\\s*\\};\\s*Self::classify\\(repairable, evidence\\)\\s*\\}"
       }
     },
     {
@@ -128,7 +128,7 @@
         "rust/crates/erasure/src/passes/owed_erase.rs"
       ],
       "require": {
-        "an owed erase is stored without its names only if no later read can find them": "fn lost_for_good\\(error: &Anomaly\\) -> bool \\{ FailedRead::of\\(error\\)\\.is_final\\(\\) \\}[\\s\\S]*?Err\\(error\\) if lost_for_good\\(&error\\) => Ok\\(None\\),"
+        "an owed erase is stored without its names only if no later read can find them": "let \\(entry, subjects, unread\\) = match erase_ledger::subjects\\(store, domain, database, position\\)\\.await \\{\\s*Ok\\(\\(entry, subjects\\)\\) => \\(Some\\(entry\\), Some\\(subjects\\), None\\),\\s*Err\\(error\\) if lost_for_good\\(&error\\) => \\{\\s*raise_unread\\(storage, database, position, &error\\);\\s*let entry = still_opens\\(erase_ledger::written_entry\\(store, domain, database, position\\)\\.await\\)\\?;\\s*\\(entry, None, Some\\(error\\.code\\.name\\.to_owned\\(\\)\\)\\)\\s*\\}\\s*Err\\(error\\) => \\{\\s*(?://[^\\n]*\\s*)*if error\\.code == rtdb_erase_ledger::errors::ERASE_LEDGER \\{ raise_unread\\(storage, database, position, &error\\); \\}\\s*return Err\\(error\\);\\s*\\}\\s*\\};[\\s\\S]*?fn lost_for_good\\(error: &Anomaly\\) -> bool \\{ FailedRead::of\\(error\\)\\.is_final\\(\\) \\}[\\s\\S]*?fn still_opens<T>\\(read: Result<Option<T>>\\) -> Result<Option<T>> \\{\\s*match read \\{\\s*Ok\\(entry\\) => Ok\\(entry\\),\\s*Err\\(error\\) => crate::overlooked::unread_entry\\(lost_for_good\\(&error\\), error\\),\\s*\\}\\s*\\}"
       }
     },
     {

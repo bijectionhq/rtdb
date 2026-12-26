@@ -2,34 +2,25 @@
 
 use rtdb_value::error::{Anomaly, FaultKind, Kind, NotFoundKind};
 
-/// What an error of a read says. A new error says [`Self::NotKnown`] until somebody decides here that it says more.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FailedRead {
-    /// The store was asked and does not hold the thing.
-    Absent,
-    /// The thing is damaged, or its key was destroyed. No later read says more.
-    Lost,
-    /// Nothing. The read was stopped, refused or not answered, or something beside the thing has to be repaired first.
-    NotKnown,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision;
+pub use decision::FailedRead;
 
 impl FailedRead {
     pub fn of(error: &Anomaly) -> Self {
         // Both have the kind of a damaged object, and neither says that the thing is damaged. An operator can repair a key home, and
         // a listing that broke off can be asked for again.
-        if error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]) { return Self::NotKnown; }
-        match error.kind {
+        let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);
+        let evidence = match error.kind {
             Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,
             Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,
             // `Internal` too: an I/O task that stopped has that kind, and so has a refusal that keepers which are down can cause.
             // So has every fault of an erase ledger, and that can be an object which a newer build reads. `Regressed` compares only
             // with what this process saw before, and another store or a later read can answer it.
             _ => Self::NotKnown,
-        }
+        };
+        Self::classify(repairable, evidence)
     }
-
-    /// Whether no later read can answer otherwise.
-    pub fn is_final(self) -> bool { !matches!(self, Self::NotKnown) }
 }
 
 #[cfg(test)]

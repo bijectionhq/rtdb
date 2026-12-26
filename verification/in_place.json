@@ -25901,6 +25901,8 @@
         "rtdb_erase_ledger::erase_ledger::limits::seal_group_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::should_check_whole": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
         "rtdb_erase_ledger::erase_ledger::limits::suffix_reached_through": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+        "rtdb_erase_ledger::failed_read::decision::FailedRead::classify": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+        "rtdb_erase_ledger::failed_read::decision::FailedRead::is_final": "rust/crates/erase-ledger/src/failed_read/decision.rs",
         "rtdb_erase_ledger::finished::is_discharged": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::may_have_punctured": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::needs_claims": "rust/crates/erase-ledger/src/finished.rs",
@@ -26047,6 +26049,18 @@
           "file": "rust/crates/erase-ledger/src/settled/family.rs",
           "find": "        Some(NamedDeadlines::Held) => false,",
           "replace": "        Some(NamedDeadlines::Held) => true,"
+        },
+        "failed_read_loses_a_repairable_object": {
+          "function": "rtdb_erase_ledger::failed_read::decision::FailedRead::classify",
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "if repairable { Self::NotKnown } else { evidence }",
+          "replace": "if repairable { Self::Lost } else { evidence }"
+        },
+        "failed_read_makes_uncertainty_final": {
+          "function": "rtdb_erase_ledger::failed_read::decision::FailedRead::is_final",
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "!matches!(self, Self::NotKnown)",
+          "replace": "true"
         },
         "finished_forgets_the_unfinished_pass": {
           "function": "rtdb_erase_ledger::finished::may_have_punctured",
@@ -26225,6 +26239,7 @@
         "rtdb_erasure::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
+        "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
         "rtdb_erasure::passes::collection::announcement::can_claim": "rust/crates/erasure/src/passes/collection/announcement.rs",
         "rtdb_erasure::passes::collection::announcement::point_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
@@ -27167,6 +27182,12 @@
           "file": "rust/crates/erasure/src/overlooked.rs",
           "find": "spent || (admitted && closed_and_free)",
           "replace": "spent || admitted"
+        },
+        "overlooked_erase_unread_entry": {
+          "function": "rtdb_erasure::overlooked::unread_entry",
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "    if permanent { Ok(None) } else { Err(error) }",
+          "replace": "    Ok(None)"
         },
         "partial_statements_clear_import": {
           "function": "rtdb_erasure::settlement::source_region::carried_standing",

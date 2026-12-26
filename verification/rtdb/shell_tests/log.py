@@ -811,8 +811,9 @@ class LogShellTests(ShellCase):
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
         for original, mutants in (
-            ("if error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]) { return Self::NotKnown; }",
-             ("", "if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }")),
+            ("let repairable = error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]);",
+             ("let repairable = false;", "let repairable = error.code == rtdb_blob::error::KEY_HOME_DAMAGED;")),
+            ("Self::classify(repairable, evidence)", ("evidence", "Self::classify(false, evidence)")),
             ("FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,", ("FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,",)),
             ("_ => Self::NotKnown,", ("_ => Self::Lost,", "_ => Self::Absent,", "Kind::Fault(_) => Self::Lost,\n            _ => Self::NotKnown,")),
             ("Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,", ("Kind::NotFound(_) => Self::Absent,",)),
@@ -831,6 +832,13 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements(
             "error-as-answer", "an owed erase is stored without its names only if no later read can find them",
             "{ FailedRead::of(error).is_final() }", ("{ matches!(error.kind, Kind::Fault(_) | Kind::NotFound(_)) }", "{ true }"))
+        self.check_rejected_replacements(
+            "error-as-answer", "an owed erase is stored without its names only if no later read can find them",
+            "crate::overlooked::unread_entry(lost_for_good(&error), error)",
+            ("Ok(None)", "crate::overlooked::unread_entry(true, error)"))
+        self.check_rejected_replacements(
+            "error-as-answer", "an owed erase is stored without its names only if no later read can find them",
+            "Err(error) if lost_for_good(&error) => {", ("Err(error) => {",))
 
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"

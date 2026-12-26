@@ -1296,7 +1296,8 @@ rust/crates/erase-ledger/src/closed_units/relied.rs	rust/crates/erase-ledger	ker
 rust/crates/erase-ledger/src/closed_units/runs.rs	rust/crates/erase-ledger	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	closed_units
 rust/crates/erase-ledger/src/erase_ledger.rs	rust/crates/erase-ledger	kernel+test	260	0	0	16	0	0	0	170	72	2	0	0	-
 rust/crates/erase-ledger/src/erase_ledger/limits.rs	rust/crates/erase-ledger	kernel+test	15	12	0	0	0	0	0	0	2	1	12	0	erase_limits
-rust/crates/erase-ledger/src/failed_read.rs	rust/crates/erase-ledger	kernel+test	6	0	0	0	0	0	0	2	3	1	0	0	-
+rust/crates/erase-ledger/src/failed_read.rs	rust/crates/erase-ledger	kernel+test	4	0	0	0	0	0	0	1	3	0	0	0	-
+rust/crates/erase-ledger/src/failed_read/decision.rs	rust/crates/erase-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	overlooked_erase
 rust/crates/erase-ledger/src/finished.rs	rust/crates/erase-ledger	kernel+test	18	5	4	0	0	0	0	0	6	3	9	0	finished_erase
 rust/crates/erase-ledger/src/looked_up.rs	rust/crates/erase-ledger	kernel+test	19	0	0	3	0	0	0	5	11	0	0	0	-
 rust/crates/erase-ledger/src/mark_age.rs	rust/crates/erase-ledger	kernel	3	1	0	0	0	0	0	0	0	2	1	0	mark_age
@@ -1324,7 +1325,7 @@ rust/crates/erasure/src/audits.rs	rust/crates/erasure	kernel	12	2	10	0	0	0	0	0	0
 rust/crates/erasure/src/footprint.rs	rust/crates/erasure	kernel+test	43	0	0	0	0	0	0	29	11	3	0	0	-
 rust/crates/erasure/src/footprint_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w15_c01_steps
 rust/crates/erasure/src/incidents.rs	rust/crates/erasure	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/erasure/src/overlooked.rs	rust/crates/erasure	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	overlooked_erase
+rust/crates/erasure/src/overlooked.rs	rust/crates/erasure	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	overlooked_erase
 rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	241	0	0	15	0	17	0	200	0	9	0	0	-
 rust/crates/erasure/src/passes/collection/announcement.rs	rust/crates/erasure	kernel+test	6	0	3	0	0	0	0	0	3	0	3	0	-
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	page_reach
@@ -1413,7 +1414,7 @@ rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test
 rust/crates/erasure/src/passes/erasure/upload_claim.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	final_receipt;upload_claim
 rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	27	0	0	0	0	6	0	13	8	0	0	0	-
 rust/crates/erasure/src/passes/erasure/walks/walk_step.rs	rust/crates/erasure	kernel+test	6	3	2	0	0	0	0	0	1	0	5	0	w19_c02_steps
-rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	14	0	3	2	0	0	0	-
+rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	21	0	0	0	0	2	0	17	2	0	0	0	-
 rust/crates/erasure/src/passes/owed_erase_step.rs	rust/crates/erasure	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w19_c16_steps
 rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	1	0	5	13	0	0	0	-
 rust/crates/erasure/src/passes/reach_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	outside_readers

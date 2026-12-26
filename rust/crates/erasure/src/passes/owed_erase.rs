@@ -114,8 +114,8 @@ pub(super) fn start_is_lost(error: &Anomaly) -> bool {
 /// What of a damaged entry still opens: nothing, once it is lost for good.
 fn still_opens<T>(read: Result<Option<T>>) -> Result<Option<T>> {
     match read {
-        Err(error) if lost_for_good(&error) => Ok(None),
-        read => read,
+        Ok(entry) => Ok(entry),
+        Err(error) => crate::overlooked::unread_entry(lost_for_good(&error), error),
     }
 }
 
@@ -379,7 +379,10 @@ fn an_owed_erase_is_recorded_without_its_names_only_if_they_are_lost_for_good() 
         assert_eq!(still_opens(refused(lost)).unwrap(), None);
     }
     // A stopped task, a key home that an operator can repair and a ledger object that a newer build reads are faults too.
-    for passes in [rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK, rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::PERMISSION_DENIED] {
+    for passes in [
+        rtdb_erase_ledger::errors::ERASE_LEDGER, crate::errors::SEAL_UNAVAILABLE, rtdb_blob::error::TASK,
+        rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::PERMISSION_DENIED,
+    ] {
         assert_eq!(still_opens(refused(passes.clone())).unwrap_err().code, passes);
         assert!(!start_is_lost(&Anomaly::from_code(passes, "refused")));
     }

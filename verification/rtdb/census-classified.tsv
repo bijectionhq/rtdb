@@ -9407,8 +9407,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	write	shell	forwards to write_with_
 rust/crates/erase-ledger/src/erase_ledger.rs	write_entry	shell	forms pages, stores pages, CBOR-encodes Entry, and writes create-only unit
 rust/crates/erase-ledger/src/erase_ledger.rs	write_with_kept_totals	shell	checks retirement and admits entry number via marks or lost mark before write_entry
 rust/crates/erase-ledger/src/erase_ledger.rs	written_entry	shell	reads and decodes entry object between retirement checks
-rust/crates/erase-ledger/src/failed_read.rs	is_final	shell	returns whether FailedRead variant is not NotKnown
-rust/crates/erase-ledger/src/failed_read.rs	of	shell	maps Anomaly code and Kind to FailedRead per error-as-answer shell law
+rust/crates/erase-ledger/src/failed_read.rs	of	shell	binds the two repairable codes and exact object kinds to FailedRead::classify under error-as-answer
 rust/crates/erase-ledger/src/looked_up.rs	ask	shell	looks up cached answer via verified closed_units::own::find or records lacking unit
 rust/crates/erase-ledger/src/looked_up.rs	keeps	shell	merges answer into BTreeMap via verified closed_units::own::keep
 rust/crates/erase-ledger/src/looked_up.rs	look_up	shell	decides round action via verified closed_units::own::{next,goes_on} and streams page reads
@@ -10127,7 +10126,7 @@ rust/crates/erasure/src/passes/owed_erase.rs	flagged	shell	Reads the named famil
 rust/crates/erasure/src/passes/owed_erase.rs	holds_wait	shell	Reads family holds and dispatches the owed_erase_step wait action
 rust/crates/erasure/src/passes/owed_erase.rs	keeps_open	shell	raises the incident and words the refusal; open callees: raise (erasure/src/passes/erasure.rs)
 rust/crates/erasure/src/passes/owed_erase.rs	kept	shell	words a refusal
-rust/crates/erasure/src/passes/owed_erase.rs	known	shell	Reads the named family and checks stored incident coverage
+rust/crates/erasure/src/passes/owed_erase.rs	known	shell	projects a named family into readers and leaves every incomplete listing unknown
 rust/crates/erasure/src/passes/owed_erase.rs	loss_coordinates	shell	Reads the version line of the newest readable durable root
 rust/crates/erasure/src/passes/owed_erase.rs	lost_for_good	shell	Adapts the ledger failed-read classification to optional evidence
 rust/crates/erasure/src/passes/owed_erase.rs	marked_at	shell	Translates the optional mask version through the frame coordinates
@@ -10139,7 +10138,7 @@ rust/crates/erasure/src/passes/owed_erase.rs	record_lost_erases	shell	Collects d
 rust/crates/erasure/src/passes/owed_erase.rs	require_ended_mark	shell	Sequences durable mark and disposal operations under the ledger protocol
 rust/crates/erasure/src/passes/owed_erase.rs	settle_slot	shell	Reads family holds and dispatches the owed_erase_step wait action
 rust/crates/erasure/src/passes/owed_erase.rs	start_is_lost	shell	Maps typed log refusals to the lost-start decision
-rust/crates/erasure/src/passes/owed_erase.rs	still_opens	shell	Adapts the ledger failed-read classification to optional evidence
+rust/crates/erasure/src/passes/owed_erase.rs	still_opens	shell	passes through opened entries and sends the original error with its finality to unread_entry
 rust/crates/erasure/src/passes/reach.rs	birth_under_way	shell	Reports the child from BirthUnderWay under the typed erase refusal
 rust/crates/erasure/src/passes/reach.rs	outside_scope	shell	Drives OutsideWalk steps with dated reads, returning a scope only on Done and propagating birth and walk failures
 rust/crates/erasure/src/passes/reach.rs	reader_of	shell	Drives Readings rounds under may_read, returning a positive root read immediately and absence only on Settled

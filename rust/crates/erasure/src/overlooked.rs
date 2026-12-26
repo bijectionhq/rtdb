@@ -53,6 +53,14 @@ pub(crate) fn took_an_erase(named: bool, last_masking: u64, erased_through: Opti
     named || (last_masking > marked && last_masking > survived)
 }
 
+/// A lost entry can no longer supply names. Every other failure stops the recording pass with its original error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if permanent { Ok(None) } else { Err(error) },
+))]
+pub(crate) fn unread_entry<T, E>(permanent: bool, error: E) -> Result<Option<T>, E> {
+    if permanent { Ok(None) } else { Err(error) }
+}
+
 /// The spent id outlasts the disposal record. Until then both pieces of evidence are required.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out <==> !spent && (!admitted || !closed_and_free),

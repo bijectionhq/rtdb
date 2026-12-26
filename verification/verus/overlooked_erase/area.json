@@ -1,6 +1,7 @@
 {
   "summary": "A ledger gap requires a spent id or an admitted disposal with the lineage closed and free. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name. A declared loss is recorded without an alert only if the ledger names no erase past the mark and the mark or the surviving point reaches the last masking record.",
   "caller_sources": [
+    "rust/crates/erase-ledger/src/failed_read.rs",
     "rust/crates/erasure/src/storage.rs",
     "rust/crates/erasure/src/footprint.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs"
@@ -9,6 +10,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::decision::FailedRead::classify": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+    "proof::decision::FailedRead::is_final": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+    "proof::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
+    "proof::laws::only_a_final_read_can_omit_names": "verification/verus/overlooked_erase/laws.rs",
     "proof::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
@@ -17,6 +22,62 @@
     "proof::laws::a_lost_masking_record_is_told": "verification/verus/overlooked_erase/laws.rs"
   },
   "controls": {
+    "a_repairable_read_ends_the_search": {
+      "defect": "The caller treats an unreadable key home or an incomplete inventory as damage to the entry itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "out == if repairable { FailedRead::NotKnown } else { evidence }",
+          "replace": "out == evidence"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "if repairable { Self::NotKnown } else { evidence }",
+          "replace": "evidence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/overlooked_erase/laws.rs",
+          "function": "only_a_final_read_can_omit_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_counts_as_absence": {
+      "defect": "An unknown read is final and the record can be stored without the names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "find": "!matches!(self, Self::NotKnown)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/failed_read/decision.rs",
+          "function": "is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledger_forgets_a_transient_error": {
+      "defect": "Every failed read is consumed as an empty record.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "    if permanent { Ok(None) } else { Err(error) }",
+          "replace": "    Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "unread_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sweep_ignores_readers": {
       "defect": "Admission alone excuses missing entries.",
       "mutate": [
