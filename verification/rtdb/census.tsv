@@ -4508,8 +4508,8 @@ rust/crates/typed/src/erase/binding/probe.rs	rust/crates/typed	kernel	13	7	0	0	0
 rust/crates/typed/src/erase/binding/unit.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	binding_probe
 rust/crates/typed/src/erase/binding/verdict.rs	rust/crates/typed	kernel+test	18	0	0	0	0	2	0	8	2	6	0	0	-
 rust/crates/typed/src/erase/binding/verdict_step.rs	rust/crates/typed	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w21_c10_steps
-rust/crates/typed/src/erase/dated_work.rs	rust/crates/typed	kernel+test	16	0	0	6	0	1	0	0	7	2	0	0	-
-rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	3	1	2	0	0	0	0	0	0	0	3	0	typed_steps
+rust/crates/typed/src/erase/dated_work.rs	rust/crates/typed	kernel+test	18	0	0	6	0	1	0	0	9	2	0	0	-
+rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	5	1	4	0	0	0	0	0	0	0	5	0	typed_steps
 rust/crates/typed/src/erase/hold_cover.rs	rust/crates/typed	kernel+test	10	1	8	0	0	0	0	0	1	0	9	0	hold_cover
 rust/crates/typed/src/erase/member_reply.rs	rust/crates/typed	kernel+test	7	4	1	0	0	0	0	0	1	1	5	0	family_member
 rust/crates/typed/src/erase/open_units.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	2	1	2	0	-

@@ -1,5 +1,19 @@
 [
   {
+    "name": "extend_lifetime_at_decision",
+    "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "find": "expires as int <= issued as int + lifetime as int",
+    "replace": "expires as int <= decision as int + lifetime as int",
+    "theorem": "link_request_window_spec"
+  },
+  {
+    "name": "reject_the_exact_predecessor",
+    "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "find": "!same_line || position <= predecessor",
+    "replace": "!same_line || position < predecessor",
+    "theorem": "link_committed_origin_spec"
+  },
+  {
     "name": "unbounded_lower_is_a_witness",
     "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "find": "i64::MIN < time && time < i64::MAX",

@@ -11,7 +11,7 @@ use rtdb_value::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod earliest_end;
-use earliest_end::{earliest_end, finite, fixed_expiry};
+use earliest_end::{committed_origin, earliest_end, finite, fixed_expiry, request_window};
 
 /// A unit's original committed admission. Exact lineage openings carry this
 /// value forward across forks, restores, and admitted loss successors.
@@ -100,10 +100,10 @@ pub fn admit(
     let OpenedDatedWork { request: expiry, witnessed_lower, mint_window_micros, units } = evidence;
     if expiry.identity != request || expiry.founder != founder || founder.0 == [0; 16]
         || request.database.0 == [0; 16] || request.database.0 != decision.basis.database_id()
-        || decision.basis.position() == 0 || !finite(decision.system_time.0)
-        || !finite(expiry.issued_at.0) || !finite(expiry.expires_at.0)
-        || expiry.issued_at > decision.system_time || expiry.expires_at <= expiry.issued_at
-        || i128::from(expiry.expires_at.0) - i128::from(expiry.issued_at.0) > i128::from(expiry.lifetime_at_issuance_micros.get())
+        || decision.basis.position() == 0
+        || !request_window(
+            decision.system_time.0, expiry.issued_at.0, expiry.expires_at.0, expiry.lifetime_at_issuance_micros.get(),
+        )
         || units.keys().any(|unit| !written.contains(unit))
     {
         return Err(Refusal::Malformed);
@@ -114,11 +114,12 @@ pub fn admit(
             UnitEvidence::FirstMint { predecessor: witnessed } => *witnessed == predecessor,
             UnitEvidence::Committed(admission) => {
                 admission.unit == *unit && admission.founder == founder
-                    && admission.origin.basis.database_id() != [0; 16] && admission.origin.basis.position() != 0
-                    && (admission.origin.basis.database_id() != predecessor.database_id()
-                        || admission.origin.basis.position() <= predecessor.position())
-                    && finite(admission.origin.system_time.0) && admission.origin.system_time <= decision.system_time
-                    && finite(admission.expires_at.0) && admission.expires_at > admission.origin.system_time
+                    && admission.origin.basis.database_id() != [0; 16]
+                    && committed_origin(
+                        admission.origin.basis.database_id() == predecessor.database_id(),
+                        admission.origin.basis.position(), predecessor.position(),
+                        admission.origin.system_time.0, decision.system_time.0, admission.expires_at.0,
+                    )
             }
         };
         if !valid {
@@ -239,6 +240,26 @@ mod tests {
         for position in [3, 4] {
             assert_eq!(admit(REQUEST, FOUNDER, decision(), &written, origin(position)).unwrap_err(), Refusal::Malformed);
         }
+    }
+
+    #[test]
+    fn the_request_lifetime_is_measured_at_issuance_even_before_the_epoch() {
+        let issued = i64::MIN + 1;
+        let expires = i64::MAX - 1;
+        assert!(request_window(issued, issued, expires, u64::MAX - 2));
+        assert!(!request_window(issued, issued, expires, u64::MAX - 3));
+        assert!(!request_window(issued - 1, issued, expires, u64::MAX));
+        assert!(!request_window(10, 11, 12, 1));
+        assert!(!request_window(10, 10, 10, 1));
+    }
+
+    #[test]
+    fn only_a_foreign_line_can_supply_a_later_position_but_never_a_later_time() {
+        assert!(committed_origin(false, 8, 2, 30, 30, 31));
+        assert!(!committed_origin(true, 8, 2, 30, 30, 31));
+        assert!(!committed_origin(false, 8, 2, 31, 30, 32));
+        assert!(!committed_origin(false, 0, 2, 30, 30, 31));
+        assert!(!committed_origin(false, 8, 2, 30, 30, 30));
     }
 
     #[test]

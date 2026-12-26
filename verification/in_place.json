@@ -91595,9 +91595,11 @@
         "rtdb_typed::erase::binding::verdict::verdict_step::issues": "rust/crates/typed/src/erase/binding/verdict_step.rs",
         "rtdb_typed::erase::binding::verdict::verdict_step::point_effect": "rust/crates/typed/src/erase/binding/verdict_step.rs",
         "rtdb_typed::erase::binding::verdict::verdict_step::present_table": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+        "rtdb_typed::erase::dated_work::earliest_end::committed_origin": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::dated_work::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::dated_work::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::dated_work::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+        "rtdb_typed::erase::dated_work::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::hold_cover::copy_attachments": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::copy_identity": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::hold_cover::copy_member": "rust/crates/typed/src/erase/hold_cover.rs",
@@ -94285,6 +94287,18 @@
           "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
           "find": "time != i64::MIN && time != i64::MAX",
           "replace": "time != i64::MAX"
+        },
+        "dated_work_forgets_origin_line": {
+          "function": "rtdb_typed::erase::dated_work::earliest_end::committed_origin",
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "find": "(!same_line || predecessor >= position)",
+          "replace": "(same_line || predecessor >= position)"
+        },
+        "dated_work_lifetime_renewed": {
+          "function": "rtdb_typed::erase::dated_work::earliest_end::request_window",
+          "file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+          "find": "expires as i128 - issued as i128",
+          "replace": "expires as i128 - decision as i128"
         },
         "dated_work_mints_unbounded_expiry": {
           "function": "rtdb_typed::erase::dated_work::earliest_end::fixed_expiry",

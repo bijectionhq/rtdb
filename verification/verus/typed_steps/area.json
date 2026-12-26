@@ -13,6 +13,8 @@
   ],
   "required_functions": {
     "proof::laws::mint_closes_at_the_class_window": "verification/verus/typed_steps/laws.rs",
+    "proof::earliest_end::committed_origin": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
@@ -35,6 +37,16 @@
       "defect": "A partial page resumes at the first unreturned position and loses every key there.",
       "mutate": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "find": "    (count, last)\n}", "replace": "    (count, positions[count])\n}"}],
       "expect": [{"file": "rust/crates/typed/src/submit/global_changes/resume.rs", "function": "cursor", "category": "postcondition not satisfied"}]
+    },
+    "request_renewed_at_decision": {
+      "defect": "The original request lifetime starts again when the decision is taken.",
+      "mutate": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "find": "expires as i128 - issued as i128", "replace": "expires as i128 - decision as i128"}],
+      "expect": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "function": "request_window", "category": "postcondition not satisfied"}]
+    },
+    "local_mint_comes_from_the_future": {
+      "defect": "A later local origin is accepted if it reports an earlier time.",
+      "mutate": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "find": "(!same_line || predecessor >= position)", "replace": "(same_line || predecessor >= position)"}],
+      "expect": [{"file": "rust/crates/typed/src/erase/dated_work/earliest_end.rs", "function": "committed_origin", "category": "postcondition not satisfied"}]
     },
     "unbounded_witness": {
       "defect": "The unbounded lower endpoint supplies a clock witness.",

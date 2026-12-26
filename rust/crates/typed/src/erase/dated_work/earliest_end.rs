@@ -15,6 +15,20 @@ pub open spec fn finite_spec(time: i64) -> bool {
     i64::MIN < time && time < i64::MAX
 }
 
+// lean-link: dated_work = RTDB.Erase.DatedWork.requestWindow
+pub open spec fn request_window_spec(decision: i64, issued: i64, expires: i64, lifetime: u64) -> bool {
+    finite_spec(decision) && finite_spec(issued) && finite_spec(expires)
+        && issued <= decision && issued < expires && expires as int <= issued as int + lifetime as int
+}
+
+// lean-link: dated_work = RTDB.Erase.DatedWork.committedOrigin
+pub open spec fn committed_origin_spec(
+    same_line: bool, position: u64, predecessor: u64, minted: i64, decision: i64, expires: i64,
+) -> bool {
+    0 < position && (!same_line || position <= predecessor)
+        && finite_spec(minted) && finite_spec(expires) && minted <= decision && minted < expires
+}
+
 // lean-link: dated_work = RTDB.Erase.DatedWork.mintExpiry
 pub open spec fn fixed_expiry_spec(mint: i64, window: u64) -> Option<i64> {
     let finish = mint as int + window as int;
@@ -40,6 +54,26 @@ pub(super) fn fixed_expiry(mint: i64, window: u64) -> Option<i64> {
     } else {
         Some(end as i64)
     }
+}
+
+/// Freshness against the witnessed clock is checked separately by earliest_end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == request_window_spec(decision, issued, expires, lifetime),
+))]
+pub(super) fn request_window(decision: i64, issued: i64, expires: i64, lifetime: u64) -> bool {
+    finite(decision) && finite(issued) && finite(expires)
+        && issued <= decision && expires > issued
+        && expires as i128 - issued as i128 <= lifetime as i128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == committed_origin_spec(same_line, position, predecessor, minted, decision, expires),
+))]
+pub(super) fn committed_origin(
+    same_line: bool, position: u64, predecessor: u64, minted: i64, decision: i64, expires: i64,
+) -> bool {
+    position != 0 && (!same_line || predecessor >= position)
+        && finite(minted) && minted <= decision && finite(expires) && expires > minted
 }
 
 /// The earliest of `first` and `ends`, or `None` where it is not after `lower`. No admission ends before the work does.
