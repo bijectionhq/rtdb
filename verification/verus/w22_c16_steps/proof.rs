@@ -4,6 +4,10 @@
 mod gate;
 #[path = "../../../rust/crates/typed/src/client_write_step.rs"]
 mod client_write_step;
+#[path = "../../../rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs"]
+mod descendant_step;
+#[path = "../../../rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"]
+mod member_step;
 #[path = "../../../rust/crates/maintenance/src/merge/planner_step.rs"]
 mod planner_step;
 #[path = "../../../rust/crates/session/src/connection/control/set_step.rs"]

@@ -1673,6 +1673,9 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	tenant_member	she
 rust/crates/adapter-server/src/data/service/family_subjects.rs	time_left	shell	read_nanos decides
 rust/crates/adapter-server/src/data/service/family_subjects.rs	wire_position	shell	copies the parts of a position
 rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs	encode	shell	writes the phase_tag and dispatches to the roster, derived header and coordinate codecs and optional protobuf position
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	anomaly	shell	Projects the transport and typed refusal into denied and failure and renders the selected anomaly.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	check_write	shell	point_allowed binds the ordinal and member before rechecking the delegation, authority and write label.
+rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	descendant_reader	shell	Collects routing, capability and grant metadata and carries the probe_expiry deadline.
 rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs	encode	shell	maps the three probe states to protobuf and uses probe_basis and write_probe_point for the shared marks and issue versions
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_cursor	shell	Wraps both fixed-width identifiers from read_cursor in database IDs.
 rust/crates/adapter-server/src/data/service/fences.rs	enrollment_page	shell	Encodes the cut page and the enrollment key of its resume item.

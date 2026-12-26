@@ -1,5 +1,9 @@
 //! The member-read exchange for ordered descendant adoption.
 
+#[path = "descendant_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod descendant_step;
+
 use std::collections::BTreeMap;
 
 use rtdb_adapter_api::typed::append::{binding_ref_from_wire, binding_ref_to_wire};
@@ -37,7 +41,11 @@ fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
 #[async_trait::async_trait]
 impl FamilyPointGrant for PointGrant<'_> {
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> rtdb_value::error::Result<()> {
-        if self.bindings.get(ordinal) != Some(binding) || binding.intent.descendant() != Some(self.authority.member) {
+        if !descendant_step::point_allowed(
+            self.bindings.get(ordinal) == Some(binding),
+            binding.intent.descendant().map(|id| u128::from_be_bytes(id.0)),
+            u128::from_be_bytes(self.authority.member.0),
+        ) {
             return Err(ProtectedRowUnreadable.into());
         }
         if let Some((service, delegation, digest)) = self.delegated {
@@ -63,7 +71,10 @@ impl FamilySubjects {
             admitted: admitted.clone(),
             grant_chain: Bytes::copy_from_slice(grant.as_encoded_bytes()),
             request_digest,
-            not_after: self.wall.now().saturating_add(time_left(self.monotonic.as_ref(), deadline)).min(capability.expires_at()).as_micros(),
+            not_after: descendant_step::probe_expiry(
+                self.wall.now().saturating_add(time_left(self.monotonic.as_ref(), deadline)).as_micros(),
+                capability.expires_at().as_micros(),
+            ),
         }))
     }
 
@@ -195,7 +206,7 @@ fn decode(
     let mut basis = BTreeMap::new();
     for mark in reply.basis {
         let (issuer, through) = read_probe_point(DatabaseId::from_slice(&mark.issuer), mark.through).ok_or_else(incomplete)?;
-        if basis.insert(issuer, Version(through)).is_some() { return Err(incomplete()); }
+        if !descendant_step::new_issuer(basis.insert(issuer, Version(through))) { return Err(incomplete()); }
     }
     results.into_iter().zip(bindings).map(|(result, binding)| {
         Ok(match result.state.ok_or_else(incomplete)? {
@@ -211,19 +222,23 @@ fn decode(
 }
 
 fn anomaly(status: Status) -> Anomaly {
-    // The node of the member can't read its log at all, so a later try answers the same.
+    use descendant_step::Failure;
+    use tonic::Code;
     let refused = crate::protocol::status::decode_status_refusal(&status).and_then(|refusal| refusal.reason);
-    if matches!(refused, Some(proto::refusal::Reason::ReplicationDiffers(_))) {
-        return Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, status.message());
-    }
-    match status.code() {
-        tonic::Code::PermissionDenied | tonic::Code::Unauthenticated => ProtectedRowUnreadable.into(),
-        tonic::Code::Unimplemented => {
+    let code = status.code();
+    match descendant_step::failure(
+        matches!(refused, Some(proto::refusal::Reason::ReplicationDiffers(_))),
+        descendant_step::denied(code == Code::PermissionDenied, code == Code::Unauthenticated),
+        code == Code::Unimplemented,
+    ) {
+        Failure::Replication => Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, status.message()),
+        Failure::Protected => ProtectedRowUnreadable.into(),
+        Failure::Unsupported => {
             let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
             Anomaly::from_code(kind.code(), status.message())
                 .with_context("feature", "typed.unit-binding-adoption".into())
         }
-        _ => rtdb_database::errors::incomplete_family_member("The descendant binding probe could not hold a current member cut"),
+        Failure::Incomplete => rtdb_database::errors::incomplete_family_member("The descendant binding probe could not hold a current member cut"),
     }
 }
 
@@ -231,6 +246,22 @@ fn anomaly(status: Status) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_typed::erase::binding::BindingIntent;
+
+    #[test]
+    fn descendant_points_need_the_ordinal_member_and_both_lifetime_bounds() {
+        use descendant_step::{Failure, failure, point_allowed, probe_expiry};
+        assert!(point_allowed(true, Some(11), 11));
+        assert!(!point_allowed(false, Some(11), 11));
+        assert!(!point_allowed(true, Some(11), 12));
+        assert!(!point_allowed(true, None, 0));
+        assert_eq!(probe_expiry(i64::MAX, -1), -1);
+        assert_eq!(probe_expiry(i64::MIN, 0), i64::MIN);
+        assert!(matches!(failure(true, true, false), Failure::Replication));
+        for error in [Status::permission_denied("protected"), Status::unauthenticated("missing")] {
+            let protected: Anomaly = ProtectedRowUnreadable.into();
+            assert_eq!(anomaly(error).code, protected.code);
+        }
+    }
 
     #[test]
     fn descendant_probe_missing_receiver_and_transport_failure_are_typed_refusals() {

@@ -2712,6 +2712,11 @@
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::work_positive": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::denied": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::failure": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::new_issuer": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::point_allowed": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::probe_expiry": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -3641,6 +3646,36 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "find": "    (identity, Some(version))\n}",
           "replace": "    (identity, if version == 0 { None } else { Some(version) })\n}"
+        },
+        "probe_wrong_member": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::point_allowed",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "at_ordinal && target == member",
+          "replace": "at_ordinal"
+        },
+        "probe_outlives_grant": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::probe_expiry",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "if expiry < deadline",
+          "replace": "if expiry > deadline"
+        },
+        "probe_replaces_mark": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::new_issuer",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "previous.is_none()",
+          "replace": "true"
+        },
+        "probe_ignores_authentication": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::denied",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "    permission || unauthenticated\n",
+          "replace": "    permission\n"
+        },
+        "probe_conceals_policy": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::descendant::descendant_step::failure",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/descendant_step.rs",
+          "find": "if policy { Failure::Replication }",
+          "replace": "if policy && !forbidden { Failure::Replication }"
         },
         "probe_long_digest": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::probe_shape",

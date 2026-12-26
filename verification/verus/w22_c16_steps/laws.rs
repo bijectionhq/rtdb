@@ -1,6 +1,9 @@
 //! Composition laws for the production decisions mounted here.
 
-use crate::{client_write_step, cold_archive_step, domain_media_step, gate, planner_step, set_step};
+use crate::{
+    client_write_step, cold_archive_step, descendant_step, domain_media_step, gate, member_step,
+    planner_step, set_step,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -10,6 +13,27 @@ proof fn binding_a_put_removes_hold_authority()
         client_write_step::permitted(gate::Owner::Hold, client_write_step::put_action(false)),
         !client_write_step::permitted(gate::Owner::Hold, client_write_step::put_action(true)),
 {
+}
+
+fn policy_refusal_precedes_authentication(permission: bool, unauthenticated: bool, unsupported: bool) {
+    let protected = descendant_step::denied(permission, unauthenticated);
+    let refusal = descendant_step::failure(true, protected, unsupported);
+    assert(refusal is Replication);
+    let other = descendant_step::failure(false, protected, unsupported);
+    assert(other is Protected <==> (permission || unauthenticated));
+}
+
+fn probe_never_outlives_either_grant(deadline: i64, expiry: i64) {
+    let end = descendant_step::probe_expiry(deadline, expiry);
+    assert(end <= deadline && end <= expiry);
+    assert(end == deadline || end == expiry);
+}
+
+fn a_repeated_issuer_cannot_replace_its_mark(issuer: u128, first: u64, next: u64) {
+    let point = member_step::read_probe_point(Some(issuer), Some(next));
+    assert(point == Some((issuer, next)));
+    let fresh = descendant_step::new_issuer(Some(first));
+    assert(!fresh);
 }
 
 proof fn a_branch_extends_to_a_legal_depth(depth: usize)
