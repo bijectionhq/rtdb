@@ -268,9 +268,11 @@
         "rtdb_adapter_api::typed::encode::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::epochs::mismatch_step::changed": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
         "rtdb_adapter_api::typed::epochs::mismatch_step::read_inputs": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+        "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
         "rtdb_adapter_api::typed::epochs::mismatch_step::write_mismatch": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "rtdb_adapter_api::typed::epochs::epoch_step::exact_frame": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
         "rtdb_adapter_api::typed::epochs::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
@@ -662,6 +664,24 @@
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "Some(prior) => prior < id,",
           "replace": "Some(prior) => prior <= id,"
+        },
+        "epoch_discards_excess": {
+          "function": "rtdb_adapter_api::typed::epochs::epoch_step::exact_frame",
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "find": "if same_count(entries.len(), observations.len()) {",
+          "replace": "if entries.len() <= observations.len() {"
+        },
+        "epoch_loses_changed_index": {
+          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim",
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "if left[i] != right[i] { return false; }",
+          "replace": "if left[i] != right[i] { return true; }"
+        },
+        "epoch_loses_erasure_flag": {
+          "function": "rtdb_adapter_api::typed::epochs::mismatch_step::same_claim",
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
+          "replace": "if decoded.catalog != claimed.catalog {"
         },
         "epoch_accepts_unchanged": {
           "function": "rtdb_adapter_api::typed::epochs::mismatch_step::changed",

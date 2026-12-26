@@ -4,6 +4,16 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_epoch_observations_cannot_be_truncated_or_relabelled(self):
+        self.check_rejected_replacements(
+            "adapter-evidence", "Both epoch directions zip the full admitted frame",
+            "epoch_step::exact_frame(expected.domains(), &observed.domains)?",
+            ("(expected.domains(), &observed.domains)",))
+        self.check_rejected_replacements(
+            "adapter-evidence", "A reported mismatch reproduces exactly the receiver's change",
+            "if !mismatch_step::same_claim(&changed, &mismatch.changed) { return None; }",
+            ("", "if !mismatch_step::same_claim(&changed, &changed) { return None; }"))
+
     def test_renewal_uses_both_clocks_and_requires_the_live_account(self):
         for law, original, mutant in (
             ("a renewal samples the capability and account again before releasing a page",

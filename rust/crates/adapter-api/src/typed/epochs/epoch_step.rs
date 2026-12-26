@@ -54,6 +54,20 @@ pub(super) fn same_count(expected: usize, observed: usize) -> bool {
     observed == expected
 }
 
+/// Bind the two complete slices before pairing coordinates in either wire direction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> entries@.len() == observations@.len(),
+        out matches Some(pair) ==> pair.0@ == entries@ && pair.1@ == observations@,
+))]
+pub(super) fn exact_frame<'a, E, O>(entries: &'a [E], observations: &'a [O]) -> Option<(&'a [E], &'a [O])> {
+    if same_count(entries.len(), observations.len()) {
+        Some((entries, observations))
+    } else {
+        None
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (
         wanted.text() == seen.text() && coordinate(expected) == coordinate(observed)

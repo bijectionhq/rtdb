@@ -62,3 +62,36 @@ pub(super) fn changed(changes: Option<EpochChange>) -> Result<EpochChange, Chang
         }
     }
 }
+
+/// A claim names the same intrinsic flags and the same changed entries in request order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        decoded.catalog == claimed.catalog && decoded.erasure == claimed.erasure
+        && decoded.domains@ == claimed.domains@
+    ),
+))]
+#[allow(clippy::indexing_slicing, reason = "The loop invariant bounds both equal-length lists.")]
+pub(super) fn same_claim(decoded: &EpochChange, claimed: &EpochChange) -> bool {
+    if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {
+        return false;
+    }
+    let left = decoded.domains.as_slice();
+    let right = claimed.domains.as_slice();
+    if left.len() != right.len() { return false; }
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= left@.len(), left@.len() == right@.len(),
+            left@ == decoded.domains@, right@ == claimed.domains@,
+            decoded.catalog == claimed.catalog, decoded.erasure == claimed.erasure,
+            forall|j: int| 0 <= j < i ==> #[trigger] left@[j] == right@[j],
+        decreases left@.len() - i,
+    ))]
+    while i < left.len() {
+        if left[i] != right[i] { return false; }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}

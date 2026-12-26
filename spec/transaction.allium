@@ -1744,6 +1744,7 @@ entity TypedSubmitSession {
 -- Unsupported and EpochMismatch take no transaction position, record no receipt and spend no dedicated turn.
 -- Independent pin settlement can still fence an armed key.
 -- A mismatch reports exactly the differing checked entries and the observations at that predecessor.
+-- The adapter reports Internal if those observations omit or add a domain or fail to reproduce the claimed nonempty change in request order.
 
 entity AppendWithEpoch {
     -- One ordering attempt, before any subsequent disclosure failure.

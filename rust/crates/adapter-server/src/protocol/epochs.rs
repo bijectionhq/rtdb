@@ -20,8 +20,8 @@ pub fn expectation_to_wire(expected: &EpochExpectation) -> proto::EpochExpectati
 }
 
 /// The epochs `observed` for the entries of `expected`, in its order.
-pub fn epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> proto::StructuralEpochs {
-    wire::observed_epochs_to_wire(expected, observed)
+pub fn epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> super::Outcome<proto::StructuralEpochs> {
+    wire::observed_epochs_to_wire(expected, observed).ok_or(Reason::Internal(proto::Empty {}))
 }
 
 /// The refusal of a read whose expectation `expected` met `mismatch` at `cut`.
@@ -31,7 +31,8 @@ pub fn mismatch_reason(
     cut: Option<proto::Cut>,
     history_truncated: bool,
 ) -> Reason {
-    Reason::EpochMismatch(wire::epoch_mismatch_to_wire(expected, mismatch, cut, history_truncated))
+    wire::epoch_mismatch_to_wire(expected, mismatch, cut, history_truncated)
+        .map_or(Reason::Internal(proto::Empty {}), Reason::EpochMismatch)
 }
 
 #[cfg(test)]
@@ -82,5 +83,9 @@ mod tests {
         );
         assert_eq!(refusal.cut, Some(cut));
         assert_eq!(refusal.history_truncated, Some(false));
+        let mut malformed = mismatch;
+        malformed.observed.domains.push(None);
+        assert!(matches!(epochs_to_wire(&expected, &malformed.observed), Err(Reason::Internal(_))));
+        assert!(matches!(mismatch_reason(&expected, &malformed, None, false), Reason::Internal(_)));
     }
 }

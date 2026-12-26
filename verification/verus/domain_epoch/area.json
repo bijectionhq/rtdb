@@ -61,7 +61,11 @@
     "proof::laws::a_written_row_moves_its_bucket": "verification/verus/domain_epoch/laws.rs",
     "proof::laws::a_mismatched_advance_moves_all": "verification/verus/domain_epoch/laws.rs",
     "proof::laws::a_moved_entry_is_named": "verification/verus/domain_epoch/laws.rs",
-    "proof::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs"
+    "proof::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs",
+    "proof::epoch_step::exact_frame": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::laws::observation_frame_round_trip": "verification/verus/domain_epoch/laws.rs",
+    "proof::mismatch_step::same_claim": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+    "proof::laws::emitted_change_is_nonempty": "verification/verus/domain_epoch/laws.rs"
   },
   "controls": {
     "epoch_forgets_history": {
@@ -866,6 +870,57 @@
         {
           "file": "rust/crates/value/src/domain/declared.rs",
           "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_discards_excess": {
+      "defect": "Accepts an excess domain observation at the zip.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "find": "if same_count(entries.len(), observations.len()) {",
+          "replace": "if entries.len() <= observations.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+          "function": "exact_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_changed_index": {
+      "defect": "Accepts a changed entry at a different position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "if left[i] != right[i] { return false; }",
+          "replace": "if left[i] != right[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "same_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "epoch_loses_erasure_flag": {
+      "defect": "Accepts a claimed erasure change that the observation cannot reproduce.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
+          "replace": "if decoded.catalog != claimed.catalog {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
+          "function": "same_claim",
           "category": "postcondition not satisfied"
         }
       ]

@@ -2878,9 +2878,11 @@ entity CertifiedOwnerPage {
 -- A cut older than that history keeps refuses an expectation that checks an epoch CutRetired without executing any query scan.
 -- An expectation that only observes answers such a cut without epochs, since nothing it named can refuse its read.
 -- On a hit the first page carries the intrinsic epochs and the epoch of every domain entry, in order, in force at its cut.
+-- When sending observed epochs the adapter refuses an internal short or excess domain vector as Internal before releasing the page or mismatch.
 -- A checked domain the cut does not declare, or one named in a shape it does not take, is refused Unsupported with effect NOT_APPLIED before any query scan or page release.
 -- On a mismatch the read short-circuits before any query scan or page I/O and is refused EpochMismatch with effect NOT_APPLIED, carrying the expectation, the epochs observed at the cut, the evaluated cut and whether the bounded epoch history had truncated earlier transitions, so the caller refreshes in one round trip.
 -- The expectation and aligned observation determine the exact changed entries in request order.
+-- The adapter refuses a mismatch as Internal if the receiver could not reconstruct exactly the claimed nonempty change from those inputs.
 -- A receiver derives them by equality on checked coordinates only and refuses an empty difference or any missing checked coordinate.
 -- An absent observe-only domain remains absent in the refresh vector.
 -- An expectation must name at least one entry, at most 256 domain entries and each domain and bucket below 64 at most once, and a speculative read carries none.

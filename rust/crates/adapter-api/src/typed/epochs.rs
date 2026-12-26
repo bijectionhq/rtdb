@@ -64,22 +64,21 @@ pub fn expectation_to_wire(expected: &EpochExpectation) -> proto::EpochExpectati
     }
 }
 
-/// Encodes [`ObservedEpochs`] aligned to the entries of `expected`, in its order.
-pub fn observed_epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> proto::StructuralEpochs {
-    proto::StructuralEpochs {
+/// Encodes one observation per expected entry, refusing both short and overlong vectors.
+pub fn observed_epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> Option<proto::StructuralEpochs> {
+    let (entries, observations) = epoch_step::exact_frame(expected.domains(), &observed.domains)?;
+    Some(proto::StructuralEpochs {
         catalog: Some(observed.catalog),
         erasure: observed.erasure,
-        domains: expected
-            .domains()
-            .iter()
-            .zip(&observed.domains)
+        domains: entries.iter()
+            .zip(observations)
             .map(|(entry, epoch)| proto::DomainEpoch {
                 domain: entry.domain.to_string(),
                 bucket: epoch_step::write_bucket(entry.bucket),
                 epoch: *epoch,
             })
             .collect(),
-    }
+    })
 }
 
 /// Decodes wire `StructuralEpochs` aligned to `expected`, verifying domain names, buckets, and ordering.
@@ -87,11 +86,10 @@ pub fn observed_epochs_from_wire(
     expected: &EpochExpectation,
     wire: &proto::StructuralEpochs,
 ) -> Result<ObservedEpochs, Status> {
-    if !epoch_step::same_count(expected.domains().len(), wire.domains.len()) {
-        return Err(invalid_request_status("observed structural epochs must match the expected domain count"));
-    }
+    let (entries, observations) = epoch_step::exact_frame(expected.domains(), &wire.domains)
+        .ok_or_else(|| invalid_request_status("observed structural epochs must match the expected domain count"))?;
     let mut domains = Vec::with_capacity(wire.domains.len());
-    for (want, got) in expected.domains().iter().zip(&wire.domains) {
+    for (want, got) in entries.iter().zip(observations) {
         let domain = DomainName::new(got.domain.clone())
             .map_err(|_| invalid_request_status("observed structural epochs name a malformed dependency domain"))?;
         let bucket = epoch_step::read_bucket(got.bucket)
@@ -105,17 +103,19 @@ pub fn observed_epochs_from_wire(
     Ok(ObservedEpochs { catalog, erasure: wire.erasure, domains })
 }
 
-/// Encodes an [`EpochMismatch`] refusal onto the wire, including the evaluated cut and history truncation flag.
+/// A recipient must be able to reconstruct the claimed changed coordinates from the transmitted evidence.
 pub fn epoch_mismatch_to_wire(
     expected: &EpochExpectation,
     mismatch: &EpochMismatch,
     cut: Option<proto::Cut>,
     history_truncated: bool,
-) -> proto::refusal::EpochMismatch {
+) -> Option<proto::refusal::EpochMismatch> {
+    let changed = mismatch_step::changed(expected.changes(&mismatch.observed)).ok()?;
+    if !mismatch_step::same_claim(&changed, &mismatch.changed) { return None; }
     let (expected, observed, cut, history_truncated) = mismatch_step::write_mismatch(
-        expectation_to_wire(expected), observed_epochs_to_wire(expected, &mismatch.observed), cut, history_truncated,
+        expectation_to_wire(expected), observed_epochs_to_wire(expected, &mismatch.observed)?, cut, history_truncated,
     );
-    proto::refusal::EpochMismatch { expected, observed, cut, history_truncated }
+    Some(proto::refusal::EpochMismatch { expected, observed, cut, history_truncated })
 }
 
 /// Encodes a [`TimedCut`] onto a wire [`proto::Cut`].
@@ -230,9 +230,19 @@ mod tests {
         .unwrap()
         .unwrap();
         let observed = snapshot.check(&expected, true).unwrap();
-        let wire_observed = observed_epochs_to_wire(&expected, &observed);
+        let wire_observed = observed_epochs_to_wire(&expected, &observed).unwrap();
         let decoded_observed = observed_epochs_from_wire(&expected, &wire_observed).unwrap();
         assert_eq!(decoded_observed, observed);
+
+        let mut extra = observed.clone();
+        extra.domains.push(None);
+        assert!(observed_epochs_to_wire(&expected, &extra).is_none());
+        let mut missing = observed.clone();
+        missing.domains.pop();
+        assert!(observed_epochs_to_wire(&expected, &missing).is_none());
+        let mut longer = wire_observed.clone();
+        longer.domains.push(proto::DomainEpoch::default());
+        assert!(observed_epochs_from_wire(&expected, &longer).is_err());
 
         let mut shorter = wire_observed.clone();
         shorter.domains.pop();
@@ -288,14 +298,25 @@ mod tests {
             basis: Cut::new([7u8; 16], 42),
             system_time: Timestamp(123_456),
         };
-        let wire = epoch_mismatch_to_wire(&expected, &mismatch, Some(cut_to_wire(cut)), true);
+        let wire = epoch_mismatch_to_wire(&expected, &mismatch, Some(cut_to_wire(cut)), true).unwrap();
         let decoded = epoch_mismatch_from_wire(&wire).unwrap();
         assert_eq!(decoded.expected, expected);
         assert_eq!(decoded.mismatch, mismatch);
         assert_eq!(decoded.cut, Some(cut));
         assert!(decoded.history_truncated);
 
-        let mut short = epoch_mismatch_to_wire(&expected, &mismatch, None, false);
+        let mut wrong = mismatch.clone();
+        wrong.changed.domains[0] = 1;
+        assert!(epoch_mismatch_to_wire(&expected, &wrong, None, false).is_none());
+        wrong.changed.domains.clear();
+        assert!(epoch_mismatch_to_wire(&expected, &wrong, None, false).is_none());
+        let mut wrong = mismatch.clone();
+        wrong.changed.catalog = false;
+        assert!(epoch_mismatch_to_wire(&expected, &wrong, None, false).is_none());
+        let mut incomplete = mismatch.clone();
+        incomplete.observed.domains[0] = None;
+        assert!(epoch_mismatch_to_wire(&expected, &incomplete, None, false).is_none());
+        let mut short = epoch_mismatch_to_wire(&expected, &mismatch, None, false).unwrap();
         assert_eq!(short.history_truncated, Some(false));
         let decoded = epoch_mismatch_from_wire(&short).unwrap();
         assert_eq!(decoded.cut, None);

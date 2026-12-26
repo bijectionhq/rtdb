@@ -748,7 +748,7 @@ impl ReadCall {
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
-                            ),
+                            ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
@@ -772,7 +772,7 @@ impl ReadCall {
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
-                            ),
+                            ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
@@ -795,7 +795,7 @@ impl ReadCall {
                         return Err(CheckedReadFailure::EpochMismatch(
                             rtdb_adapter_api::typed::epochs::epoch_mismatch_to_wire(
                                 expected, &mismatch, Some(wire_cut), history_truncated,
-                            ),
+                            ).ok_or(Reason::Internal(proto::Empty {}))?,
                         ));
                     }
                     CommittedReadOutcome::EpochRefused { cut, refusal, delivery } => {
@@ -964,7 +964,8 @@ impl ReadCall {
             page.epochs = expect_epochs
                 .as_ref()
                 .zip(observed_epochs.as_ref())
-                .map(|(expected, observed)| crate::protocol::epochs::epochs_to_wire(expected, observed));
+                .map(|(expected, observed)| crate::protocol::epochs::epochs_to_wire(expected, observed))
+                .transpose()?;
             page.speculative = speculative;
             Ok(page)
         }.await;

@@ -613,10 +613,11 @@ rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form dec
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/epochs.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
 rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_from_wire	shell	uses read_inputs and changed around the expectation and observation codecs, then cut_from_wire and present for history
-rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_to_wire	shell	packs the expectation and observation encoders with the cut and explicit history bit via write_mismatch
+rust/crates/adapter-api/src/typed/epochs.rs	epoch_mismatch_to_wire	shell	Passes the reconstructed difference through changed and same_claim and packs the framed observation, cut and history bit via write_mismatch
 rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optional protobuf entries through DomainName::new, read_bucket and EpochExpectation::new
 rust/crates/adapter-api/src/typed/epochs.rs	expectation_to_wire	shell	projects the expectation in order using write_bucket for each optional coordinate
-rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_from_wire	shell	same_count guards the zip, aligned checks each domain after read_bucket and present reads the catalog
+rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_from_wire	shell	exact_frame guards the zip, aligned checks each domain after read_bucket and present reads the catalog
+rust/crates/adapter-api/src/typed/epochs.rs	observed_epochs_to_wire	shell	Projects the complete slices returned by exact_frame through write_bucket in expectation order
 rust/crates/adapter-api/src/typed/fences.rs	claim_to_wire	shell	copies the claim to the wire
 rust/crates/adapter-api/src/typed/fences.rs	claims	shell	decodes each claim
 rust/crates/adapter-api/src/typed/fences.rs	confirm	shell	gathers the inputs and acts on the result; fences_step::confirms_end decides
@@ -1946,9 +1947,9 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	try_from	shell	thin reque
 rust/crates/adapter-server/src/protocol/decode/data.rs	validate_read_query_tables	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	with_scratch	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	without_held	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	passes the call on with its own arguments; open callees: observed_epochs_to_wire (adapter-api/src/typed/epochs.rs)
+rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	Encodes the framed observations with observed_epochs_to_wire and maps an inconsistent length to Internal
 rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
-rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	Projects epoch_mismatch_to_wire into EpochMismatch and maps inconsistent evidence to Internal
 rust/crates/adapter-server/src/protocol/errors.rs	unusable_cursor	shell	Constructs the typed subscription cursor anomaly with its fixed CursorUnusable remedy
 rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	Maps a rejected FenceLineageName constructor result to an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	Decodes the operator field through exact_bytes at the actor width and maps absence to an invalid request

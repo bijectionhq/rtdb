@@ -3,12 +3,37 @@
 use crate::advance_step::DomainAdvance;
 use crate::declared::{DomainBucket, DomainShape, PartitionValue, row_string, value_string};
 use crate::domain_epoch::{DomainEpoch, epoch_at};
-use crate::epoch_step::{BucketOutOfRange, aligned, read_bucket, write_bucket};
+use crate::epoch_step::{BucketOutOfRange, aligned, exact_frame, read_bucket, write_bucket};
 use crate::expected::{EpochChange, EpochExpectation, ObservedEpochs, aligned as observations_align, entry_moved};
-use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, write_mismatch};
+use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, same_claim, write_mismatch};
 use vstd::{prelude::*, utf8::encode_utf8};
 
 verus! {
+
+/// M59. Neither direction can consume a prefix of either list and discard the rest.
+fn observation_frame_round_trip<'a, E, O>(entries: &'a [E], seen: &'a [O])
+    -> (out: Option<(&'a [E], &'a [O])>)
+    ensures
+        out is None <==> entries@.len() != seen@.len(),
+        out matches Some(pair) ==> pair.0@ == entries@ && pair.1@ == seen@,
+{
+    match exact_frame(entries, seen) {
+        None => None,
+        Some((keys, values)) => exact_frame(keys, values),
+    }
+}
+
+/// An emitted claim carries at least one real difference even when its only difference is a domain.
+fn emitted_change_is_nonempty(change: Option<EpochChange>, claim: &EpochChange) -> (out: bool)
+    ensures
+        out ==> claim.catalog || claim.erasure || claim.domains@.len() > 0,
+        out ==> change is Some,
+{
+    match changed(change) {
+        Ok(decoded) => same_claim(&decoded, claim),
+        Err(_) => false,
+    }
+}
 
 /// M59. Both evidence fields survive. The optional cut and explicit truncation bit are independent.
 fn mismatch_fields_round_trip<E, O, C>(

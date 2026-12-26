@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/typed/epochs.rs"],
+      "require": {
+        "Both epoch directions zip the full admitted frame": "(?s)let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &observed\\.domains\\)\\?;.*?domains: entries\\.iter\\(\\)\\s*\\.zip\\(observations\\).*?let \\(entries, observations\\) = epoch_step::exact_frame\\(expected\\.domains\\(\\), &wire\\.domains\\).*?for \\(want, got\\) in entries\\.iter\\(\\)\\.zip\\(observations\\)",
+        "A reported mismatch reproduces exactly the receiver's change": "let changed = mismatch_step::changed\\(expected\\.changes\\(&mismatch\\.observed\\)\\)\\.ok\\(\\)\\?;\\s*if !mismatch_step::same_claim\\(&changed, &mismatch\\.changed\\) \\{ return None; \\}\\s*let \\(expected, observed, cut, history_truncated\\) = mismatch_step::write_mismatch\\(\\s*expectation_to_wire\\(expected\\), observed_epochs_to_wire\\(expected, &mismatch\\.observed\\)\\?, cut, history_truncated,"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-api/src/evidence/database_end.rs"],
       "require": {
         "The birth digest binds the database before its arbitrary length key": "digest\\.update\\(b\"rtdb\\.cell\\.v1/database-end/birth-key/v1\\\\0\"\\);\\s+digest\\.update\\(database\\.as_bytes\\(\\)\\);\\s+digest\\.update\\(birth_key\\);",
