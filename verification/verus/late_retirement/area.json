@@ -7,14 +7,51 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::late::review": "rust/crates/erasure/src/pending_retirements/late.rs",
+    "proof::late::oldest": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::stands": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::is_late": "rust/crates/erasure/src/pending_retirements/late.rs",
     "proof::late::first_late": "rust/crates/erasure/src/pending_retirements/late.rs",
+    "proof::laws::the_youngest_wait_cannot_raise_the_oldest_age": "verification/verus/late_retirement/laws.rs",
     "proof::laws::a_late_entry_is_told_once": "verification/verus/late_retirement/laws.rs",
     "proof::laws::a_new_late_entry_is_told": "verification/verus/late_retirement/laws.rs"
   },
   "controls": {
+    "youngest_age_reported": {
+      "defect": "A later deadline hides an older outstanding retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "if elapsed > prior { elapsed } else { prior }",
+          "replace": "if elapsed < prior { elapsed } else { prior }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "function": "oldest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "review_at_deadline": {
+      "defect": "An entry starts waiting at the deadline itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "if now > due { Some(Wait",
+          "replace": "if now >= due { Some(Wait"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "function": "review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_clock_that_went_back_makes_an_entry_old": {
       "defect": "An entry that is not due yet counts as an old one.",
       "mutate": [

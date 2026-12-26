@@ -8985,6 +8985,7 @@ rust/crates/erasure/src/passes/reach.rs	outside_scope	shell	Drives OutsideWalk s
 rust/crates/erasure/src/passes/reach.rs	reader_of	shell	Drives Readings rounds under may_read, returning a positive root read immediately and absence only on Settled
 rust/crates/erasure/src/passes/reach.rs	relatives	shell	Pages both directions, following every unprobed relative and awaiting shares_cached for every catalog sharing_probe selects
 rust/crates/erasure/src/passes/reach.rs	still_changing	shell	Logs the changing family and returns the existing reach limit refusal
+rust/crates/erasure/src/pending_retirements.rs	reading	shell	Samples the wall clock once and folds late::oldest over the locked entries retained by late::stands
 rust/crates/erasure/src/progress.rs	answered_by	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	attributed_work	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	audit_owed	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step

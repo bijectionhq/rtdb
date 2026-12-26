@@ -18730,6 +18730,8 @@
         "rtdb_erasure::passes::owed_erase::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
         "rtdb_erasure::passes::reach::reach_step::may_read": "rust/crates/erasure/src/passes/reach_step.rs",
         "rtdb_erasure::passes::reach::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
+        "rtdb_erasure::pending_retirements::late::review": "rust/crates/erasure/src/pending_retirements/late.rs",
+        "rtdb_erasure::pending_retirements::late::oldest": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::first_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::is_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
@@ -18800,6 +18802,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
           "find": "        at += 1;\n    }\n    false\n",
           "replace": "        at += 1;\n    }\n    true\n"
+        },
+        "review_at_deadline": {
+          "function": "rtdb_erasure::pending_retirements::late::review",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "if now > due { Some(Wait",
+          "replace": "if now >= due { Some(Wait"
+        },
+        "youngest_age_reported": {
+          "function": "rtdb_erasure::pending_retirements::late::oldest",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "if elapsed > prior { elapsed } else { prior }",
+          "replace": "if elapsed < prior { elapsed } else { prior }"
         },
         "a_clock_that_went_back_makes_an_entry_old": {
           "function": "rtdb_erasure::pending_retirements::late::since",

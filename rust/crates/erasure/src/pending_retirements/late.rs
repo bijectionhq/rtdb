@@ -55,3 +55,25 @@ pub(super) fn first_late(before: Option<Wait>, found: Wait) -> bool {
         None => true,
     }
 }
+
+/// A review at the deadline itself clears the previous observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> age(due as int, now as int) > 0,
+        out matches Some(wait) ==> wait.position == position && wait.due == due && wait.reviewed == now,
+))]
+pub(super) fn review(position: u64, due: i64, now: i64) -> Option<Wait> {
+    if now > due { Some(Wait { position, due, reviewed: now }) } else { None }
+}
+
+/// The oldest wait cannot get younger as more entries enter the same sample.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= prior,
+        out >= age(due as int, now as int),
+        out == prior || out == age(due as int, now as int),
+))]
+pub(super) fn oldest(prior: u64, due: i64, now: i64) -> u64 {
+    let elapsed = since(due, now);
+    if elapsed > prior { elapsed } else { prior }
+}

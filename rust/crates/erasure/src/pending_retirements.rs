@@ -9,7 +9,7 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod late;
 
-use late::{Wait, first_late, since, stands};
+use late::{Wait, first_late, oldest, review, stands};
 
 /// The databases that one node tracks at most. Past it the youngest wait is left out, so the oldest age stays right.
 const TRACKED: usize = 4096;
@@ -39,8 +39,7 @@ impl PendingRetirements {
         let mut held = self.held();
         held.retain(|_, entry| stands(*entry, now));
         let before = held.remove(&issuer);
-        if now <= due.0 { return false; }
-        let found = Wait { position, due: due.0, reviewed: now };
+        let Some(found) = review(position, due.0, now) else { return false };
         held.insert(issuer, found);
         if held.len() > TRACKED
             && let Some(youngest) = held.iter().max_by_key(|(_, entry)| entry.due).map(|(issuer, _)| *issuer)
@@ -56,9 +55,9 @@ impl PendingRetirements {
     pub fn reading(&self) -> PendingRetirementsReading {
         let now = self.wall.now().as_micros();
         let held = self.held();
-        held.values().filter(|entry| stands(**entry, now)).fold(PendingRetirementsReading::default(), |reading, entry| {
-            PendingRetirementsReading { databases: reading.databases + 1, oldest_age: reading.oldest_age.max(Duration::from_micros(since(entry.due, now))) }
-        })
+        let (databases, micros) = held.values().filter(|entry| stands(**entry, now))
+            .fold((0, 0), |(count, prior), entry| (count + 1, oldest(prior, entry.due, now)));
+        PendingRetirementsReading { databases, oldest_age: Duration::from_micros(micros) }
     }
 
     fn held(&self) -> MutexGuard<'_, BTreeMap<Uuid, Wait>> { self.held.lock().unwrap_or_else(PoisonError::into_inner) }

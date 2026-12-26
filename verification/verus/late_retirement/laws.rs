@@ -3,6 +3,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Dropping the youngest of two waits preserves the maximum age, even if the clock rolled back.
+fn the_youngest_wait_cannot_raise_the_oldest_age(first: i64, last: i64, now: i64)
+    requires first <= last,
+{
+    let earlier = crate::late::since(first, now);
+    let both = crate::late::oldest(earlier, last, now);
+    assert(both == earlier);
+}
+
 /// Of two reviews of one entry that both find it late, only the first tells.
 fn a_late_entry_is_told_once(position: u64, due: i64, reviewed: i64, again: i64)
     requires reviewed <= again, age(due as int, reviewed as int) >= LATE,
