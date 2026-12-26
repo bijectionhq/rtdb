@@ -260,6 +260,14 @@
     },
     {
       "paths": [
+        "rust/crates/erase-ledger/src/purge_archive.rs"
+      ],
+      "require": {
+        "an exhausted purge register never acknowledges another owed root": "pub async fn owe\\(\\&self, issuer: Uuid, position: u64, database: Uuid, at: Timestamp\\) \\-> Result<\\(\\)> \\{\\s*let key = self\\.key\\(issuer, position\\)\\?;\\s*match self\\.registers\\.exchange\\(place\\(\\&key\\), Attempts::Unbounded, \\|held: Option<\\&Standing>\\| \\{\\s*let mut late = held\\.and_then\\(\\|held\\| held\\.late\\.clone\\(\\)\\)\\.unwrap_or_default\\(\\);\\s*late\\.entry\\(DatabaseId::from_uuid\\(database\\)\\)\\.or_insert\\(at\\);\\s*owing\\(held, late\\)\\s*\\}\\)\\.await\\? \\{\\s*Exchanged::Written\\(_\\) \\| Exchanged::Kept\\(_\\) => Ok\\(\\(\\)\\),\\s*Exchanged::Refused\\(receipt_step::DebtExhausted\\) => Err\\(Anomaly::from_code\\(\\s*Kind::Fault\\(FaultKind::UnrecordableDecision\\)\\.code\\(\\), \"The purge archive cannot count another owed root\",\\s*\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/reclaim-ledger/src/collection/late_writes.rs"
       ],
       "require": {

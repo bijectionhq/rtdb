@@ -28996,6 +28996,12 @@
           "find": "-> bool { learnt > 0 }",
           "replace": "-> bool { learnt >= 0 }"
         },
+        "owing_wraps_to_the_first_count": {
+          "function": "rtdb_erase_ledger::purge_archive::receipt_step::owing",
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "    let Some(next) = counted.checked_add(1) else { return Ruling::Refuse(DebtExhausted) };\n",
+          "replace": "    let next = if counted == u64::MAX { 0 } else { counted + 1 };\n"
+        },
         "page_judged_erases_unknown": {
           "function": "rtdb_erase_ledger::settled::page::judged",
           "file": "rust/crates/erase-ledger/src/settled/page.rs",

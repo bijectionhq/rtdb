@@ -1030,6 +1030,9 @@ invariant ReplacedRegionIsOutstanding {
 -- The pass reads its scope again after that walk. A database that joined it meanwhile was not walked, so the pass settles only where that database starts clean:
 -- its birth root's owner was walked, and that root is one the walk held, or the owner had published none, or it is newer than the newest the walk saw and no root at or below it is owed unknown to that walk.
 -- A root is owed when it names files written under masks that can lack the erase and no audit has judged it: while it is pending, and after its publication with the job only armed, which the writer records first (`RootOwed`).
+-- Where a receipt register records these debts, each one advances its count before root publication, so no proposal or last word can reuse a judgment from before that debt.
+-- When the register cannot count another debt it refuses the write and the root remains unpublished on that path.
+-- A receipt already published stays final.
 -- A pass is due for every database with such a root, whatever it covered, and no receipt goes out before each is judged by name or its database is disposed.
 -- A joined database proven so counts as walked for the forks taken of it. Any other join leaves the erase owed, and the next pass walks it.
 -- Each walk is recorded once its audit passed, so a later pass and the ledger's retirement judge a late join by the same evidence.

@@ -9859,7 +9859,7 @@ rust/crates/erase-ledger/src/purge_archive.rs	has_valid_settlement	shell	checks 
 rust/crates/erase-ledger/src/purge_archive.rs	is_settled	shell	delegates to check on receipt own coordinates
 rust/crates/erase-ledger/src/purge_archive.rs	key	shell	validates domain component and formats erase-receipt register key
 rust/crates/erase-ledger/src/purge_archive.rs	missing_settlement	shell	formats PURGE_ARCHIVE Anomaly for missing member discharges
-rust/crates/erase-ledger/src/purge_archive.rs	owe	shell	exchanges register via verified receipt_step::owing tracking first late timestamp per database
+rust/crates/erase-ledger/src/purge_archive.rs	owe	shell	Tracks the first late timestamp per database in the register exchange and propagates the refusal from receipt_step::owing when the count is exhausted.
 rust/crates/erase-ledger/src/purge_archive.rs	owed_late	shell	reads Standing register and returns late debt map
 rust/crates/erase-ledger/src/purge_archive.rs	prepare	shell	validates receipt then exchanges register via verified receipt_step::proposing
 rust/crates/erase-ledger/src/purge_archive.rs	publish	shell	reads register and delegates transition to verified receipt_step::publishing before CAS

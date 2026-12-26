@@ -1,5 +1,5 @@
 {
-  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest. The receipt is given up at its own register before the record is stored, and neither is ever replaced by the other. A relative that publishes a root over files of an older mask moves a count at that register first, so a word that was judged without that root does not land. After the word the debt stands beside it. A receipt is not proposed either over a root that its evidence did not know.",
+  "summary": "What becomes of an erase whose issuer ended, before the ledger and the progress go: its receipt, a wait, or a record that the content is destroyed and which lines have no proof. The disposal pass reads the facts. A legal hold and content that may be left are never ended by time, and every other wait ends at the legal deadline at the latest. The receipt is given up at its own register before the record is stored, and neither is ever replaced by the other. A relative that publishes a root over files of an older mask advances a count at that register first, refusing further debts at exhaustion, so a word that was judged without that root does not land. After the word the debt stands beside it. A receipt is not proposed either over a root that its evidence did not know.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection/last_word.rs",
     "rust/crates/erase-ledger/src/purge_archive.rs"
@@ -40,7 +40,8 @@
     "proof::word::publication_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::review_need": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
     "proof::word::repair": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
-    "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs"
+    "proof::word::may_judge": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
+    "proof::laws::no_earlier_judgment_reopens": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
     "deadline_equality_expires_wait": {
@@ -308,7 +309,7 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
-          "find": "    let next = if counted == u64::MAX { 0 } else { counted + 1 };\n",
+          "find": "    let Some(next) = counted.checked_add(1) else { return Ruling::Refuse(DebtExhausted) };\n",
           "replace": "    let next = counted;\n"
         }
       ],
@@ -325,8 +326,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
-          "find": "        Some(Standing { receipt: Receipt::GivenUp, .. }) => Ruling::Write(Standing { owed: next, receipt: Receipt::GivenUp, late: Some(late) }),\n",
-          "replace": "        Some(Standing { receipt: Receipt::GivenUp, .. }) => Ruling::Write(Standing { owed: next, receipt: Receipt::GivenUp, late: None }),\n"
+          "find": "(Receipt::GivenUp, Some(late)),",
+          "replace": "(Receipt::GivenUp, None),"
         }
       ],
       "expect": [
@@ -419,6 +420,40 @@
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
           "function": "may_judge",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_root_reuses_the_initial_count": {
+      "defect": "The last representable count wraps to zero, admitting a judgment made before the first owed root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "    let Some(next) = counted.checked_add(1) else { return Ruling::Refuse(DebtExhausted) };\n",
+          "replace": "    let next = if counted == u64::MAX { 0 } else { counted + 1 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "owing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_distinct_debt_can_reuse_an_older_count": {
+      "defect": "A count that only differs from its immediate predecessor can still admit an older judgment.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "&&& next.owed == debts(held) + 1",
+          "replace": "&&& debts(held) < u64::MAX && next.owed != debts(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_last_word/laws.rs",
+          "function": "no_earlier_judgment_reopens",
+          "category": "assertion failed"
         }
       ]
     }

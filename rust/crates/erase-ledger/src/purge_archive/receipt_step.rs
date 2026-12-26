@@ -126,27 +126,31 @@ pub(super) fn proposing<P: Clone, L>(held: Option<&Standing<P, L>>, receipt: &P,
     beside_debts(held, proposed)
 }
 
+/// A fresh debt cannot reuse a count that an earlier judge may still hold.
+pub(super) struct DebtExhausted;
+
 /// Counts one more root that is owed to the erase. A proposal goes, since it was made without that root. A published receipt
 /// stays. A receipt that was given up stays so too, and `late` is told beside it: every debt since then, this one included.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
     Ruling::Keep => held matches Some(held) && held.receipt is PublishedDelta,
     Ruling::Write(next) => {
-        &&& next.owed != debts(held)
+        &&& next.owed == debts(held) + 1
         &&& (held matches Some(held) && held.receipt is GivenUp) ==> next.receipt is GivenUp && next.late == Some(late)
         &&& !(held matches Some(held) && held.receipt is GivenUp) ==> next.receipt is Withdrawn && next.late is None
         &&& held matches Some(held) ==> !(held.receipt is PublishedDelta)
     },
-    Ruling::Refuse(_) => false,
+    Ruling::Refuse(DebtExhausted) => debts(held) == u64::MAX
+        && (held matches Some(held) && !(held.receipt is PublishedDelta)),
 }))]
-pub(super) fn owing<P, L>(held: Option<&Standing<P, L>>, late: L) -> Ruling<Standing<P, L>, Published> {
+pub(super) fn owing<P, L>(held: Option<&Standing<P, L>>, late: L) -> Ruling<Standing<P, L>, DebtExhausted> {
+    let (receipt, next_late) = match held {
+        Some(Standing { receipt: Receipt::PublishedDelta(_), .. }) => return Ruling::Keep,
+        Some(Standing { receipt: Receipt::GivenUp, .. }) => (Receipt::GivenUp, Some(late)),
+        None | Some(Standing { receipt: Receipt::Prepared(_) | Receipt::Withdrawn, .. }) => (Receipt::Withdrawn, None),
+    };
     let counted = owed(held);
-    let next = if counted == u64::MAX { 0 } else { counted + 1 };
-    match held {
-        Some(Standing { receipt: Receipt::PublishedDelta(_), .. }) => Ruling::Keep,
-        Some(Standing { receipt: Receipt::GivenUp, .. }) => Ruling::Write(Standing { owed: next, receipt: Receipt::GivenUp, late: Some(late) }),
-        None | Some(Standing { receipt: Receipt::Prepared(_) | Receipt::Withdrawn, .. }) =>
-            Ruling::Write(Standing { owed: next, receipt: Receipt::Withdrawn, late: None }),
-    }
+    let Some(next) = counted.checked_add(1) else { return Ruling::Refuse(DebtExhausted) };
+    Ruling::Write(Standing { owed: next, receipt, late: next_late })
 }
 
 /// Gives the receipt up for good, also a proposal of it. `judged` is the count of debts that the caller read before it read what

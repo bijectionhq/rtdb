@@ -114,13 +114,26 @@ fn a_debt_after_the_last_word_is_told<P: Clone, L>(held: Standing<P, L>, late: L
     requires held.receipt is GivenUp,
 {
     let owes = owing(Some(&held), late);
-    assert(owes is Write);
+    assert((owes is Write) <==> held.owed < u64::MAX);
+    assert((owes is Refuse) <==> held.owed == u64::MAX);
     if let Ruling::Write(next) = owes {
         assert(next.receipt is GivenUp && next.late == Some(late));
         let propose = beside_debts(Some(&next), preparing(Some(&next.receipt), receipt));
         let withdraw = beside_debts(Some(&next), withdrawing(Some(&next.receipt)));
         let again = giving_up(Some(&next), judged);
         assert(propose is Keep && withdraw is Keep && again is Keep);
+    }
+}
+
+/// A judgment need not come from the immediately preceding count.
+fn no_earlier_judgment_reopens<P: Clone, L>(held: &Standing<P, L>, late: L, receipt: &P, judged: u64)
+    requires judged <= held.owed,
+{
+    if let Ruling::Write(next) = owing(Some(held), late) {
+        assert(judged < next.owed);
+        let proposal = proposing(Some(&next), receipt, judged);
+        let word = giving_up(Some(&next), judged);
+        assert(proposal is Keep && !(word is Write));
     }
 }
 

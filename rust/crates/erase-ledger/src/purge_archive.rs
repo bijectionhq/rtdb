@@ -246,6 +246,7 @@ impl<'a> PurgeArchive<'a> {
     /// Counts a root that `database` owes to the erase, once the fact that names the root is stored. Whoever reads the count
     /// afterwards finds the fact, and a last word that was judged on an earlier count does not land. After a last word the
     /// database stands beside it, with the time `at` of its first root since.
+    /// If this would reuse an earlier count, refuse the debt and leave the root unpublished.
     pub async fn owe(&self, issuer: Uuid, position: u64, database: Uuid, at: Timestamp) -> Result<()> {
         let key = self.key(issuer, position)?;
         match self.registers.exchange(place(&key), Attempts::Unbounded, |held: Option<&Standing>| {
@@ -253,8 +254,11 @@ impl<'a> PurgeArchive<'a> {
             late.entry(DatabaseId::from_uuid(database)).or_insert(at);
             owing(held, late)
         }).await? {
-            Exchanged::Written(_) | Exchanged::Kept(_) | Exchanged::Refused(Published) => Ok(()),
-            // It may have landed. Unbounded attempts never end as contended. A repeat counts once more, which does no harm.
+            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(()),
+            Exchanged::Refused(receipt_step::DebtExhausted) => Err(Anomaly::from_code(
+                Kind::Fault(FaultKind::UnrecordableDecision).code(), "The purge archive cannot count another owed root",
+            )),
+            // It may have landed. A repeat needs another count before publication.
             Exchanged::Contended | Exchanged::Unsettled => Err(unsettled(&key)),
         }
     }
@@ -447,6 +451,30 @@ pub(crate) mod tests {
         assert!(published.is_some());
         assert_eq!(archive.give_up(issuer, 9, 0).await.unwrap(), GaveUp::Published);
         assert_eq!(archive.read(issuer, 9).await.unwrap(), published);
+    }
+
+    #[tokio::test]
+    async fn exhausted_debt_cannot_readmit_a_judgement_from_zero() {
+        let registers = Registers::in_memory();
+        let archive = PurgeArchive::new(registers.objects(), "domain", None);
+        let [issuer, relative] = [1, 2].map(Uuid::from_u128);
+        let key = archive.key(issuer, 8).unwrap();
+        let old = Standing { owed: u64::MAX - 1, receipt: Receipt::Withdrawn, late: None };
+        assert!(cas(registers.objects(), Expected::at(&key, None).unwrap(), &old).await.unwrap().applied().is_some());
+        archive.owe(issuer, 8, relative, Timestamp(20)).await.unwrap();
+        assert_eq!(archive.debts(issuer, 8).await.unwrap(), u64::MAX);
+        let error = archive.owe(issuer, 8, relative, Timestamp(30)).await.unwrap_err();
+        assert!(error.is(&Kind::Fault(FaultKind::UnrecordableDecision)));
+        assert_eq!(archive.debts(issuer, 8).await.unwrap(), u64::MAX);
+        assert_eq!(archive.give_up(issuer, 8, 0).await.unwrap(), GaveUp::OwedSince);
+        let entry = entry(issuer);
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), 0).await.unwrap();
+        assert_eq!(archive.publish(issuer, 8, &entry).await.unwrap(), None);
+        archive.prepare(issuer, 8, &entry, receipt(issuer, 8), u64::MAX).await.unwrap();
+        let published = archive.publish(issuer, 8, &entry).await.unwrap();
+        assert!(published.is_some());
+        archive.owe(issuer, 8, relative, Timestamp(40)).await.unwrap();
+        assert_eq!(archive.read(issuer, 8).await.unwrap(), published);
     }
 
     /// The disposal reads the count, then what is missing, and a relative owes a root in between.

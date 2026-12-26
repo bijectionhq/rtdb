@@ -358,6 +358,13 @@ class ReclamationShellTests(ShellCase):
              "name_step(probe, inventory.opens(listed))", "name_step(probe, false)"),
             ("each late name supplies its own probe and opening to the ring inventory",
              "Err(StorageError::MissingObject(_)) => Probe::Missing", "Err(StorageError::MissingObject(_)) => Probe::Punctured"),
+            ("an exhausted purge register never acknowledges another owed root",
+             'Exchanged::Refused(receipt_step::DebtExhausted) => Err(Anomaly::from_code(\n'
+             '                Kind::Fault(FaultKind::UnrecordableDecision).code(), "The purge archive cannot count another owed root",\n'
+             '            )),',
+             "Exchanged::Refused(receipt_step::DebtExhausted) => Ok(()),"),
+            ("an exhausted purge register never acknowledges another owed root",
+             "owing(held, late)", "owing(None, late)"),
             ("the late sweep forgets each staged payload only after its own successful cut",
              "settled.unread(database, now)", "None"),
             ("the late sweep forgets each staged payload only after its own successful cut",

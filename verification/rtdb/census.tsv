@@ -1359,7 +1359,7 @@ rust/crates/erase-ledger/src/masking_mark/decision.rs	rust/crates/erase-ledger	k
 rust/crates/erase-ledger/src/masking_mark/ledger.rs	rust/crates/erase-ledger	kernel	9	5	4	0	0	0	0	0	0	0	9	0	ledger_marks
 rust/crates/erase-ledger/src/masking_mark/register_step.rs	rust/crates/erase-ledger	kernel	4	2	1	0	0	0	0	0	0	1	3	0	closed_mark_gate;mark_register
 rust/crates/erase-ledger/src/operations.rs	rust/crates/erase-ledger	kernel	1	1	0	0	0	0	0	0	0	0	1	0	system_time
-rust/crates/erase-ledger/src/purge_archive.rs	rust/crates/erase-ledger	kernel+test	39	0	0	3	0	0	0	24	11	1	0	0	-
+rust/crates/erase-ledger/src/purge_archive.rs	rust/crates/erase-ledger	kernel+test	40	0	0	3	0	0	0	24	12	1	0	0	-
 rust/crates/erase-ledger/src/purge_archive/log_census.rs	rust/crates/erase-ledger	kernel	5	4	0	0	0	0	0	0	0	1	4	0	receipt_published
 rust/crates/erase-ledger/src/purge_archive/receipt_step.rs	rust/crates/erase-ledger	kernel	11	8	0	0	0	0	0	0	0	3	8	0	erase_last_word;purge_proposal;receipt_published
 rust/crates/erase-ledger/src/retirement.rs	rust/crates/erase-ledger	kernel+test	62	0	0	3	0	0	0	34	25	0	0	0	-

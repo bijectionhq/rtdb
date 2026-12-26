@@ -22,7 +22,7 @@ fn a_published_receipt_is_told_as_it_stands<P: Clone, L, E, Check: FnOnce(&P) ->
     let withdraw = withdrawing(Some(&held.receipt));
     let owe = owing(Some(held), late);
     let give_up = giving_up(Some(held), judged);
-    assert(!(propose is Write) && !(withdraw is Write) && !(owe is Write) && !(give_up is Write));
+    assert(!(propose is Write) && !(withdraw is Write) && owe is Keep && !(give_up is Write));
 }
 
 /// RECEIPT-PUBLISHED-2: what is published was proposed over the count of debts that was read before its evidence, and it passed
@@ -51,9 +51,10 @@ fn a_root_owed_before_the_write_stops_it<P, L, E, Check: FnOnce(&P) -> Result<P,
     requires !(held.receipt is PublishedDelta), forall|receipt: &P| #[trigger] call_requires(checked, (receipt,)),
 {
     let owes = owing(Some(held), late);
-    assert(owes is Write);
+    assert((owes is Write) <==> held.owed < u64::MAX);
+    assert((owes is Refuse) <==> held.owed == u64::MAX);
     if let Ruling::Write(next) = owes {
-        assert(next.owed != held.owed);
+        assert(next.owed == held.owed + 1);
         let out = publishing(&next, checked);
         assert(out matches Ok(Publication::Nothing));
     }
