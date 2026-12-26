@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::lineage_masks_step::begin_refresh": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::laws::recorded_masks_survive_only_an_unchanged_refresh": "verification/verus/w20_c07_steps/laws.rs",
     "proof::lineage_masks_step::is_foreign": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::issuer_rank": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::first_deadline": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
@@ -254,6 +257,30 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ignore_unreflected_local_erases": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "find": "if unreflected.is_some() { return Ok(None); }",
+        "replace": "if unreflected.is_some() { return Ok(Some(Refresh { mark })); }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "begin_refresh", "category": "postcondition not satisfied"}]
+    },
+    "an_unapplied_ancestor_erase_can_confirm": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "find": "Ok(true) => Ok(None),",
+        "replace": "Ok(true) => Ok(Some(Refresh { mark })),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "begin_refresh", "category": "postcondition not satisfied"}]
+    },
+    "a_lost_reading_confirms_the_cut": {
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "find": "matches!(same(self.mark), Some(true))",
+        "replace": "!matches!(same(self.mark), Some(false))"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "confirms", "category": "postcondition not satisfied"}]
     },
     "w20_c07_lineage_is_foreign": {
       "defect": "Takes the erases of this database for inherited ones.",

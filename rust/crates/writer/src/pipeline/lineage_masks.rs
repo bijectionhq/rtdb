@@ -49,14 +49,12 @@ impl WriterCore {
         let Some(read) = self.erasure_reader.reading() else { return Ok(false); };
         let ledgers = read.mark();
         let own = self.options.database;
-        if unreflected_erase(ledgers.newest(*own.as_bytes()), Some(recorded)).is_some() {
-            return Ok(false);
-        }
-        if !self.unapplied_lineage_masks(ledgers)?.is_empty() {
-            return Ok(false);
-        }
+        let unreflected = unreflected_erase(ledgers.newest(*own.as_bytes()), Some(recorded));
+        let Some(refresh) = step::begin_refresh(ledgers, unreflected, |mark| {
+            self.unapplied_lineage_masks(mark).map(|pending| !pending.is_empty())
+        })? else { return Ok(false) };
         self.erasure_work().refresh_ledgers_now().await?;
-        Ok(self.erasure_reader.reading().is_some_and(|now| now.mark() == ledgers))
+        Ok(refresh.confirms(|mark| self.erasure_reader.reading().map(|now| now.mark() == mark)))
     }
 
     /// Refreshes ancestor masking state afresh and reports whether any inherited erase mask
@@ -338,7 +336,18 @@ fn tables_told(head: &HeadState, followed: BTreeSet<TableRef>, position: Version
 
 #[cfg(test)]
 mod tests {
-    use super::unreflected_erase;
+    use super::{step, unreflected_erase};
+
+    #[test]
+    fn a_recorded_cut_requires_the_same_mark_after_refresh_and_no_unapplied_masks() {
+        assert!(step::begin_refresh::<_, u8, _>(3, Some(4), |_| unreachable!()).unwrap().is_none());
+        assert!(step::begin_refresh(3, None, |_| Ok::<_, u8>(true)).unwrap().is_none());
+        assert!(matches!(step::begin_refresh(3, None, |_| Err(7u8)), Err(7)));
+        for (now, expected) in [(None, false), (Some(4), false), (Some(3), true)] {
+            let refresh = step::begin_refresh(3, None, |_| Ok::<_, u8>(false)).unwrap().unwrap();
+            assert_eq!(refresh.confirms(|mark| now.map(|current| current == mark)), expected);
+        }
+    }
 
     #[test]
     fn only_a_reflected_position_covers_an_observed_erase() {

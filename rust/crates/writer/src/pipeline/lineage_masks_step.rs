@@ -25,6 +25,53 @@ pub open spec fn rank_of(place: Option<usize>) -> usize {
 }
 }
 
+/// The mark that passed both the local cut and ancestor checks, retained across the refresh.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) struct Refresh<M> {
+    mark: M,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl<M> Refresh<M> {
+    pub(super) closed spec fn captured(self) -> M { self.mark }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires unreflected is None ==> call_requires(pending, (mark,)),
+    ensures
+        out matches Ok(Some(refresh)) ==> (unreflected is None && refresh.captured() == mark
+            && call_ensures(pending, (mark,), Ok::<bool, E>(false))),
+        out matches Ok(None) ==> (unreflected is Some || call_ensures(pending, (mark,), Ok::<bool, E>(true))),
+        out matches Err(error) ==> (unreflected is None && call_ensures(pending, (mark,), Err::<bool, E>(error))),
+))]
+pub(super) fn begin_refresh<M: Copy, E, F: FnOnce(M) -> Result<bool, E>>(
+    mark: M, unreflected: Option<u64>, pending: F,
+) -> Result<Option<Refresh<M>>, E> {
+    if unreflected.is_some() { return Ok(None); }
+    match pending(mark) {
+        Err(error) => Err(error),
+        Ok(true) => Ok(None),
+        Ok(false) => Ok(Some(Refresh { mark })),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<M> Refresh<M> {
+    /// Losing the reading while refreshing cannot confirm a recorded cut.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires call_requires(same, (self.captured(),)),
+        ensures
+            out ==> call_ensures(same, (self.captured(),), Some(true)),
+            !out ==> (call_ensures(same, (self.captured(),), None::<bool>)
+                || call_ensures(same, (self.captured(),), Some(false))),
+    ))]
+    pub(super) fn confirms<F: FnOnce(M) -> Option<bool>>(self, same: F) -> bool {
+        matches!(same(self.mark), Some(true))
+    }
+}
+
 /// Whether the erases of a ledger are another database's.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> database != own,

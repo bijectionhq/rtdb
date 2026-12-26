@@ -80482,6 +80482,8 @@
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::erased_after": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::evidence_room": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::first_deadline": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::begin_refresh": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::is_foreign": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::issuer_rank": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::loses_counts": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
@@ -83276,6 +83278,18 @@
           "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
           "find": "if next < held { next } else { held }",
           "replace": "if next < held { held } else { next }"
+        },
+        "lineage_refresh_swallows_a_failed_ancestor_read": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::begin_refresh",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "Err(error) => Err(error),",
+          "replace": "Err(_) => Ok(None),"
+        },
+        "lineage_refresh_confirms_a_changed_mark": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "matches!(same(self.mark), Some(true))",
+          "replace": "same(self.mark).is_some()"
         },
         "w20_c07_lineage_is_foreign": {
           "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::is_foreign",

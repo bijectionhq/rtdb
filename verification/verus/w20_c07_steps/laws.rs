@@ -9,6 +9,27 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both checks use the captured mark. An unread second sample cannot confirm the first.
+fn recorded_masks_survive_only_an_unchanged_refresh(
+    mark: u64, unreflected: Option<u64>, pending: Result<bool, u8>, now: Option<u64>,
+) {
+    let ancestors = |_mark: u64| -> (r: Result<bool, u8>) ensures r == pending { pending };
+    match lineage_masks_step::begin_refresh(mark, unreflected, ancestors) {
+        Err(error) => { assert(unreflected is None && pending == Err::<bool, u8>(error)); },
+        Ok(None) => { assert(unreflected is Some || pending == Ok::<bool, u8>(true)); },
+        Ok(Some(refresh)) => {
+            let same = |captured: u64| -> (r: Option<bool>)
+                ensures r == (match now { Some(current) => Some(current == captured), None => None::<bool> })
+            {
+                match now { Some(current) => Some(current == captured), None => None }
+            };
+            let confirmed = refresh.confirms(same);
+            assert(unreflected is None && pending == Ok::<bool, u8>(false));
+            assert(confirmed == (now == Some(mark)));
+        },
+    }
+}
+
 /// A record waits for the same deadline in whichever order its erases are read.
 proof fn the_first_deadline_ignores_the_order_of_erases(held: Option<i64>, one: i64, other: i64)
     ensures

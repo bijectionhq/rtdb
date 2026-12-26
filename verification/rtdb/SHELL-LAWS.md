@@ -205,7 +205,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`interval-cut`](shells/interval-cut.json) | 3 | 0 | - | `lang` |
 | [`invisible-name`](shells/invisible-name.json) | 9 | 1 | - | `adapter-server`, `database`, `flight-sql`, `native-api`, `pgwire`, `session` |
 | [`judged-totals`](shells/judged-totals.json) | 4 | 0 | - | `query-operators` |
-| [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 7 | 0 | - | `fold-core`, `writer` |
+| [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 8 | 0 | - | `fold-core`, `writer` |
 | [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 12 | 2 | - | `aws/terraform`, `deploy`, `log` |
 | [`keeper-zone-issuance`](shells/keeper-zone-issuance.json) | 8 | 0 | - | `identity-aws`, `identity` |
 | [`keeper-zone-placement`](shells/keeper-zone-placement.json) | 3 | 0 | - | `deploy`, `log` |
