@@ -1,6 +1,7 @@
 {
-  "summary": "The two answers by which an erase can be overlooked. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name. A declared loss is recorded without an alert only if the ledger names no erase past the mark and the mark or the surviving point reaches the last masking record.",
+  "summary": "A ledger gap requires a spent id or an admitted disposal with the lineage closed and free. A file is passed over only if no version in it can be one that the erase ended, up to its time or by name. A declared loss is recorded without an alert only if the ledger names no erase past the mark and the mark or the surviving point reaches the last masking record.",
   "caller_sources": [
+    "rust/crates/erasure/src/storage.rs",
     "rust/crates/erasure/src/footprint.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs"
   ],
@@ -8,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
     "proof::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
     "proof::laws::a_file_with_an_ended_version_is_visited": "verification/verus/overlooked_erase/laws.rs",
@@ -15,6 +17,40 @@
     "proof::laws::a_lost_masking_record_is_told": "verification/verus/overlooked_erase/laws.rs"
   },
   "controls": {
+    "sweep_ignores_readers": {
+      "defect": "Admission alone excuses missing entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "spent || (admitted && closed_and_free)",
+          "replace": "spent || admitted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "sweep_begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sweep_begun": {
+      "defect": "Closure alone excuses missing entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "spent || (admitted && closed_and_free)",
+          "replace": "spent || closed_and_free"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "function": "sweep_begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_version_at_the_erase_is_passed_over": {
       "defect": "A file whose oldest version is from the instant of the erase keeps it.",
       "mutate": [

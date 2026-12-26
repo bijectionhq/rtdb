@@ -356,5 +356,5 @@ pub(crate) fn page_cache(options: &ErasureOptions) -> Arc<PageCache> {
 pub(crate) async fn ledger_sweep_begun(store: &UnitStore, issuer: Uuid) -> Result<bool> {
     let admitted = CollectionRecords::new(store).disposal_admitted(issuer).await?;
     let lineage = lineage::lineage(store, issuer).await?;
-    Ok(lineage.is_spent() || (admitted && lineage.is_closed_and_free()))
+    Ok(crate::overlooked::sweep_begun(lineage.is_spent(), admitted, lineage.is_closed_and_free()))
 }

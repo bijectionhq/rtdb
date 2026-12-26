@@ -151,6 +151,10 @@ def swept (s : Store) : Bool := s.admitted && (s.closed && decide (s.readers = 0
 theorem swept_iff {s : Store} : swept s = true ↔ s.admitted = true ∧ s.closed = true ∧ s.readers = 0 := by
   simp only [swept, Bool.and_eq_true, decide_eq_true_eq]
 
+/-- Before the id is spent, a reader prevents a sweep even after admission and closure. -/
+theorem readers_block_sweep {s : Store} (live : s.readers ≠ 0) : swept s = false := by
+  simp [swept, live]
+
 /-- What RTDB itself does. A lost entry is no step. A writer lists the ledger before it adds or retires an entry. -/
 inductive Act : Store → Store → Prop where
   | write {s : Store} {l : Ledger} (step : Step s.ledger l) (whole : s.stored = s.ledger.live) :
@@ -253,6 +257,7 @@ theorem one_flag_is_not_a_sweep :
 #print axioms opened_in_order
 #print axioms the_newest_entry_alone_hides_a_missing_one
 #print axioms a_retirement_over_a_gap_hides_it
+#print axioms readers_block_sweep
 #print axioms the_sweep_lasts
 #print axioms a_finished_erase_is_owed_to_nobody
 #print axioms a_disposal_is_not_held

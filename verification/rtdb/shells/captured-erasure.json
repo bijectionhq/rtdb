@@ -455,7 +455,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
-        "a missing entry is excused only once the sweep of a disposal may have begun": "let read = erase_ledger::active_erases\\([^;]*;\\s*let mut active = self\\.told_of_ledger\\(issuer, read\\)\\?;\\s*if active\\.short\\.is_some\\(\\) \\&\\& ledger_sweep_begun\\(self\\.store\\.as_ref\\(\\), issuer\\)\\.await\\? \\{ active\\.short = None; \\}[\\s\\S]*?if let Some\\(refused\\) = \\&active\\.short \\{[\\s\\S]*?ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);[\\s\\S]*?let admitted = CollectionRecords::new\\(store\\)\\.disposal_admitted\\(issuer\\)\\.await\\?;[\\s\\S]*?let lineage = lineage::lineage\\(store, issuer\\)\\.await\\?;[\\s\\S]*?Ok\\(lineage\\.is_spent\\(\\) \\|\\| \\(admitted \\&\\& lineage\\.is_closed_and_free\\(\\)\\)\\)"
+        "a missing entry is excused only once the sweep of a disposal may have begun": "let read = erase_ledger::active_erases\\([^;]*;\\s*let mut active = self\\.told_of_ledger\\(issuer, read\\)\\?;\\s*if active\\.short\\.is_some\\(\\) \\&\\& ledger_sweep_begun\\(self\\.store\\.as_ref\\(\\), issuer\\)\\.await\\? \\{ active\\.short = None; \\}[\\s\\S]*?if let Some\\(refused\\) = \\&active\\.short \\{[\\s\\S]*?ErasureIncident::LedgerShort \\{[\\s\\S]*?\\}\\.raise\\(self\\.incidents\\(\\)\\);[\\s\\S]*?let admitted = CollectionRecords::new\\(store\\)\\.disposal_admitted\\(issuer\\)\\.await\\?;[\\s\\S]*?let lineage = lineage::lineage\\(store, issuer\\)\\.await\\?;[\\s\\S]*?Ok\\(crate::overlooked::sweep_begun\\(lineage\\.is_spent\\(\\), admitted, lineage\\.is_closed_and_free\\(\\)\\)\\)"
       }
     },
     {

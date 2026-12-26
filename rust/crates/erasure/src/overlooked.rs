@@ -1,5 +1,5 @@
-//! Two answers by which an erase can be overlooked: a file that holds an erased version is passed over, or a loss that took
-//! an erase is recorded without an alert.
+//! Decisions by which an erase can be overlooked: a file that holds an erased version is passed over, a missing ledger entry is excused too early,
+//! or a loss that took an erase is recorded without an alert.
 //!
 //! Verus area `overlooked_erase`.
 #![allow(unexpected_cfgs)]
@@ -53,9 +53,25 @@ pub(crate) fn took_an_erase(named: bool, last_masking: u64, erased_through: Opti
     named || (last_masking > marked && last_masking > survived)
 }
 
+/// The spent id outlasts the disposal record. Until then both pieces of evidence are required.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> !spent && (!admitted || !closed_and_free),
+))]
+pub(crate) fn sweep_begun(spent: bool, admitted: bool, closed_and_free: bool) -> bool {
+    spent || (admitted && closed_and_free)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_live_id_needs_both_disposal_and_closure_before_a_gap_is_excused() {
+        assert!(!sweep_begun(false, true, false));
+        assert!(!sweep_begun(false, false, true));
+        assert!(sweep_begun(false, true, true));
+        assert!(sweep_begun(true, false, false));
+    }
 
     #[test]
     fn a_file_is_passed_over_only_if_each_of_its_versions_follows_the_erase_and_every_version_it_names() {

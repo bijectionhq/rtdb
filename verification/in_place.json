@@ -15782,6 +15782,7 @@
         "rtdb_erasure::footprint::footprint_step::same_kind": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::union": "rust/crates/erasure/src/footprint_step.rs",
         "rtdb_erasure::footprint::footprint_step::without_summary": "rust/crates/erasure/src/footprint_step.rs",
+        "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::reaches_back": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::took_an_erase": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::announcement::answer_holds": "rust/crates/erasure/src/passes/collection/announcement.rs",
@@ -16206,6 +16207,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
           "find": "        i += 1;\n    }\n    false\n",
           "replace": "        i += 1;\n    }\n    true\n"
+        },
+        "overlooked_erase_sweep_ignores_readers": {
+          "function": "rtdb_erasure::overlooked::sweep_begun",
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "spent || (admitted && closed_and_free)",
+          "replace": "spent || admitted"
+        },
+        "overlooked_erase_sweep_begun": {
+          "function": "rtdb_erasure::overlooked::sweep_begun",
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "spent || (admitted && closed_and_free)",
+          "replace": "spent || closed_and_free"
         },
         "a_version_at_the_erase_is_passed_over": {
           "function": "rtdb_erasure::overlooked::reaches_back",
