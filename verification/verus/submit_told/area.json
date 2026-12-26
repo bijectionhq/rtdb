@@ -1,5 +1,5 @@
 {
-  "summary": "What the reply to a Submit or a Publish says for each answer of the writer. A change that stands is never told as refused, a refusal is never told as a change, only a refusal with a cut in the log is told as recorded, and an answer that the order cannot have is told as unknown. `verbs::submitted` obeys the verdict for both orders and checks the evidence of each outcome. That it does is read, not proved.",
+  "summary": "What the reply to a Submit or a Publish says for each answer of the writer. A change that stands is never told as refused, a refusal is never told as a change, only a refusal with a cut in the log is told as recorded, and an answer that the order cannot have is told as unknown. Both orders preserve refusal details and select the original cut or exchange. The protobuf projection and database checks in verbs::submitted remain reviewed shell obligations.",
   "caller_sources": [
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/verbs/submitted.rs",
@@ -12,12 +12,31 @@
   ],
   "required_functions": {
     "proof::submitted_step::told": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+    "proof::submitted_step::refusal_answer": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+    "proof::submitted_step::refusal_parts": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+    "proof::laws::refusal_keeps_its_source": "verification/verus/submit_told/laws.rs",
+    "proof::laws::mismatched_source_is_never_released": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_change_that_stands_is_never_told_as_refused": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_refusal_is_told_as_itself": "verification/verus/submit_told/laws.rs",
     "proof::laws::only_what_an_order_cannot_have_is_unknown": "verification/verus/submit_told/laws.rs",
     "proof::laws::a_write_of_fences_alone_is_no_commit": "verification/verus/submit_told/laws.rs"
   },
   "controls": {
+    "a_refusal_without_a_cut_is_tagged_as_recorded": {
+      "defect": "The caller selects a recorded verdict without a log cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","find":"None => Answer::Refused,","replace":"None => Answer::RefusedAtCut,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","function":"refusal_answer","category":"postcondition not satisfied"}]
+    },
+    "a_recorded_refusal_discards_its_cut": {
+      "defect": "The reply drops a durable decision and forwards the uncertain exchange.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","find":"(Told::RecordedRefusal, Some(at)) => Some((Refusal::Recorded(at), details)),","replace":"(Told::RecordedRefusal, Some(_)) => Some((Refusal::Unrecorded(exchange), details)),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","function":"refusal_parts","category":"postcondition not satisfied"}]
+    },
+    "a_missing_cut_uses_the_exchange": {
+      "defect": "A recorded verdict can silently lose its cut.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","find":"(Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,","replace":"(Told::RecordedRefusal, None) => Some((Refusal::Unrecorded(exchange), details)), (Told::Refusal, Some(_)) => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/submitted_step.rs","function":"refusal_parts","category":"postcondition not satisfied"}]
+    },
     "a_late_erase_of_a_publication_is_told_as_refused": {
       "defect": "A publication answered with a late erase is told as refused although it may stand.",
       "mutate": [
@@ -109,6 +128,11 @@
         {
           "file": "verification/verus/submit_told/laws.rs",
           "function": "only_what_an_order_cannot_have_is_unknown",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/submit_told/laws.rs",
+          "function": "refusal_keeps_its_source",
           "category": "assertion failed"
         }
       ]

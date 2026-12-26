@@ -52,6 +52,41 @@ pub(super) enum Told {
     Unknown,
 }
 
+/// A durable refusal takes its evidence from the log. Otherwise the exchange speaks for itself.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Refusal<C, E> {
+    Recorded(C),
+    Unrecorded(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if *cut is Some { Answer::RefusedAtCut } else { Answer::Refused },
+))]
+pub(super) fn refusal_answer<C>(cut: &Option<C>) -> Answer {
+    match cut {
+        Some(_) => Answer::RefusedAtCut,
+        None => Answer::Refused,
+    }
+}
+
+/// Keep the reason, site and evidence together. The verdict selects exactly one source of finality.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match cut {
+        Some(at) => if verdict is RecordedRefusal { Some((Refusal::Recorded(at), details)) } else { None },
+        None => if verdict is Refusal { Some((Refusal::Unrecorded(exchange), details)) } else { None },
+    },
+))]
+pub(super) fn refusal_parts<C, E, D>(
+    verdict: Told, cut: Option<C>, exchange: E, details: D,
+) -> Option<(Refusal<C, E>, D)> {
+    match (verdict, cut) {
+        (Told::RecordedRefusal, Some(at)) => Some((Refusal::Recorded(at), details)),
+        (Told::Refusal, None) => Some((Refusal::Unrecorded(exchange), details)),
+        (Told::RecordedRefusal, None) | (Told::Refusal, Some(_)) => None,
+        (Told::Applied | Told::Fences | Told::Validated | Told::AnswerErased | Told::ErasedLate | Told::Unknown, _) => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Applied == (answer is Applied),

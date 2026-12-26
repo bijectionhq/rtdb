@@ -93,7 +93,7 @@
         "rust/crates/adapter-server/src/verbs/submitted.rs"
       ],
       "require": {
-        "the public submission reply carries the refusal site alongside the existing reason": "SubmitResult::Refused \\{ recorded_at, reason, site, effect, evidence, appended_nothing \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?Ok\\(proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site, refusal_evidence \\}\\)"
+        "the public submission reply carries the refusal site alongside the existing reason": "SubmitResult::Refused \\{ recorded_at, \\.\\. \\} => refusal_answer\\(recorded_at\\),[\\s\\S]*?let outcome = match \\(told\\(ordered, answer\\(&result\\)\\), result\\) \\{[\\s\\S]*?\\(verdict, SubmitResult::Refused \\{ recorded_at, reason, site, effect, evidence, appended_nothing \\}\\) => \\{\\s*let \\(source, \\(reason, site, evidence\\)\\) = refusal_parts\\(\\s*verdict, recorded_at, \\(effect, appended_nothing\\), \\(reason, site, evidence\\),\\s*\\)\\.ok_or_else\\(inconsistent\\)\\?;\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);\\s*refusal_evidence = evidence;\\s*Outcome::Refusal\\(match source \\{\\s*Refusal::Recorded\\(cut\\) => \\{\\s*data::recorded_refusal\\(&cut, &database\\)\\?;\\s*proto::Refusal::recorded\\(cut, reason\\)\\s*\\}\\s*Refusal::Unrecorded\\(\\(effect, appended_nothing\\)\\) => unrecorded_refusal\\(reason, effect, appended_nothing\\),\\s*\\}\\)\\s*\\}\\s*_ => return Err\\(inconsistent\\(\\)\\),\\s*\\};\\s*Ok\\(proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site, refusal_evidence \\}\\)"
       }
     },
     {

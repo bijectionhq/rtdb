@@ -327,8 +327,8 @@ rust/crates/adapter-server/src/verbs/directory/census_step.rs	rust/crates/adapte
 rust/crates/adapter-server/src/verbs/directory/directory_step.rs	rust/crates/adapter-server	kernel+test	44	34	0	0	0	0	0	0	7	3	34	0	w18_c10_steps;w19_c02_steps
 rust/crates/adapter-server/src/verbs/lifecycle.rs	rust/crates/adapter-server	kernel+test	45	0	0	0	0	1	0	13	31	0	0	0	-
 rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs	rust/crates/adapter-server	kernel+test	18	14	0	0	0	0	0	0	3	1	14	0	w20_c03_steps
-rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
-rust/crates/adapter-server/src/verbs/submitted_step.rs	rust/crates/adapter-server	kernel	4	1	0	0	0	0	0	0	0	3	1	0	submit_told
+rust/crates/adapter-server/src/verbs/submitted.rs	rust/crates/adapter-server	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
+rust/crates/adapter-server/src/verbs/submitted_step.rs	rust/crates/adapter-server	kernel	7	3	0	0	0	0	0	0	0	4	3	0	submit_told
 rust/crates/adapter-server/src/verbs/tests.rs	rust/crates/adapter-server	test	219	0	0	0	0	0	0	0	219	0	0	0	-
 rust/crates/adapter-server/src/verbs/verbs_step.rs	rust/crates/adapter-server	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w8_acs_steps
 rust/crates/adapter-server/src/verbs/watch_step.rs	rust/crates/adapter-server	kernel	3	1	0	0	0	0	0	0	0	2	1	0	watch_commands

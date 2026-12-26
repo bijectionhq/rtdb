@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::submitted_step::{told, Answer, Ordered};
+use crate::submitted_step::{refusal_answer, refusal_parts, told, Answer, Ordered, Refusal, Told};
 
 verus! {
 
@@ -31,6 +31,22 @@ pub(crate) fn only_what_an_order_cannot_have_is_unknown(ordered: Ordered, answer
 pub(crate) fn a_write_of_fences_alone_is_no_commit(ordered: Ordered) {
     let out = told(ordered, Answer::FenceNoop);
     assert(!(out is Applied));
+}
+
+/// Both orders keep the submitted details and select exactly the original cut or the original exchange.
+pub(crate) fn refusal_keeps_its_source<C, E, D>(ordered: Ordered, cut: Option<C>, exchange: E, details: D) {
+    let tag = refusal_answer(&cut);
+    let verdict = told(ordered, tag);
+    let parts = refusal_parts(verdict, cut, exchange, details);
+    assert(parts == match cut {
+        Some(at) => Some((Refusal::Recorded(at), details)),
+        None => Some((Refusal::Unrecorded(exchange), details)),
+    });
+}
+
+pub(crate) fn mismatched_source_is_never_released<C, E, D>(verdict: Told, cut: Option<C>, exchange: E, details: D) {
+    let parts = refusal_parts(verdict, cut, exchange, details);
+    assert(parts is Some <==> (verdict is RecordedRefusal && cut is Some) || (verdict is Refusal && cut is None));
 }
 
 }

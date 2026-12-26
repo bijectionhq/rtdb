@@ -2476,6 +2476,8 @@ rust/crates/adapter-server/src/verbs/lifecycle.rs	resumption_receipt	shell	asks 
 rust/crates/adapter-server/src/verbs/lifecycle.rs	sealed_version	shell	asks receipt_step::proof_fits and opens the frame under its exact seal
 rust/crates/adapter-server/src/verbs/lifecycle.rs	suspension_receipt	shell	asks receipt_step::key_answers and fence_stands and proves the fence through sealed_version
 rust/crates/adapter-server/src/verbs/lifecycle.rs	terminal_sealed	shell	compares each field of the decision asked and hands the cut to sealed_version
+rust/crates/adapter-server/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
+rust/crates/adapter-server/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
 rust/crates/analytical-client/src/admission.rs	admit_reply	shell	walks and decodes ReadReply, projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to a typed page or refusal
 rust/crates/analytical-client/src/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position and maps a malformed cursor to a protocol error
 rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	passes decoded cursor positions to advances and maps refusal to a protocol error

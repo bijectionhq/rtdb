@@ -4128,6 +4128,8 @@
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::succeeds": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::submitted_step::refusal_answer": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+        "rtdb_adapter_server::verbs::submitted_step::refusal_parts": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
         "rtdb_adapter_server::verbs::submitted_step::told": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::authority_chain_within_limit": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::authority_renewal_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -4332,6 +4334,18 @@
           "file": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
           "find": "(at as i128 - now as i128) as u64 } else { 0 }",
           "replace": "(at as i128 - now as i128) as u64 } else { 1 }"
+        },
+        "a_log_cut_is_suppressed": {
+          "function": "rtdb_adapter_server::verbs::submitted_step::refusal_answer",
+          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+          "find": "Some(_) => Answer::RefusedAtCut,",
+          "replace": "Some(_) => Answer::Refused,"
+        },
+        "a_log_refusal_is_replaced_by_the_exchange": {
+          "function": "rtdb_adapter_server::verbs::submitted_step::refusal_parts",
+          "file": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
+          "find": "(Told::RecordedRefusal, Some(at)) => Some((Refusal::Recorded(at), details)),",
+          "replace": "(Told::RecordedRefusal, Some(_)) => Some((Refusal::Unrecorded(exchange), details)),"
         },
         "a_lost_unknown_path_is_settled": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::handed_on",
