@@ -2,7 +2,7 @@ use crate::cell_cover::{CellRelation, CoverOps, cover_ops, refine};
 use crate::float::ieee;
 use crate::cells::{CellId, all_cells, covered, is_leaf, over};
 use crate::spatial_key::{KeyRange, place, sought};
-use crate::spatial_sought::{class_of, class_sought, cover_for, sought_ranges, stored_keys, shape_bytes, MAX_SHAPE_CELLS};
+use crate::spatial_sought::{class_of, class_sought, cover_for, point_class, sought_ranges, stored_keys, shape_bytes, MAX_SHAPE_CELLS};
 use vstd::prelude::*;
 
 verus! {
@@ -13,7 +13,7 @@ verus! {
 /// within its reach.
 fn an_accepted_position_is_sought(
     exact: &[CellId], bounds: &[f64], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>],
-    unknown: bool, accuracy: f64, near: Ghost<spec_fn(f64, u64) -> bool>, leaf: Ghost<u64>, needed: Ghost<f64>,
+    unknown: bool, accuracy: f64, word: u64, near: Ghost<spec_fn(f64, u64) -> bool>, leaf: Ghost<u64>, needed: Ghost<f64>,
 ) -> (out: (usize, Vec<KeyRange>))
     requires
         ieee(), all_cells(exact@), 0 < bounds@.len() < 9, reaches@.len() == bounds@.len(), wider@.len() == reaches@.len(),
@@ -31,6 +31,8 @@ fn an_accepted_position_is_sought(
     ensures sought(out.1@, place(out.0 as u8, leaf@)),
 {
     let class = class_of(bounds, accuracy);
+    let known = point_class(bounds, Some((accuracy, word)));
+    let absent = point_class(bounds, None);
     let ranges = sought_ranges(exact, reaches, exact_reach, wider, unknown, 9, 0);
     proof {
         if accuracy.ieee_le(bounds@[class as int]) {
@@ -46,6 +48,21 @@ fn an_accepted_position_is_sought(
             assert(covered(cov, leaf@));
         }
         assert(class_sought(ranges@, class as u8, cov));
+        assert((known is Some) == crate::predicates::valid_measure_spec(word));
+        if let Some(tag) = known {
+            if tag < class { assert(!accuracy.ieee_le(bounds@[tag as int])); }
+            if class < tag { assert(!accuracy.ieee_le(bounds@[class as int])); }
+            assert(tag == class);
+            assert(sought(ranges@, place(tag, leaf@)));
+        }
+        assert(absent == Some(bounds@.len() as u8));
+        if let Some(tag) = absent {
+            assert(tag > class);
+            if unknown && covered(exact@, leaf@) {
+                assert(class_sought(ranges@, tag, exact@));
+                assert(sought(ranges@, place(tag, leaf@)));
+            }
+        }
     }
     (class, ranges)
 }

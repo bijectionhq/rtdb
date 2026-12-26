@@ -11,7 +11,6 @@ use geometry::{
             Preparation,
             PreparedGeometry,
         },
-        valid_measure,
         CoverPredicate,
         MAX_POINT_DISTANCE_METRES,
     },
@@ -33,7 +32,7 @@ use crate::spatial_key::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sought;
-use sought::{class_of, sought_ranges, SHAPE_CLASS};
+use sought::{sought_ranges, SHAPE_CLASS};
 pub use sought::MAX_SHAPE_CELLS;
 
 pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v4";
@@ -66,11 +65,8 @@ const _: () = assert!(SHAPE_CLASS < 16 && ACCURACY_BOUNDS.len() < SHAPE_CLASS as
 const _: () = assert!(cells::ID_BITS + 4 < 64);
 
 pub fn point_key(point: &Pos, accuracy: Option<f64>) -> Result<i64, AccuracyRefusal> {
-    let class = match accuracy {
-        None => UNKNOWN_CLASS,
-        Some(radius) if valid_measure(radius.to_bits()) => class_of(&ACCURACY_BOUNDS, radius) as u8,
-        Some(_) => return Err(AccuracyRefusal),
-    };
+    let reading = accuracy.map(|metres| (metres, metres.to_bits()));
+    let class = sought::point_class(&ACCURACY_BOUNDS, reading).ok_or(AccuracyRefusal)?;
     Ok(key(class, cells::leaf_of(*point)))
 }
 
@@ -161,6 +157,22 @@ pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_absent_accuracy_uses_the_class_after_the_last_bound() -> Result<(), AccuracyRefusal> {
+        let point = [10.0, 40.0];
+        let leaf = cells::leaf_of(point);
+        assert_eq!(point_key(&point, None)?, key(UNKNOWN_CLASS, leaf));
+        for (index, bound) in ACCURACY_BOUNDS.into_iter().enumerate() {
+            let next = f64::from_bits(bound.to_bits() + 1);
+            let above = (index + 1).min(ACCURACY_BOUNDS.len() - 1);
+            assert_eq!(point_key(&point, Some(bound))?, key(index as u8, leaf));
+            assert_eq!(point_key(&point, Some(next))?, key(above as u8, leaf));
+        }
+        assert_eq!(point_key(&point, Some(-0.0))?, key(0, leaf));
+        assert_eq!(point_key(&point, Some(-f64::from_bits(1))), Err(AccuracyRefusal));
+        Ok(())
+    }
 
     #[test]
     fn only_a_real_empty_shape_gets_the_empty_key_and_every_cover_position_is_kept() {

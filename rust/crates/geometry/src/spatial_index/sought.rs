@@ -6,10 +6,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{cells::CellId, float::at_most, spatial_key::{KeyRange, append_cover_ranges, descendants, empty_key, key}};
+use crate::{cells::CellId, float::at_most, predicates::valid_measure, spatial_key::{KeyRange, append_cover_ranges, descendants, empty_key, key}};
 
 #[cfg(verus_keep_ghost)]
-use crate::{float::ieee, cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
+use crate::{float::ieee, predicates::valid_measure_spec, cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -116,6 +116,32 @@ pub(crate) fn class_of(bounds: &[f64], accuracy: f64) -> usize {
         class += 1;
     }
     last
+}
+
+/// A missing accuracy takes the class immediately after the known bounds.
+/// The adapter gives both the reading for the ordered search and its binary64 word for admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(), 0 < bounds@.len() < 9,
+    ensures match reading {
+        None => out == Some(bounds@.len() as u8),
+        Some((radius, word)) => {
+            &&& (out is Some) == valid_measure_spec(word)
+            &&& out matches Some(class) ==> {
+                &&& class < bounds@.len()
+                &&& radius.ieee_le(bounds@[class as int]) || class == bounds@.len() - 1
+                &&& forall|i: int| 0 <= i < class ==> !radius.ieee_le(#[trigger] bounds@[i])
+            }
+        },
+    },
+))]
+pub(super) fn point_class(bounds: &[f64], reading: Option<(f64, u64)>) -> Option<u8> {
+    match reading {
+        None => Some(bounds.len() as u8),
+        Some((radius, word)) => {
+            if !valid_measure(word) { return None; }
+            Some(class_of(bounds, radius) as u8)
+        },
+    }
 }
 
 /// The keys of a class under each cell of a cover.

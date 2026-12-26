@@ -192,6 +192,17 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_point_class_uses_one_reading_and_the_actual_leaf(self):
+        law = "the point key uses the reading and its own word before keying the original leaf"
+        for original, mutant in (
+            ("(metres, metres.to_bits())", "(metres, 0)"),
+            ("(metres, metres.to_bits())", "(0.0, metres.to_bits())"),
+            ("sought::point_class(&ACCURACY_BOUNDS, reading)", "sought::point_class(&ACCURACY_BOUNDS, None)"),
+            ("key(class, cells::leaf_of(*point))", "key(UNKNOWN_CLASS, cells::leaf_of(*point))"),
+            ("cells::leaf_of(*point)", "cells::leaf_of([0.0, 0.0])"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_shape_storage_is_bound_to_the_cover_of_the_original_shape(self):
         law = "shape storage reserves before covering and passes the complete zero reach cover to the key writer"
         for original, mutant in (

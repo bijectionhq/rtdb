@@ -47682,6 +47682,7 @@
         "rtdb_geometry::spatial_index::sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -47934,6 +47935,12 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "points_use_the_first_class_regardless_of_radius": {
+          "function": "rtdb_geometry::spatial_index::sought::point_class",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "Some(class_of(bounds, radius) as u8)",
+          "replace": "Some(0)"
+        },
         "only_an_empty_cover_is_keyed": {
           "function": "rtdb_geometry::spatial_index::sought::stored_keys",
           "file": "rust/crates/geometry/src/spatial_index/sought.rs",

@@ -20,6 +20,8 @@ pub(crate) mod reach;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod predicates_step;
 pub(crate) use predicates_step::valid_measure;
+#[cfg(verus_keep_ghost)]
+pub(crate) use predicates_step::valid_measure_spec;
 use predicates_step::{Band, BoxShape};
 pub use places::Classification;
 pub use reach::{distance_reach, distance_slack, CoverPredicate, MAX_POINT_DISTANCE_METRES};

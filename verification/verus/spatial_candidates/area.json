@@ -17,6 +17,8 @@
     "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::predicates::valid_measure": "rust/crates/geometry/src/predicates/predicates_step.rs",
+    "proof::spatial_sought::point_class": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -24,6 +26,31 @@
     "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
   },
   "controls": {
+    "unknown_accuracy_means_exact": {
+      "defect": "An absent accuracy is stored in the first known class.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"None => Some(bounds.len() as u8),","replace":"None => Some(0),"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+    },
+    "unrepresentable_accuracy_gets_an_index_key": {
+      "defect": "A rejected binary64 word is inserted into the unknown class.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if !valid_measure(word) { return None; }","replace":"if !valid_measure(word) { return Some(bounds.len() as u8); }"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+    },
+    "a_known_radius_is_replaced_by_zero": {
+      "defect": "The bound search loses the reported accuracy.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"Some(class_of(bounds, radius) as u8)","replace":"Some(class_of(bounds, 0.0) as u8)"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"point_class","category":"postcondition not satisfied"}]
+    },
+    "negative_zero_is_not_an_indexable_accuracy": {
+      "defect": "The index rejects the second encoding of zero.",
+      "mutate": [{"file":"rust/crates/geometry/src/predicates/predicates_step.rs","find":"bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000","replace":"bits < 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file":"rust/crates/geometry/src/predicates/predicates_step.rs","function":"valid_measure","category":"postcondition not satisfied"}]
+    },
+    "the_accepted_position_uses_an_absent_reading": {
+      "defect": "A known reading is indexed without an accuracy even when the query omits unknowns.",
+      "mutate": [{"file":"verification/verus/spatial_candidates/laws.rs","find":"let known = point_class(bounds, Some((accuracy, word)));","replace":"let known = point_class(bounds, None);"}],
+      "expect": [{"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_position_is_sought","category":"assertion failed"}]
+    },
     "nonempty_shape_gets_the_empty_key": {
       "defect": "Preparation is skipped for nonempty shapes.",
       "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if !empty { return None; }","replace":"if empty { return None; }"}],
