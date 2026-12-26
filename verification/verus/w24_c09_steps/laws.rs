@@ -1,8 +1,20 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{call_step, relation_types_step, store_admission_step, submit_refusal_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// A refusal starts without custody. A direct refusal keeps that absence.
+/// A relay cannot send that same refusal without obtaining the answer window.
+fn an_unrouted_refusal_has_no_bound(window: u64) {
+    let direct = call_step::page_route(false, None::<u64>);
+    let missing = call_step::page_route(true, None::<u64>);
+    let routed = call_step::page_route(true, Some(window));
+    assert(direct == call_step::PageRoute::Direct(None));
+    assert(missing is Missing);
+    assert(routed == call_step::PageRoute::Routed(window));
+}
 
 /// Two operations of one request are never named by the same ordinal.
 proof fn an_ordinal_names_one_operation(one: usize, other: usize)

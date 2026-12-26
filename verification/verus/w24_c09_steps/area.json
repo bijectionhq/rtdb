@@ -29,7 +29,7 @@
     "proof::relation_types_step::is_older": "rust/crates/format/src/relation_types_step.rs",
     "proof::relation_types_step::is_filled": "rust/crates/format/src/relation_types_step.rs",
     "proof::relation_types_step::given": "rust/crates/format/src/relation_types_step.rs",
-    "proof::page_release_step::bound": "rust/crates/adapter-server/src/data/service/page_release_step.rs",
+    "proof::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::an_ordinal_names_one_operation": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::an_excluded_build_is_lent_no_time": "verification/verus/w24_c09_steps/laws.rs",
     "proof::laws::a_later_round_keeps_the_ceiling": "verification/verus/w24_c09_steps/laws.rs",
@@ -40,6 +40,16 @@
     "proof::laws::an_unrouted_refusal_has_no_bound": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "direct_refusal_needs_a_window": {
+      "defect": "A direct refusal without a custody bound is treated as a failed relay.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"if !routed { return PageRoute::Direct(cutoff); }","replace":"if !routed && cutoff.is_some() { return PageRoute::Direct(cutoff); }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"page_route","category":"postcondition not satisfied"}]
+    },
+    "refusal_changes_the_window": {
+      "defect": "The relay no longer promises that the announced window is the window it received.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"out matches PageRoute::Routed(c) ==> cutoff == Some(c),","replace":"out matches PageRoute::Routed(c) ==> cutoff is Some,"}],
+      "expect": [{"file":"verification/verus/w24_c09_steps/laws.rs","function":"an_unrouted_refusal_has_no_bound","category":"assertion failed"}]
+    },
     "w24_c09_dispatch_is_spent": {
       "defect": "Begins an attempt at the cutoff itself.",
       "mutate": [

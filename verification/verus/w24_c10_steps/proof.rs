@@ -12,6 +12,8 @@ mod contribution_step;
 mod derive_step;
 #[path = "../../../rust/crates/fold-persisted/src/typed_columns/history_step.rs"]
 mod history_step;
+#[path = "../../../rust/crates/adapter-server/src/data/service/call_step.rs"]
+mod call_step;
 
 mod laws;
 

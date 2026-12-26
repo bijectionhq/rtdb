@@ -5,6 +5,7 @@
     "rust/crates/adapter-api/src/typed/publication/contribution.rs",
     "rust/crates/codec-derive/src/lib.rs",
     "rust/crates/fold-persisted/src/typed_columns.rs",
+    "rust/crates/adapter-server/src/data/service.rs",
     "rust/crates/adapter-server/src/data/service/family.rs"
   ],
   "flags": [
@@ -26,8 +27,9 @@
     "proof::history_step::written_at": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
     "proof::history_step::generation_after": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
     "proof::history_step::retypes": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
-    "proof::family_step::entrance": "rust/crates/adapter-server/src/data/service/family_step.rs",
-    "proof::family_step::decoded_charge": "rust/crates/adapter-server/src/data/service/family_step.rs",
+    "proof::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::only_the_configured_family_router_enters": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::a_greater_limit_refuses_no_more": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::a_summary_stands_without_its_log": "verification/verus/w24_c10_steps/laws.rs",
     "proof::laws::two_places_never_share_a_tag": "verification/verus/w24_c10_steps/laws.rs",
@@ -35,6 +37,21 @@
     "proof::laws::continuations_only_lower_the_charge": "verification/verus/w24_c10_steps/laws.rs"
   },
   "controls": {
+    "family_without_a_router": {
+      "defect": "An unconfigured family service accepts a scan.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((selected, false)) => Some(selected), None => None,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"family_service","category":"postcondition not satisfied"}]
+    },
+    "family_charges_the_query_twice": {
+      "defect": "The continuation is still part of the full query charge.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"let queries = whole.checked_sub(resumed)?.checked_mul(32)?;","replace":"let queries = whole.checked_mul(32)?;"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"read_charge","category":"postcondition not satisfied"}]
+    },
+    "continuation_treated_as_new_query": {
+      "defect": "The second call charges all bytes as query bytes, even after a larger continuation was supplied.",
+      "mutate": [{"file":"verification/verus/w24_c10_steps/laws.rs","find":"let after = call_step::read_charge(whole, second);","replace":"let after = call_step::read_charge(whole, 0);"}],
+      "expect": [{"file":"verification/verus/w24_c10_steps/laws.rs","function":"continuations_only_lower_the_charge","category":"assertion failed"}]
+    },
     "w24_c10_gossip_answer": {
       "defect": "Sends the bodies to a follower that holds them.",
       "mutate": [

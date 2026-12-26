@@ -8,6 +8,8 @@ mod submit_refusal_step;
 mod store_admission_step;
 #[path = "../../../rust/crates/format/src/relation_types_step.rs"]
 mod relation_types_step;
+#[path = "../../../rust/crates/adapter-server/src/data/service/call_step.rs"]
+mod call_step;
 
 mod laws;
 
