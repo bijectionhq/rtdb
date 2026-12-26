@@ -40,3 +40,37 @@ pub(super) fn reads_all(read: u64, end: u64) -> bool { read >= end }
 pub(super) fn released(read: u64, through: u64) -> u64 {
     if read < through { through } else { read }
 }
+
+/// What a suspended writer's reading of its log found on a scan.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SuspendedReading {
+    /// Every record read is erasure.
+    Erasure,
+    /// The record at `position` commits more than erasure, and its incident is raised.
+    NonErase { position: u64 },
+    /// The log did not answer for every record.
+    Unread,
+}
+
+/// A seal carries the first violation, if any. An unread range cannot be sealed.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Park {
+    Seal(Option<u64>),
+    Retain,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match reading {
+        None => out == Park::Seal(None),
+        Some(SuspendedReading::Erasure) => out == Park::Seal(None),
+        Some(SuspendedReading::NonErase { position }) => out == Park::Seal(Some(position)),
+        Some(SuspendedReading::Unread) => out == Park::Retain,
+    },
+))]
+pub(super) fn park(reading: Option<SuspendedReading>) -> Park {
+    match reading {
+        None | Some(SuspendedReading::Erasure) => Park::Seal(None),
+        Some(SuspendedReading::NonErase { position }) => Park::Seal(Some(position)),
+        Some(SuspendedReading::Unread) => Park::Retain,
+    }
+}

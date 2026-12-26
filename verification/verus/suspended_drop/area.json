@@ -1,5 +1,5 @@
 {
-  "summary": "Which rolled segments a suspended writer lets go. drop_limit is how far it has read, or the end below the first position that its log holds. read_after is where the next reading starts, reads_all says that a reading answers for each record, and released is how far it has read then. The laws say that each record that it may drop, and that the log still holds, was read as erasure or lies at or below the fence, and that no reading leaves a record out. Premises: `commits_beyond_erasure` says what is erasure, a scan answers for each position up to the one that it names, and what lies below the floor of the log was read before it was dropped.",
+  "summary": "Which rolled segments a suspended writer lets go. drop_limit is how far it has read, or the end below the first position that its log holds. read_after is where the next reading starts, reads_all says that a reading answers for each record, and released is how far it has read then. The laws say that each record that it may drop, and that the log still holds, was read as erasure or lies at or below the fence, and that no reading leaves a record out. Premises: `commits_beyond_erasure` says what is erasure, a scan answers for each position up to the one that it names, and what lies below the floor of the log was read before it was dropped. A park refuses an unread tail and seals the exact position of a non-erasure record.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/suspension.rs"
   ],
@@ -12,7 +12,8 @@
     "proof::read_frontier::reads_all": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::read_frontier::released": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::laws::a_suspended_writer_drops_only_what_it_read_as_erasure": "verification/verus/suspended_drop/laws.rs",
-    "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs"
+    "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs",
+    "proof::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs"
   },
   "controls": {
     "an_unread_segment_is_dropped": {
@@ -123,6 +124,40 @@
         {
           "file": "verification/verus/suspended_drop/laws.rs",
           "function": "a_reading_leaves_no_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_loses_evidence": {
+      "defect": "The seal omits the first non-erasure record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "=> Park::Seal(Some(position)),",
+          "replace": "=> Park::Seal(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "park_accepts_unread_tail": {
+      "defect": "The seal answers clean for an unread tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "=> Park::Retain,",
+          "replace": "=> Park::Seal(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "park",
           "category": "postcondition not satisfied"
         }
       ]

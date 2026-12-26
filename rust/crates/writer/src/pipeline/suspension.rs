@@ -12,6 +12,7 @@ use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasu
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
+use read_frontier::{Park, SuspendedReading};
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
@@ -94,16 +95,6 @@ impl WriterCore {
     }
 }
 
-/// What a suspended writer's reading of its log found ([`WriteView::read_suspended`]).
-enum SuspendedReading {
-    /// Every record read is erasure.
-    Erasure,
-    /// The record at `position` commits more than erasure, and its incident is raised.
-    NonErase { position: u64 },
-    /// The log did not answer for every record.
-    Unread,
-}
-
 impl WriterCore {
     /// The end of the newest segment this writer may drop once a root covers it: under a decided suspension, the head
     /// through which its segments were read ([`SeatLifecycle::release_read_segments`]), and at least the end below its log's floor,
@@ -183,10 +174,9 @@ impl WriteView<'_> {
     /// The first record past a suspension's fence, through the parked cut `end`, that commits more than erasure. The park
     /// seals it with the cut, so it refuses a cut whose records it could not read.
     pub(super) async fn non_erase_through(&self, end: Lsn) -> Result<Option<u64>> {
-        match self.read_suspended(end).await? {
-            None | Some(SuspendedReading::Erasure) => Ok(None),
-            Some(SuspendedReading::NonErase { position }) => Ok(Some(position)),
-            Some(SuspendedReading::Unread) => {
+        match read_frontier::park(self.read_suspended(end).await?) {
+            Park::Seal(position) => Ok(position),
+            Park::Retain => {
                 self.page_kept_records(end).await?;
                 Err(Anomaly::from_code(crate::errors::PARK_TAIL_RETAINED,
                     "The records past the suspension's fence could not be read; park again once the log answers"))
