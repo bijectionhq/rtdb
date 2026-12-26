@@ -68173,6 +68173,14 @@
         "rtdb_log::database_scope::end_step::parks": "rust/crates/log/src/database_scope/end_step.rs",
         "rtdb_log::database_scope::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
         "rtdb_log::database_scope::end_step::takes": "rust/crates/log/src/database_scope/end_step.rs",
+        "rtdb_log::database_scope::head_acts_step::cold": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::direct": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::end": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::held": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::move_pool": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::park": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::wake": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "rtdb_log::database_scope::head_acts_step::writer": "rust/crates/log/src/database_scope/head_acts_step.rs",
         "rtdb_log::database_scope::history_step::below": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::history_step::beyond": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::history_step::extent": "rust/crates/log/src/database_scope/history_step.rs",
@@ -69140,8 +69148,56 @@
         "an_end_drops_its_held_batch": {
           "function": "rtdb_log::database_scope::end_step::dispatch",
           "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),",
-          "replace": "Route::EndHeld(_) => (Act::End, Delivery::Plain),"
+          "find": "Route::EndHeld(batch) => held(Act::End, after, batch),",
+          "replace": "Route::EndHeld(_) => direct(Act::End, after),"
+        },
+        "w26_c11_wake_accepts_a_park": {
+          "function": "rtdb_log::database_scope::head_acts_step::wake",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "matches!(after, After::Hot)",
+          "replace": "matches!(after, After::Hot | After::Parked)"
+        },
+        "w26_c11_move_accepts_a_park": {
+          "function": "rtdb_log::database_scope::head_acts_step::move_pool",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "matches!(after, After::Moved)",
+          "replace": "matches!(after, After::Moved | After::Parked)"
+        },
+        "w26_c11_park_accepts_a_move": {
+          "function": "rtdb_log::database_scope::head_acts_step::park",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "matches!(after, After::Parked)",
+          "replace": "matches!(after, After::Parked | After::Moved)"
+        },
+        "w26_c11_end_accepts_a_writer": {
+          "function": "rtdb_log::database_scope::head_acts_step::end",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "matches!(after, After::Ended)",
+          "replace": "matches!(after, After::Ended | After::Hot)"
+        },
+        "w26_c11_held_ignores_the_successor": {
+          "function": "rtdb_log::database_scope::head_acts_step::held",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "matches!(act, Act::Wake | Act::End) && admits(act, after)",
+          "replace": "matches!(act, Act::Wake | Act::End)"
+        },
+        "w26_c11_cold_discards_the_fence": {
+          "function": "rtdb_log::database_scope::head_acts_step::cold",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "if park(after) { Some(Delivery::ParkFromFence(f)) }",
+          "replace": "if park(after) { Some(Delivery::Plain) }"
+        },
+        "w26_c11_direct_accepts_all_heads": {
+          "function": "rtdb_log::database_scope::head_acts_step::direct",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "if admits(act, after) { Some(Delivery::Plain) }",
+          "replace": "if true { Some(Delivery::Plain) }"
+        },
+        "w26_c11_writer_loses_the_roll_source": {
+          "function": "rtdb_log::database_scope::head_acts_step::writer",
+          "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+          "find": "if wake(after) { Some(Delivery::Roll(from)) }",
+          "replace": "if wake(after) { Some(Delivery::Plain) }"
         },
         "head_annex_control_drops_neutral_digest": {
           "function": "rtdb_log::head_annex::control::control_flags",

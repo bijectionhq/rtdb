@@ -8,6 +8,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::head_acts_step::{cold, direct, end, held, move_pool, park, wake, writer};
+
 /// Why a head is replaced, as far as it bounds the head that comes after.
 #[derive(Clone, Copy)]
 pub(super) enum Act {
@@ -36,10 +38,12 @@ pub(super) enum After {
     },
 ))]
 pub(super) fn admits(act: Act, after: After) -> bool {
-    match (act, after) {
-        (Act::Any, _) | (Act::Wake, After::Hot) | (Act::Move, After::Moved) | (Act::Park, After::Parked)
-        | (Act::End, After::Ended) => true,
-        (Act::Wake | Act::Move | Act::Park | Act::End, _) => false,
+    match act {
+        Act::Any => true,
+        Act::Wake => wake(after),
+        Act::Move => move_pool(after),
+        Act::Park => park(after),
+        Act::End => end(after),
     }
 }
 
@@ -91,18 +95,17 @@ pub(super) enum Delivery<H, S, F> {
     },
 ))]
 pub(super) fn dispatch<H, S, F>(route: Route<H, S, F>, after: After) -> Option<Delivery<H, S, F>> {
-    let (act, delivery) = match route {
-        Route::Seal => (Act::Any, Delivery::Plain),
-        Route::Decided | Route::HandOff | Route::Resume => (Act::Wake, Delivery::Plain),
-        Route::Recover(held) => (Act::Wake, Delivery::Recover(held)),
-        Route::Roll(from) => (Act::Wake, Delivery::Roll(from)),
-        Route::Move => (Act::Move, Delivery::Plain),
-        Route::Park => (Act::Park, Delivery::Plain),
-        Route::ParkFromFence(fence) => (Act::Park, Delivery::ParkFromFence(fence)),
-        Route::End => (Act::End, Delivery::Plain),
-        Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),
-    };
-    if admits(act, after) { Some(delivery) } else { None }
+    match route {
+        Route::Seal => direct(Act::Any, after),
+        Route::Decided | Route::HandOff | Route::Resume => direct(Act::Wake, after),
+        Route::Recover(batch) => held(Act::Wake, after, batch),
+        Route::Roll(from) => writer(after, from),
+        Route::Move => cold(Act::Move, after, None),
+        Route::Park => cold(Act::Park, after, None),
+        Route::ParkFromFence(fence) => cold(Act::Park, after, Some(fence)),
+        Route::End => direct(Act::End, after),
+        Route::EndHeld(batch) => held(Act::End, after, batch),
+    }
 }
 
 /// How a park treats a head that moved.

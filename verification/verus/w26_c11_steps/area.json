@@ -40,6 +40,8 @@
     "proof::binding_step::point_limit": "rust/crates/geometry/src/binding_step.rs",
     "proof::binding_step::geodesic_steps": "rust/crates/geometry/src/binding_step.rs",
     "proof::binding_step::accuracy_bits": "rust/crates/geometry/src/binding_step.rs",
+    "proof::end_step::admits": "rust/crates/log/src/database_scope/end_step.rs",
+    "proof::end_step::dispatch": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::head_acts_step::wake": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::move_pool": "rust/crates/log/src/database_scope/head_acts_step.rs",
     "proof::head_acts_step::park": "rust/crates/log/src/database_scope/head_acts_step.rs",
@@ -76,6 +78,136 @@
     "proof::laws::a_witness_preserves_the_requested_start": "verification/verus/w26_c11_steps/laws.rs"
   },
   "controls": {
+    "w26_c11_wake_accepts_a_park": {
+      "defect": "A wake installs a parked head.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "matches!(after, After::Hot)",
+        "replace": "matches!(after, After::Hot | After::Parked)"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "wake",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_move_accepts_a_park": {
+      "defect": "An ordinary park counts as a pool move.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "matches!(after, After::Moved)",
+        "replace": "matches!(after, After::Moved | After::Parked)"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "move_pool",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_park_accepts_a_move": {
+      "defect": "A park changes the pool.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "matches!(after, After::Parked)",
+        "replace": "matches!(after, After::Parked | After::Moved)"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "park",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_end_accepts_a_writer": {
+      "defect": "A terminal act installs a live writer.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "matches!(after, After::Ended)",
+        "replace": "matches!(after, After::Ended | After::Hot)"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "end",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_held_ignores_the_successor": {
+      "defect": "A held batch can install a Cold head.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "matches!(act, Act::Wake | Act::End) && admits(act, after)",
+        "replace": "matches!(act, Act::Wake | Act::End)"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "held",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_cold_discards_the_fence": {
+      "defect": "A private park silently falls through to a plain seal.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "if park(after) { Some(Delivery::ParkFromFence(f)) }",
+        "replace": "if park(after) { Some(Delivery::Plain) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "cold",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_direct_accepts_all_heads": {
+      "defect": "Every plain seal gets the unrestricted seal's authority.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "if admits(act, after) { Some(Delivery::Plain) }",
+        "replace": "if true { Some(Delivery::Plain) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "direct",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_writer_loses_the_roll_source": {
+      "defect": "The writer rolls without binding the segment it leaves.",
+      "mutate": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "find": "if wake(after) { Some(Delivery::Roll(from)) }",
+        "replace": "if wake(after) { Some(Delivery::Plain) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/database_scope/head_acts_step.rs",
+        "function": "writer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w26_c11_held_ignores_a_pool_move": {
+      "defect": "The successor partition omits the pool move from Cold transitions.",
+      "mutate": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "find": "(moved is Some || parked is Some || private is Some)",
+        "replace": "(parked is Some || private is Some)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "function": "no_held_successor_is_a_cold_transition",
+        "category": "assertion failed"
+      }]
+    },
+    "w26_c11_both_held_routes_are_unavailable": {
+      "defect": "Exclusivity is mistaken for rejection of both recovery and the terminal seal.",
+      "mutate": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "find": "assert(recover is None || finish is None);",
+        "replace": "assert(recover is None && finish is None);"
+      }],
+      "expect": [{
+        "file": "verification/verus/w26_c11_steps/laws.rs",
+        "function": "a_recovery_and_a_held_end_are_exclusive",
+        "category": "assertion failed"
+      }]
+    },
     "equal_scores_always_tie": {
       "defect": "The caller treats workers with different identities as equal whenever their scores tie.",
       "mutate": [{

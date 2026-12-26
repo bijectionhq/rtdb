@@ -33,6 +33,8 @@ mod dead_keys;
 mod end_step;
 mod head_acts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_acts_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;

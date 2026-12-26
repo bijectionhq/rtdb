@@ -1,6 +1,6 @@
 //! Composition laws for the steps used at the six call sites.
 
-use crate::end_step::After;
+use crate::end_step::{After, Delivery, Route, dispatch};
 use crate::rendezvous_step::{Relation, at_boundary, boundary, lexical, reversed};
 use crate::{binding_step, compared_step, occupied, removals_step, rendezvous_step};
 use vstd::prelude::*;
@@ -70,6 +70,25 @@ proof fn a_full_buffer_cannot_lose_its_charge_to_overhead(bytes: usize, value: u
 {
 }
 
+/// No successor that consumes the held batch can install a Cold head, even with a retained fence.
+fn no_held_successor_is_a_cold_transition<H, S, F>(after: After, recovery: H, terminal: H, fence: F) {
+    let recover = dispatch::<H, S, F>(Route::Recover(recovery), after);
+    let finish = dispatch::<H, S, F>(Route::EndHeld(terminal), after);
+    let moved = dispatch::<H, S, F>(Route::Move, after);
+    let parked = dispatch::<H, S, F>(Route::Park, after);
+    let private = dispatch::<H, S, F>(Route::ParkFromFence(fence), after);
+    assert((moved is Some || parked is Some || private is Some) <==> (recover is None && finish is None));
+}
+
+/// The two held routes are exclusive and each carry their own evidence.
+fn a_recovery_and_a_held_end_are_exclusive<H, S, F>(after: After, recovery: H, terminal: H) {
+    let recover = dispatch::<H, S, F>(Route::Recover(recovery), after);
+    let finish = dispatch::<H, S, F>(Route::EndHeld(terminal), after);
+    assert(recover is None || finish is None);
+    assert((recover == Some(Delivery::Recover(recovery))) <==> (after is Hot));
+    assert((finish == Some(Delivery::Recover(terminal))) <==> (after is Ended));
+}
+
 fn a_witness_preserves_the_requested_start(after: u64, cut: u64, commits: &[occupied::Counted]) {
     if let Some(first) = occupied::first_version(after, cut) {
         assert(after < first && first <= cut);
@@ -104,6 +123,5 @@ proof fn an_erase_conflict_is_independent_of_comparison_order(
     ensures compared_step::disagrees(own, replay) == compared_step::disagrees(replay, own),
 {
 }
-
 
 }

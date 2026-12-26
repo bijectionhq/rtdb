@@ -5252,10 +5252,11 @@ rust/crates/log/src/database_scope.rs	tighter_limit	verus	keep	r-w1-core	The tig
 rust/crates/log/src/database_scope.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
 rust/crates/log/src/database_scope/change_step.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
 rust/crates/log/src/database_scope/end_step.rs	head_gives_way	verus	keep	r-w1-core	Which successor and evidence each route admits and when RTDB.Log.RecordedEpochs.replayWake identifies the installed writer	design	active
-rust/crates/log/src/database_scope/end_step.rs	w26_c11_steps	verus	keep	r-w1-core	W26-C11: Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses. (w26_c11_steps)	design	active
+rust/crates/log/src/database_scope/end_step.rs	w26_c11_steps	verus	keep	r-w1-core	Dispatch binds each route to its successor and preserves the exact evidence of a replacement	design	active
 rust/crates/log/src/database_scope/head_acts.rs	head_gives_way	verus	keep	r-w1-core	HeadActs sends only the admitted successor with the original held batch, roll source or park fence	design	active
-rust/crates/log/src/database_scope/head_acts.rs	w26_c11_steps	verus	keep	r-w1-core	W26-C11: Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses. (w26_c11_steps)	inferred	active
-rust/crates/log/src/database_scope/head_acts_step.rs	w26_c11_steps	verus	keep	r-w1-core	W26-C11: Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses. (w26_c11_steps)	design	active
+rust/crates/log/src/database_scope/head_acts.rs	w26_c11_steps	verus	keep	r-w1-core	The head register dispatches the selected route before submitting a seal or private park	design	active
+rust/crates/log/src/database_scope/head_acts_step.rs	head_gives_way	verus	keep	r-w1-core	The admissible transitions and evidence used by dispatch for each replacement route	design	active
+rust/crates/log/src/database_scope/head_acts_step.rs	w26_c11_steps	verus	keep	r-w1-core	Only a recovery or held End takes a held batch and neither can install a Cold head	design	active
 rust/crates/log/src/database_scope/history_step.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
 rust/crates/log/src/database_scope/keeper_release.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
 rust/crates/log/src/database_scope/keeper_release.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active

@@ -88,6 +88,23 @@ mod tests {
     }
 
     #[test]
+    fn cold_transitions_keep_the_fence_with_the_park_and_exclude_held_batches() {
+        type Change = end_step::Route<u32, u16, u8>;
+        for next in [After::Parked, After::Moved] {
+            assert!(dispatch(Change::Recover(17), next).is_none());
+            assert!(dispatch(Change::EndHeld(19), next).is_none());
+            assert!(dispatch(Change::Roll(29), next).is_none());
+            assert!(matches!(dispatch(Change::Seal, next), Some(Delivery::Plain)));
+        }
+        assert!(matches!(dispatch(Change::Move, After::Moved), Some(Delivery::Plain)));
+        assert!(matches!(dispatch(Change::Park, After::Parked), Some(Delivery::Plain)));
+        assert!(matches!(dispatch(Change::ParkFromFence(23), After::Parked), Some(Delivery::ParkFromFence(23))));
+        assert!(dispatch(Change::Move, After::Parked).is_none());
+        assert!(dispatch(Change::Park, After::Moved).is_none());
+        assert!(dispatch(Change::ParkFromFence(23), After::Moved).is_none());
+    }
+
+    #[test]
     fn only_a_matching_successor_takes_the_exact_evidence() {
         type Change = end_step::Route<u32, u16, u8>;
         assert!(matches!(dispatch(Change::Recover(17), After::Hot), Some(Delivery::Recover(17))));

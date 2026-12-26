@@ -31,8 +31,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "Route::EndHeld(held) => (Act::End, Delivery::Recover(held)),",
-          "replace": "Route::EndHeld(_) => (Act::End, Delivery::Plain),"
+          "find": "Route::EndHeld(batch) => held(Act::End, after, batch),",
+          "replace": "Route::EndHeld(_) => direct(Act::End, after),"
         }
       ],
       "expect": [
@@ -48,8 +48,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "Route::ParkFromFence(fence) => (Act::Park, Delivery::ParkFromFence(fence)),",
-          "replace": "Route::ParkFromFence(fence) => (Act::Move, Delivery::ParkFromFence(fence)),"
+          "find": "Route::ParkFromFence(fence) => cold(Act::Park, after, Some(fence)),",
+          "replace": "Route::ParkFromFence(fence) => if move_pool(after) { Some(Delivery::ParkFromFence(fence)) } else { None },"
         }
       ],
       "expect": [
@@ -65,8 +65,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/database_scope/end_step.rs",
-          "find": "(Act::Any, _) | (Act::Wake, After::Hot) |",
-          "replace": "(Act::Any, _) | (Act::Wake, After::Hot) | (Act::Wake, After::Ended) |"
+          "find": "Act::Wake => wake(after),",
+          "replace": "Act::Wake => wake(after) || end(after),"
         }
       ],
       "expect": [
