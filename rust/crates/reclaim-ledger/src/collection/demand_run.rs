@@ -64,6 +64,22 @@ pub struct DemandRun<H> {
 pub type End<F> = Result<bool, Unfinished<F>>;
 pub type Turn<H, T, F> = Next<Act<H, T>, DemandRun<H>, End<F>>;
 
+/// Only an empty open row may supply the next fence, with its original tag.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if count == 0 { Told::<H, T, F>::Empty(row) } else { Told::<H, T, F>::Pending },
+))]
+pub fn open_row<H, T, F>(count: usize, row: H) -> Told<H, T, F> {
+    if count > 0 { Told::Pending } else { Told::Empty(row) }
+}
+
+/// A lost row comparison gives no authority to remove even the old hint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if installed { Told::<H, T, F>::Fenced(observed) } else { Told::<H, T, F>::Moved },
+))]
+pub fn fence_result<H, T, F>(installed: bool, observed: T) -> Told<H, T, F> {
+    if !installed { Told::Moved } else { Told::Fenced(observed) }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -12,12 +12,41 @@
   ],
   "required_functions": {
     "proof::demand_run::begin": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::demand_run::open_row": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::demand_run::fence_result": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
     "proof::demand_run::DemandRun::on": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
     "proof::demand_run::DemandRun::step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::laws::cleanup_of_an_open_row": "verification/verus/demand_run/laws.rs",
     "proof::laws::a_registration_that_won_keeps_its_hint": "verification/verus/demand_run/laws.rs",
     "proof::laws::a_deleted_hint_leads_to_nothing": "verification/verus/demand_run/laws.rs"
   },
   "controls": {
+    "the_last_waiting_segment_is_dropped": {
+      "defect": "One pending segment is counted as an empty row.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "find": "if count > 0 { Told::Pending }",
+        "replace": "if count > 1 { Told::Pending }"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "function": "open_row",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_lost_fence_releases_the_hint": {
+      "defect": "The sampled hint is released after a competing lease edit.",
+      "mutate": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "find": "if !installed { Told::Moved }",
+        "replace": "if installed { Told::Moved }"
+      }],
+      "expect": [{
+        "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "function": "fence_result",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_hides_pending_segments": {
       "defect": "The plan reports an idle row even when a pending segment was read.",
       "mutate": [

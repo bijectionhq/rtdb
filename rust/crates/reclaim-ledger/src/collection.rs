@@ -2160,8 +2160,7 @@ impl<'a> CollectionRecords<'a> {
         Ok(match act {
             Act::ReadRow => match self.tagged_lease_row(&key).await? {
                 (LeaseRow::Sealed, _) => Told::Sealed,
-                (LeaseRow::Open(leases), _) if !leases.pending_segments.is_empty() => Told::Pending,
-                (LeaseRow::Open(leases), tag) => Told::Empty((leases, tag)),
+                (LeaseRow::Open(leases), tag) => demand_run::open_row(leases.pending_segments.len(), (leases, tag)),
             },
             Act::ReadHint => match self.store.get_tagged(&hint).await? {
                 Some((_, observed)) => Told::Hint(observed),
@@ -2169,7 +2168,8 @@ impl<'a> CollectionRecords<'a> {
             },
             // The same row under a fresh write, so its tag is another one.
             Act::Fence((leases, tag), observed) => {
-                if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await? { Told::Fenced(observed) } else { Told::Moved }
+                let installed = self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?;
+                demand_run::fence_result(installed, observed)
             }
             // A conflict leaves the successor for another pass.
             Act::Unhint(observed) => {
@@ -5051,6 +5051,24 @@ mod tests {
         assert_eq!(cold.finish_disposal(child, &retirement).await.unwrap(), Some(receipt));
         assert!(cold.retired_key_leases(child).await.unwrap().holds_unbounded(w250));
         assert!(!cold.retired_key_leases(child).await.unwrap().holds_unbounded(after_extension));
+    }
+
+    #[test]
+    fn an_open_row_releases_only_the_sampled_hint_after_a_successful_fence() {
+        use demand_run::{Act, DemandRun, Stage, Told, fence_result, open_row};
+        use rtdb_effects::plan::Next;
+        let reading = || DemandRun { stage: Stage::ReadingRow };
+        assert!(matches!(reading().on(open_row::<_, u64, ()>(1, 23)), Next::Done(Ok(true))));
+        for installed in [false, true] {
+            let Next::Ask(Act::ReadHint, run) = reading().on(open_row::<_, u64, ()>(0, 23)) else { panic!() };
+            let Next::Ask(Act::Fence(23, observed), run) = run.on(Told::<_, u64, ()>::Hint(41)) else { panic!() };
+            let next = run.on(fence_result::<_, _, ()>(installed, observed));
+            if installed {
+                assert!(matches!(next, Next::Ask(Act::Unhint(41), _)));
+            } else {
+                assert!(matches!(next, Next::Done(Ok(false))));
+            }
+        }
     }
 
     #[tokio::test]

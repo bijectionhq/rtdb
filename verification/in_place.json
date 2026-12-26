@@ -80154,6 +80154,8 @@
         "rtdb_reclaim_ledger::collection::demand_run::DemandRun::on": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::demand_run::DemandRun::step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::demand_run::begin": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "rtdb_reclaim_ledger::collection::demand_run::fence_result": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+        "rtdb_reclaim_ledger::collection::demand_run::open_row": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::at": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::joined": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::Completion::over": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
@@ -80419,6 +80421,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
           "find": "{ trim_cut::held(self.checkpoint, opened) }",
           "replace": "{ let _ = (self, opened); None }"
+        },
+        "a_competing_registration_loses_its_hint": {
+          "function": "rtdb_reclaim_ledger::collection::demand_run::fence_result",
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "if !installed { Told::Moved }",
+          "replace": "if installed { Told::Moved }"
+        },
+        "a_single_pending_segment_looks_empty": {
+          "function": "rtdb_reclaim_ledger::collection::demand_run::open_row",
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "if count > 0 { Told::Pending }",
+          "replace": "if count > 1 { Told::Pending }"
         },
         "a_dense_image_holds_no_basis": {
           "function": "rtdb_reclaim_ledger::root_history::projection::dense",

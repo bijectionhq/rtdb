@@ -25786,6 +25786,7 @@ rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection proj
 rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
+rust/crates/reclaim-ledger/src/collection.rs	demand_act	shell	Reads the tagged row and hint, passes the actual pending count to open_row and the conditional write to fence_result, and deletes only the hint tag returned by the plan.
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps

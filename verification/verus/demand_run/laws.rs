@@ -5,6 +5,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The measured row and its conditional rewrite decide whether a deletion is requested.
+fn cleanup_of_an_open_row<H, T, F>(count: usize, row: H, hint: T, installed: bool) -> (out: Turn<H, T, F>)
+    ensures
+        out == if count > 0 { ended::<H, T, F>(Ok(true)) }
+            else if installed { asked::<H, T, F>(Act::Unhint(hint), Stage::Unhinting) }
+            else { ended::<H, T, F>(Ok(false)) },
+{
+    let run = DemandRun { stage: Stage::ReadingRow };
+    let asked: Turn<H, T, F> = run.on(open_row(count, row));
+    let Next::Ask(_, run) = asked else { return asked };
+    let asked: Turn<H, T, F> = run.on(Told::Hint(hint));
+    match asked {
+        Next::Ask(Act::Fence(_, observed), run) => run.on(fence_result(installed, observed)),
+        other => other,
+    }
+}
+
 /// **A registration that wins the row keeps its hint.**
 fn a_registration_that_won_keeps_its_hint<H, T, F>(row: H, hint: T) -> (out: Turn<H, T, F>)
     ensures out == ended::<H, T, F>(Ok(false)),
