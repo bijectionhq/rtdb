@@ -5,16 +5,19 @@
 //! erase left it. No step has to move a mark along with a version, or to take it back.
 
 use rtdb_format::batch::EventBatch;
-use rtdb_value::row_fate::{RowFate, RowRead, row_fate};
+use rtdb_value::row_fate::RowFate;
 
 use super::*;
-use crate::unread_cell::evidence;
+
+#[path = "aside_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aside_step;
 
 /// A version of a row by its place in the order of events: system time, transaction version and ordinal.
 type VersionName = (Timestamp, u64, u64);
 
 fn name(header: &EventHeader) -> VersionName {
-    (header.system_from, header.version().transaction_version().0, header.ordinal())
+    aside_step::version_name(header.system_from, header.version().transaction_version().0, header.ordinal())
 }
 
 #[derive(Clone, Debug, Default)]
@@ -24,7 +27,7 @@ pub(super) struct AsideCells(BTreeMap<(TableRef, Iid), BTreeMap<VersionName, BTr
 impl AsideCells {
     pub(super) fn note(&mut self, table: &TableRef, iid: Iid, header: &EventHeader, columns: impl IntoIterator<Item = String>) {
         let mut columns = columns.into_iter().peekable();
-        if columns.peek().is_none() { return; }
+        if !aside_step::is_marked(columns.peek()) { return; }
         self.0.entry((table.clone(), iid)).or_default().entry(name(header)).or_default().extend(columns);
     }
 
@@ -39,8 +42,8 @@ impl AsideCells {
     pub(super) fn of(&self, table: &TableRef, event: &StoredEvent) -> Option<&BTreeSet<String>> {
         if self.0.is_empty() { return None; }
         let header = event.header();
-        if !evidence::keeps_mark(Some(header.op)) { return None; }
-        self.0.get(&(table.clone(), event.iid))?.get(&name(&header))
+        let version = aside_step::may_lack(name(&header), header.op)?;
+        self.0.get(&(table.clone(), event.iid))?.get(&version)
     }
 
     /// The columns that one of `events` lacks.
@@ -53,8 +56,8 @@ impl AsideCells {
 
     /// `events`, or the refusal of the first of them that lacks a cell, for whoever takes the row as it is stored.
     pub(super) fn whole<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Result<&'e [StoredEvent]> {
-        let lacks = events.iter().find_map(|event| Some((event.iid, self.of(table, event)?)));
-        match row_fate::<_, Anomaly>(lacks.map_or(RowRead::Whole, RowRead::Unread), true) {
+        let lacks = events.iter().find_map(|event| aside_step::lacking(event.iid, self.of(table, event)));
+        match aside_step::settled::<_, Anomaly>(lacks) {
             RowFate::Taken | RowFate::Hidden => Ok(events),
             RowFate::Refused((iid, columns)) => Err(Anomaly::from_code(rtdb_catalog::errors::INVALID_ROW, format!(
                 "The row {iid} of {table} holds cells that cannot be decoded, in {}",
@@ -71,16 +74,14 @@ impl AsideCells {
     ) -> Result<StoredEvent> {
         let refusal = match read { Ok(event) => return Ok(event), Err(refusal) => refusal };
         let retry = batch.read_event_set_aside(row).ok().map(|(mut event, mut unread)| {
-            if let Some(columns) = columns {
-                unread.retain(|column| columns.contains(column));
-                if let StoredOperation::Put(cells) = &mut event.operation {
-                    let more: Vec<String> = cells.keys().filter(|column| !columns.contains(column)).cloned().collect();
-                    for column in more { let _ = cells.remove(&column); }
-                }
+            unread.retain(|column| aside_step::is_shown(columns.map(|selected| selected.contains(column))));
+            if let (Some(selected), StoredOperation::Put(cells)) = (columns, &mut event.operation) {
+                let more: Vec<String> = cells.keys().filter(|column| aside_step::is_cut(selected.contains(column))).cloned().collect();
+                for column in more { let _ = cells.remove(&column); }
             }
-            (event, evidence::projected(unread))
+            (event, unread)
         });
-        let (event, unread, _) = evidence::recover(refusal, retry)?;
+        let (event, unread) = aside_step::set_aside(refusal, retry)?;
         self.note(table, event.iid, &event.header(), unread);
         Ok(event)
     }

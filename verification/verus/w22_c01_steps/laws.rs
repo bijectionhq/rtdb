@@ -1,12 +1,30 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{aside_step, pool_keys_step, recorded_step, row_fate::RowFate, seal_pack_step, selection_step, time::EventOp};
 use vstd::prelude::*;
 
 verus! {
+fn a_read_without_a_cell_left_out_is_refused<T, C, E>(event: T, refusal: E) {
+    let result = aside_step::set_aside(refusal, Some((event, Vec::<C>::new())));
+    assert(result == Result::<(T, Vec<C>), E>::Err(refusal));
+}
 
+fn a_read_of_all_columns_shows_each(included: bool) {
+    let all = aside_step::is_shown(None);
+    let shown = aside_step::is_shown(Some(included));
+    let cut = aside_step::is_cut(included);
+    assert(all);
+    assert(shown == included && cut != shown);
+}
 
-
-
+fn a_mark_refuses_only_its_surviving_put(iid: u128, at: i64, tx: u64, ordinal: u64, op: EventOp) {
+    let version = aside_step::version_name(at, tx, ordinal);
+    let marked = aside_step::may_lack(version, op);
+    let first = aside_step::lacking(iid, marked);
+    let fate = aside_step::settled::<_, u8>(first);
+    assert(op is Put ==> fate == RowFate::<(u128, (i64, u64, u64)), u8>::Refused((iid, (at, tx, ordinal))));
+    assert(!(op is Put) ==> fate is Taken);
+}
 
 
 /// The first put of a place is the same in whatever order two puts are read.

@@ -37,6 +37,10 @@
     "proof::aside_step::lacking": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
     "proof::aside_step::set_aside": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
     "proof::aside_step::settled": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+    "proof::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::evidence::keeps_mark": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
+    "proof::row_fate::row_fate": "rust/crates/value/src/row_fate.rs",
     "proof::selection_step::precedes": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::selects_row": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::takes_version": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
@@ -72,6 +76,7 @@
     "proof::laws::a_collected_floor_is_admitted_by_a_register": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_read_without_a_cell_left_out_is_refused": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_read_of_all_columns_shows_each": "verification/verus/w22_c01_steps/laws.rs",
+    "proof::laws::a_mark_refuses_only_its_surviving_put": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::the_first_put_ignores_the_order_of_rows": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_named_place_is_in_the_arm": "verification/verus/w22_c01_steps/laws.rs",
     "proof::laws::a_written_envelope_is_read": "verification/verus/w22_c01_steps/laws.rs",
@@ -79,6 +84,46 @@
     "proof::laws::an_admitted_pack_is_based": "verification/verus/w22_c01_steps/laws.rs"
   },
   "controls": {
+    "w22_c01_aside_version_name": {
+      "defect": "Two versions of one transaction share the same ordinal.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "    (at, transaction, ordinal)\n", "replace": "    (at, transaction, 0)\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "version_name", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_is_marked": {
+      "defect": "A put with no damaged cell acquires a mark.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "    first.is_some()", "replace": "    true"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_marked", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_may_lack": {
+      "defect": "A tombstone inherits the damage of the put it replaced.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "if evidence::keeps_mark(Some(op))", "replace": "if evidence::keeps_mark(None)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "may_lack", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_is_shown": {
+      "defect": "An unprojected read drops every damaged cell.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "Some(included) => included, None => true", "replace": "Some(included) => included, None => false"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_shown", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_is_cut": {
+      "defect": "The reader removes requested cells and keeps excluded ones.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "!is_shown(Some(included))", "replace": "is_shown(Some(included))"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "is_cut", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_lacking": {
+      "defect": "The first mark loses its row identity.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "Some(mark) => Some((iid, mark))", "replace": "Some(mark) => None"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "lacking", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_set_aside": {
+      "defect": "The retry drops the evidence of damage in the projection.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "evidence::projected(unread)", "replace": "evidence::projected(Vec::<C>::new())"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "set_aside", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_aside_settled": {
+      "defect": "A whole-row read hides a visible damaged put.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "find": "row_fate(read, true)", "replace": "row_fate(read, false)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
     "w22_c01_selection_precedes": {
       "defect": "Replaces the first put by one of the same time.",
       "mutate": [

@@ -28569,6 +28569,14 @@
         "rtdb_fold_persisted::persisted::read_set::account::Account::covers": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::Account::fetched": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
         "rtdb_fold_persisted::persisted::read_set::account::room": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_cut": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_marked": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_shown": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::lacking": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::may_lack": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::set_aside": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::settled": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+        "rtdb_fold_persisted::persisted::read_set::aside::aside_step::version_name": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::archive_floor": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::checks_prefix": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
         "rtdb_fold_persisted::persisted::read_set::believed::believed_step::earlier_settled": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
@@ -32995,6 +33003,54 @@
           "file": "rust/crates/fold-persisted/src/census/timeline_step.rs",
           "find": "    (0, system_from, 0, 0)\n",
           "replace": "    (0, 0, 0, 0)\n"
+        },
+        "w22_c01_aside_is_cut": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_cut",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "!is_shown(Some(included))",
+          "replace": "is_shown(Some(included))"
+        },
+        "w22_c01_aside_is_marked": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_marked",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "    first.is_some()",
+          "replace": "    true"
+        },
+        "w22_c01_aside_is_shown": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::is_shown",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "Some(included) => included, None => true",
+          "replace": "Some(included) => included, None => false"
+        },
+        "w22_c01_aside_lacking": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::lacking",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "Some(mark) => Some((iid, mark))",
+          "replace": "Some(mark) => None"
+        },
+        "w22_c01_aside_may_lack": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::may_lack",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "if evidence::keeps_mark(Some(op))",
+          "replace": "if evidence::keeps_mark(None)"
+        },
+        "w22_c01_aside_set_aside": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::set_aside",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "evidence::projected(unread)",
+          "replace": "evidence::projected(Vec::<C>::new())"
+        },
+        "w22_c01_aside_settled": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::settled",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "row_fate(read, true)",
+          "replace": "row_fate(read, false)"
+        },
+        "w22_c01_aside_version_name": {
+          "function": "rtdb_fold_persisted::persisted::read_set::aside::aside_step::version_name",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/aside_step.rs",
+          "find": "    (at, transaction, ordinal)\n",
+          "replace": "    (at, transaction, 0)\n"
         },
         "w22_c01_selection_kept_entry": {
           "function": "rtdb_fold_persisted::persisted::read_set::selection::selection_step::kept_entry",

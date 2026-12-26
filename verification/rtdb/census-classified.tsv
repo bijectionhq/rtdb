@@ -12872,9 +12872,12 @@ rust/crates/fold-persisted/src/persisted/read_set.rs	shown	shell	one lookup, or 
 rust/crates/fold-persisted/src/persisted/read_set.rs	since	shell	one lookup; else changed_since reads the whole history
 rust/crates/fold-persisted/src/persisted/read_set.rs	standing	shell	held_from decides; else believed reads the whole history
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	columns	shell	collects the column names from every row and version in the mark map
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	extend	shell	Unions column sets by row and exact version in the existing map.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	name	shell	projects the system time, transaction version and ordinal from one header
-rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of	shell	looks up the row and version only for an operation accepted by keeps_mark
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	note	shell	Inserts the marked columns under the exact version when is_marked finds a first column.
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of	shell	Looks up the version returned by may_lack for a surviving put.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects the union of marks returned by of for the supplied events
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	whole	shell	Forwards the first located mark to settled and renders its row refusal.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	histories_since	shell	Builds a since window for each supplied basis and projects the histories to events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	open_to	shell	Enumerates the row identifiers selected by the path and file predicates through is_open.
