@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_forwarded_key_claims_no_append",
+    "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+    "find": "    keyed && !sent\n}",
+    "replace": "    keyed && sent\n}",
+    "theorem": "link_key_claim_spec"
+  },
+  {
     "name": "a_handed_write_is_settled_by_a_bare_reason",
     "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
     "find": "    writes && handed",

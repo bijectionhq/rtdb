@@ -136,8 +136,21 @@ pub(crate) enum KeyClaim {
     Unappended,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: write_told = RTDB.Core.WriteTold.unappendedHere
+pub(crate) open spec fn key_claim_spec(keyed: bool, sent: bool) -> bool {
+    keyed && !sent
+}
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Unkeyed == !keyed, out is Unappended == (keyed && !sent),
+    ensures
+        out is Unkeyed <==> !keyed,
+        out is Unappended <==> key_claim_spec(keyed, sent),
+        out is Unsettled <==> keyed && sent,
 ))]
 pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
     if !keyed {

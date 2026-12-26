@@ -55,6 +55,17 @@ theorem continuing_settles (prior writes handed detached : Bool)
   revert continues
   cases prior <;> cases writes <;> cases handed <;> cases detached <;> decide
 
+/-- The ingress can rule out an append on this exchange only before forwarding a keyed call. -/
+def unappendedHere (keyed sent : Bool) : Bool := keyed && !sent
+
+/-- Even a definite local non-append cannot settle an earlier use of the same key. -/
+theorem unappended_preserves_prior (keyed sent prior : Bool)
+    (localOnly : unappendedHere keyed sent = true) :
+    keyed = true ∧ sent = false ∧ told prior (bareReasonOpen true sent) = (!prior) := by
+  revert localOnly
+  cases keyed <;> cases sent <;> cases prior <;> decide
+
+#print axioms unappended_preserves_prior
 #print axioms continuing_settles
 #print axioms told_iff
 

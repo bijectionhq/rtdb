@@ -30,6 +30,11 @@ theorem link_ends_session_spec (detached unresolved last : Bool) :
     ends_session_spec detached unresolved last ↔ WriteTold.endSession detached unresolved last = true := by
   cases detached <;> cases unresolved <;> cases last <;> simp [ends_session_spec, WriteTold.endSession]
 
+theorem link_key_claim_spec (keyed sent : Bool) :
+    key_claim_spec keyed sent ↔ WriteTold.unappendedHere keyed sent = true := by
+  cases keyed <;> cases sent <;> simp [key_claim_spec, WriteTold.unappendedHere]
+
+#print axioms link_key_claim_spec
 #print axioms link_reason_leaves_open_spec
 #print axioms link_ends_session_spec
 #print axioms link_told_not_applied
