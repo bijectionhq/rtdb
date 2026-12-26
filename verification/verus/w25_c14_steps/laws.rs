@@ -1,6 +1,7 @@
 //! Composition of the decisions made at each production boundary.
 
 use crate::{accounts_step, counts, exact_mirror_step};
+use crate::key_answer::{BindingRead, Inquiry, KeyAnswer, KeyAsker, inquiry, key_answer, may_bind};
 use std::cmp::Ordering;
 use crate::unary_step::{UnaryBudget, charges};
 use crate::statement_step::{Charge, query_width, retain, snapshot_width};
@@ -19,6 +20,33 @@ fn neither_signed_zero_contributes() {
     let positive = counts::nonzero_weight(0);
     let negative = counts::nonzero_weight(0x8000_0000_0000_0000);
     assert(positive is None && negative is None);
+}
+
+/// A chain opens the existing binding without a pool lookup.
+/// Installing a binding still requires coverage of the database and feed.
+fn a_proved_member_never_consults_the_pool<T>(birth: Option<T>, covered: bool) -> (out: (Inquiry<T>, bool))
+    ensures
+        !(out.0 is LastPool),
+        out.0 == Inquiry::Answer(KeyAnswer::Unbound) <==> birth is None,
+        out.0 == Inquiry::Answer(KeyAnswer::Told) <==> birth is Some,
+        out.1 == covered,
+{
+    (inquiry(true, birth), may_bind(Some(covered)))
+}
+
+/// The lookup names the bound birth itself.
+/// Even without a chain restriction, a foreign pool may learn only that the key could be used.
+fn a_stated_binding_requires_a_pool_lookup<T>(birth: T, here: bool) -> (out: (Inquiry<T>, KeyAnswer, bool))
+    ensures
+        out.0 == Inquiry::LastPool(birth),
+        out.1 is Told <==> here,
+        out.1 is Unknown <==> !here,
+        !(out.1 is Unbound),
+        out.2,
+{
+    let request = inquiry(false, Some(birth));
+    let reply = key_answer(KeyAsker::Stated, BindingRead::Bound { here });
+    (request, reply, may_bind(None))
 }
 
 proof fn every_accepted_page_has_a_positive_bounded_size(limit: u32)

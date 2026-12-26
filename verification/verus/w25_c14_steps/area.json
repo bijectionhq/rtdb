@@ -24,14 +24,9 @@
     "proof::unary_step::charge_plan": "rust/crates/adapter-server/src/data/service/unary_step.rs",
     "proof::unary_step::after_handoff": "rust/crates/adapter-server/src/data/service/unary_step.rs",
     "proof::unary_step::outgoing_witness": "rust/crates/adapter-server/src/data/service/unary_step.rs",
-    "proof::key_holder_step::can_state": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::caller": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::covered": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::asker": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::needs_pool": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::pool_matches": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::binding": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
-    "proof::key_holder_step::disclosed": "rust/crates/cell/src/lifecycle/key_holder_step.rs",
+    "proof::key_answer::may_bind": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "proof::key_answer::inquiry": "rust/crates/cell/src/lifecycle/key_answer.rs",
+    "proof::key_answer::key_answer": "rust/crates/cell/src/lifecycle/key_answer.rs",
     "proof::accounts_step::within_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
     "proof::accounts_step::requested_size": "rust/crates/identity/src/issuer_records/accounts_step.rs",
     "proof::accounts_step::page_limit": "rust/crates/identity/src/issuer_records/accounts_step.rs",
@@ -73,6 +68,31 @@
     "proof::laws::uncharged_requests_have_neither_limit_nor_reservation": "verification/verus/w25_c14_steps/laws.rs"
   },
   "controls": {
+    "proved_inquiry_uses_stated_authority": {
+      "defect": "The chain holder must consult the last pool for an existing binding.",
+      "mutate": [{"file":"verification/verus/w25_c14_steps/laws.rs","find":"inquiry(true, birth)","replace":"inquiry(false, birth)"}],
+      "expect": [{"file":"verification/verus/w25_c14_steps/laws.rs","function":"a_proved_member_never_consults_the_pool","category":"postcondition not satisfied"}]
+    },
+    "stated_pool_answer_uses_chain_authority": {
+      "defect": "A stated account learns the binding of another pool.",
+      "mutate": [{"file":"verification/verus/w25_c14_steps/laws.rs","find":"key_answer(KeyAsker::Stated, BindingRead::Bound { here })","replace":"key_answer(KeyAsker::Proved, BindingRead::Bound { here })"}],
+      "expect": [{"file":"verification/verus/w25_c14_steps/laws.rs","function":"a_stated_binding_requires_a_pool_lookup","category":"postcondition not satisfied"}]
+    },
+    "chain_can_bind_an_uncovered_database": {
+      "defect": "Control binds a retry key outside the admitted chain coverage.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","find":"!matches!(coverage, Some(false))","replace":"true"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","function":"may_bind","category":"postcondition not satisfied"}]
+    },
+    "stated_binding_skips_the_pool": {
+      "defect": "An account takes the binding immediately without checking its pool.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","find":"(KeyAsker::Stated, Some(bound)) => Inquiry::LastPool(bound),","replace":"(KeyAsker::Stated, Some(_)) => Inquiry::Answer(KeyAnswer::Told),"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","function":"inquiry","category":"postcondition not satisfied"}]
+    },
+    "foreign_binding_is_unused": {
+      "defect": "A key bound in another pool is reported as unused.",
+      "mutate": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","find":"(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Unknown,","replace":"(BindingRead::Bound { here: false }, KeyAsker::Stated) => KeyAnswer::Unbound,"}],
+      "expect": [{"file":"rust/crates/cell/src/lifecycle/key_answer.rs","function":"key_answer","category":"postcondition not satisfied"}]
+    },
     "prepared_clock_displaces_snapshot": {
       "defect": "The clock alone supplies the parameter bound, discarding the snapshot settings.",
       "mutate": [{"file":"rust/crates/plan/src/statement_step.rs","find":"parameter_bound(setting_width(clock), snapshot_width(token, time))","replace":"setting_width(clock)"}],
