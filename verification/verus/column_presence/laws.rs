@@ -1,10 +1,19 @@
 // The type of a stored column follows from its own cells.
 
 use crate::column_presence::{Presence, a_count_tells_the_cells, counted, nulls_in, presence, told_by, visible_presence};
-use crate::column_presence::{field_action, mask_evidence};
+use crate::column_presence::{field_action, mask_evidence, preserves_metadata, review_leg};
 use vstd::prelude::*;
 
 verus! {
+
+/// A normalization pass may change the execution layout but may never discard unsupported metadata.
+fn dense_leg_obligations(roundtrip: Option<bool>, compatible_children: bool, normalize: bool) {
+    let metadata = preserves_metadata(roundtrip);
+    let review = review_leg(metadata && compatible_children, normalize);
+    assert((review is Refuse) <==> roundtrip == Some(false) || !compatible_children);
+    assert((review is CheckExecution) <==> !normalize && compatible_children && roundtrip != Some(false));
+    assert(review is Normalize ==> normalize && metadata);
+}
 
 /// Decoding the old union's legs is necessary exactly in the absence of other null evidence.
 fn collapsed_union_needs_its_legs(changed: bool, null: bool, union: bool, declared: bool, masked: bool) {

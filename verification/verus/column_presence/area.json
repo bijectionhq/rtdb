@@ -9,6 +9,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::column_presence::preserves_metadata": "rust/crates/columnar/src/column_presence.rs",
+    "proof::column_presence::review_leg": "rust/crates/columnar/src/column_presence.rs",
+    "proof::laws::dense_leg_obligations": "verification/verus/column_presence/laws.rs",
     "proof::column_presence::inspect_nulls": "rust/crates/columnar/src/column_presence.rs",
     "proof::column_presence::field_action": "rust/crates/columnar/src/column_presence.rs",
     "proof::column_presence::mask_evidence": "rust/crates/columnar/src/column_presence.rs",
@@ -24,6 +27,21 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "metadata_mismatch_is_ignored": {
+      "defect": "A failed extension round trip is accepted as if the field had no metadata.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "Some(equal) => equal,", "replace": "Some(equal) => true,"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "preserves_metadata", "category": "postcondition not satisfied"}]
+    },
+    "normalization_bypasses_compatibility": {
+      "defect": "An incompatible child survives whenever normalization is allowed.",
+      "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "if !compatible { return LegReview::Refuse; }", "replace": "if !compatible && !normalize { return LegReview::Refuse; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/column_presence.rs", "function": "review_leg", "category": "postcondition not satisfied"}]
+    },
+    "the_child_check_loses_its_metadata": {
+      "defect": "The caller consults the child layout alone when deciding whether to keep a leg.",
+      "mutate": [{"file": "verification/verus/column_presence/laws.rs", "find": "review_leg(metadata && compatible_children, normalize)", "replace": "review_leg(compatible_children, normalize)"}],
+      "expect": [{"file": "verification/verus/column_presence/laws.rs", "function": "dense_leg_obligations", "category": "assertion failed"}]
+    },
     "union_inherits_mask": {
       "defect": "A union target acquires array nullability despite encoding nulls in its legs.",
       "mutate": [{"file": "rust/crates/columnar/src/column_presence.rs", "find": "if declared || target_union { return false; }", "replace": "if declared { return false; }"}],

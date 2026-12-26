@@ -5,6 +5,19 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_preserves_metadata (roundtrip : Option Bool) :
+    preserves_metadata roundtrip ↔ preservesMetadata roundtrip := by
+  cases roundtrip with
+  | none => simp [preserves_metadata, preservesMetadata]
+  | some equal => cases equal <;> simp [preserves_metadata, preservesMetadata]
+
+theorem normalized_field_keeps_its_marks {equal : Bool} (accepted : preserves_metadata (some equal)) :
+    equal = true :=
+  marked_field_must_round_trip ((link_preserves_metadata _).mp accepted)
+
+#print axioms link_preserves_metadata
+#print axioms normalized_field_keeps_its_marks
+
 theorem link_offset_room_spec (used : Int) :
     offset_room_spec used ↔ denseRoom used := by
   unfold offset_room_spec denseRoom

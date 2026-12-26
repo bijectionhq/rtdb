@@ -11,6 +11,39 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A field with no metadata requires no conversion.
+/// A failed conversion is a mismatch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (roundtrip is None || roundtrip == Some(true)),
+))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.preservesMetadata
+pub(crate) fn preserves_metadata(roundtrip: Option<bool>) -> bool {
+    match roundtrip {
+        None => true,
+        Some(equal) => equal,
+    }
+}
+
+/// A dense union can be retained as it stands only after checking each leg's execution type.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LegReview {
+    Refuse,
+    Normalize,
+    CheckExecution,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Refuse <==> !compatible,
+    out is Normalize <==> compatible && normalize,
+    out is CheckExecution <==> compatible && !normalize,
+))]
+pub(crate) fn review_leg(compatible: bool, normalize: bool) -> LegReview {
+    if !compatible { return LegReview::Refuse; }
+    if normalize { LegReview::Normalize } else { LegReview::CheckExecution }
+}
+
 /// How to obtain nullability when a normalized array replaces a document child.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -166,6 +199,17 @@ pub(crate) fn visible_presence(rows: usize, combined: usize, hidden: usize) -> P
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalization_never_repairs_a_metadata_mismatch() {
+        assert!(preserves_metadata(None));
+        assert!(preserves_metadata(Some(true)));
+        assert!(!preserves_metadata(Some(false)));
+        assert_eq!(review_leg(false, true), LegReview::Refuse);
+        assert_eq!(review_leg(false, false), LegReview::Refuse);
+        assert_eq!(review_leg(true, true), LegReview::Normalize);
+        assert_eq!(review_leg(true, false), LegReview::CheckExecution);
+    }
 
     #[test]
     fn a_collapsed_union_can_supply_nulls_without_an_array_mask() {

@@ -1021,7 +1021,7 @@ rust/crates/columnar/src/cells_step.rs	rust/crates/columnar	kernel	9	9	0	0	0	0	0
 rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	22	9	6	0	0	0	0	0	6	1	15	0	column_charge;w22_c09_steps
 rust/crates/columnar/src/client_input.rs	rust/crates/columnar	kernel+test	14	0	0	1	0	0	0	9	4	0	0	0	-
 rust/crates/columnar/src/client_input_step.rs	rust/crates/columnar	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c19_steps
-rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	9	3	2	0	0	0	0	0	2	2	5	0	column_presence
+rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	13	4	3	0	0	0	0	0	3	3	7	0	column_presence
 rust/crates/columnar/src/conform.rs	rust/crates/columnar	kernel	30	0	0	5	0	0	0	25	0	0	0	0	-
 rust/crates/columnar/src/conform/conform_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps
 rust/crates/columnar/src/conform/physical.rs	rust/crates/columnar	kernel+test	63	0	0	2	0	0	0	59	1	1	0	0	-
@@ -1030,7 +1030,7 @@ rust/crates/columnar/src/copy_format.rs	rust/crates/columnar	kernel	1	0	0	0	0	0	
 rust/crates/columnar/src/decimal.rs	rust/crates/columnar	kernel+test	14	0	0	0	0	0	0	13	1	0	0	0	-
 rust/crates/columnar/src/decimal/decimal_step.rs	rust/crates/columnar	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	w20_c02_steps
 rust/crates/columnar/src/declared_places.rs	rust/crates/columnar	kernel+test	4	1	0	0	0	0	0	0	2	1	1	0	declared_places
-rust/crates/columnar/src/documents.rs	rust/crates/columnar	kernel	6	0	0	0	0	4	0	2	0	0	0	0	-
+rust/crates/columnar/src/documents.rs	rust/crates/columnar	kernel	7	0	0	0	0	2	0	5	0	0	0	0	-
 rust/crates/columnar/src/documents/batch.rs	rust/crates/columnar	kernel	74	0	0	6	0	0	0	67	0	1	0	0	-
 rust/crates/columnar/src/documents/batch/tests.rs	rust/crates/columnar	test	21	0	0	0	0	0	0	0	21	0	0	0	-
 rust/crates/columnar/src/documents/batch_step.rs	rust/crates/columnar	kernel	18	18	0	0	0	0	0	0	0	0	18	0	w10_ffcv_steps
@@ -1115,7 +1115,7 @@ rust/crates/columnar/tests/arrow_contract.rs	rust/crates/columnar	test	29	0	0	0	
 rust/crates/columnar/tests/calendar_admission.rs	rust/crates/columnar	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/columnar/tests/conforming.rs	rust/crates/columnar	test	36	0	0	0	0	0	0	0	36	0	0	0	-
 rust/crates/columnar/tests/execution_boundary.rs	rust/crates/columnar	test	3	0	0	0	0	0	0	0	3	0	0	0	-
-rust/crates/columnar/tests/extension_layouts.rs	rust/crates/columnar	test	10	0	0	0	0	0	0	0	10	0	0	0	-
+rust/crates/columnar/tests/extension_layouts.rs	rust/crates/columnar	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/columnar/tests/funded_currency.rs	rust/crates/columnar	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/columnar/tests/funded_ipc.rs	rust/crates/columnar	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/columnar/tests/hash_contract.rs	rust/crates/columnar	test	9	0	0	0	0	0	0	0	9	0	0	0	-

@@ -21065,6 +21065,8 @@
         "rtdb_columnar::column_presence::inspect_nulls": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::mask_evidence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::preserves_metadata": "rust/crates/columnar/src/column_presence.rs",
+        "rtdb_columnar::column_presence::review_leg": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::column_presence::visible_presence": "rust/crates/columnar/src/column_presence.rs",
         "rtdb_columnar::conform::conform_step::field_copies": "rust/crates/columnar/src/conform/conform_step.rs",
         "rtdb_columnar::conform::conform_step::keeps_leaf": "rust/crates/columnar/src/conform/conform_step.rs",
@@ -21535,6 +21537,18 @@
           "file": "rust/crates/columnar/src/read_rules.rs",
           "find": "{ width == 16 }",
           "replace": "{ width >= 16 }"
+        },
+        "metadata_mismatch_is_ignored": {
+          "function": "rtdb_columnar::column_presence::preserves_metadata",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "Some(equal) => equal,",
+          "replace": "Some(equal) => true,"
+        },
+        "normalization_bypasses_compatibility": {
+          "function": "rtdb_columnar::column_presence::review_leg",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "if !compatible { return LegReview::Refuse; }",
+          "replace": "if !compatible && !normalize { return LegReview::Refuse; }"
         },
         "union_inherits_mask": {
           "function": "rtdb_columnar::column_presence::inspect_nulls",

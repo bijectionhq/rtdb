@@ -29,6 +29,13 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- Every marked field must round trip unchanged. -/
+def preservesMetadata (roundtrip : Option Bool) : Prop := roundtrip ≠ some false
+
+theorem marked_field_must_round_trip {equal : Bool} (kept : preservesMetadata (some equal)) :
+    equal = true := by
+  cases equal <;> simp [preservesMetadata] at kept ⊢
+
 /-- On a non-Null target, the mask can widen the declaration only after a change to a plain field. -/
 def inspectNulls (changed targetUnion declared : Bool) : Prop :=
   changed = true ∧ targetUnion = false ∧ declared = false

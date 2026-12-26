@@ -9,7 +9,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
 use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, relayout_arrow_column, to_field};
-use crate::column_presence::{FieldAction, field_action, mask_evidence};
+use crate::column_presence::{FieldAction, LegReview, field_action, mask_evidence, preserves_metadata, review_leg};
 use rtdb_value::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
 
 mod batch;
@@ -27,22 +27,32 @@ pub use shape::{DocumentCell, DocumentPage, RowDocuments, arrow_document_struct,
 pub use floats::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field, unambiguous_field, unambiguous_union};
 
 pub fn compatible_document_field(field: &arrow_schema::Field, normalize: bool) -> bool {
-        compatible_document_metadata(field) && match field.data_type() {
-            DataType::Struct(fields) => fields.iter().all(|field| compatible_document_field(field, normalize)),
-            DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-            | DataType::RunEndEncoded(_, field) => compatible_document_field(field, normalize),
-            DataType::Union(fields, arrow_schema::UnionMode::Dense) => fields.iter().all(|(_, field)| {
-                compatible_document_field(field, normalize) && (normalize || from_field(field).is_ok_and(|ty| execution_type(&ty) == ty))
-            }),
-            DataType::Null => true,
-            data_type => ColumnKind::of(data_type).is_some_and(has_scalar),
-        }
+    compatible_document_metadata(field) && match field.data_type() {
+        DataType::Struct(fields) => fields.iter().all(|field| compatible_document_field(field, normalize)),
+        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
+        | DataType::RunEndEncoded(_, field) => compatible_document_field(field, normalize),
+        DataType::Union(fields, arrow_schema::UnionMode::Dense) =>
+            fields.iter().all(|(_, field)| compatible_dense_leg(field, normalize)),
+        DataType::Null => true,
+        data_type => ColumnKind::of(data_type).is_some_and(has_scalar),
     }
+}
+
+fn compatible_dense_leg(field: &arrow_schema::Field, normalize: bool) -> bool {
+    match review_leg(compatible_document_field(field, normalize), normalize) {
+        LegReview::Refuse => false,
+        LegReview::Normalize => true,
+        LegReview::CheckExecution => from_field(field).is_ok_and(|ty| execution_type(&ty) == ty),
+    }
+}
 
 pub fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
     let metadata = field.metadata();
-    metadata.is_empty() || from_field(field).and_then(|ty| to_field(field.name(), &ty))
-        .is_ok_and(|canonical| canonical.metadata() == metadata)
+    let roundtrip = (!metadata.is_empty()).then(|| {
+        from_field(field).and_then(|ty| to_field(field.name(), &ty))
+            .is_ok_and(|canonical| canonical.metadata() == metadata)
+    });
+    preserves_metadata(roundtrip)
 }
 
 fn document_needs_normalization(data_type: &DataType) -> bool {

@@ -17,6 +17,22 @@ fn source(value: &Value) -> RecordBatch {
 }
 
 #[test]
+fn dense_legs_need_canonical_metadata_even_when_normalizing_unsigned_types() {
+    use rtdb_columnar::documents::compatible_document_field;
+
+    let dense = |leg: Field| {
+        let fields = UnionFields::try_new([0, 1], [leg, Field::new("utf8", DataType::Utf8, false)]).unwrap();
+        Field::new("v", DataType::Union(fields, UnionMode::Dense), false)
+    };
+    let unsigned = Field::new("u32", DataType::UInt32, false);
+    assert!(!compatible_document_field(&dense(unsigned.clone()), false));
+    assert!(compatible_document_field(&dense(unsigned.clone()), true));
+    let foreign = unsigned.with_metadata(HashMap::from([("origin".into(), "external".into())]));
+    assert!(!compatible_document_field(&dense(foreign), true));
+    assert!(compatible_document_field(&dense(Field::new("i32", DataType::Int32, false)), false));
+}
+
+#[test]
 fn set_children_keep_declared_struct_order_names_and_metadata() {
     let memory = MemoryBudget::new(1 << 23);
     let value = Value::Set(vec![Value::Struct(StructFields::from([("a".into(), Value::I64(7)), ("z".into(), Value::Utf8("last".into()))]))]);
