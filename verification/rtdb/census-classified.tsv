@@ -8302,6 +8302,7 @@ rust/crates/effects/src/manual.rs	now	shell	the shared wall clock wraps one sequ
 rust/crates/effects/src/panics.rs	withhold_panic_values	shell	installs the stderr hook and asks constant_panic_text which payload text may be printed
 rust/crates/effects/src/plaintext_hold.rs	fits	shell	passes the full nanosecond period and place to fits_nanos
 rust/crates/effects/src/plaintext_hold.rs	holds	shell	passes the stored hold and supplied clock to within
+rust/crates/effects/src/plaintext_hold.rs	new	shell	requires owner_fits on the full hold and wait in nanoseconds before storing the start and hold
 rust/crates/effects/src/plaintext_hold.rs	within	shell	samples suspend-inclusive elapsed time and passes both durations to within_micros
 rust/crates/effects/src/system.rs	effects	shell	wires one Host to the timeline, wall clock and entropy ports with the platform CPU meter
 rust/crates/effects/src/system.rs	entropy	shell	opens the host entropy port

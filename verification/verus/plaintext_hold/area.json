@@ -12,12 +12,47 @@
   "required_functions": {
     "proof::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+    "proof::plaintext_hold::owner_fits": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
   "controls": {
+    "the_hold_excludes_the_next_look": {
+      "defect": "The owner's admission forgets the wait until its next check.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "Some(period) => fits_nanos(period, place)",
+          "replace": "Some(_) => fits_nanos(hold_ns, place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "owner_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overflowing_owner_period_is_short": {
+      "defect": "An unrepresentable combined duration is accepted as if it fit the table.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "Some(period) => fits_nanos(period, place),\n        None => false,",
+          "replace": "Some(period) => fits_nanos(period, place),\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "owner_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_wide_age_wraps_to_zero": {
       "defect": "A suspended owner casts a wide elapsed time to a young age.",
       "mutate": [

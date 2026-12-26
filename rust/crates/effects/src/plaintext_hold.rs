@@ -77,6 +77,12 @@ pub open spec fn period_fits_spec(period_ns: nat, place: PlaintextPlace) -> bool
     period_ns <= hold_seconds(place) * 1000000000
 }
 
+/// Include the entire wait between checks, even for an owner that last looked just before expiry.
+// lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.periodFits
+pub open spec fn owner_fits_spec(hold_ns: nat, look_ns: nat, place: PlaintextPlace) -> bool {
+    period_fits_spec(hold_ns + look_ns, place)
+}
+
 } // verus!
 
 /// The longest that `place` keeps a copy, in seconds.
@@ -120,7 +126,8 @@ impl LastSeen {
     pub const LOOK_EVERY: Duration = Duration::from_secs(5);
 
     pub fn new(at: HeldSince, hold: Duration, place: PlaintextPlace) -> Self {
-        assert!(fits(hold.saturating_add(Self::LOOK_EVERY), place), "a place keeps its rows no longer than its row of the table");
+        assert!(owner_fits(hold.as_nanos(), Self::LOOK_EVERY.as_nanos(), place),
+            "a place keeps its rows no longer than its row of the table");
         Self { at, hold }
     }
 
@@ -172,6 +179,16 @@ pub const LONGEST_PLAINTEXT_HOLD: Duration = Duration::from_secs(longest_hold_se
 ))]
 const fn fits_nanos(period_ns: u128, place: PlaintextPlace) -> bool {
     period_ns <= (longest_hold_seconds(place) as u128) * 1_000_000_000
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == owner_fits_spec(hold_ns as nat, look_ns as nat, place),
+))]
+fn owner_fits(hold_ns: u128, look_ns: u128, place: PlaintextPlace) -> bool {
+    match hold_ns.checked_add(look_ns) {
+        Some(period) => fits_nanos(period, place),
+        None => false,
+    }
 }
 
 /// Whether `period` fits what `place` may keep. An owner asserts this in a constant.
@@ -260,6 +277,16 @@ mod tests {
         clock.suspended.store(3600, Ordering::Relaxed);
         followed(&clock).over(&clock).await;
         assert_eq!(clock.ran.load(Ordering::Relaxed), LastSeen::LOOK_EVERY.as_secs());
+    }
+
+    #[test]
+    fn the_wait_until_the_next_look_spends_the_remaining_hold() {
+        let place = PlaintextPlace::Follower;
+        let look = LastSeen::LOOK_EVERY.as_nanos();
+        let hold = Duration::from_secs(longest_hold_seconds(place)).as_nanos() - look;
+        assert!(owner_fits(hold, look, place));
+        assert!(!owner_fits(hold + 1, look, place));
+        assert!(!owner_fits(u128::MAX, look, place));
     }
 
     #[test]

@@ -245,6 +245,22 @@ theorem dated_copy_is_gone {erased seen looked dropped hold late slept : Nat} (m
   have young := of_decide_eq_true held
   omega
 
+/-- A read judged in whole microseconds and checked again within the reserved interval
+    gives the published bound in nanoseconds, plus a suspend since that judgement. -/
+theorem dated_copy_meets_place_bound {erased seen looked dropped hold late slept : Nat} {place : Place}
+    (missed : seen ≤ erased) (after : seen ≤ looked)
+    (held : stillHeld ((looked - seen) / 1000) (hold / 1000) = true)
+    (next : dropped ≤ looked + late + slept)
+    (fits : periodFits (hold + late) place = true) :
+    dropped < erased + seconds place * 1000000000 + slept := by
+  have young := of_decide_eq_true held
+  have withinPeriod : stillHeld (looked - seen) hold = true := by
+    unfold stillHeld
+    exact decide_eq_true (by omega)
+  have gone := dated_copy_is_gone missed after withinPeriod next
+  have bound := of_decide_eq_true fits
+  omega
+
 /-- **Control.** An owner that judges the age by running time alone (`ran`) finds the row young after an hour's suspend,
 though its host has not slept since that look. -/
 theorem running_time_outlives_a_suspend :

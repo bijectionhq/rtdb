@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_wait_goes_uncharged",
+    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "find": "period_fits_spec(hold_ns + look_ns, place)",
+    "replace": "period_fits_spec(hold_ns, place)",
+    "theorem": "link_owner_fits_spec"
+  },
+  {
     "name": "a_saturated_age_renews_the_hold",
     "file": "rust/crates/effects/src/plaintext_hold.rs",
     "find": "age_us < hold_us && age_us < 18446744073709551615",

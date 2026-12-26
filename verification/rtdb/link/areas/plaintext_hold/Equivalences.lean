@@ -33,6 +33,26 @@ theorem link_period_fits_spec (ns : Nat) (place : PlaintextPlace) :
     period_fits_spec ns place ↔ PlaintextPlaces.periodFits ns (placeOf place) = true := by
   simp [period_fits_spec, PlaintextPlaces.periodFits, link_hold_seconds]
 
+theorem link_owner_fits_spec (hold look : Nat) (place : PlaintextPlace) :
+    owner_fits_spec hold look place ↔ PlaintextPlaces.periodFits (hold + look) (placeOf place) = true := by
+  unfold owner_fits_spec
+  exact link_period_fits_spec (hold + look) place
+
+/-- Every owner that admits its check interval and uses the shipped age test
+    drops the copy by its place's bound, allowing for suspension after the check. -/
+theorem shipped_owner_meets_bound {erased seen looked dropped hold late slept : Nat} (place : PlaintextPlace)
+    (missed : seen ≤ erased) (after : seen ≤ looked)
+    (held : wide_held_spec ((looked - seen) / 1000) (hold / 1000))
+    (next : dropped ≤ looked + late + slept)
+    (fits : owner_fits_spec hold late place) :
+    dropped < erased + hold_seconds place * 1000000000 + slept := by
+  have young : still_held_spec ((looked - seen) / 1000) (hold / 1000) := by
+    unfold wide_held_spec at held
+    exact held.1
+  rw [link_hold_seconds]
+  exact PlaintextPlaces.dated_copy_meets_place_bound missed after
+    ((link_still_held_spec _ _).mp young) next ((link_owner_fits_spec _ _ _).mp fits)
+
 theorem every_bound_is_shipped (place : PlaintextPlaces.Place) :
     PlaintextPlaces.today place = .within ↔ ∃ shipped, placeOf shipped = place := by
   constructor
@@ -59,6 +79,8 @@ theorem shipped_place_is_empty {window start T : Nat} {s : PlaintextPlaces.State
 
 #print axioms link_hold_seconds
 #print axioms link_period_fits_spec
+#print axioms link_owner_fits_spec
+#print axioms shipped_owner_meets_bound
 #print axioms link_still_held_spec
 #print axioms link_wide_held_spec
 #print axioms every_bound_is_shipped

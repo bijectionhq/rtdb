@@ -18870,6 +18870,7 @@
         "rtdb_effects::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+        "rtdb_effects::plaintext_hold::owner_fits": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
@@ -18877,6 +18878,12 @@
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs"
       },
       "controls": {
+        "the_hold_excludes_the_next_look": {
+          "function": "rtdb_effects::plaintext_hold::owner_fits",
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "Some(period) => fits_nanos(period, place)",
+          "replace": "Some(_) => fits_nanos(hold_ns, place)"
+        },
         "a_hold_loses_its_last_nanosecond": {
           "function": "rtdb_effects::plaintext_hold::fits_nanos",
           "file": "rust/crates/effects/src/plaintext_hold.rs",
