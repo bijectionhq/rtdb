@@ -13962,6 +13962,7 @@
         "rtdb_database::feeds::opening::last_passed": "rust/crates/database/src/feeds/opening.rs",
         "rtdb_database::feeds::opening::later": "rust/crates/database/src/feeds/opening.rs",
         "rtdb_database::feeds::opening::shows": "rust/crates/database/src/feeds/opening.rs",
+        "rtdb_database::feeds::page_end::await_progress": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_end::first_stop": "rust/crates/database/src/feeds/page_end.rs",
         "rtdb_database::feeds::page_end::page_end": "rust/crates/database/src/feeds/page_end.rs",
@@ -14131,6 +14132,18 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "feed_waits_with_more": {
+          "function": "rtdb_database::feeds::page_end::await_progress",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Reach::More => false,",
+          "replace": "Reach::More => true,"
+        },
+        "feed_waits_past_restore": {
+          "function": "rtdb_database::feeds::page_end::await_progress",
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "groups != 0 || restored || remaining_ns == 0",
+          "replace": "groups != 0 || remaining_ns == 0"
+        },
         "feed_ignores_earlier_end": {
           "function": "rtdb_database::feeds::page_end::page_bound",
           "file": "rust/crates/database/src/feeds/page_end.rs",

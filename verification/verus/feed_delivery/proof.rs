@@ -33,6 +33,7 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/typed/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
+    pub use crate::coverage::Reach;
     pub use crate::delivery::is_within;
     pub use crate::replaced::PutOrigin;
 }

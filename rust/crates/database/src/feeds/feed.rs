@@ -9,10 +9,10 @@ use crate::read_files::DatabaseFiles;
 use crate::ordered_reads::{EraseLine, RangeErasures};
 use super::adapter_changes::{generation_at, of_generation, visibility_at_change};
 use super::batch_order::{Span, superseded};
-use super::page_end::{PageBound, PageEnd, first_stop, page_bound, page_end};
+use super::page_end::{PageBound, PageEnd, await_progress, first_stop, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
@@ -71,12 +71,9 @@ impl Changes {
                 let answer = read().await?;
                 let page = answer.as_ref();
                 let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
-                let waits = match page.coverage.reach() {
-                    Reach::Whole => self.until.is_none(),
-                    Reach::More => false,
-                    Reach::Ahead => true,
-                };
-                if !waits || !page.groups.is_empty() || page.restored.is_some() || remaining.is_zero() {
+                if !await_progress(
+                    page.coverage.reach(), self.until.is_some(), page.groups.len(), page.restored.is_some(), remaining.as_nanos(),
+                ) {
                     return Ok(answer);
                 }
                 applied.changed(now() + remaining).await?;

@@ -5,6 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_typed::changes::Reach;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -110,4 +111,31 @@ fn inversion_precedes_lag_and_the_head_clips_a_future_end() {
     assert_eq!(page_bound(3, Some(3), 5), PageBound::Through(3));
     assert_eq!(page_bound(3, Some(u64::MAX), 5), PageBound::Through(5));
     assert_eq!(page_bound(u64::MAX, None, u64::MAX), PageBound::Through(u64::MAX));
+}
+
+/// Only an empty page without a restore may wait for more applied work.
+/// A bounded request is done when whole, and a partial page can continue immediately.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (groups == 0 && !restored && remaining_ns > 0
+        && (reach is Ahead || (reach is Whole && !bounded))),
+))]
+pub(super) fn await_progress(reach: Reach, bounded: bool, groups: usize, restored: bool, remaining_ns: u128) -> bool {
+    if groups != 0 || restored || remaining_ns == 0 { return false; }
+    match reach {
+        Reach::Whole => !bounded,
+        Reach::More => false,
+        Reach::Ahead => true,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_restore_or_group_returns_even_when_the_requested_end_is_ahead() {
+    assert!(await_progress(Reach::Ahead, true, 0, false, 1));
+    assert!(!await_progress(Reach::Ahead, true, 0, true, 1));
+    assert!(!await_progress(Reach::Ahead, true, 1, false, 1));
+    assert!(!await_progress(Reach::Ahead, true, 0, false, 0));
+    assert!(!await_progress(Reach::More, false, 0, false, 1));
+    assert!(!await_progress(Reach::Whole, true, 0, false, 1));
+    assert!(await_progress(Reach::Whole, false, 0, false, 1));
 }

@@ -22,6 +22,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_end::await_progress": "rust/crates/database/src/feeds/page_end.rs",
     "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::page_bound": "rust/crates/database/src/feeds/page_end.rs",
     "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
@@ -122,6 +123,40 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "feed_waits_with_more": {
+      "defect": "A reader waits despite another page already being available.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "Reach::More => false,",
+          "replace": "Reach::More => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "function": "await_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "feed_waits_past_restore": {
+      "defect": "An empty page delays a restore marker until another commit arrives.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "find": "groups != 0 || restored || remaining_ns == 0",
+          "replace": "groups != 0 || remaining_ns == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/page_end.rs",
+          "function": "await_progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "feed_ignores_earlier_end": {
       "defect": "The page reads past the requested endpoint.",
       "mutate": [
