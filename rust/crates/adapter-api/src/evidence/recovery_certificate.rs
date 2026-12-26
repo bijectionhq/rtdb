@@ -195,12 +195,16 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
 pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<u64> {
     let cut = coverage.cut();
     let expected = recoverable(cut, database)?;
+    let stated = recovery_certificate_step::Coverage {
+        manifest: wire.manifest_digest.as_ref(),
+        certificate: wire.database_certificate_digest.as_ref(),
+        position: wire.covered_position,
+        version: wire.covered_version,
+        census: wire.census_micros,
+    };
     if !recovery_certificate_step::covered_cut_matches(
-        wire.manifest_digest.as_ref() == cut.digest(),
-        wire.covered_position == expected.covered_position,
-        wire.covered_version == expected.covered_version,
-        wire.database_certificate_digest.as_ref() == expected.certificate_digest,
-        wire.census_micros == census_micros(cut, database)?,
+        stated, &cut.digest(), &expected.certificate_digest,
+        expected.covered_position, expected.covered_version, census_micros(cut, database)?,
     ) {
         return Err(invalid());
     }
@@ -227,12 +231,16 @@ fn census_micros(cut: &VerifiedCellCut<'_>, database: Uuid) -> Result<i64> {
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
     let cut = coverage.cut();
     let entry = recoverable(cut, database)?;
+    let manifest = cut.digest();
+    let form = recovery_certificate_step::coverage_fields(
+        &manifest, &entry.certificate_digest, entry.covered_position, entry.covered_version, census_micros(cut, database)?,
+    );
     Ok(wire::CoveredCut {
-        covered_position: entry.covered_position,
-        covered_version: entry.covered_version,
-        manifest_digest: bytes(&cut.digest()),
-        database_certificate_digest: bytes(&entry.certificate_digest),
-        census_micros: census_micros(cut, database)?,
+        covered_position: form.position,
+        covered_version: form.version,
+        manifest_digest: bytes(form.manifest),
+        database_certificate_digest: bytes(form.certificate),
+        census_micros: form.census,
         witnessed_micros: cut.witnessed_now().0,
     })
 }
@@ -734,6 +742,31 @@ mod tests {
         assert!(matches!(covered_cut(&cut, open), Err(error) if error.kind == Kind::NotFound(NotFoundKind::IncompleteHistory)));
         let claimed = wire::CoveredCut { covered_position: 12, covered_version: 12, ..advert };
         assert!(verify_covered_cut(&claimed, &cut, open).is_err(), "nobody can claim the coverage of a cut that no import accepts");
+    }
+
+    #[test]
+    fn coverage_binds_both_digests_and_independent_coordinates_after_protobuf() {
+        let (certificate, view) = observed_of(vec![DatabaseCut { covered_version: 7, ..cut(1) }]);
+        let verified = verify_latest_cell_cut(&certificate, "source", &view).unwrap();
+        let db = Uuid::from_u128(1);
+        let encoded = covered_cut(&verified, db).unwrap().encode_to_vec();
+        let advert = wire::CoveredCut::decode(encoded.as_slice()).unwrap();
+        assert_eq!((advert.covered_position, advert.covered_version), (11, 7));
+        assert_eq!(verify_covered_cut(&advert, &verified, db).unwrap(), 11);
+        let mut changed = advert.database_certificate_digest.to_vec();
+        changed[31] ^= 1;
+        for other in [
+            wire::CoveredCut { covered_position: 7, ..advert.clone() },
+            wire::CoveredCut { covered_version: 11, ..advert.clone() },
+            wire::CoveredCut { manifest_digest: advert.database_certificate_digest.clone(), ..advert.clone() },
+            wire::CoveredCut { database_certificate_digest: changed.into(), ..advert.clone() },
+            wire::CoveredCut { manifest_digest: advert.manifest_digest.slice(..31), ..advert.clone() },
+            wire::CoveredCut { census_micros: advert.witnessed_micros, ..advert.clone() },
+        ] {
+            assert!(verify_covered_cut(&other, &verified, db).is_err());
+        }
+        let other_clock = wire::CoveredCut { witnessed_micros: i64::MAX, ..advert };
+        assert_eq!(verify_covered_cut(&other_clock, &verified, db).unwrap(), 11);
     }
 
     #[test]

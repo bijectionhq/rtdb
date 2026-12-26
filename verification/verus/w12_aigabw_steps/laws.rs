@@ -26,6 +26,26 @@ fn a_failed_read_keeps_the_create_error<E>(original: E, later: E) {
     assert(result == Err(original));
 }
 
+/// M59 at the CoveredCut field boundary, including unequal keeper and logical coordinates.
+fn coverage_round_trip(manifest: &[u8; 32], certificate: &[u8; 32], position: u64, version: u64, census: i64) {
+    let stated = coverage_fields(manifest, certificate, position, version, census);
+    let valid = covered_cut_matches(stated, manifest, certificate, position, version, census);
+    assert(valid);
+    let exchanged = covered_cut_matches(stated, manifest, certificate, version, position, census);
+    assert(exchanged <==> position == version);
+}
+
+/// M59 in reverse. No changed or truncated digest can disappear on reissue.
+fn coverage_reissues(
+    stated: Coverage<'_>, manifest: &[u8; 32], certificate: &[u8; 32], position: u64, version: u64, census: i64,
+) {
+    if covered_cut_matches(stated, manifest, certificate, position, version, census) {
+        let again = coverage_fields(manifest, certificate, position, version, census);
+        assert(again.manifest@ == stated.manifest@ && again.certificate@ == stated.certificate@);
+        assert(again.position == stated.position && again.version == stated.version && again.census == stated.census);
+    }
+}
+
 /// Wire recovery certificate validators require positive moments, exact 32-byte digests,
 /// and non-nil 16-byte UUIDs.
 proof fn recovery_certificate_wire_bounds_sound(

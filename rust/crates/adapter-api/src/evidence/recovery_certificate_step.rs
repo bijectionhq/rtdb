@@ -81,19 +81,48 @@ pub fn stale_cause_ordinal(cause: StaleCause) -> u8 {
     }
 }
 
-/// Whether all five fields of a `CoveredCut` advertisement match the independently verified cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (manifest_ok && pos_ok && ver_ok && cert_ok && census_ok),
+/// The five fields authenticated by the independent view. The server's witness time stays outside it.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Coverage<'a> {
+    pub manifest: &'a [u8],
+    pub certificate: &'a [u8],
+    pub position: u64,
+    pub version: u64,
+    pub census: i64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.manifest@ == manifest@, out.certificate@ == certificate@,
+    out.position == position, out.version == version, out.census == census,
 ))]
-pub fn covered_cut_matches(
-    manifest_ok: bool,
-    pos_ok: bool,
-    ver_ok: bool,
-    cert_ok: bool,
-    census_ok: bool,
+pub(super) fn coverage_fields<'a>(
+    manifest: &'a [u8; 32], certificate: &'a [u8; 32], position: u64, version: u64, census: i64,
+) -> Coverage<'a> {
+    Coverage { manifest: manifest.as_slice(), certificate: certificate.as_slice(), position, version, census }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named@ == expected@)))]
+fn coverage_digest(named: &[u8], expected: &[u8; 32]) -> bool {
+    let same = named == expected.as_slice();
+    #[cfg(verus_keep_ghost)]
+    proof! { if same { assert(named@ =~= expected@); } }
+    same
+}
+
+/// The keeper position and logical version belong to different coordinate spaces.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (stated.manifest@ == manifest@ && stated.certificate@ == certificate@
+        && stated.position == position && stated.version == version && stated.census == census),
+))]
+pub(super) fn covered_cut_matches(
+    stated: Coverage<'_>, manifest: &[u8; 32], certificate: &[u8; 32], position: u64, version: u64, census: i64,
 ) -> bool {
-    manifest_ok && pos_ok && ver_ok && cert_ok && census_ok
+    coverage_digest(stated.manifest, manifest)
+        && coverage_digest(stated.certificate, certificate)
+        && stated.position == position
+        && stated.version == version
+        && stated.census == census
 }
 
 /// Whether a `RecoveryBucket` carries the exact pair of regional keys.

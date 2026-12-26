@@ -183,6 +183,8 @@
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_read::certificate_step::stated_revision": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::bucket_regional_key_count_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_digest": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+        "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_fields": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::covered_cut_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::declared_loss_birth_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
         "rtdb_adapter_api::evidence::recovery_certificate_step::digest_len_valid": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -1401,12 +1403,33 @@
           "replace": "pub fn bucket_regional_key_count_ok(count: usize) -> bool {\n    count >= BUCKET_REGIONAL_KEYS\n}",
           "defect": "bucket_regional_key_count_ok accepts more than 2 regional keys."
         },
+        "w12_recovery_certificate_step_coverage_digest": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_digest",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "    same\n}",
+          "replace": "    named.len() == expected.len()\n}",
+          "defect": "Compare digest widths instead of authenticating the bytes."
+        },
+        "w12_recovery_certificate_step_coverage_fields": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_fields",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "certificate: certificate.as_slice(), position, version, census",
+          "replace": "certificate: certificate.as_slice(), position: version, version, census",
+          "defect": "Serialize a logical version in the keeper position field."
+        },
+        "w12_recovery_certificate_step_covered_cut_matches": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_step::covered_cut_matches",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "&& coverage_digest(stated.certificate, certificate)",
+          "replace": "&& coverage_digest(stated.certificate, manifest)",
+          "defect": "Accept the manifest digest instead of the database certificate."
+        },
         "w12_recovery_certificate_step_covered_cut_matches_ignores_census": {
           "function": "rtdb_adapter_api::evidence::recovery_certificate_step::covered_cut_matches",
           "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
-          "find": "    manifest_ok && pos_ok && ver_ok && cert_ok && census_ok\n",
-          "replace": "    manifest_ok && pos_ok && ver_ok && cert_ok\n",
-          "defect": "covered_cut_matches ignores census_ok."
+          "find": "        && stated.version == version\n        && stated.census == census\n",
+          "replace": "        && stated.version == version\n",
+          "defect": "Accept a cut from a different census."
         },
         "w12_recovery_certificate_step_declared_loss_birth_matches_ignores_db": {
           "function": "rtdb_adapter_api::evidence::recovery_certificate_step::declared_loss_birth_matches",

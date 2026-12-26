@@ -27,6 +27,10 @@
     "proof::recovery_certificate_step::regional_head_cbor_arity_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::regional_head_scope_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::stale_cause_ordinal": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+    "proof::laws::coverage_round_trip": "verification/verus/w12_aigabw_steps/laws.rs",
+    "proof::laws::coverage_reissues": "verification/verus/w12_aigabw_steps/laws.rs",
+    "proof::recovery_certificate_step::coverage_digest": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+    "proof::recovery_certificate_step::coverage_fields": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::covered_cut_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::bucket_regional_key_count_ok": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
     "proof::recovery_certificate_step::writer_fence_loss_matches": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
@@ -233,13 +237,64 @@
         }
       ]
     },
-    "w12_recovery_certificate_step_covered_cut_matches_ignores_census": {
-      "defect": "covered_cut_matches ignores census_ok.",
+    "w12_recovery_certificate_step_coverage_digest": {
+      "defect": "Compare digest widths instead of authenticating the bytes.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
-          "find": "    manifest_ok && pos_ok && ver_ok && cert_ok && census_ok\n",
-          "replace": "    manifest_ok && pos_ok && ver_ok && cert_ok\n"
+          "find": "    same\n}",
+          "replace": "    named.len() == expected.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "function": "coverage_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_recovery_certificate_step_coverage_fields": {
+      "defect": "Serialize a logical version in the keeper position field.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "certificate: certificate.as_slice(), position, version, census",
+          "replace": "certificate: certificate.as_slice(), position: version, version, census"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "function": "coverage_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_recovery_certificate_step_covered_cut_matches": {
+      "defect": "Accept the manifest digest instead of the database certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "&& coverage_digest(stated.certificate, certificate)",
+          "replace": "&& coverage_digest(stated.certificate, manifest)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "function": "covered_cut_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_recovery_certificate_step_covered_cut_matches_ignores_census": {
+      "defect": "Accept a cut from a different census.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "        && stated.version == version\n        && stated.census == census\n",
+          "replace": "        && stated.version == version\n"
         }
       ],
       "expect": [
