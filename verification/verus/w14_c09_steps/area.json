@@ -5,6 +5,7 @@
     "rust/crates/value/src/value.rs",
     "rust/crates/session/src/admission.rs",
     "rust/crates/tx/src/family.rs",
+    "rust/crates/tx/src/family/fences.rs",
     "rust/crates/resolve/src/resolver/transaction_sql.rs",
     "rust/crates/row-deadlines/src/lanes.rs"
   ],
@@ -47,6 +48,8 @@
     "proof::admission_step::told_refusal": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::attached_scope": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::uncancelled": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::family_step::fence_version": "rust/crates/tx/src/family/family_step.rs",
+    "proof::family_step::fence_current": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::named_once": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx/src/family/family_step.rs",
@@ -623,6 +626,40 @@
         {
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "function": "uncancelled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c09_family_step_fence_version": {
+      "defect": "Accept an uncommitted fence version.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "find": "Some(0) => None,",
+          "replace": "Some(0) => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "function": "fence_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c09_family_step_fence_current": {
+      "defect": "Hide a version without a current value.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "find": "(None, Some(_)) => None,",
+          "replace": "(None, Some(_)) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/family_step.rs",
+          "function": "fence_current",
           "category": "postcondition not satisfied"
         }
       ]

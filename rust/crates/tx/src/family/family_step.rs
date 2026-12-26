@@ -147,3 +147,45 @@ pub(crate) fn levels(shape: Shape) -> u32 {
         Shape::Entries => 3,
     }
 }
+
+/// A stored fence change names a committed version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match version {
+        Some(n) => if n > 0 { Some(n) } else { None },
+        None => None,
+    },
+))]
+pub(crate) fn fence_version(version: Option<u64>) -> Option<u64> {
+    match version {
+        Some(0) => None,
+        other => other,
+    }
+}
+
+/// A refusal may report no current state. A partial state is malformed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (current, version) {
+        (None, None) => Some(None),
+        (Some(value), Some(n)) => if n > 0 { Some(Some((value, n))) } else { None },
+        _ => None,
+    },
+))]
+pub(crate) fn fence_current<T>(current: Option<T>, version: Option<u64>) -> Option<Option<(T, u64)>> {
+    match (current, version) {
+        (None, None) => Some(None),
+        (Some(value), at) => Some(Some((value, fence_version(at)?))),
+        (None, Some(_)) => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn fence_current_requires_both_fields_and_a_committed_version() {
+    assert_eq!(fence_current::<u8>(None, None), Some(None));
+    assert_eq!(fence_current::<u8>(None, Some(1)), None);
+    assert_eq!(fence_current(Some(7), None), None);
+    assert_eq!(fence_current(Some(7), Some(0)), None);
+    for n in [1, u64::MAX] {
+        assert_eq!(fence_current(Some(7), Some(n)), Some(Some((7, n))));
+    }
+}

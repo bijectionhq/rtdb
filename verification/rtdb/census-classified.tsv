@@ -23290,6 +23290,16 @@ rust/crates/tx/src/family.rs	timestamp_of	shell	requires the time
 rust/crates/tx/src/family.rs	unboxed	shell	unwraps the box
 rust/crates/tx/src/family.rs	values	shell	passes each value to value_of
 rust/crates/tx/src/family.rs	values_of	shell	passes each value to value
+rust/crates/tx/src/family/fences.rs	claim	shell	writes the typed id and positive claim value
+rust/crates/tx/src/family/fences.rs	claim_of	shell	decodes the id and delegates positivity to NonZeroU64
+rust/crates/tx/src/family/fences.rs	id	shell	copies the namespace and key into the wire id
+rust/crates/tx/src/family/fences.rs	id_of	shell	requires both id components through the fixed width array codec
+rust/crates/tx/src/family/fences.rs	premises	shell	omits empty premises and serializes claims and incarnation
+rust/crates/tx/src/family/fences.rs	premises_of	shell	opens optional premises through the incarnation and claim codecs
+rust/crates/tx/src/family/fences.rs	refusal	shell	projects the typed refusal and current state into protobuf arms
+rust/crates/tx/src/family/fences.rs	refusal_of	shell	opens refusal arms through fence_current and the typed value constructor
+rust/crates/tx/src/family/fences.rs	state	shell	maps the typed value and sealed variants to their wire arms
+rust/crates/tx/src/family/fences.rs	state_of	shell	delegates version and value validation to family_step and FenceValue
 rust/crates/tx/src/family/request.rs	admission_bytes	shell	coordinates the canonical codec, admission accounting and request checks
 rust/crates/tx/src/family/request.rs	bind_client_admission	shell	wraps or opens a request prefix with its typed field and payload
 rust/crates/tx/src/family/request.rs	bind_fence_lineage	shell	wraps or opens a request prefix with its typed field and payload

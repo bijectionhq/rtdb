@@ -4968,6 +4968,7 @@ rust/crates/tx/src/family.rs	stored_words	verus	keep	r-w1-core	A stored word is 
 rust/crates/tx/src/family.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	inferred	active
 rust/crates/tx/src/family/column_types.rs	stored_column_types	verus	keep	r-w1-core	The type of a declared column is read as it was written (stored_column_types)	design	active
 rust/crates/tx/src/family/family_step.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	design	active
+rust/crates/tx/src/family/fences.rs	w14_c09_steps	verus	keep	r-w1-core	W14-C09: subscription, value size, admission, record message, SQL statement and keyed lane decisions (w14_c09_steps)	inferred	active
 rust/crates/tx/src/family/kept_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/tx/src/family/nesting.rs	record_nesting	verus	keep	r-w10-system	RTDB.System.Compose.SignedLog.Signer.own: a message is written only within the nesting its decoder reads, so an acknowledged record opens (Room) [spec/history.allium]	design	active
 rust/crates/tx/src/family/request.rs	anchored_request	verus	keep	r-w1-core	RTDB.Writer.AnchoredReceipts.{canonical, splitAnchor}: an anchored request is its tag, its place and its encoding, and splits back into them (anchored_request)	inferred	active

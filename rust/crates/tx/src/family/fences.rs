@@ -6,7 +6,7 @@ use rtdb_typed::fence::{
 };
 use rtdb_value::{coord::Version, error::Result};
 
-use super::{array, invalid, proto, required};
+use super::{array, family_step, invalid, proto, required};
 use crate::model::FencePremises;
 
 pub(super) fn id(fence: FenceId) -> proto::FenceId {
@@ -57,9 +57,7 @@ pub(crate) fn state(state: &FenceState) -> proto::FenceState {
 pub(crate) fn state_of(message: proto::FenceState) -> Result<FenceState> {
     use proto::fence_state::Value;
     let fence = id_of(message.fence)?;
-    let at = message
-        .raised_at
-        .filter(|at| *at > 0)
+    let at = family_step::fence_version(message.raised_at)
         .ok_or_else(|| invalid("A fence state needs a positive change version"))?;
     let value = match required(message.value, "a fence state value")? {
         Value::At(value) => {
@@ -135,9 +133,10 @@ pub(crate) fn refusal_of(message: proto::FenceRefusal) -> Result<FenceRefusal> {
         Cause::Unconfirmed(_) => FenceRefusal::FencesUnconfirmed { fence },
         Cause::Unenrolled(_) => FenceRefusal::FencesUnenrolled { fence },
         Cause::Fenced(fenced) => {
-            let current = match (fenced.current, fenced.raised_at) {
-                (None, None) => None,
-                (Some(value), Some(raised_at)) if raised_at > 0 => {
+            let current = match family_step::fence_current(fenced.current, fenced.raised_at)
+                .ok_or_else(|| invalid("A present fence outcome requires its value and change version"))? {
+                None => None,
+                Some((value, raised_at)) => {
                     let value = match value {
                         Current::At(value) => FenceValue::at(value)
                             .ok_or_else(|| invalid("A fence value must be positive"))?,
@@ -148,11 +147,6 @@ pub(crate) fn refusal_of(message: proto::FenceRefusal) -> Result<FenceRefusal> {
                         value,
                         raised_at: Version(raised_at),
                     })
-                }
-                _ => {
-                    return Err(invalid(
-                        "A present fence outcome requires its value and change version",
-                    ));
                 }
             };
             FenceRefusal::Fenced { fence, current }
