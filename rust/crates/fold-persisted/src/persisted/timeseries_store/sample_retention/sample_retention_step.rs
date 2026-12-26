@@ -15,6 +15,27 @@ pub open spec fn capped(at: i64, limit: i64) -> bool {
 pub open spec fn settled(created: u64, floor: u64) -> bool {
     created <= floor
 }
+
+// lean-link: series_slot = RTDB.Erase.SeriesInstant.reusableMask
+pub open spec fn same_block_spec(held: usize, asked: usize) -> bool {
+    held == asked
+}
+}
+
+/// Slot numbers are local to a block, for the mask and the decoded samples alike.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == same_block_spec(held, asked), out <==> held == asked,
+))]
+pub(crate) fn same_block(held: usize, asked: usize) -> bool {
+    asked == held
+}
+
+/// The returned occurrence must be the one named by the instant index.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if actual == instant { Some((origin, sample)) } else { None }),
+))]
+pub(crate) fn checked_slot<V, S>(instant: i64, actual: i64, origin: V, sample: S) -> Option<(V, S)> {
+    if instant != actual { None } else { Some((origin, sample)) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -130,6 +151,16 @@ pub(crate) fn in_extent(first: i64, last: i64, instant: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_slot_number_does_not_identify_a_block_or_an_instant() {
+        assert!(same_block(usize::MAX, usize::MAX));
+        assert!(!same_block(0, usize::MAX));
+        assert!(!same_block(usize::MAX, 0));
+        assert_eq!(checked_slot(i64::MAX, i64::MAX, 7, 9), Some((7, 9)));
+        assert_eq!(checked_slot(i64::MIN, i64::MAX, 7, 9), None);
+        assert_eq!(checked_slot(0, -1, 7, 9), None);
+    }
 
     #[test]
     fn scratch_only_charges_growth_of_the_larger_decode_bound() {

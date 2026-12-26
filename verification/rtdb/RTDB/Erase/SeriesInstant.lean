@@ -24,6 +24,20 @@ structure Slot (α : Type) where
 def Slot.openAt (s : Slot α) (cut : Nat) : Bool :=
   decide (s.born ≤ cut) && !s.base && !s.bits.any (fun v => decide (v ≤ cut))
 
+/-- Reusing the mask of a cached block must preserve each bit for every possible layout. -/
+def reusableMask (held asked : Nat) : Prop :=
+  ∀ names : Nat → Bool, names held = names asked
+
+/-- Taking the base and delta masks from the cache preserves visibility at the cursor's cut. -/
+theorem cached_mask_visible (slot : Nat → Slot α) (cut held asked : Nat) (hit : reusableMask held asked) :
+    (Slot.mk (slot asked).row (slot asked).born (slot held).base (slot held).bits).openAt cut =
+      (slot asked).openAt cut := by
+  have base : (slot held).base = (slot asked).base := hit fun b => (slot b).base
+  have bits : (slot held).bits.any (fun v => decide (v ≤ cut)) =
+      (slot asked).bits.any (fun v => decide (v ≤ cut)) :=
+    hit fun b => (slot b).bits.any (fun v => decide (v ≤ cut))
+  simp only [Slot.openAt, base, bits]
+
 def scan (cut : Nat) : List (Slot α) → List α
   | [] => []
   | s :: ss => if s.openAt cut then s.row :: scan cut ss else scan cut ss

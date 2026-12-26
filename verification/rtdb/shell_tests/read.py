@@ -4,6 +4,24 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_seek_and_displacement_preserve_the_originating_block_and_slot(self):
+        cursor = "a cursor reuses only the standing block and its own mask"
+        result = "a seek returns the origin and sample of the checked slot after charging decode growth"
+        certainty = "only a matching delta names a definite displacement inside the edit extent"
+        erased = "displacement checks the erased slots of this series and block until a certain witness stands"
+        for law, original, mutant in (
+            (cursor, "same_block(*held, index)", "same_block(*held, *held)"),
+            (cursor, "same_block(opened.0, index)", "same_block(index, index)"),
+            (result, "budget.charge(additional)?;", "budget.charge(0)?;"),
+            (result, "checked_slot(instant, sample.at_micros, origin, sample)", "checked_slot(instant, instant, origin, sample)"),
+            (certainty, "find(|(version, _)| *version == at)", "find(|(version, _)| *version <= at)"),
+            (certainty, "block.retractions.base(), false", "block.retractions.base(), true"),
+            (erased, "let held = (key.clone(), index);", "let held = (key.clone(), 0);"),
+            (erased, "erased.contains(slot)", "erased.contains(0)"),
+            (erased, "if found.stands { break; }", "if found.folded { break; }"),
+        ):
+            self.check_rejected_replacements("series-slots", law, original, (mutant,))
+
     def test_a_point_route_cannot_replace_or_double_charge_a_resident(self):
         publication = "only a complete point route competes for its own reservation under the cache lock"
         eviction = "the point route queue releases the oldest charge and records the admitted total"

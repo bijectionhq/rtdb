@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::only_a_standing_sample_settles_displacement": "verification/verus/slot_end/laws.rs",
     "proof::admitted_cut::admit": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
     "proof::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
     "proof::admitted_cut::an_admitted_cut_misses_no_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
@@ -39,6 +40,11 @@
     "proof::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
+    "a_folded_witness_settles_displacement": {
+      "defect": "A folded end is treated as certain even though the next edit may identify a standing sample.",
+      "mutate": [{"file":"verification/verus/slot_end/laws.rs","find":"assert(found.stands ==> before == after);","replace":"assert(found.folded ==> before == after);"}],
+      "expect": [{"file":"verification/verus/slot_end/laws.rs","function":"only_a_standing_sample_settles_displacement","category":"assertion failed"}]
+    },
     "a_series_refuses_its_floor": {
       "defect": "The floor itself becomes retired even though all samples remain answerable there.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "find": "if cut_retired(floor, cut.0)", "replace": "if cut_retired(floor, cut.0) || cut.0 == floor"}],

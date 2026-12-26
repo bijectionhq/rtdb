@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_neighboring_block_answers_the_same_slot",
+    "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "find": "    held == asked\n",
+    "replace": "    held <= asked\n",
+    "theorem": "link_same_block_spec"
+  },
+  {
     "name": "the_join_includes_the_first_unseen_delta",
     "file": "rust/crates/format/src/timeseries/row_masks.rs",
     "find": "k < count && #[trigger] names[k]",

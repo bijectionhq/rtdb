@@ -1,7 +1,19 @@
 use crate::{admitted_cut, coord::Version, cut_selection, slot_end::{SlotEnd, masked}};
+use crate::displaced::{Displaced, Ended, Found};
 use vstd::prelude::*;
 
 verus! {
+
+/// A certain, unerased witness settles displacement permanently.
+/// Any other prefix can still change its answer on the next sample.
+fn only_a_standing_sample_settles_displacement(found: Found, next: Ended) {
+    let before = found.answer();
+    let after = found.with(next).answer();
+    let witnessed = found.with(Ended { surely: true, erased: false }).answer();
+    assert(witnessed is Standing);
+    assert(found.stands ==> before == after);
+    assert(!found.stands ==> before != witnessed);
+}
 
 /// At a cut bounded by the replayed head, series admission agrees with RTDB.Read.CutView.select.
 /// Folding the base mask preserves visibility at the requested cut, including the floor itself.

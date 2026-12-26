@@ -46,14 +46,14 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
         self.sample = None;
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
             let hidden = |(index, slot): (usize, u32)| match &self.decoded {
-                Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
+                Some((held, _, Some(mask))) if sample_retention_step::same_block(*held, index) => mask.contains(slot),
                 _ => self.store.block(index).retractions.at(self.cut).hides(slot),
             };
             let created = |index: usize| self.store.block(index).created_at;
             let Some((index, slot)) = super::standing(chain, created, hidden, self.cut.version()) else { continue };
             let block = self.store.block(index);
             let opened = match self.decoded.take() {
-                Some(opened) if opened.0 == index => opened,
+                Some(opened) if sample_retention_step::same_block(opened.0, index) => opened,
                 other => {
                     if !block.overlaps(lo, hi, self.zones) {
                         self.decoded = other;
@@ -74,7 +74,8 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
             };
             let (_, decoded, _) = self.decoded.insert(opened);
             let (origin, sample) = PersistedTimeSeriesBlock::versioned_at(decoded, slot as usize, block.created_at)?;
-            if sample.at_micros != instant { return Err(invalid("Invalid transaction slot")); }
+            let (origin, sample) = sample_retention_step::checked_slot(instant, sample.at_micros, origin, sample)
+                .ok_or_else(|| invalid("Invalid transaction slot"))?;
             return Ok(Some((origin, self.sample.insert(sample))));
         }
         Ok(None)

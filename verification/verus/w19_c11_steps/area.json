@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sample_retention_step::same_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::laws::a_cached_slot_keeps_its_instant_and_origin": "verification/verus/w19_c11_steps/laws.rs",
     "proof::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::grow_scratch": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::in_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
@@ -95,6 +98,16 @@
     "proof::structural_epochs_step::mask_present": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"
   },
   "controls": {
+    "a_later_block_reuses_an_earlier_mask": {
+      "defect": "The cursor treats any earlier block as a cache hit.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","find":"    asked == held\n","replace":"    asked >= held\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","function":"same_block","category":"postcondition not satisfied"}]
+    },
+    "a_slot_can_start_before_the_named_instant": {
+      "defect": "A seek returns an occurrence at an earlier instant under the selected instant's identity.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","find":"if instant != actual { None }","replace":"if instant < actual { None }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs","function":"checked_slot","category":"postcondition not satisfied"}]
+    },
     "w19_c11_sample_retention_step_cache_mask": {
       "defect": "Builds a full mask for a point lookup.",
       "mutate": [

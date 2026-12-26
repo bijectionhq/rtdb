@@ -36087,6 +36087,8 @@
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::capped_point": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::same_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::event_ordinal": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::grow_scratch": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
@@ -39971,6 +39973,18 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs",
           "find": "    length == 0\n",
           "replace": "    length > 0\n"
+        },
+        "a_block_reuses_its_successor": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::same_block",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    asked == held\n",
+          "replace": "    asked <= held\n"
+        },
+        "a_future_sample_answers_the_current_slot": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::checked_slot",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "if instant != actual { None }",
+          "replace": "if instant > actual { None }"
         },
         "w19_c11_sample_retention_step_cache_mask": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::sample_retention_step::cache_mask",

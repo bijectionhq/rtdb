@@ -5,6 +5,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A cache hit at the requested block still has to validate the occurrence at the standing slot.
+fn a_cached_slot_keeps_its_instant_and_origin(
+    held: usize, asked: usize, instant: i64, actual: i64, origin: u64, sample: u32,
+) {
+    let reused = sample_retention_step::same_block(held, asked);
+    let received = if reused {
+        sample_retention_step::checked_slot(instant, actual, origin, sample)
+    } else {
+        None
+    };
+    assert(received is Some <==> held == asked && instant == actual);
+    assert(received is Some ==> received == Some((origin, sample)));
+}
+
 proof fn buffered_write_conserves_bytes(used: usize, incoming: usize, capacity: usize)
     requires used <= capacity,
     ensures

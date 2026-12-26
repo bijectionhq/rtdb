@@ -14,6 +14,16 @@ open RTDB.Erase.SeriesInstant
 
 variable {α : Type}
 
+theorem link_same_block_spec (held asked : Nat) :
+    same_block_spec held asked ↔ reusableMask held asked := by
+  simp only [same_block_spec, reusableMask]
+  constructor
+  · intro same names
+    rw [same]
+  · intro every
+    have bit := every (fun b => decide (held = b))
+    exact of_decide_eq_true (bit.symm.trans (by simp))
+
 theorem index_at {T : Type} [Nonempty T] (xs : List T) (n : Nat) (inside : n < xs.length) :
     seqIndex xs (n : Int) = xs[n] := by
   simp [seqIndex, inside]
@@ -189,6 +199,8 @@ theorem link_prefix_masked (row : α) (born : Nat) (base : Bool) (stamps : List 
 #print axioms link_seen_prefix
 #print axioms link_masked
 #print axioms link_open_slot
+#print axioms link_same_block_spec
+#print axioms cached_mask_visible
 #print axioms link_prefix_masked
 
 end RTDB.Link.series_slot
