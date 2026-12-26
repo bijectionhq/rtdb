@@ -27770,6 +27770,11 @@
         "rtdb_format::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::enclosed": "rust/crates/format/src/page_instants.rs",
         "rtdb_format::page_instants::extremes": "rust/crates/format/src/page_instants.rs",
+        "rtdb_format::page_limit::footprint::combined": "rust/crates/format/src/page_limit/footprint.rs",
+        "rtdb_format::page_limit::footprint::fixed": "rust/crates/format/src/page_limit/footprint.rs",
+        "rtdb_format::page_limit::footprint::offsets": "rust/crates/format/src/page_limit/footprint.rs",
+        "rtdb_format::page_limit::footprint::run_rows": "rust/crates/format/src/page_limit/footprint.rs",
+        "rtdb_format::page_limit::footprint::span": "rust/crates/format/src/page_limit/footprint.rs",
         "rtdb_format::page_walk::a_visit_loses_no_leaf": "rust/crates/format/src/page_walk.rs",
         "rtdb_format::page_walk::below": "rust/crates/format/src/page_walk.rs",
         "rtdb_format::page_walk::leaves_out": "rust/crates/format/src/page_walk.rs",
@@ -28271,6 +28276,36 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "short_validity_bitmap": {
+          "function": "rtdb_format::page_limit::footprint::span",
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "1 + (count - 1) / 8",
+          "replace": "count / 8"
+        },
+        "run_starts_after_last": {
+          "function": "rtdb_format::page_limit::footprint::run_rows",
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "Some((start, end - 1))",
+          "replace": "Some((start, end))"
+        },
+        "empty_values_refused": {
+          "function": "rtdb_format::page_limit::footprint::offsets",
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "if start <= end { Some((start, end)) }",
+          "replace": "if start < end { Some((start, end)) }"
+        },
+        "page_overflow_hidden": {
+          "function": "rtdb_format::page_limit::footprint::combined",
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "left.checked_add(right)",
+          "replace": "Some(left)"
+        },
+        "fixed_width_lost": {
+          "function": "rtdb_format::page_limit::footprint::fixed",
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "count.checked_mul(width)",
+          "replace": "Some(count)"
+        },
         "a_block_out_of_order_is_accepted": {
           "function": "rtdb_format::timeseries::block_shape::fits",
           "file": "rust/crates/format/src/timeseries/block_shape.rs",

@@ -15,6 +15,9 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::trie::PageLimit;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod footprint;
+
 /// The smallest budget that a read of files has: the views of a cut on a placed node share it.
 pub const SMALLEST_READ_BUDGET: usize = 64 << 20;
 /// A read of an uncompressed page reserves twice its bytes and an overhead, and of a compressed one at most about nine times.
@@ -38,13 +41,11 @@ pub fn row_bytes(page: &RecordBatch, row: usize) -> Result<usize> {
 
 /// The bytes that the cell at `row` of `array` takes on a page. A value that a run repeats counts in full.
 pub(crate) fn cell_bytes(array: &dyn Array, row: usize) -> Result<usize> {
-    span_bytes(array, row..row.checked_add(1).ok_or_else(outside)?)
+    span_bytes(array, row..add(row, 1)?)
 }
 
 fn span_bytes(array: &dyn Array, rows: Range<usize>) -> Result<usize> {
-    if rows.start > rows.end || rows.end > array.len() { return Err(outside()); }
-    let count = rows.len();
-    let marks = count.div_ceil(8);
+    let (count, marks) = footprint::span(rows.start, rows.end, array.len()).ok_or_else(outside)?;
     let values = match array.data_type() {
         DataType::Null => return Ok(0),
         DataType::Boolean => marks,
@@ -97,23 +98,22 @@ fn text_bytes<T: ByteArrayType>(array: &dyn Array, rows: Range<usize>) -> Result
 }
 
 fn run_bytes<T: RunEndIndexType>(array: &dyn Array, rows: Range<usize>) -> Result<usize> {
-    if rows.is_empty() { return Ok(0); }
+    let Some((first, last)) = footprint::run_rows(rows.start, rows.end) else { return Ok(0); };
     let runs = cast::<RunArray<T>>(array)?;
-    let held = runs.get_physical_index(rows.start)..add(runs.get_physical_index(rows.end - 1), 1)?;
+    let held = runs.get_physical_index(first)..add(runs.get_physical_index(last), 1)?;
     add(times(held.len(), size_of::<T::Native>())?, span_bytes(runs.values().as_ref(), held)?)
 }
 
 /// What the entries `rows` hold of the values that `offsets` parts.
 fn between<O: ArrowNativeType>(offsets: &[O], rows: Range<usize>) -> Result<Range<usize>> {
     let (start, end) = offsets.get(rows.start).zip(offsets.get(rows.end)).ok_or_else(outside)?;
-    let held = start.as_usize()..end.as_usize();
-    if held.start > held.end { return Err(outside()); }
-    Ok(held)
+    let (first, past) = footprint::offsets(start.as_usize(), end.as_usize()).ok_or_else(outside)?;
+    Ok(first..past)
 }
 
 fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(outside) }
-fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(outside) }
-fn times(count: usize, width: usize) -> Result<usize> { count.checked_mul(width).ok_or_else(outside) }
+fn add(left: usize, right: usize) -> Result<usize> { footprint::combined(left, right).ok_or_else(outside) }
+fn times(count: usize, width: usize) -> Result<usize> { footprint::fixed(count, width).ok_or_else(outside) }
 fn outside() -> Anomaly { Anomaly::from_code(crate::errors::INVALID_EVENT_DATA, "A row to be weighed does not match its page's layout") }
 
 #[cfg(test)]
@@ -124,6 +124,21 @@ mod tests {
     use arrow_schema::{Field, Schema};
 
     use super::*;
+
+    #[test]
+    fn validity_marks_round_up_without_wrapping_the_end_of_the_span() {
+        assert_eq!(footprint::span(3, 3, 3), Some((0, 0)));
+        assert_eq!(footprint::span(3, 11, 12), Some((8, 1)));
+        assert_eq!(footprint::span(3, 12, 12), Some((9, 2)));
+        assert_eq!(footprint::span(0, usize::MAX, usize::MAX), Some((usize::MAX, usize::MAX.div_ceil(8))));
+        assert_eq!(footprint::span(3, 2, 4), None);
+        assert_eq!(footprint::span(0, 5, 4), None);
+        assert_eq!(footprint::run_rows(3, 3), None);
+        assert_eq!(footprint::run_rows(3, 4), Some((3, 3)));
+        assert!(between(&[4_i32, 2], 0..1).is_err());
+        assert!(times(usize::MAX, 2).is_err());
+        assert!(add(usize::MAX, 1).is_err());
+    }
 
     #[test]
     fn a_page_can_be_read_within_the_smallest_budget() {

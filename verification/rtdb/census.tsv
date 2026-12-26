@@ -1922,7 +1922,8 @@ rust/crates/format/src/page_directory/sections.rs	rust/crates/format	kernel+test
 rust/crates/format/src/page_facts.rs	rust/crates/format	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	page_facts;zone_compiled;zone_question
 rust/crates/format/src/page_ids.rs	rust/crates/format	kernel+test	9	2	6	0	0	0	0	0	1	0	8	0	iid_bounds;page_bounds
 rust/crates/format/src/page_instants.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	page_bounds;page_instants
-rust/crates/format/src/page_limit.rs	rust/crates/format	kernel+test	13	0	0	1	0	10	0	0	2	0	0	0	-
+rust/crates/format/src/page_limit.rs	rust/crates/format	kernel+test	14	0	0	1	0	1	0	9	3	0	0	0	-
+rust/crates/format/src/page_limit/footprint.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w13_c05_steps
 rust/crates/format/src/page_walk.rs	rust/crates/format	kernel	4	3	0	0	0	0	0	0	0	1	3	0	iid_bounds
 rust/crates/format/src/parquet/decimals.rs	rust/crates/format	kernel+test	13	0	0	0	0	12	0	0	1	0	0	0	-
 rust/crates/format/src/parquet/mod.rs	rust/crates/format	kernel+test	16	0	0	0	0	13	0	0	1	2	0	0	-

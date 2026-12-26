@@ -1,9 +1,21 @@
 //! Composition of the production steps at the boundaries between readers and writers.
 
-use crate::{bloom_step, cow_page_step, entity_history_step, page_directory_step, rows_step, statistics_step};
+use crate::{bloom_step, cow_page_step, entity_history_step, footprint, page_directory_step, rows_step, statistics_step};
 use vstd::prelude::*;
 
 verus! {
+
+fn physical_run_lookups_are_in_bounds(start: usize, end: usize, length: usize) {
+    if let Some((count, marks)) = footprint::span(start, end, length) {
+        match footprint::run_rows(start, end) {
+            None => { assert(count == 0 && marks == 0); },
+            Some((first, last)) => {
+                assert(first <= last && last < length);
+                assert(count == last - first + 1 && marks > 0);
+            },
+        }
+    }
+}
 
 proof fn every_published_page_has_a_map(page: usize, maps: usize, pages: usize)
     requires

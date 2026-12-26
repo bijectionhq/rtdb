@@ -13371,6 +13371,15 @@ rust/crates/format/src/page_directory.rs	verify	shell	checks page membership and
 rust/crates/format/src/page_directory.rs	verify_frame	shell	checks page membership and compares the frame digest
 rust/crates/format/src/page_directory.rs	with_zone_maps	shell	attaches maps after the coverage check
 rust/crates/format/src/page_directory.rs	zone_map	shell	borrows optional zone metadata from the index
+rust/crates/format/src/page_limit.rs	add	shell	maps failure of footprint::combined to the layout anomaly
+rust/crates/format/src/page_limit.rs	between	shell	fetches both offsets and maps an inverted span from footprint::offsets to the layout anomaly
+rust/crates/format/src/page_limit.rs	cast	shell	downcasts the Arrow array or returns the layout anomaly
+rust/crates/format/src/page_limit.rs	cell_bytes	shell	builds a one-row span with checked addition and forwards it to the Arrow reader
+rust/crates/format/src/page_limit.rs	outside	shell	constructs the typed invalid event data anomaly
+rust/crates/format/src/page_limit.rs	row_bytes	shell	folds the column charges with checked addition and propagates the first invalid cell
+rust/crates/format/src/page_limit.rs	run_bytes	shell	maps the checked first and last logical rows to Arrow runs and charges their ends and payload
+rust/crates/format/src/page_limit.rs	text_bytes	shell	reads the offset pair and joins its byte extent to the checked offset charge
+rust/crates/format/src/page_limit.rs	times	shell	maps failure of footprint::fixed to the layout anomaly
 rust/crates/format/src/parquet/read.rs	as_ref	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
 rust/crates/format/src/parquet/read.rs	collect_physical_batch	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
 rust/crates/format/src/parquet/read.rs	decode_bound	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail

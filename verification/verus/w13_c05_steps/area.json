@@ -6,7 +6,8 @@
     "rust/crates/format/src/page_directory.rs",
     "rust/crates/format/src/cow_page.rs",
     "rust/crates/format/src/statistics.rs",
-    "rust/crates/fold-persisted/src/live/rows.rs"
+    "rust/crates/fold-persisted/src/live/rows.rs",
+    "rust/crates/format/src/page_limit.rs"
   ],
   "flags": [
     "--edition",
@@ -79,7 +80,13 @@
     "proof::rows_step::plain_batch": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::joinable": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::iid_reservation": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
-    "proof::rows_step::time_span": "rust/crates/fold-persisted/src/live/rows/rows_step.rs"
+    "proof::rows_step::time_span": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+    "proof::footprint::span": "rust/crates/format/src/page_limit/footprint.rs",
+    "proof::footprint::run_rows": "rust/crates/format/src/page_limit/footprint.rs",
+    "proof::footprint::offsets": "rust/crates/format/src/page_limit/footprint.rs",
+    "proof::footprint::combined": "rust/crates/format/src/page_limit/footprint.rs",
+    "proof::footprint::fixed": "rust/crates/format/src/page_limit/footprint.rs",
+    "proof::laws::physical_run_lookups_are_in_bounds": "verification/verus/w13_c05_steps/laws.rs"
   },
   "controls": {
     "w13_c05_bloom_bitmap_complete": {
@@ -1167,6 +1174,108 @@
           "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
           "function": "time_span",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_validity_bitmap": {
+      "defect": "A partial last byte has no space for its marks.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "1 + (count - 1) / 8",
+          "replace": "count / 8"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_starts_after_last": {
+      "defect": "A run read indexes the exclusive end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "Some((start, end - 1))",
+          "replace": "Some((start, end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "function": "run_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_values_refused": {
+      "defect": "Equal offsets incorrectly reject empty list and string values.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "if start <= end { Some((start, end)) }",
+          "replace": "if start < end { Some((start, end)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "function": "offsets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_overflow_hidden": {
+      "defect": "Overflow charges only the first column.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "left.checked_add(right)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "function": "combined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fixed_width_lost": {
+      "defect": "Each fixed-width cell costs only one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "find": "count.checked_mul(width)",
+          "replace": "Some(count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_limit/footprint.rs",
+          "function": "fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "physical_index_past_page": {
+      "defect": "The last lookup moves beyond the last valid row.",
+      "mutate": [
+        {
+          "file": "verification/verus/w13_c05_steps/laws.rs",
+          "find": "match footprint::run_rows(start, end) {",
+          "replace": "match footprint::run_rows(start, length.saturating_add(1)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w13_c05_steps/laws.rs",
+          "function": "physical_run_lookups_are_in_bounds",
+          "category": "assertion failed"
         }
       ]
     }
