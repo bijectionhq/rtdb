@@ -99,6 +99,19 @@
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
   },
   "controls": {
+    "plan_selection_charges_existing_twice": {
+      "defect": "The prefix check charges the existing list in place of the incoming prefix.",
+      "mutate": [{
+        "file": "verification/verus/w19_c07_steps/laws.rs",
+        "find": "access_step::selection_fits(prefix, part)",
+        "replace": "access_step::selection_fits(prefix, existing)"
+      }],
+      "expect": [{
+        "file": "verification/verus/w19_c07_steps/laws.rs",
+        "function": "a_fitting_selection_fitted_before",
+        "category": "assertion failed"
+      }]
+    },
     "change_page_drops_image": {
       "defect": "A new definition unrelated to a drop retires the image.",
       "mutate": [

@@ -50,6 +50,17 @@ fn a_setting_outweighs_its_texts(database: usize, zone: usize, app: usize, name:
     assert(charged matches Some(total) ==> total == database + zone + app + name + value + 1088);
 }
 
+/// A selection within budget also fits at every prefix of both input lists.
+fn a_fitting_selection_fitted_before(existing: usize, incoming: usize, prefix: usize, part: usize)
+    requires prefix <= existing, part <= incoming,
+{
+    let fits = access_step::selection_fits(existing, incoming);
+    let earlier = access_step::selection_fits(prefix, part);
+    let reversed = access_step::selection_fits(incoming, existing);
+    assert(fits ==> earlier);
+    assert(fits == reversed);
+}
+
 fn home_after_inventory_still_needs_all_places(prior: Option<access_step::PlaceDemand>) {
     let inventory = access_step::system_demand(prior, access_step::PlaceDemand::EveryPlace);
     let both = access_step::system_demand(Some(inventory), access_step::PlaceDemand::Home);
