@@ -920,7 +920,7 @@ Reopening rebuilds the key index and pending timers and rejects conflicting or p
 The host matches installation terms, including name and audience, against its own receipt.
 Use `Families::replay_fork` to read native standing from the very same publication.
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 10 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 13 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
 Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
@@ -988,7 +988,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v11` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v12` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
