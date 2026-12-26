@@ -44613,6 +44613,9 @@
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_closure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_floor": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::journal_read": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::resolution": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::exposure_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::grant_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::next_version": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -44775,6 +44778,24 @@
         "rtdb_keys::lineage::lineage_step::same_lineage": "rust/crates/keys/src/lineage_step.rs"
       },
       "controls": {
+        "family_journal_includes_zero": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::decided",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "revision != 0 && tip >= revision",
+          "replace": "tip >= revision"
+        },
+        "family_reads_later_revision": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::journal_read",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "else { JournalRead::Earlier(revision) }",
+          "replace": "else { JournalRead::Earlier(tip) }"
+        },
+        "family_accepts_other_winner": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::resolution",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "else if same { Resolution::Committed }",
+          "replace": "else if at == revision { Resolution::Committed }"
+        },
         "recovery_witness_local_key": {
           "function": "rtdb_keys::family_head::recovery::witness::authority_step::local_key",
           "file": "rust/crates/keys/src/family_head/recovery/witness/authority_step.rs",

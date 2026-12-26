@@ -3883,6 +3883,7 @@ rust/crates/keys/src/database_keys/series_runs.rs	series_runs	verus	keep	r-w1-co
 rust/crates/keys/src/database_secret.rs	lease_run	verus	keep	r-w1-core	A key is served under a lease that began before it was read (lease_run)	design	active
 rust/crates/keys/src/database_secret.rs	secret_run	verus	keep	r-w1-core	A secret is stored under a durable key and read back (secret_run)	design	active
 rust/crates/keys/src/database_secret/secret_run.rs	secret_run	verus	keep	r-w1-core	A secret is stored under a durable key and read back (secret_run)	design	active
+rust/crates/keys/src/family_head.rs	witness_record	verus	keep	r-w7-erase	RTDB.Erase.FamilyHead.Decided and decided_outcome_is_final bind a preparation retry to its own revision and winner.	inferred	active
 rust/crates/keys/src/family_head/erase_retirement.rs	retired_floor	verus	keep	r-w7-erase	RTDB.Erase.FamilyHead Expired/retire: the retirement floor of a family, what has passed under it (expired, raised) and when a closure retires (judge_retirement) (retired_floor)	inferred	active
 rust/crates/keys/src/family_head/erase_seal.rs	retired_floor	verus	keep	r-w7-erase	RTDB.Erase.FamilyHead Expired/retire: the retirement floor of a family, what has passed under it (expired, raised) and when a closure retires (judge_retirement) (retired_floor)	inferred	active
 rust/crates/keys/src/family_head/recovery.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	inferred	active

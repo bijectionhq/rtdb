@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_tip_is_not_yet_decided",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "Some(tip) => 0 < revision && revision <= tip",
+    "replace": "Some(tip) => 0 < revision && revision < tip",
+    "theorem": "link_decided_spec"
+  },
+  {
     "name": "a_revision_leaves_a_gap",
     "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "find": "Some(last) => revision == last + 1,",

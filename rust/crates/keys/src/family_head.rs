@@ -260,6 +260,8 @@ impl FamilyHead {
     }
 
     async fn outcome(&self, header: &FamilyHeader) -> Result<Option<AdvanceOutcome>> {
+        use recovery::witness::{JournalRead, Resolution, journal_read, resolution};
+
         if header.family() != &self.family {
             return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
         }
@@ -269,21 +271,15 @@ impl FamilyHead {
             return Ok(None);
         }
         let candidate = header.identity();
-        let Some(live) = live.filter(|live| live.revision >= candidate.revision) else {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness does not contain the expected predecessor"));
+        let winner = match journal_read(live.map(|head| (head, head.revision)), candidate.revision) {
+            JournalRead::Missing => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness does not contain the expected predecessor")),
+            JournalRead::Current(head) => head,
+            JournalRead::Earlier(at) => self.witness.committed_at(&self.family, at).await?,
         };
-        let winner = if live.revision == candidate.revision {
-            live
-        } else {
-            self.witness.committed_at(&self.family, candidate.revision).await?
-        };
-        if winner.revision != candidate.revision {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness returned a different journal revision"));
-        }
-        Ok(Some(if winner == candidate {
-            AdvanceOutcome::Committed(winner)
-        } else {
-            AdvanceOutcome::Superseded { winner }
+        Ok(Some(match resolution(winner.revision, candidate.revision, winner == candidate) {
+            Resolution::WrongRevision => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness returned a different journal revision")),
+            Resolution::Committed => AdvanceOutcome::Committed(winner),
+            Resolution::Superseded => AdvanceOutcome::Superseded { winner },
         }))
     }
 }

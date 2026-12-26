@@ -24,6 +24,15 @@ theorem link_follows (journal : Journal) (attempt : Attempt) :
   | nil => simp [follows, last, advance]
   | cons first rest => simp [follows, last, advance]
 
+theorem link_decided_spec (journal : Journal) (attempt : Attempt) :
+    decided_spec (last journal) attempt.revision ↔ Decided journal attempt := by
+  cases journal <;> simp [decided_spec, last, Decided] <;> omega
+
+theorem a_retry_recovers_the_same_winner (journal extension : Journal) (attempt : Attempt)
+    (closed : decided_spec (last journal) attempt.revision) :
+    Won (journal ++ extension) attempt ↔ Won journal attempt :=
+  decided_outcome_is_final extension ((link_decided_spec journal attempt).mp closed)
+
 /-- What the register holds after a step that is not refused. -/
 def settled (observed : Attempt) : ExposureStep → Option Attempt
   | .Keep => some observed
@@ -60,6 +69,8 @@ theorem link_declares (unheld newest : Bool) :
   cases unheld <;> cases newest <;> simp [declares, RTDB.System.RegionReturn.declares]
 
 #print axioms link_follows
+#print axioms link_decided_spec
+#print axioms a_retry_recovers_the_same_winner
 #print axioms link_exposed
 #print axioms link_published
 #print axioms link_declares

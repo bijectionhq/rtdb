@@ -1,6 +1,7 @@
 {
   "summary": "The recovery witness's record changes. A loss of the serving writer generation is admitted once and only if it names the newest certified cut of the Cell, another loss is refused, and the admitted one only extends its reader grant to a later expiry that has not passed (grant_step). A database's newest certificate publication gives way only to one of the same class that covers no less and expires no earlier, so an expired newest publication rules out every older one (publication_advances). A put whose reply was lost is counted as applied only when the item reads back at the next version with its exact bytes (next_version, put_landed). The admitted loss retires the writer generation it expected while its grant runs (retires), a family revision follows its predecessor (revision_follows), a Cell publication advances the barrier and is refused once a loss is admitted, so the newest cut stays the one that the loss names (publication_step), and a restore exposure moves only to a later family revision (exposure_step). A page of recovery buckets takes a bucket once and never after its destruction (bucket_registration, bucket_closure), and the restorable floor of a bucket only rises (bucket_floor). The key of a record names its components apart, so none forges the path of another.",
   "caller_sources": [
+    "rust/crates/keys/src/family_head.rs",
     "rust/crates/keys/src/family_head/recovery/witness.rs",
     "rust/crates/keys/src/family_head/recovery/witness/tenure.rs"
   ],
@@ -8,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::journal_read": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::resolution": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::laws::a_later_tip_cannot_stand_in_for_the_winner": "verification/verus/witness_record/laws.rs",
     "proof::record_step::grant_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::publication_advances": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::no_renewal_shortens_a_grant": "verification/verus/witness_record/laws.rs",
@@ -37,6 +42,57 @@
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "family_journal_includes_zero": {
+      "defect": "The journal decides revision zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "revision != 0 && tip >= revision",
+          "replace": "tip >= revision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_reads_later_revision": {
+      "defect": "The retry asks the journal for a later revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "else { JournalRead::Earlier(revision) }",
+          "replace": "else { JournalRead::Earlier(tip) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "journal_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_accepts_other_winner": {
+      "defect": "Any entry at the requested revision confirms the candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "else if same { Resolution::Committed }",
+          "replace": "else if at == revision { Resolution::Committed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tenure_ignores_database": {
       "defect": "A tenure covers another database in the same domain.",
       "mutate": [

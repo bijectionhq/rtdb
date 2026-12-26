@@ -1,9 +1,22 @@
 // What a run of changes leaves in a recovery witness record (`rtdb_keys` `RecoveryWitness`).
 use crate::record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, bucket_closure, bucket_floor, bucket_registration, exposure_step, grant_step, next_version, publication_advances, publication_step, put_landed, retires, revision_follows};
-use crate::{fixed::{equal_bytes, hex, valid, width}, key::spelled};
+use crate::{fixed::{equal_bytes, hex, valid, width}, key::spelled, record_step};
 use vstd::prelude::*;
 
 verus! {
+
+/// Advancing past a preparation changes where the winner is read, never the revision checked.
+fn a_later_tip_cannot_stand_in_for_the_winner(tip: u64, revision: u64, same: bool)
+    requires 0 < revision < tip,
+{
+    let read = record_step::journal_read(Some((tip, tip)), revision);
+    assert(read matches record_step::JournalRead::Earlier(at) && at == revision);
+    let later = record_step::resolution(tip, revision, same);
+    assert(later is WrongRevision);
+    let original = record_step::resolution(revision, revision, same);
+    assert((original is Committed) == same);
+    assert((original is Superseded) == !same);
+}
 
 /// Over any run of requests, each `(until, now)`, by the one admitted loss, no request shortens the reader grant.
 pub fn no_renewal_shortens_a_grant(generation: u64, first: i64, requests: &[(i64, i64)]) -> (out: i64)

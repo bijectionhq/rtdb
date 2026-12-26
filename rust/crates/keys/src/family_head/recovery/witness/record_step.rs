@@ -75,6 +75,21 @@ pub enum PageStep {
     Refuse,
 }
 
+/// A later tip proves the revision closed but cannot say which preparation won it.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum JournalRead<T> {
+    Missing,
+    Current(T),
+    Earlier(u64),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Resolution {
+    WrongRevision,
+    Committed,
+    Superseded,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -86,6 +101,11 @@ pub open spec fn natural(at: Option<u64>) -> Option<nat> {
 // lean-link: witness_record = RTDB.Erase.FamilyHead.advance
 pub open spec fn follows(last: Option<nat>, revision: nat) -> bool {
     match last { Some(last) => revision == last + 1, None => revision == 1 }
+}
+
+// lean-link: witness_record = RTDB.Erase.FamilyHead.Decided
+pub open spec fn decided_spec(last: Option<nat>, revision: nat) -> bool {
+    match last { Some(tip) => 0 < revision && revision <= tip, None => false }
 }
 
 /// `unheld` says that the record holds no loss yet, `newest` that the loss names the newest certified cut of the Cell.
@@ -177,6 +197,43 @@ pub fn revision_follows(last: Option<u64>, revision: u64) -> bool {
         Some(next) => next == revision,
         None => false,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == decided_spec(natural(last), revision as nat),
+))]
+pub fn decided(last: Option<u64>, revision: u64) -> bool {
+    match last {
+        Some(tip) => revision != 0 && tip >= revision,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Missing) == !(live matches Some((_, tip)) && 0 < revision && revision <= tip),
+    out matches JournalRead::Current(head) ==> live == Some((head, revision)) && revision > 0,
+    out matches JournalRead::Earlier(at) ==> at == revision && (live matches Some((_, tip)) && 0 < at < tip),
+))]
+pub fn journal_read<T>(live: Option<(T, u64)>, revision: u64) -> JournalRead<T> {
+    match live {
+        None => JournalRead::Missing,
+        Some((head, tip)) => {
+            if !decided(Some(tip), revision) { JournalRead::Missing }
+            else if tip == revision { JournalRead::Current(head) }
+            else { JournalRead::Earlier(revision) }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is WrongRevision) == (at != revision),
+    (out is Committed) == (at == revision && same),
+    (out is Superseded) == (at == revision && !same),
+))]
+pub fn resolution(at: u64, revision: u64, same: bool) -> Resolution {
+    if at != revision { Resolution::WrongRevision }
+    else if same { Resolution::Committed }
+    else { Resolution::Superseded }
 }
 
 /// Whether a loss that expects the writer generation `expected` retires the generation `serving` at the witness time `now`.

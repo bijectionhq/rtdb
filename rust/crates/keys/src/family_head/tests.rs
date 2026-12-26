@@ -624,6 +624,11 @@ async fn competing_preparations_and_lost_reply_resolve_at_the_original_revision(
     assert_eq!(home.commit(&loser).await.unwrap(), AdvanceOutcome::Superseded { winner: winner.identity() });
     assert_eq!(home.read().await.unwrap(), later);
     assert_eq!(journal.entries.lock().len(), 2);
+
+    journal.entries.lock()[0] = later.identity();
+    assert_eq!(home.commit(&winner).await.unwrap_err().code, KEY_HOME_FAULT);
+    assert_eq!(home.commit(&loser).await.unwrap_err().code, KEY_HOME_FAULT);
+    assert_eq!(journal.entries.lock().len(), 2);
 }
 
 #[tokio::test]
