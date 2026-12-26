@@ -1105,6 +1105,20 @@ pub fn duration_from_wire(seconds: i64, nanos: i32) -> Option<(u64, u32)> {
     Some((seconds as u64, nanos as u32))
 }
 
+/// A restore that hides the head is named by all its bytes, including an all-zero id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match restore {
+        None => out is None,
+        Some(id) => out matches Some(bytes) && bytes@ == id@,
+    },
+))]
+pub(super) fn restore_field(restore: Option<[u8; 32]>) -> Option<Vec<u8>> {
+    match restore {
+        None => None,
+        Some(id) => Some(copied(id.as_slice())),
+    }
+}
+
 /// Decodes an optional 32-byte digest: `None` stays `Some(None)`, an exact 32-byte slice becomes `Some(Some(arr))`,
 /// and any other length is refused as `None`.
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

@@ -73,7 +73,7 @@ fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
         table::remedy_form(remedy);
     WireRemedy {
         repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds,
-        restore_id: restore_id.map(|id| id.to_vec()),
+        restore_id: table::restore_field(restore_id),
     }
 }
 
@@ -283,7 +283,9 @@ mod tests {
             NativeRemedy::RestorePastHead { greatest: 8 }, NativeRemedy::CutBeforeFloor { floor: 9 }, NativeRemedy::HoldDecisionOutdated,
             NativeRemedy::KeyFromFuture, NativeRemedy::CursorUnusable, NativeRemedy::RetentionTooLong { greatest_seconds: 60 },
             NativeRemedy::PredecessorMoved, NativeRemedy::BoundLowered, NativeRemedy::HoldsOverRestore { restore: None },
+            NativeRemedy::HoldsOverRestore { restore: Some([0; 32]) },
             NativeRemedy::HoldsOverRestore { restore: Some([7; 32]) },
+            NativeRemedy::HoldsOverRestore { restore: Some(std::array::from_fn(|i| i as u8)) },
         ] {
             let wire = encode_anomaly(&refusal.clone().with_remedy(remedy));
             assert_eq!(decode_anomaly(&wire).remedy(), Some(remedy));
@@ -299,8 +301,11 @@ mod tests {
             assert_eq!(decode_anomaly(&newer).remedy(), None);
         }
         let named = encode_anomaly(&refusal.with_remedy(NativeRemedy::HoldsOverRestore { restore: Some([7; 32]) }));
-        let halved = Error { remedy: named.remedy.map(|remedy| WireRemedy { restore_id: Some(vec![7; 16]), ..remedy }), ..named };
-        assert_eq!(decode_anomaly(&halved).remedy(), None, "half an id does not say that no restore hides the head");
+        for width in [0, 16, 31, 33] {
+            let mut malformed = named.clone();
+            malformed.remedy.as_mut().unwrap().restore_id = Some(vec![7; width]);
+            assert_eq!(decode_anomaly(&malformed).remedy(), None, "{width}");
+        }
     }
 
     #[test]

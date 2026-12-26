@@ -122029,6 +122029,7 @@
         "rtdb_wire::error_codec::table::rejected_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
+        "rtdb_wire::error_codec::table::restore_field": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::route_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::row_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::stock_number": "rust/crates/wire/src/error_codec/table.rs",
@@ -122072,6 +122073,12 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "lose_restore_id": {
+          "function": "rtdb_wire::error_codec::table::restore_field",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "Some(id) => Some(copied(id.as_slice())),",
+          "replace": "Some(_id) => None,"
+        },
         "wire_prefix_excludes_exact_fit": {
           "function": "rtdb_wire::fields_rule::frame_fits",
           "file": "rust/crates/wire/src/fields_rule.rs",

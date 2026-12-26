@@ -37248,7 +37248,7 @@ rust/crates/wire/src/error_codec.rs	native_duration	shell	passes prost Duration 
 rust/crates/wire/src/error_codec.rs	native_remedy	shell	passes prost Remedy fields to verified table::optional_exact32 and table::remedy_told
 rust/crates/wire/src/error_codec.rs	proto_duration	shell	passes Duration parts to verified table::duration_to_wire
 rust/crates/wire/src/error_codec.rs	route_form	shell	maps prost RouteRefusal oneof into table::RouteForm
-rust/crates/wire/src/error_codec.rs	wire_remedy	shell	packs verified table::remedy_form into prost WireRemedy
+rust/crates/wire/src/error_codec.rs	wire_remedy	shell	packs table::remedy_form and the optional bytes from table::restore_field into prost WireRemedy
 rust/crates/wire/src/error_codec.rs	wire_route	shell	maps table::RouteForm into prost RouteRefusal oneof
 rust/crates/wire/src/fields.rs	admit_message	shell	invokes the selected admission_input callback on exactly the returned frame and maps its typed refusal
 rust/crates/wire/src/fields.rs	check	shell	walks prost wire keys against verified told::table::field_at and fields_rule

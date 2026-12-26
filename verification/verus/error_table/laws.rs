@@ -4,7 +4,7 @@ use crate::error::{FaultKind, ForbiddenKind, InterruptedKind, Kind, LimitKind, O
 use crate::table::{
     decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
     limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
-    no_spare_values, stock_of, tellable, KindForm, RemedyForm,
+    no_spare_values, optional_exact32, restore_field, stock_of, tellable, KindForm, RemedyForm,
 };
 use vstd::prelude::*;
 
@@ -81,6 +81,35 @@ fn a_remedy_crosses(remedy: Remedy) -> (read: Option<Remedy>)
     ensures read == Some(remedy),
 {
     remedy_told(remedy_form(remedy))
+}
+
+/// M59. Cross the optional byte field before reading the remedy, including absence and a present zero id.
+fn remedy_bytes_cross(remedy: Remedy) {
+    let form = remedy_form(remedy);
+    let wire = restore_field(form.restore_id);
+    let decoded = match &wire {
+        Some(bytes) => optional_exact32(Some(bytes.as_slice())),
+        None => optional_exact32(None),
+    };
+    if let (Some(expected), Some(Some(actual))) = (form.restore_id, decoded) {
+        assert(actual =~= expected);
+    }
+    assert(decoded == Some(form.restore_id));
+    if let Some(restore_id) = decoded {
+        let read = remedy_told(RemedyForm { restore_id, ..form });
+        assert(read == Some(remedy));
+    }
+}
+
+/// M59. A present field either re-encodes identically or invalidates the remedy altogether.
+fn restore_field_reencodes(bytes: &[u8]) {
+    match optional_exact32(Some(bytes)) {
+        Some(id) => {
+            let encoded = restore_field(id);
+            assert(encoded matches Some(value) && value@ == bytes@);
+        },
+        None => assert(bytes@.len() != 32),
+    }
 }
 
 /// M59. Re-encoding a readable remedy preserves the cause and every relevant value.
