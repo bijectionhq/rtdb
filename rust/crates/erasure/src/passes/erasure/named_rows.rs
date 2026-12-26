@@ -11,6 +11,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What an erase ended of one row.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+pub(super) enum Ended {
+    /// Single versions, as an erase by unit does. Any other version of the row is outside the erase.
+    Versions,
+    /// Every version up to the erase.
+    Whole,
+}
+
 /// A version that the newest root has of a counted row.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
@@ -67,6 +78,26 @@ pub(super) fn is_standing(of: RootVersion) -> bool {
         Reached::Versions => of.shown,
         Reached::Through(erase) => of.shown && of.version > erase,
     }
+}
+
+/// A whole-row erase needs a strictly newer write. A selective erase relies on the version mask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (shown && (ended is Whole ==> version > reflected_at)),
+))]
+pub(super) fn counted_row_stands(ended: Ended, reflected_at: u64, version: u64, shown: bool) -> bool {
+    let reached = match ended {
+        Ended::Versions => Reached::Versions,
+        Ended::Whole => Reached::Through(reflected_at),
+    };
+    is_standing(RootVersion { version, shown, reached })
+}
+
+/// In a group with several places, matching bytes count only for an unambiguous placement prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (alone || (unique_prefix && matches_prefix)),
+))]
+pub(super) fn identifies_place(alone: bool, unique_prefix: bool, matches_prefix: bool) -> bool {
+    alone || (unique_prefix && matches_prefix)
 }
 
 /// Whether the entry belongs to a version that stands, or is not asked.

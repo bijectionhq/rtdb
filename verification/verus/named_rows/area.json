@@ -19,7 +19,9 @@
     "proof::laws::a_named_row_without_a_version_holds": "verification/verus/named_rows/laws.rs",
     "proof::laws::an_entry_goes_by_the_end_of_its_version": "verification/verus/named_rows/laws.rs",
     "proof::laws::a_counted_row_is_live_from_its_erase_on": "verification/verus/named_rows/laws.rs",
-    "proof::laws::a_busy_row_holds_no_erase": "verification/verus/named_rows/laws.rs"
+    "proof::laws::a_busy_row_holds_no_erase": "verification/verus/named_rows/laws.rs",
+    "proof::named_rows::counted_row_stands": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs"
   },
   "controls": {
     "the_review_passes_over_named_rows": {
@@ -206,6 +208,40 @@
           "file": "verification/verus/named_rows/laws.rs",
           "function": "a_busy_row_holds_no_erase",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "counted_row_stands": {
+      "defect": "A version at the whole-row erase still counts as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "Ended::Whole => Reached::Through(reflected_at)",
+          "replace": "Ended::Whole => Reached::Versions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "counted_row_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identifies_place": {
+      "defect": "A colliding prefix keeps an erased place.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "    alone || (unique_prefix && matches_prefix)",
+          "replace": "    alone || matches_prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "identifies_place",
+          "category": "postcondition not satisfied"
         }
       ]
     }

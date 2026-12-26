@@ -20,7 +20,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
 
 use super::super::collection::current_roots_unbounded;
-use super::{named_rows::{NamedEnd, Reached, RootVersion, holds_erase, is_standing}, *};
+use super::{named_rows::{Ended, NamedEnd, counted_row_stands, holds_erase, identifies_place}, *};
 
 /// How many index entries one step of a review holds against their rows.
 const ENTRY_PAGE: usize = 256;
@@ -30,15 +30,6 @@ const ENTRY_PAGE: usize = 256;
 pub enum CensusEntry {
     Counter(String),
     Group(String),
-}
-
-/// What an erase ended of one row.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Ended {
-    /// Single versions, as an erase by unit does. Any other version of the row is outside the erase.
-    Versions,
-    /// Every version up to the erase.
-    Whole,
 }
 
 /// The counters of `declarations` whose key is that of a row one of `erases` reached, each with its table and the iids
@@ -99,15 +90,6 @@ struct LiveRows<'a> {
 }
 
 impl LiveRows<'_> {
-    /// The version `at` of the row `iid`, under which the erase ended `ended`.
-    fn counted(&self, table: &TableRef, iid: Iid, ended: Ended, at: (Timestamp, u64, u64)) -> RootVersion {
-        let reached = match ended {
-            Ended::Versions => Reached::Versions,
-            Ended::Whole => Reached::Through(self.reflected_at),
-        };
-        RootVersion { version: at.1, shown: self.shown(table, iid, at), reached }
-    }
-
     /// Whether the counted version of the row `iid` is of the present table, and no erase covers it.
     fn shown(&self, table: &TableRef, iid: Iid, (time, version, ordinal): (Timestamp, u64, u64)) -> bool {
         !predates_generation((self.generation)(table), Some(version)) && !self.masks.erases(table, iid, time, version, ordinal)
@@ -120,7 +102,7 @@ impl LiveRows<'_> {
     fn has_row(&self, table: &TableRef, iids: &BTreeMap<Iid, Ended>) -> bool {
         iids.iter().any(|(&iid, &ended)| {
             self.census.visible_version(table_id(self.keys, table), iid)
-                .is_some_and(|at| is_standing(self.counted(table, iid, ended, at)))
+                .is_some_and(|at| counted_row_stands(ended, self.reflected_at, at.1, self.shown(table, iid, at)))
         })
     }
 
@@ -140,7 +122,7 @@ impl LiveRows<'_> {
         let told = self.tables.placement(table).placed_by_key_place()
             && places.iter().filter(|other| other.as_slice() != place).all(|other| prefix(other) != own);
         self.census.visible_rows_in(table_id(self.keys, table), bucket).any(|(iid, counted)| {
-            (alone || (told && iid.0[..4] == own)) && self.shown(table, iid, counted)
+            identifies_place(alone, told, iid.0[..4] == own) && self.shown(table, iid, counted)
         })
     }
 }
