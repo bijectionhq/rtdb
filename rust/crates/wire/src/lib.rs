@@ -65,6 +65,7 @@ pub mod birth {
 
 pub mod error_codec;
 pub mod fields;
+pub mod requirement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fields_rule;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

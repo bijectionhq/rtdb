@@ -31,7 +31,7 @@ macro_rules! listed {
 
 pub mod data {
     pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
+        include!("../../wire/data.rs");
 
         use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
 
@@ -201,13 +201,6 @@ pub mod data {
             }
         }
 
-        /// A hold's id tells that a person is under a hold, so a reply logged whole prints none.
-        impl std::fmt::Debug for held_losses::Loss {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.debug_struct("Loss").field("kind", &self.kind).field("versions", &self.versions).finish_non_exhaustive()
-            }
-        }
-
         impl ServingScope {
             pub fn placed(scope: ScopeRef, pool: impl Into<String>, cell: impl Into<String>) -> Self {
                 Self {
@@ -291,14 +284,13 @@ pub mod carried;
 pub mod client;
 pub mod evidence;
 pub mod pool_relay;
-pub mod requirement;
 pub mod status;
 pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod typed_step;
 pub mod whole_stream;
 
-pub use rtdb_wire::told;
+pub use rtdb_wire::{requirement, told};
 pub use client::{AdminClient, CellClient, DataClient, OperatorClient, operator_paths, admin_paths, cell_paths, data_paths};
 
 /// Co-located RPC contract. Evaluators are installed only by the shard host.

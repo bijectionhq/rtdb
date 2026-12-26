@@ -25,7 +25,7 @@ use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator, whole_
 /// gRPC paths of `rtdb.data.v1.Data`.
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
-    pub const READ: &str = "/rtdb.data.v1.Data/Read";
+    pub const READ: &str = rtdb_wire::requirement::DATA_READ_PATH;
     pub const PLAN_JOIN_ORDER: &str = "/rtdb.data.v1.Data/PlanJoinOrder";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";

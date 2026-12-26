@@ -58,8 +58,7 @@ pub const MAX_KEY_BYTES: usize = 1024;
 pub const MAX_ROW_UNITS: usize = 64;
 /// The most terms one filter holds, counting every node.
 pub const MAX_FILTER_TERMS: usize = 1024;
-/// The most rows one answer returns, and the limit a zero limit selects.
-pub const MAX_ANSWER_ROWS: u32 = 4096;
+pub use rtdb_value::MAX_ANSWER_ROWS;
 /// The most queries one read carries.
 pub const MAX_QUERIES: usize = 64;
 

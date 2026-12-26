@@ -4,6 +4,9 @@ use std::fmt;
 
 use rtdb_domain::revision::RevisionSet;
 
+/// The method that admits a page at an exact cut.
+pub const DATA_READ_PATH: &str = "/rtdb.data.v1.Data/Read";
+
 /// The metadata that lists the required names, separated by commas and possibly repeated.
 pub const REQUIRE_HEADER: &str = "x-rtdb-require";
 /// The feature a Store advertises when it judges [`ServedRevisions`] in the process that answers.

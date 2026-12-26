@@ -8,6 +8,9 @@
 // Derived codecs inside this crate name it by its public path.
 extern crate self as rtdb_value;
 
+/// The most rows one typed answer returns, and the limit a zero limit selects.
+pub const MAX_ANSWER_ROWS: u32 = 4096;
+
 pub mod algebra;
 pub mod aligned;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

@@ -54,25 +54,8 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
         (include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")), MESSAGE_SIZES),
         (rtdb_wire::DESCRIPTOR, rtdb_wire::MESSAGE_SIZES),
     ];
-    Schemas::of(&descriptors, &Rules { extensions: &extensions, most: &most, admit: &|name| admission.get(name).copied() })
+    Schemas::of(&descriptors, &Rules { extensions: &rtdb_wire::fields::adapter_extensions, most: &most, admit: &|name| admission.get(name).copied() })
 });
-
-/// Numbers of a placed certificate, which this build cannot check.
-fn extensions(message: &str) -> &'static [u32] {
-    match message {
-        ".rtdb.data.v1.EdepEvidence" => &[2],
-        ".rtdb.data.v1.CutCertificate" => &[17],
-        ".rtdb.data.v1.ReadPage" => &[12, 13],
-        ".rtdb.data.v1.OwnerFrame.Sealed" => &[3, 4, 5],
-        ".rtdb.data.v1.Applied" => &[14],
-        ".rtdb.cell.v1.PoolWatchHead" => &[12, 13],
-        ".rtdb.cell.v1.HeadEvidence" => &[14, 15],
-        ".rtdb.cell.v1.ForkBirthEvidence" => &[3],
-        ".rtdb.cell.v1.ForkRequest" => &[14],
-        ".rtdb.cell.v1.RestoreDone" => &[7, 8, 9, 10, 11],
-        _ => &[],
-    }
-}
 
 /// A read names at most [`MAX_QUERIES`] queries.
 fn most(message: &str, field: &str) -> Option<usize> {
