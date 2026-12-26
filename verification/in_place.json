@@ -78273,6 +78273,18 @@
           "find": "    over || filter || within_group || quantified || ordered\n",
           "replace": "    over || filter || within_group || quantified\n"
         },
+        "sql_scoping_ungrouped_continues": {
+          "function": "rtdb_sql::scoping::scoping",
+          "file": "rust/crates/sql/src/scoping.rs",
+          "find": "Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,",
+          "replace": "Lookup::Ambiguous => Scoping::Refuse, Lookup::Ungrouped => Scoping::Next,"
+        },
+        "sql_scoping_missing_refused": {
+          "function": "rtdb_sql::scoping::scoping",
+          "file": "rust/crates/sql/src/scoping.rs",
+          "find": "Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous |",
+          "replace": "Lookup::Missing => Scoping::Refuse,\n        Lookup::Ambiguous |"
+        },
         "sql_scoping_ambiguous_continues": {
           "function": "rtdb_sql::scoping::scoping",
           "file": "rust/crates/sql/src/scoping.rs",

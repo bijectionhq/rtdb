@@ -5,5 +5,19 @@
     "find": "        Lookup::Ambiguous => Scoping::Refuse,",
     "replace": "        Lookup::Ambiguous => Scoping::Next,",
     "theorem": "link_scoping"
+  },
+  {
+    "name": "ungrouped_goes_outward",
+    "file": "rust/crates/sql/src/scoping.rs",
+    "find": "        Lookup::Ungrouped => Scoping::Refuse,",
+    "replace": "        Lookup::Ungrouped => Scoping::Next,",
+    "theorem": "link_scoping"
+  },
+  {
+    "name": "missing_blocks_correlation",
+    "file": "rust/crates/sql/src/scoping.rs",
+    "find": "        Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous =>",
+    "replace": "        Lookup::Missing => Scoping::Refuse,\n        Lookup::Ambiguous =>",
+    "theorem": "link_scoping"
   }
 ]

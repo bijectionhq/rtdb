@@ -12,6 +12,16 @@
     "proof::production::scoping": "rust/crates/sql/src/scoping.rs"
   },
   "controls": {
+    "ungrouped_escapes_outward": {
+      "defect": "A grouped query captures a column from an outer scope despite a local grouping error.",
+      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Ambiguous | Lookup::Ungrouped => Scoping::Refuse,", "replace": "Lookup::Ambiguous => Scoping::Refuse, Lookup::Ungrouped => Scoping::Next,"}],
+      "expect": [{"file": "rust/crates/sql/src/scoping.rs", "function": "scoping", "category": "postcondition not satisfied"}]
+    },
+    "missing_blocks_correlation": {
+      "defect": "A scope without the name prevents a correlated reference.",
+      "mutate": [{"file": "rust/crates/sql/src/scoping.rs", "find": "Lookup::Missing => Scoping::Next,\n        Lookup::Ambiguous |", "replace": "Lookup::Missing => Scoping::Refuse,\n        Lookup::Ambiguous |"}],
+      "expect": [{"file": "rust/crates/sql/src/scoping.rs", "function": "scoping", "category": "postcondition not satisfied"}]
+    },
     "ambiguity_escapes_outward": {
       "defect": "An ambiguous name goes on to an outer scope, which may resolve it to a column the query cannot mean.",
       "mutate": [{
