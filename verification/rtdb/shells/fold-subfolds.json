@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/catalog/roots.rs"],
+      "require": {
+        "new roots check the entire delta before the first page write": "let writing = roots_step::writing\\(published\\.map\\(\\|published\\| published == root\\.digest\\)\\);\\s*if matches!\\(writing, Writing::Other\\) \\{ return Ok\\(None\\); \\}\\s*let pages = delta\\.objects\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?if matches!\\(writing, Writing::New\\) \\{ require_whole_reads\\(pages\\.iter\\(\\)\\.map\\(\\|\\(_, bytes\\)\\| bytes\\.len\\(\\)\\), ROOT_PAGE_BYTES\\)\\?; \\}\\s*for \\(key, bytes\\) in pages \\{\\s*put_page\\(store, key, bytes\\)\\.await\\?;",
+        "the provider leaves a sixteenth and the largest excess refuses the root": "const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 \\* 15;[\\s\\S]*?fn require_whole_reads\\(pages: impl IntoIterator<Item = usize>, limit: usize\\) -> Result<\\(\\)> \\{\\s*match page_limit::beyond\\(&pages\\.into_iter\\(\\)\\.collect::<Vec<_>>\\(\\), limit\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(largest\\) => Err\\(Anomaly::from_code\\(crate::errors::ROOT_PAGE_UNREADABLE,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],

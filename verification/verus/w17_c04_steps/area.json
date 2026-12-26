@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
+    "proof::laws::an_admitted_page_has_room_for_sealing": "verification/verus/w17_c04_steps/laws.rs",
     "proof::top_k_step::has_places": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
     "proof::top_k_step::seeding": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
     "proof::top_k_step::one_more": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
@@ -94,6 +96,16 @@
     "proof::laws::no_comparison_tests_both_sides": "verification/verus/w17_c04_steps/laws.rs"
   },
   "controls": {
+    "reject_an_exact_fit": {
+      "defect": "A page exactly at the limit is reported as too large.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs", "find": "if page > bar {", "replace": "if page >= bar {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs", "function": "beyond", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_later_smaller_page_masks_the_largest": {
+      "defect": "The last oversized page replaces an earlier larger page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs", "find": "Some(largest) => largest, None => limit", "replace": "Some(_) => limit, None => limit"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs", "function": "beyond", "category": "invariant not satisfied at end of loop body"}]
+    },
     "w17_c04_top_k_has_places": {
       "defect": "Shows rows of a list that has no place.",
       "mutate": [

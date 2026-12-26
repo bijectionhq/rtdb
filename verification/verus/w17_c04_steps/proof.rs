@@ -10,6 +10,8 @@ mod search_step;
 mod receipt_reclamation_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/roots/roots_step.rs"]
 mod roots_step;
+#[path = "../../../rust/crates/fold-persisted/src/catalog/roots/page_limit.rs"]
+mod page_limit;
 #[path = "../../../rust/crates/query-scan/src/page_metadata/page_metadata_step.rs"]
 mod page_metadata_step;
 

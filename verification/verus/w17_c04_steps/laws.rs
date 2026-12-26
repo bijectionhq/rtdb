@@ -1,6 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{
+    page_limit,
     page_metadata_step::{self, Times},
     receipt_reclamation_step, restore_step::{self, StagingEdit},
     roots_step::{self, Imported},
@@ -9,6 +10,17 @@ use crate::{
 use vstd::prelude::*;
 
 verus! {
+
+/// Admission leaves a full sixteenth for sealing, even when the provider limit is not divisible by sixteen.
+proof fn an_admitted_page_has_room_for_sealing(pages: Seq<usize>, whole: usize, i: int, overhead: nat)
+    requires
+        page_limit::readable(pages, (whole as int / 16) * 15),
+        0 <= i < pages.len(),
+        overhead <= whole as int / 16,
+    ensures pages[i] + overhead <= whole,
+{
+    assert(pages[i] <= (whole as int / 16) * 15);
+}
 
 /// A row that is counted and then taken off leaves the count as it was.
 proof fn a_row_that_comes_and_goes_leaves_the_count(count: u64, counts: bool)

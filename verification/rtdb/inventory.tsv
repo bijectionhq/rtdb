@@ -2445,6 +2445,7 @@ rust/crates/fold-persisted/src/catalog/roots.rs	fold	verus	keep	r-w2-fold	RTDB.R
 rust/crates/fold-persisted/src/catalog/roots.rs	page_reach	verus	keep	r-w3-reclaim	Caller distinguishes closed names and chooses a bounded disjoint replacement interval	design	active
 rust/crates/fold-persisted/src/catalog/roots.rs	segment_boundary	verus	keep	r-w2-fold	Caller installs the published frontier and time, imported birth position or fork position as a signed transaction key	design	active
 rust/crates/fold-persisted/src/catalog/roots.rs	w17_c04_steps	verus	keep	r-w1-core	W17-C04: Pure decisions for maintained top-k lists, restores, search indexes, receipt reclamation, catalog births and page tests. (w17_c04_steps)	inferred	active
+rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	w17_c04_steps	verus	keep	r-w2-fold	A root admits only pages that leave a sixteenth of a whole read for sealing [spec/history.allium]	design	active
 rust/crates/fold-persisted/src/catalog/roots/roots_step.rs	w17_c04_steps	verus	keep	r-w1-core	W17-C04: Pure decisions for maintained top-k lists, restores, search indexes, receipt reclamation, catalog births and page tests. (w17_c04_steps)	design	active
 rust/crates/fold-persisted/src/census.rs	census_rows	verus	keep	r-w2-fold	Census totals change atomically across all four row charges	inferred	active
 rust/crates/fold-persisted/src/census.rs	settled_values	verus	keep	r-w2-fold	Small values of the fold with every method proved: caps of inherited files, placed cells, place versions and rows of dropped tables.	inferred	active

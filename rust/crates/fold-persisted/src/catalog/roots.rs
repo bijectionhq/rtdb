@@ -1267,6 +1267,8 @@ mod tests {
         const { assert!(ROOT_PAGE_BYTES < rtdb_blob::WHOLE_OBJECT_BYTES) };
         assert!(require_whole_reads([], 8).is_ok());
         assert!(require_whole_reads([3, 8, 1], 8).is_ok());
+        assert_eq!(page_limit::beyond(&[9, usize::MAX, 10, 8], 8), Some(usize::MAX));
+        assert_eq!(page_limit::beyond(&[usize::MAX], usize::MAX), None);
         for pages in [[9, 1], [1, 9]] {
             assert_eq!(require_whole_reads(pages, 8).unwrap_err().code, crate::errors::ROOT_PAGE_UNREADABLE);
         }

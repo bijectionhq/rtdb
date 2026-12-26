@@ -1596,7 +1596,7 @@ rust/crates/fold-persisted/src/catalog/placed.rs	rust/crates/fold-persisted	kern
 rust/crates/fold-persisted/src/catalog/readback.rs	rust/crates/fold-persisted	kernel	21	15	6	0	0	0	0	0	0	0	21	0	fold;page_reach
 rust/crates/fold-persisted/src/catalog/retirement.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/catalog/roots.rs	rust/crates/fold-persisted	kernel+test	81	0	0	3	0	0	0	34	44	0	0	0	-
-rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	rust/crates/fold-persisted	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
+rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w17_c04_steps
 rust/crates/fold-persisted/src/catalog/roots/roots_step.rs	rust/crates/fold-persisted	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w17_c04_steps
 rust/crates/fold-persisted/src/census.rs	rust/crates/fold-persisted	kernel	36	0	0	7	0	0	0	29	0	0	0	0	-
 rust/crates/fold-persisted/src/census/census_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w17_c05_steps

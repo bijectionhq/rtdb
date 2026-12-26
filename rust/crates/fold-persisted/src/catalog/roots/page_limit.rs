@@ -5,9 +5,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn readable(pages: Seq<usize>, limit: int) -> bool {
+    forall|i: int| 0 <= i < pages.len() ==> #[trigger] pages[i] <= limit
+}
+
+}
+
 /// The largest page, where it is over `limit`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    None => forall|i: int| 0 <= i < pages@.len() ==> #[trigger] pages@[i] <= limit,
+    None => readable(pages@, limit as int),
     Some(largest) => largest > limit && pages@.contains(largest)
         && forall|i: int| 0 <= i < pages@.len() ==> #[trigger] pages@[i] <= largest,
 }))]

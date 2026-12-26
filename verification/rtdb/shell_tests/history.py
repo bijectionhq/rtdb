@@ -10,6 +10,24 @@ from shell_tests.base import ShellCase
 
 
 class HistoryShellTests(ShellCase):
+    def test_new_roots_cannot_publish_an_unreadable_page(self):
+        for before, after in (
+            ("if matches!(writing, Writing::New) { require_whole_reads", "if matches!(writing, Writing::Again) { require_whole_reads"),
+            ("require_whole_reads(pages.iter().map", "require_whole_reads(pages.iter().skip(1).map"),
+            ("bytes.len()), ROOT_PAGE_BYTES)?;", "bytes.len()), ROOT_PAGE_BYTES).ok();"),
+        ):
+            self.check_rejected_replacements(
+                "fold-subfolds", "new roots check the entire delta before the first page write", before, (after,),
+            )
+        for before, after in (
+            ("rtdb_blob::WHOLE_OBJECT_BYTES / 16 * 15", "rtdb_blob::WHOLE_OBJECT_BYTES"),
+            ("match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), limit)",
+             "match page_limit::beyond(&pages.into_iter().collect::<Vec<_>>(), usize::MAX)"),
+        ):
+            self.check_rejected_replacements(
+                "fold-subfolds", "the provider leaves a sixteenth and the largest excess refuses the root", before, (after,),
+            )
+
     def test_collection_wakeup_and_certification_use_the_same_two_floors(self):
         law = "collection wakes and certifies at the same bounded position"
         for original, mutant in (
