@@ -2607,7 +2607,7 @@ rust/crates/lang/src/collection_step.rs	rust/crates/lang	kernel	22	12	0	0	0	0	0	
 rust/crates/lang/src/common_type.rs	rust/crates/lang	kernel	9	7	0	0	0	0	0	0	0	2	7	0	common_type;operator_row;operator_type
 rust/crates/lang/src/comparison_step.rs	rust/crates/lang	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w10_plsx_steps
 rust/crates/lang/src/context.rs	rust/crates/lang	kernel	17	0	0	2	0	4	0	10	0	1	0	0	-
-rust/crates/lang/src/date_shift.rs	rust/crates/lang	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	date_shift
+rust/crates/lang/src/date_shift.rs	rust/crates/lang	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	date_shift
 rust/crates/lang/src/decimal_bytes.rs	rust/crates/lang	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	decimal_row
 rust/crates/lang/src/decimal_digits.rs	rust/crates/lang	kernel	3	3	0	0	0	0	0	0	0	0	3	0	decimal_row
 rust/crates/lang/src/decimal_row.rs	rust/crates/lang	kernel+test	25	20	0	0	0	0	0	0	2	3	20	0	decimal_row
@@ -2649,7 +2649,7 @@ rust/crates/lang/src/regex.rs	rust/crates/lang	kernel+test	19	0	0	0	0	7	0	5	6	1	
 rust/crates/lang/src/regex_work.rs	rust/crates/lang	kernel+test	13	9	0	0	0	0	0	0	4	0	9	0	regex_work
 rust/crates/lang/src/row_codes.rs	rust/crates/lang	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/lang/src/row_failure.rs	rust/crates/lang	kernel	1	1	0	0	0	0	0	0	0	0	1	0	row_failure
-rust/crates/lang/src/series.rs	rust/crates/lang	kernel	13	0	0	0	0	11	0	0	0	2	0	0	-
+rust/crates/lang/src/series.rs	rust/crates/lang	kernel	13	0	0	0	0	9	0	2	0	2	0	0	-
 rust/crates/lang/src/series_members.rs	rust/crates/lang	kernel+test	19	11	0	0	0	0	0	0	4	4	11	0	series_members
 rust/crates/lang/src/string_step.rs	rust/crates/lang	kernel+test	23	19	0	0	0	0	0	0	1	3	19	0	w11_ttqel_steps
 rust/crates/lang/src/temporal_step.rs	rust/crates/lang	kernel	18	15	0	0	0	0	0	0	0	3	15	0	w11_ttqel_steps

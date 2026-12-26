@@ -38264,6 +38264,9 @@
         "rtdb_lang::date_shift::days_between": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::moved": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::nanos_of": "rust/crates/lang/src/date_shift.rs",
+        "rtdb_lang::date_shift::series_point": "rust/crates/lang/src/date_shift.rs",
+        "rtdb_lang::date_shift::series_ticks": "rust/crates/lang/src/date_shift.rs",
+        "rtdb_lang::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::tick_nanos": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::tick_of": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::decimal_bytes::byte": "rust/crates/lang/src/decimal_bytes.rs",
@@ -38887,6 +38890,24 @@
           "file": "rust/crates/lang/src/calendar_fields.rs",
           "find": "if year > 0 { year as i64 - 1 }",
           "replace": "if year > 0 { year as i64 }"
+        },
+        "date_shift_ignore_fine_stride": {
+          "function": "rtdb_lang::date_shift::series_unit",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "if tick_nanos(stride) < tick_nanos(finer)",
+          "replace": "if tick_nanos(stride) > tick_nanos(finer)"
+        },
+        "date_shift_negative_endpoint_remainder": {
+          "function": "rtdb_lang::date_shift::series_point",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "(-1 - seconds, 999_999_999 - rest)",
+          "replace": "(-1 - seconds, rest)"
+        },
+        "date_shift_subtract_series_fraction": {
+          "function": "rtdb_lang::date_shift::series_ticks",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "base.checked_add(point.1 / each)",
+          "replace": "base.checked_sub(point.1 / each)"
         },
         "ticks_count_as_nanoseconds": {
           "function": "rtdb_lang::date_shift::nanos_of",

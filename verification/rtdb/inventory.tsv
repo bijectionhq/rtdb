@@ -3858,6 +3858,7 @@ rust/crates/lang/src/regex_work.rs	regex_work	verus	keep	r-w4-query	Regex flags 
 rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/lang/src/series.rs	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
+rust/crates/lang/src/series.rs	date_shift	verus	keep	r-w4-query	Series use the finest unit, retain exact endpoint instants and refuse out-of-range timestamp ticks (date_shift)	design	active
 rust/crates/lang/src/series.rs	places	verus	keep	r-w4-query	A text or list function names exactly the places of its call, and none outside the value (places).	design	active
 rust/crates/lang/src/series.rs	series_members	verus	keep	r-w4-query	GENERATE_SERIES has exactly the members that a walk meets (series_members).	design	active
 rust/crates/lang/src/series.rs	w19_c15_steps	verus	keep	r-w1-core	W19-C15: Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities. (w19_c15_steps)	inferred	active

@@ -11,6 +11,7 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
+use crate::date_shift::{series_point, series_ticks, series_unit};
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
     CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction, growth,
 }};
@@ -109,9 +110,7 @@ fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<
     if start_zone.is_some() != end_zone.is_some() {
         return Err(mismatch());
     }
-    let unit = [*end_unit, stride_unit].into_iter().fold(*start_unit, |finest, unit| {
-        if unit.units_per_second() > finest.units_per_second() { unit } else { finest }
-    });
+    let unit = series_unit(*start_unit, *end_unit, stride_unit);
     let timezone = if start_zone == end_zone {
         start_zone.clone()
     } else {
@@ -310,14 +309,9 @@ impl TemporalSeries {
                 timezone,
                 ..
             } => {
-                let (second, nano) = *current;
-                let value = second
-                    .checked_mul(unit.units_per_second())
-                    .and_then(|ticks| {
-                        ticks.checked_add(nano / (1_000_000_000 / unit.units_per_second()))
-                    })
-                    .ok_or_else(overflow)?;
+                let value = series_ticks(*current, *unit).ok_or_else(overflow)?;
                 if !last {
+                    let second = current.0;
                     let stepped = if stride.months != 0 || stride.days != 0 {
                         zone.unwrap_or_else(ZoneId::utc).moved(second, i64::from(stride.months), i64::from(stride.days))?
                     } else {
@@ -345,10 +339,7 @@ fn timestamp(value: &Value, date_unit: TimeUnit) -> Result<Point> {
             date_unit,
         ),
     };
-    Ok((
-        value.div_euclid(unit.units_per_second()),
-        value.rem_euclid(unit.units_per_second()) * (1_000_000_000 / unit.units_per_second()),
-    ))
+    Ok(series_point(value, unit))
 }
 
 pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {

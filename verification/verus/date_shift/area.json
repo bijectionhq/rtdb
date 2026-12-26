@@ -1,7 +1,8 @@
 {
-  "summary": "A date or a local time moved by whole days and by a length of time, as whole numbers: a day has 24 hours, the result is the tick of the exact moment, and one that 64 bits do not hold is refused and never cut (moved, tick_of). The days between two dates are their difference, or refused past an INTEGER (days_between). Not here: a move by months, and one by days in a zone, which rtdb-value proves (zone/offsets.rs moved).",
+  "summary": "A local day has 24 hours. A moved time uses the tick containing the exact moment and refuses overflow. The days between two dates must fit an INTEGER. Series use the finest endpoint or stride unit, normalize each endpoint into a floor second and a nonnegative remainder, and check both the whole second and the emitted tick for overflow. Calendar moves in a zone belong to rtdb-value.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/arithmetic.rs"
+    "rust/crates/lang/src/functions/arithmetic.rs",
+    "rust/crates/lang/src/series.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -9,11 +10,53 @@
   "required_functions": {
     "proof::date_shift::tick_nanos": "rust/crates/lang/src/date_shift.rs",
     "proof::date_shift::nanos_of": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::series_point": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::series_ticks": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
     "proof::date_shift::tick_of": "rust/crates/lang/src/date_shift.rs",
     "proof::date_shift::moved": "rust/crates/lang/src/date_shift.rs",
     "proof::date_shift::days_between": "rust/crates/lang/src/date_shift.rs"
   },
   "controls": {
+    "ignore_fine_stride": {
+      "defect": "A nanosecond stride between millisecond endpoints loses its precision.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "find": "if tick_nanos(stride) < tick_nanos(finer)",
+        "replace": "if tick_nanos(stride) > tick_nanos(finer)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "function": "series_unit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "negative_endpoint_remainder": {
+      "defect": "A nanosecond before the epoch becomes a whole second before the epoch.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "find": "(-1 - seconds, 999_999_999 - rest)",
+        "replace": "(-1 - seconds, rest)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "function": "series_point",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "subtract_series_fraction": {
+      "defect": "Subtract the fractional ticks from the floor second.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "find": "base.checked_add(point.1 / each)",
+        "replace": "base.checked_sub(point.1 / each)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/date_shift.rs",
+        "function": "series_ticks",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_millisecond_has_a_thousand_nanoseconds": {
       "defect": "A millisecond counts as a microsecond.",
       "mutate": [
