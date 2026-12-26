@@ -168,9 +168,38 @@ fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
 }
 
 #[test]
+fn only_an_admitted_refusal_can_reduce_the_page_size() {
+    use wire::refusal::{Effect, LimitExceeded, RegistryOwnerEvidence};
+
+    let admit = |refusal| request().admit_reply(reply(Outcome::Refusal(refusal))).unwrap_err();
+    let valid = wire::Refusal {
+        reason: Some(Reason::LimitExceeded(LimitExceeded {
+            kind: LimitKind::PageBytes as i32, limit: Some(11), ..Default::default()
+        })),
+        effect: Effect::NotApplied as i32,
+        registry_owners: vec![RegistryOwnerEvidence { owner: Some(0), ..Default::default() }],
+        ..Default::default()
+    };
+    assert!(admit(valid.clone()).page_size_exceeded());
+    for malformed in [
+        wire::Refusal { registry_owners: vec![RegistryOwnerEvidence::default()], ..valid.clone() },
+        wire::Refusal {
+            registry_owners: vec![RegistryOwnerEvidence { owner: Some(0), edep_evidence: evidence(Base(0)) }],
+            ..valid.clone()
+        },
+        wire::Refusal { effect: 0, ..valid.clone() },
+        wire::Refusal { effect: Effect::MayHaveApplied as i32, ..valid.clone() },
+        wire::Refusal { recorded_cut: Some(wire::Cut::default()), ..valid.clone() },
+        wire::Refusal { work: vec![Default::default()], ..valid },
+    ] {
+        assert!(matches!(admit(malformed), ReadError::Protocol(_)));
+    }
+}
+
+#[test]
 fn erasure_and_byte_limits_survive_refusal_admission() {
     let refusal = |reason| request().admit_reply(reply(Outcome::Refusal(wire::Refusal {
-        reason: Some(reason), ..Default::default()
+        reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
     }))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
     for kind in [LimitKind::PageBytes, LimitKind::MessageSize, LimitKind::MemoryBudget] {

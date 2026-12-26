@@ -33,9 +33,15 @@ impl ReadError {
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
+        // PrimaryRows sends no order and requests no work report.
+        if refusal.effect != wire::refusal::Effect::NotApplied as i32
+            || refusal.recorded_cut.is_some() || !refusal.work.is_empty()
+        {
+            return Self::Protocol("invalid Data.Read refusal envelope");
+        }
         // A refusal may precede the read. Placed owner evidence has no single-log opening.
         if (refusal.edep_evidence.is_some() && observed(sent(refusal.edep_evidence.as_ref()), 0).is_err())
-            || refusal.registry_owners.iter().any(|owner| owner.edep_evidence.is_some())
+            || refusal.registry_owners.iter().any(|owner| owner.owner.is_none() || owner.edep_evidence.is_some())
         {
             return Self::Protocol("invalid custody evidence on a refusal");
         }
