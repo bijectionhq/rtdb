@@ -451,7 +451,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`whole_answer`](areas/whole_answer/Equivalences.lean) | `link_merge_sum_spec`, `link_page_end` |
 | [`whole_change`](areas/whole_change/Equivalences.lean) | `link_counts`, `link_defined_entry` |
 | [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
-| [`window_target`](areas/window_target/Equivalences.lean) | `link_offset_fits`, `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads` |
+| [`window_target`](areas/window_target/Equivalences.lean) | `link_offset_fits`, `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads`, `link_wins_slot` |
 | [`witness_record`](areas/witness_record/Equivalences.lean) | `link_follows`, `link_decided_spec`, `link_declares`, `link_published`, `link_exposed` |
 | [`witness_selection`](areas/witness_selection/Equivalences.lean) | `link_deadline_selected_spec`, `link_premise_selected_spec` |
 | [`witnessed_floor`](areas/witnessed_floor/Equivalences.lean) | `link_combine`, `link_covering` |

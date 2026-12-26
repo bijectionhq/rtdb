@@ -19,7 +19,8 @@ use rtdb_value::error::Result;
 
 use super::{WindowPartitions, window_size, window_step};
 use crate::keys::KeyWork;
-use crate::{invalid, sort::SortOptions};
+use crate::{invalid, sort::SortOptions, window_target};
+use top_k_step::Inventory;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
 use crate::{ScalarColumn, ScalarKey};
 
@@ -199,7 +200,12 @@ impl TopKWindow {
         &self, heap: &mut BinaryHeap<Candidate<N>>, inventory: &mut Arc<MemoryReservation>,
         order: ([NumericKey; N], usize), batch: &Arc<ColumnBatch>, row: usize,
     ) -> Result<()> {
-        if top_k_step::has_room(heap.len(), self.limit.count) {
+        let room = top_k_step::has_room(heap.len(), self.limit.count);
+        let better = !room && heap.peek().is_some_and(|worst| order < worst.order);
+        if !window_target::takes_candidate(heap.len(), self.limit.count, better) {
+            return Ok(());
+        }
+        if room {
             if top_k_step::needs_growth(heap.len(), heap.capacity()) {
                 let additional = window_step::heap_growth(heap.len(), self.limit.count);
                 let candidate_bytes = size_of::<Candidate<N>>() + size_of::<ColumnBatch>() + 2 * size_of::<usize>();
@@ -207,10 +213,9 @@ impl TopKWindow {
                 heap.reserve_exact(additional);
             }
             heap.push(Candidate { order, batch: Arc::clone(batch), row });
-        } else if let Some(mut worst) = heap.peek_mut() {
-            if order < worst.order {
-                *worst = Candidate { order, batch: Arc::clone(batch), row };
-            }
+        } else {
+            let mut worst = heap.peek_mut().ok_or_else(|| crate::broken("A full window heap has no cutoff row"))?;
+            *worst = Candidate { order, batch: Arc::clone(batch), row };
         }
         Ok(())
     }
@@ -249,11 +254,11 @@ impl TopKWindow {
 }
 
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: usize) -> Result<()> {
-    let total = top_k_step::reserved(reservation.bytes(), bytes).ok_or_else(window_size)?;
-    if !top_k_step::fits(total, memory_bytes) {
-        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit"));
+    match top_k_step::inventory(reservation.bytes(), bytes, memory_bytes) {
+        Inventory::Cover(total) => crate::sole(reservation)?.cover(total),
+        Inventory::OverBudget => Err(invalid(crate::errors::WINDOW_TOP_K_SIZE, "Window top-k exceeds the sort memory limit")),
+        Inventory::Overflow => Err(window_size()),
     }
-    crate::sole(reservation)?.cover(total)
 }
 
 struct Candidate<const N: usize> {

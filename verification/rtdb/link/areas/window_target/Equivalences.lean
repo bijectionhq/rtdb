@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Query.Aggregates
+import RTDB.Query.PartitionedTopK
 
 namespace RTDB.Link.window_target
 
@@ -53,6 +54,11 @@ theorem link_run_reads (lead : Bool) (lower upper start len offset : Nat) :
     RTDB.Query.Aggregates.lagReads RTDB.Query.Aggregates.leadRefused
   cases lead <;> simp <;> omega
 
+theorem link_wins_slot (held limit : Nat) (better : Bool) :
+    wins_slot held limit better ↔ RTDB.Query.PartitionedTopK.winsSlot held limit better := by
+  cases better <;> simp [wins_slot, RTDB.Query.PartitionedTopK.winsSlot, and_assoc]
+
+#print axioms link_wins_slot
 #print axioms link_offset_fits
 #print axioms link_lead_reads
 #print axioms link_lag_reads

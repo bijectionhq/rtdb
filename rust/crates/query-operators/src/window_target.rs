@@ -63,6 +63,12 @@ pub open spec fn run_reads(lead: bool, lower: u64, upper: u64, start: u64, len: 
         })
 }
 
+/// A partition with space takes every row. At capacity only a strict improvement replaces the worst.
+// lean-link: window_target = RTDB.Query.PartitionedTopK.winsSlot
+pub open spec fn wins_slot(held: nat, limit: nat, better: bool) -> bool {
+    held < limit || (held == limit && 0 < held && better)
+}
+
 }
 
 /// The row `LEAD(x, offset)` reads for the row at `index` of a partition ending before `upper`, `None` (NULL) when it
@@ -101,6 +107,14 @@ pub fn lag(lower: u64, index: u64, offset: u64) -> Option<u64> {
 ))]
 pub fn row_number(lower: u64, index: u64) -> u64 {
     index - lower + 1
+}
+
+/// The comparison includes arrival order, so a later tie cannot displace an earlier one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == wins_slot(held as nat, limit as nat, better),
+))]
+pub(crate) fn takes_candidate(held: usize, limit: usize, better: bool) -> bool {
+    if held == limit { held != 0 && better } else { held < limit }
 }
 
 /// The end of the rows of `[start, end)` whose `LEAD(x, offset)` reads a row of a partition ending before `upper`.
@@ -224,6 +238,16 @@ mod tests {
         assert_eq!(row_number(4, 4), 1);
         assert_eq!(row_number(4, 9), 6);
         assert_eq!(row_number(0, 0), 1);
+    }
+
+    #[test]
+    fn a_full_partition_replaces_only_its_worst_and_only_on_improvement() {
+        assert!(!takes_candidate(0, 0, true));
+        assert!(takes_candidate(0, 1, false));
+        assert!(!takes_candidate(1, 1, false));
+        assert!(takes_candidate(1, 1, true));
+        assert!(!takes_candidate(2, 1, true));
+        assert!(takes_candidate(usize::MAX, usize::MAX, true));
     }
 
     #[test]

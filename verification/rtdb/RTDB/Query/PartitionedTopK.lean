@@ -3,6 +3,27 @@ import RTDB.Query.Semantics
 
 namespace RTDB.Query.PartitionedTopK
 
+/-- In a full partition the comparison uses both the sort keys and the arrival position. -/
+def winsSlot (held limit : Nat) (better : Bool) : Prop :=
+  held < limit ∨ (held = limit ∧ 0 < held ∧ better = true)
+
+/-- With room to spare the cutoff need never be read.
+At capacity the heap maximum tells whether every retained row precedes this one. -/
+theorem slot_iff_one_based_rank (held limit ahead : Nat) (better : Bool)
+    (bounded : held ≤ limit) (counted : ahead ≤ held)
+    (cutoff : held = limit → (better = true ↔ ahead < held)) :
+    winsSlot held limit better ↔ ahead + 1 ≤ limit := by
+  by_cases full : held = limit
+  · unfold winsSlot
+    rw [cutoff full]
+    omega
+  · have spare : held < limit := by omega
+    exact ⟨fun _ => by omega, fun _ => Or.inl spare⟩
+
+theorem a_later_tie_cannot_enter_a_full_partition (limit : Nat) :
+    ¬ winsSlot limit limit false := by
+  simp [winsSlot]
+
 structure Row where
   partition : Nat
   score : Int
@@ -107,6 +128,8 @@ theorem tied_rows_remain_eligible :
 theorem an_offset_keeps_the_following_row :
     prunedPage [⟨0, 2, 0⟩, ⟨0, 1, 1⟩] 1 1 = [⟨0, 1, 1⟩] := by decide
 
+#print axioms slot_iff_one_based_rank
+#print axioms a_later_tie_cannot_enter_a_full_partition
 #print axioms prefix_row_survives_partition_pruning
 #print axioms global_top_k_survives_partition_pruning
 #print axioms ordered_page_survives_partition_pruning

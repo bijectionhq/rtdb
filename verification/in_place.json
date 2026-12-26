@@ -60258,6 +60258,7 @@
         "rtdb_query_operators::window::top_k::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::has_room": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::input_position": "rust/crates/query-operators/src/window/top_k_step.rs",
+        "rtdb_query_operators::window::top_k::top_k_step::inventory": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::needs_growth": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::nonempty": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::numeric_kind": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -60286,7 +60287,8 @@
         "rtdb_query_operators::window_target::lead_refuses": "rust/crates/query-operators/src/window_target.rs",
         "rtdb_query_operators::window_target::lead_run_end": "rust/crates/query-operators/src/window_target.rs",
         "rtdb_query_operators::window_target::row_number": "rust/crates/query-operators/src/window_target.rs",
-        "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs"
+        "rtdb_query_operators::window_target::run_span": "rust/crates/query-operators/src/window_target.rs",
+        "rtdb_query_operators::window_target::takes_candidate": "rust/crates/query-operators/src/window_target.rs"
       },
       "controls": {
         "a_full_page_ends_the_offset": {
@@ -63027,6 +63029,18 @@
           "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
           "find": "    !variable_bytes && !fixed_bytes\n",
           "replace": "    !variable_bytes\n"
+        },
+        "window_charges_without_prior_usage": {
+          "function": "rtdb_query_operators::window::top_k::top_k_step::inventory",
+          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "find": "if fits(total, budget) { Inventory::Cover(total) }",
+          "replace": "if fits(extra, budget) { Inventory::Cover(total) }"
+        },
+        "window_replaces_on_tie": {
+          "function": "rtdb_query_operators::window_target::takes_candidate",
+          "file": "rust/crates/query-operators/src/window_target.rs",
+          "find": "if held == limit { held != 0 && better } else { held < limit }",
+          "replace": "if held == limit { held != 0 } else { held < limit }"
         },
         "w22_c20_top_k_double_charge": {
           "function": "rtdb_query_operators::window::top_k::top_k_step::double_charge",

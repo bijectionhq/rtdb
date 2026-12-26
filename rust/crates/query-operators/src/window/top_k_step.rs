@@ -79,3 +79,40 @@ pub(crate) fn fits(total: usize, budget: usize) -> bool {
 pub(crate) fn double_charge(size: usize) -> usize {
     2 * size
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Inventory {
+    Cover(usize),
+    OverBudget,
+    Overflow,
+}
+
+/// A charge that cannot be represented is a size error even when it also exceeds the sort budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Overflow <==> held + extra > usize::MAX,
+        out is OverBudget <==> budget < held + extra <= usize::MAX,
+        out is Cover <==> held + extra <= budget,
+        out matches Inventory::Cover(total) ==> total == held + extra,
+))]
+pub(crate) fn inventory(held: usize, extra: usize, budget: usize) -> Inventory {
+    match reserved(held, extra) {
+        None => Inventory::Overflow,
+        Some(total) => if fits(total, budget) { Inventory::Cover(total) } else { Inventory::OverBudget },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_distinguishes_a_full_budget_from_an_unrepresentable_charge() {
+        assert_eq!(inventory(256, 1, 257), Inventory::Cover(257));
+        assert_eq!(inventory(256, 1, 256), Inventory::OverBudget);
+        assert_eq!(inventory(usize::MAX, 0, usize::MAX), Inventory::Cover(usize::MAX));
+        assert_eq!(inventory(usize::MAX, 1, 256), Inventory::Overflow);
+    }
+}

@@ -53,6 +53,7 @@
     "proof::top_k_step::ordinal": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::reserved": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
+    "proof::top_k_step::inventory": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
     "proof::pool_dues_step::checked_millis": "rust/crates/cell/src/peer/pool_dues_step.rs",
     "proof::pool_dues_step::clock_millis": "rust/crates/cell/src/peer/pool_dues_step.rs",
@@ -573,6 +574,23 @@
         {
           "file": "rust/crates/query-operators/src/trace_step.rs",
           "function": "sort_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_charges_without_prior_usage": {
+      "defect": "Check the extra charge alone against the budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "find": "if fits(total, budget) { Inventory::Cover(total) }",
+          "replace": "if fits(extra, budget) { Inventory::Cover(total) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window/top_k_step.rs",
+          "function": "inventory",
           "category": "postcondition not satisfied"
         }
       ]

@@ -23264,7 +23264,7 @@ rust/crates/query-operators/src/window.rs	validate	shell	passes the keys to vali
 rust/crates/query-operators/src/window.rs	window_size	shell	names the refusal of an inventory that is too large
 rust/crates/query-operators/src/window.rs	with_input_order	shell	binds the partition column and opens the sort unless the input keeps its order
 rust/crates/query-operators/src/window/order.rs	from_plan	shell	Reserves the size decided by window_step::order_storage and keeps the planner keys with their reservation
-rust/crates/query-operators/src/window/top_k.rs	admit	shell	Applies the checked reservation sum and budget gate before growing the reservation
+rust/crates/query-operators/src/window/top_k.rs	admit	shell	Covers the amount from top_k_step::inventory or reports its specific size or budget refusal.
 rust/crates/query-operators/src/window/top_k.rs	bind_numeric_batch	shell	Binds an Arrow reader with the given or inferred logical type
 rust/crates/query-operators/src/window/top_k.rs	cmp	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	encode_numeric_key	shell	Projects numeric keys through the representation check and window rank encoding
@@ -23276,10 +23276,8 @@ rust/crates/query-operators/src/window/top_k.rs	next_batch	shell	Starts a pendin
 rust/crates/query-operators/src/window/top_k.rs	output_pages	shell	Gathers sorted candidates and appends the checked one-based ordinal to each output page
 rust/crates/query-operators/src/window/top_k.rs	partial_cmp	shell	Delegates to the stored candidate order without comparing the batch payload
 rust/crates/query-operators/src/window/top_k.rs	partition_heap	shell	Reserves a heap on the first row and looks up the identified partition
-rust/crates/query-operators/src/window/top_k.rs	retain_candidate	shell	Reserves heap growth and inserts or replaces the worst candidate in stable order
+rust/crates/query-operators/src/window/top_k.rs	retain_candidate	shell	Applies takes_candidate to the stable comparison, then reserves a push or replaces the cutoff row.
 rust/crates/query-operators/src/window/top_k.rs	row_key	shell	Collects one key from each reader and propagates an unavailable key
-rust/crates/query-operators/src/window/top_k.rs	select	shell	Checks each input page and feeds identified partitions to bounded candidate retention
-rust/crates/query-operators/src/window/top_k.rs	start_selection	shell	Dispatches the key width and reopens ordinary execution on incompatible input or memory exhaustion
 rust/crates/query-scan/src/bound_merge.rs	next_batch	shell	reads the input that verified `bound_tie::turn` names; open callees: front_mut (query-scan/src/scan_parts.rs), next_batch (this file)
 rust/crates/query-scan/src/candidates.rs	build	shell	reserves reservation_bytes and appends the fixed-width ids in order
 rust/crates/query-scan/src/candidates.rs	candidate	shell	reads a row admitted by row_at in big-endian IID order

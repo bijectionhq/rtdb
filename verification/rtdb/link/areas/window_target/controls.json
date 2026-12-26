@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_full_partition_replaces_its_worst_on_a_tie",
+    "file": "rust/crates/query-operators/src/window_target.rs",
+    "find": "    held < limit || (held == limit && 0 < held && better)",
+    "replace": "    held <= limit || (held == limit && 0 < held && better)",
+    "theorem": "link_wins_slot"
+  },
+  {
     "name": "binder_refuses_last_signed_offset",
     "file": "rust/crates/sql/src/sql_step.rs",
     "find": "out == (offset <= 9223372036854775807)",
