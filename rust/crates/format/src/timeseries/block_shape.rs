@@ -15,7 +15,7 @@ use vstd::prelude::*;
 const LEAST_PACKED: usize = 64;
 
 /// Why a block has no stored form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unfit {
     NoColumns,
@@ -84,7 +84,14 @@ fn ascends(timestamps: &[i64]) -> bool {
 }
 
 /// Whether a block of so many columns over `timestamps` has a stored form.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok <==> fitting(columns, timestamps@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> fitting(columns, timestamps@),
+    (out matches Err(Unfit::NoColumns)) <==> columns == 0,
+    (out matches Err(Unfit::Columns)) <==> columns > u16::MAX,
+    (out matches Err(Unfit::Rows)) <==> 1 <= columns <= u16::MAX && timestamps@.len() > u32::MAX,
+    (out matches Err(Unfit::Order)) <==> 1 <= columns <= u16::MAX
+        && timestamps@.len() <= u32::MAX && !ascending(timestamps@),
+))]
 pub(super) fn fits(columns: usize, timestamps: &[i64]) -> Result<(), Unfit> {
     if columns == 0 { return Err(Unfit::NoColumns); }
     if columns > u16::MAX as usize { return Err(Unfit::Columns); }
@@ -97,6 +104,9 @@ pub(super) fn fits(columns: usize, timestamps: &[i64]) -> Result<(), Unfit> {
 /// it has the name, `values` are the rows that it has.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> 1 <= name <= u16::MAX && !taken && values == rows,
+    (out matches Err(Unfit::Name)) <==> name == 0 || name > u16::MAX,
+    (out matches Err(Unfit::SameName)) <==> 1 <= name <= u16::MAX && taken,
+    (out matches Err(Unfit::Values)) <==> 1 <= name <= u16::MAX && !taken && values != rows,
 ))]
 pub(super) fn column_fits(rows: usize, name: usize, taken: bool, values: usize) -> Result<(), Unfit> {
     if name == 0 || name > u16::MAX as usize { return Err(Unfit::Name); }
@@ -109,6 +119,9 @@ pub(super) fn column_fits(rows: usize, name: usize, taken: bool, values: usize) 
 /// in `ts_len` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> timestamps@.len() <= u32::MAX && columns <= u16::MAX && ts_len <= u32::MAX,
+    (out matches Err(Unfit::Rows)) <==> timestamps@.len() > u32::MAX,
+    (out matches Err(Unfit::Columns)) <==> timestamps@.len() <= u32::MAX && columns > u16::MAX,
+    (out matches Err(Unfit::Timestamps)) <==> timestamps@.len() <= u32::MAX && columns <= u16::MAX && ts_len > u32::MAX,
     out matches Ok(header) ==> header.rows == timestamps@.len() && header.columns == columns && header.tag == tag
         && header.ts_len == ts_len
         && header.first == (if timestamps@.len() == 0 { 0i64 } else { timestamps@.first() })
@@ -162,5 +175,16 @@ mod tests {
         assert_eq!(column_fits(2, 1, true, 1), Err(Unfit::SameName));
         assert_eq!(column_fits(2, 1, false, 1), Err(Unfit::Values));
         assert_eq!(column_fits(2, 1, false, 2), Ok(()));
+    }
+
+    #[test]
+    fn header_fields_keep_their_extremes_and_first_fault() {
+        let last = u16::MAX as usize;
+        assert_eq!(header_of(last, &[i64::MIN, i64::MAX], 255, u32::MAX as usize), Ok(Header {
+            rows: 2, columns: u16::MAX, tag: 255, first: i64::MIN, last: i64::MAX, ts_len: u32::MAX,
+        }));
+        assert_eq!(header_of(last + 1, &[], 0, usize::MAX), Err(Unfit::Columns));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(header_of(last, &[], 0, usize::MAX), Err(Unfit::Timestamps));
     }
 }

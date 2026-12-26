@@ -7,6 +7,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::block_shape::ascends": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::fits": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::column_fits": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::header_of": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::its_header_reads_back": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::may_pack": "rust/crates/format/src/timeseries/block_shape.rs",
+    "proof::block_shape::packing_pays": "rust/crates/format/src/timeseries/block_shape.rs",
     "proof::column_frame::read_column": "rust/crates/format/src/timeseries/column_frame.rs",
     "proof::laws::a_stored_column_reads_back": "verification/verus/ts_column/laws.rs",
     "proof::laws::a_column_has_one_stored_form": "verification/verus/ts_column/laws.rs",
@@ -25,6 +32,108 @@
     "proof::laws::a_refused_input_stores_no_block": "verification/verus/ts_column/laws.rs"
   },
   "controls": {
+    "block_count_fault_is_misreported": {
+      "defect": "A block with no columns is reported as an excessive column count.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "if columns == 0 { return Err(Unfit::NoColumns); }",
+          "replace": "if columns == 0 { return Err(Unfit::Columns); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_duplicate_column_is_reported_as_short": {
+      "defect": "A duplicate column name gets the value count fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "if taken { return Err(Unfit::SameName); }",
+          "replace": "if taken { return Err(Unfit::Values); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "column_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timestamp_length_fault_is_misreported": {
+      "defect": "An oversized timestamp buffer gets the row count fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "if ts_len > u32::MAX as usize { return Err(Unfit::Timestamps); }",
+          "replace": "if ts_len > u32::MAX as usize { return Err(Unfit::Rows); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "header_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_timestamps_are_rejected": {
+      "defect": "A run of equal timestamps is treated as descending.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "    let mut at = 1usize;",
+          "replace": "    if timestamps.len() == 2 && timestamps[0] == timestamps[1] { return false; }\n    let mut at = 1usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "ascends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_larger_than_the_limit_is_packed": {
+      "defect": "Compression ignores the reader's expansion limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "LEAST_PACKED <= raw && raw <= limit",
+          "replace": "LEAST_PACKED <= raw"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "may_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packing_a_tie": {
+      "defect": "A packed payload plus its length occupies as many bytes as the plain payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "find": "raw >= 4 && packed < raw - 4",
+          "replace": "raw >= 4 && packed <= raw - 4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/block_shape.rs",
+          "function": "packing_pays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unknown_flag_is_read": {
       "defect": "A byte of packing that no writer stores is read as no packing.",
       "mutate": [

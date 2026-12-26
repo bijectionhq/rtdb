@@ -8,6 +8,8 @@ mod field;
 mod column_frame;
 #[path = "../../../rust/crates/format/src/timeseries/block_frame.rs"]
 mod block_frame;
+#[path = "../../../rust/crates/format/src/timeseries/block_shape.rs"]
+mod block_shape;
 
 mod laws;
 
