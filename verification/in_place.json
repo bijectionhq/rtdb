@@ -27878,8 +27878,8 @@
         "w14_c04_generator_holds_side": {
           "function": "rtdb_geometry::generator::generator_step::holds_side",
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
-          "find": "    (!asks_outer || outer) && (!asks_inner || inner)",
-          "replace": "    (!asks_outer || outer) && (true)"
+          "find": "Side::Inner => inner,",
+          "replace": "Side::Inner => true,"
         },
         "w14_c04_generator_joined_dimensions": {
           "function": "rtdb_geometry::generator::generator_step::joined_dimensions",
