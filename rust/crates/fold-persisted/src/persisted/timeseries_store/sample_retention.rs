@@ -62,14 +62,13 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
                     drop(other);
                     let extent = self.store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
                     let decoded = block.sample_block(|need| {
-                        let bytes = extent.max(need as u64);
-                        if bytes > *scratch {
-                            budget.charge(bytes - *scratch)?;
-                            *scratch = bytes;
+                        if let Some((additional, peak)) = sample_retention_step::grow_scratch(*scratch, extent, need as u64) {
+                            budget.charge(additional)?;
+                            *scratch = peak;
                         }
                         Ok(())
                     })?;
-                    let mask = (!reverse && lo < hi).then(|| block.retractions.at(self.cut).all());
+                    let mask = sample_retention_step::cache_mask(reverse, lo, hi).then(|| block.retractions.at(self.cut).all());
                     (index, decoded, mask)
                 }
             };
@@ -105,11 +104,11 @@ impl DisplacedSamples<'_> {
             let hidden = folded.then(|| (block.retractions.base(), false));
             let extent = store.inline.get(index).ok_or_else(|| invalid("Missing inline block extent"))?;
             let mut slots = ended.into_iter().chain(hidden).flat_map(|(mask, surely)| mask.iter().map(move |slot| (slot, surely)))
-                .filter(|(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| first <= *start && *start <= last)).peekable();
+                .filter(|(slot, _)| extent.starts.get(*slot as usize).is_some_and(|start| sample_retention_step::in_extent(first, last, *start))).peekable();
             if slots.peek().is_none() { continue; }
             let held = (key.clone(), index);
             if let Some(closed) = &closed && !self.erased.contains_key(&held) {
-                let samples = block.versioned_samples(|need| admission.charge(extent.decode_bytes.max(need as u64)))?;
+                let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent.decode_bytes, need as u64)))?;
                 let erased = samples.iter().zip(0u32..).filter(|((_, sample), _)| sample.is_erased(closed)).map(|(_, slot)| slot).collect();
                 self.erased.insert(held.clone(), erased);
             }

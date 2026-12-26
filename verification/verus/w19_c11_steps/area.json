@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::grow_scratch": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::in_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::index_available": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::sample_retention_step::unit_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
@@ -85,6 +88,57 @@
     "proof::structural_epochs_step::mask_present": "rust/crates/fold-persisted/src/history/structural_epochs/structural_epochs_step.rs"
   },
   "controls": {
+    "w19_c11_sample_retention_step_cache_mask": {
+      "defect": "Builds a full mask for a point lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    !reverse && lo < hi\n}",
+          "replace": "    !reverse && lo <= hi\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "cache_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_grow_scratch": {
+      "defect": "Bills the entire peak again instead of the increase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "Some((peak - held, peak))",
+          "replace": "Some((peak, peak))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "grow_scratch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c11_sample_retention_step_in_extent": {
+      "defect": "Drops the last instant of the edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "find": "    first <= instant && instant <= last\n}",
+          "replace": "    first <= instant && instant < last\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "function": "in_extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c11_sample_retention_step_index_available": {
       "defect": "Hides the first indexed cut.",
       "mutate": [

@@ -97,3 +97,52 @@ pub(crate) fn reached(created: u64, old_floor: u64, floor: u64, delta: Option<u6
 pub(crate) fn is_settled(created: u64, floor: u64) -> bool {
     created <= floor
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        None => extent <= held && need <= held,
+        Some((additional, peak)) => {
+            &&& additional > 0
+            &&& held as int + additional as int == peak as int
+            &&& peak == if extent > need { extent } else { need }
+        },
+    },
+))]
+pub(crate) fn grow_scratch(held: u64, extent: u64, need: u64) -> Option<(u64, u64)> {
+    let peak = decode_charge(extent, need);
+    if peak > held { Some((peak - held, peak)) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!reverse && lo < hi),
+))]
+pub(crate) fn cache_mask(reverse: bool, lo: i64, hi: i64) -> bool {
+    !reverse && lo < hi
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first <= instant && instant <= last),
+))]
+pub(crate) fn in_extent(first: i64, last: i64, instant: i64) -> bool {
+    first <= instant && instant <= last
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scratch_only_charges_growth_of_the_larger_decode_bound() {
+        assert_eq!(grow_scratch(10, 7, 10), None);
+        assert_eq!(grow_scratch(10, 12, 8), Some((2, 12)));
+        assert_eq!(grow_scratch(10, 12, u64::MAX), Some((u64::MAX - 10, u64::MAX)));
+    }
+
+    #[test]
+    fn singleton_displacement_needs_no_range_mask() {
+        assert!(in_extent(i64::MAX, i64::MAX, i64::MAX));
+        assert!(!cache_mask(false, i64::MAX, i64::MAX));
+        assert!(cache_mask(false, i64::MIN, i64::MAX));
+        assert!(!cache_mask(true, i64::MIN, i64::MAX));
+    }
+}
