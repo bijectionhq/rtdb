@@ -1048,6 +1048,11 @@ class LogShellTests(ShellCase):
         for original, mutant in (
             ("let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
              "let Some(required) = history_floor_step::collection_target(raised.position, raised.position, history.collected_before)"),
+            ("reader.writer_for_root(log, head, destroyed, &root, history).await", "Ok(HistoryWriter::NotNeeded)"),
+            ("header.base.0, checkpoint.through.0,", "header.base.0, header.base.0,"),
+            ("let settled = retirements.iter().all(", "let settled = retirements.iter().any("),
+            ("if prune_journal(JournalCheck::Leases { pending })", "if false"),
+            ("let cursor = records.key_sweep_cursor(db).await?.is_some();", "let cursor = false;"),
             ("candidate.0, already_collected.0, settled.0, bound.0", "candidate.0, already_collected.0, settled.0, candidate.0"),
             ("Version(required), Version(history.collected_before), settled_lsn, archive_bound,",
              "Version(required), Version(history.collected_before), settled_lsn, settled_lsn,"),

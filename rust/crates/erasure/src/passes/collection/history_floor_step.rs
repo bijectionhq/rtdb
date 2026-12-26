@@ -19,6 +19,17 @@ pub(crate) enum RetainedCopy {
     Pruned { archive_below: bool },
 }
 
+/// Reads stop as soon as the writer has work. Only a clear sweep ends the review.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(crate) enum JournalCheck {
+    Retirements { tiled: bool, settled: bool },
+    Leases { pending: usize },
+    Sweep { cursor: bool },
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn bound(raised: u64, active: u64) -> u64 {
@@ -28,6 +39,15 @@ pub open spec fn bound(raised: u64, active: u64) -> u64 {
 pub open spec fn owes(required: u64, collected: u64) -> bool { collected < required }
 
 pub open spec fn complete(missing: usize, damaged: usize) -> bool { missing == 0 && damaged == 0 }
+
+// lean-link: erase_review = RTDB.Erase.Review.PruneJournal
+pub(crate) open spec fn prune_journal_spec(check: JournalCheck) -> bool {
+    match check {
+        JournalCheck::Retirements { tiled, settled } => !(tiled && settled),
+        JournalCheck::Leases { pending } => pending > 0,
+        JournalCheck::Sweep { cursor } => cursor,
+    }
+}
 
 // lean-link: erase_review = RTDB.Erase.Review.CanReviewHistory
 pub(crate) open spec fn can_review_history_spec(pending: usize, fork_edge: bool) -> bool {
@@ -44,6 +64,17 @@ pub(crate) open spec fn retained_blocks_spec(copy: RetainedCopy) -> bool {
         RetainedCopy::Pruned { archive_below } => archive_below,
     }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == prune_journal_spec(check),
+))]
+pub(crate) fn prune_journal(check: JournalCheck) -> bool {
+    match check {
+        JournalCheck::Retirements { tiled, settled } => !tiled || !settled,
+        JournalCheck::Leases { pending } => pending != 0,
+        JournalCheck::Sweep { cursor: held } => held,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

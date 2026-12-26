@@ -10456,6 +10456,8 @@ rust/crates/erasure/src/passes/collection/history_floor.rs	certify_history_colle
 rust/crates/erasure/src/passes/collection/history_floor.rs	certify_inventory	shell	Opens the selected catalog and obtains the archive bound for its raised floor
 rust/crates/erasure/src/passes/collection/history_floor.rs	collection_catalog	shell	installs the catalog of the published root; open callees: page_cache (erasure/src/storage.rs)
 rust/crates/erasure/src/passes/collection/history_floor.rs	damaged_members	shell	Reads the founder and descendants and collects damaged roots of members still in service
+rust/crates/erasure/src/passes/collection/history_floor.rs	history_writer_needed	shell	Reads the live cut and damaged root before comparing the observed history positions and forwarding the selected root
+rust/crates/erasure/src/passes/collection/history_floor.rs	journal_writer	shell	Projects the parked predecessor prefix, retirement rows, pending segment count and sweep cursor into prune_journal in read order
 rust/crates/erasure/src/passes/collection/history_floor.rs	other_roots_block	shell	Projects each inventory root into RetainedCopy and stops at the first retained_blocks veto
 rust/crates/erasure/src/passes/collection/history_floor.rs	read_copy	shell	Reads the older floor, pruned catalog and archive evidence, returning Unconfirmed for stale or missing copies and propagating other errors
 rust/crates/erasure/src/passes/collection/history_floor.rs	record_history	shell	Checks leases and settled segments and rereads the register before recording collection

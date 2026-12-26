@@ -237,6 +237,20 @@ theorem link_all_shown (remaining : Option Nat) :
     all_shown remaining ↔ Review.AllShown remaining := by
   cases remaining <;> simp [all_shown, Review.AllShown]
 
+def modelJournal : JournalCheck → Review.JournalReading
+  | .Retirements tiled settled => .retirements tiled settled
+  | .Leases pending => .leases pending
+  | .Sweep cursor => .sweep cursor
+
+theorem link_prune_journal_spec (check : JournalCheck) :
+    prune_journal_spec check ↔ Review.PruneJournal (modelJournal check) := by
+  cases check with
+  | Retirements tiled settled =>
+    cases tiled <;> cases settled <;> simp [prune_journal_spec, modelJournal, Review.PruneJournal]
+  | Leases pending =>
+    simp [prune_journal_spec, modelJournal, Review.PruneJournal, Nat.pos_iff_ne_zero]
+  | Sweep cursor => cases cursor <;> simp [prune_journal_spec, modelJournal, Review.PruneJournal]
+
 def modelCopy : RetainedCopy → Review.HistoryCopy
   | .Selected => .selected
   | .Empty => .empty
@@ -361,6 +375,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_needs_evidence
 #print axioms link_resolution_shown
 #print axioms link_all_shown
+#print axioms link_prune_journal_spec
+#print axioms Review.a_quiet_journal_has_no_gap_or_key_work
 #print axioms link_can_review_history_spec
 #print axioms link_retained_blocks_spec
 #print axioms link_recheck_postings

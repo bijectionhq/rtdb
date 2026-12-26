@@ -54,6 +54,13 @@ proof fn a_settled_floor_covers_every_earlier_copy_requirement(raised: u64, acti
     ensures !history::owes(history::bound(raised, active), settled),
 {}
 
+fn a_quiet_journal_has_no_key_work(tiled: bool, settled: bool, pending: usize, cursor: bool) {
+    let rows = history::prune_journal(history::JournalCheck::Retirements { tiled, settled });
+    let keys = history::prune_journal(history::JournalCheck::Leases { pending });
+    let sweep = history::prune_journal(history::JournalCheck::Sweep { cursor });
+    assert((!rows && !keys && !sweep) <==> (tiled && settled && pending == 0 && !cursor));
+}
+
 fn review_leaves_no_retirement_or_unpruned_catalog(pending: usize, fork: bool, copy: history::RetainedCopy) {
     let ready = history::can_review_history(pending, fork);
     let blocked = history::retained_blocks(copy);

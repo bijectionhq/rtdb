@@ -249,6 +249,22 @@ theorem a_completed_posting_review_accounts_for_every_entry {count left : Nat} {
     obtain ⟨length, covered⟩ := ih complete
     exact ⟨by simp [length], List.forall_mem_cons.mpr ⟨seen, covered⟩⟩
 
+inductive JournalReading where
+  | retirements (tiled settled : Bool)
+  | leases (pending : Nat)
+  | sweep (cursor : Bool)
+
+def PruneJournal : JournalReading → Prop
+  | .retirements tiled settled => tiled = false ∨ settled = false
+  | .leases pending => pending ≠ 0
+  | .sweep cursor => cursor = true
+
+theorem a_quiet_journal_has_no_gap_or_key_work (tiled settled cursor : Bool) (pending : Nat) :
+    (¬ PruneJournal (.retirements tiled settled) ∧ ¬ PruneJournal (.leases pending) ∧
+      ¬ PruneJournal (.sweep cursor)) ↔
+      tiled = true ∧ settled = true ∧ pending = 0 ∧ cursor = false := by
+  cases tiled <;> cases settled <;> cases cursor <;> simp [PruneJournal]
+
 def CanReviewHistory (pending : Nat) (forkEdge : Bool) : Prop :=
   pending = 0 ∧ forkEdge = false
 

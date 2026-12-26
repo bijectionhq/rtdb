@@ -31381,6 +31381,7 @@
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::inventory_incomplete": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::needs_collection": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::older_copy_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+        "rtdb_erasure::passes::collection::history_floor::history_floor_step::prune_journal": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::required_position": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::retained_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
         "rtdb_erasure::passes::collection::history_floor::history_floor_step::still_owed": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
@@ -33843,6 +33844,13 @@
           "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
           "find": "    !holds_none_below",
           "replace": "    holds_none_below"
+        },
+        "a_settled_journal_can_have_a_gap": {
+          "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::prune_journal",
+          "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+          "find": "=> !tiled || !settled,",
+          "replace": "=> !settled,",
+          "defect": "Settled rows silence the writer even when the parked predecessor prefix has a gap."
         },
         "fork_edge_allows_history_review": {
           "function": "rtdb_erasure::passes::collection::history_floor::history_floor_step::can_review_history",

@@ -32,6 +32,8 @@
     "proof::ending_step::separator": "rust/crates/unit-store/src/publication/ending_step.rs",
     "proof::ending_step::after_domain": "rust/crates/unit-store/src/publication/ending_step.rs",
     "proof::ending_step::owner_end": "rust/crates/unit-store/src/publication/ending_step.rs",
+    "proof::history_floor_step::prune_journal": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "proof::laws::a_quiet_journal_has_no_key_work": "verification/verus/w24_c17_steps/laws.rs",
     "proof::history_floor_step::caught_up": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::can_review_history": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "proof::history_floor_step::retained_blocks": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
@@ -354,6 +356,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_sweep_cursor_leaves_the_writer_asleep": {
+      "defect": "An unfinished sweep is ignored once the segment and key queues are empty.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "find": "JournalCheck::Sweep { cursor: held } => held,", "replace": "JournalCheck::Sweep { cursor: held } => false,"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs", "function": "prune_journal", "category": "postcondition not satisfied"}]
     },
     "fork_edge_allows_history_review": {
       "defect": "A member still serving a fork can certify its own floor.",

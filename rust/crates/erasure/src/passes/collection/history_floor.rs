@@ -9,7 +9,7 @@ use super::*;
 #[path = "history_floor_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod history_floor_step;
-use history_floor_step::RetainedCopy;
+use history_floor_step::{JournalCheck, RetainedCopy, prune_journal};
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
@@ -107,20 +107,20 @@ impl Reclamation<'_> {
 async fn journal_writer(store: &UnitStore, db: Uuid, barrier: Option<&logkeeper_contract::Checkpoint>) -> Result<HistoryWriter> {
     let records = CollectionRecords::new(store);
     let retirements = records.segment_retirements(db).await?;
-    if let Some(checkpoint) = barrier {
+    let tiled = barrier.is_none_or(|checkpoint| {
         // A header commits to its predecessor by digest only. Even
         // a readable genesis can end at another parked checkpoint.
         let header = checkpoint.genesis();
-        if !rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
+        rtdb_reclaim_ledger::collection::journal_tiles_predecessor_prefix(
             &retirements, Uuid::from_u128(header.id().0), header.base.0, checkpoint.through.0,
-        ) {
-            return Ok(HistoryWriter::Prune);
-        }
-    }
-    let owed = retirements.iter().any(|(_, row)| !matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)))
-        || !records.retired_key_leases(db).await?.pending_segments.is_empty()
-        || records.key_sweep_cursor(db).await?.is_some();
-    Ok(if owed { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
+        )
+    });
+    let settled = retirements.iter().all(|(_, row)| matches!(row.state, rtdb_reclaim_ledger::collection::SegmentRetirementState::Settled(_)));
+    if prune_journal(JournalCheck::Retirements { tiled, settled }) { return Ok(HistoryWriter::Prune); }
+    let pending = records.retired_key_leases(db).await?.pending_segments.len();
+    if prune_journal(JournalCheck::Leases { pending }) { return Ok(HistoryWriter::Prune); }
+    let cursor = records.key_sweep_cursor(db).await?.is_some();
+    Ok(if prune_journal(JournalCheck::Sweep { cursor }) { HistoryWriter::Prune } else { HistoryWriter::NotNeeded })
 }
 
 impl ByReachability {
@@ -281,6 +281,17 @@ impl Reclamation<'_> {
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn as LogLsn;
+
+    #[test]
+    fn a_tiled_prefix_does_not_discharge_outstanding_key_work() {
+        assert!(prune_journal(JournalCheck::Retirements { tiled: false, settled: true }));
+        assert!(prune_journal(JournalCheck::Retirements { tiled: true, settled: false }));
+        assert!(!prune_journal(JournalCheck::Retirements { tiled: true, settled: true }));
+        assert!(prune_journal(JournalCheck::Leases { pending: 1 }));
+        assert!(!prune_journal(JournalCheck::Leases { pending: 0 }));
+        assert!(prune_journal(JournalCheck::Sweep { cursor: true }));
+        assert!(!prune_journal(JournalCheck::Sweep { cursor: false }));
+    }
 
     #[test]
     fn no_other_copy_can_stand_in_for_an_unconfirmed_or_archived_one() {

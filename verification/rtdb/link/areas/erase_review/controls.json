@@ -105,6 +105,13 @@
     "theorem": "link_debt_spec"
   },
   {
+    "name": "a_pending_segment_needs_no_key_work",
+    "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
+    "find": "JournalCheck::Leases { pending } => pending > 0,",
+    "replace": "JournalCheck::Leases { pending } => pending > 1,",
+    "theorem": "link_prune_journal_spec"
+  },
+  {
     "name": "a_single_retirement_allows_history_review",
     "file": "rust/crates/erasure/src/passes/collection/history_floor_step.rs",
     "find": "pending == 0 && !fork_edge",
