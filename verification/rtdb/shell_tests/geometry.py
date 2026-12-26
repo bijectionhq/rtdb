@@ -4,6 +4,22 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_exact_reservations_follow_the_original_operands(self):
+        arithmetic = "arithmetic reserves the widest operand before evaluating the calculation"
+        convert = "conversion reserves the original coordinate words and rejects any nonfinite rational"
+        for law, original, mutant in (
+            ("retained rational bytes use both integer bit lengths",
+             "step::combined_bits(value.numer().bits(), value.denom().bits())",
+             "step::combined_bits(value.numer().bits(), value.numer().bits())"),
+            (arithmetic, ".fold(1, step::precision)", ".next().unwrap_or(1)"),
+            (arithmetic, "work.charge(step::work_units(words))?;", ""),
+            (arithmetic, "work.allocate(step::scratch(words))?;", ""),
+            (convert, "work.charge(N)?;", ""),
+            (convert, "&raw.map(f64::to_bits)", "&[0; N]"),
+            (convert, "Rational::from_float(*value)", "Rational::from_float(0.0)"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_native_spatial_operands_follow_the_selected_operation(self):
         prepare = "native spatial operands use the declared preparation and only classify flags its right operand as a region"
         for law, original, mutant in (

@@ -44,6 +44,8 @@
     "proof::exact_step::shift": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::numerator_bits": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::denominator_bits": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::binary_bytes": "rust/crates/geometry/src/exact_step.rs",
+    "proof::exact_step::vector_bytes": "rust/crates/geometry/src/exact_step.rs",
     "proof::split_history_step::high_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
     "proof::split_history_step::low_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
     "proof::split_history_step::key_digits": "rust/crates/lineage/src/lineage/split_history_step.rs",
@@ -349,6 +351,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "exact_coordinate_omits_the_denominator": {
+      "defect": "A fractional coordinate pays only for its numerator.",
+      "mutate": [{"file":"rust/crates/geometry/src/exact_step.rs","find":"retained((numerator + denominator_bits(scale)) as usize)","replace":"retained(numerator as usize)"}],
+      "expect": [{"file":"rust/crates/geometry/src/exact_step.rs","function":"binary_bytes","category":"postcondition not satisfied"}]
+    },
+    "exact_vector_repeats_the_first_coordinate": {
+      "defect": "A larger coordinate after the first one can escape the reservation.",
+      "mutate": [{"file":"rust/crates/geometry/src/exact_step.rs","find":"binary_bytes(raw[at])","replace":"binary_bytes(raw[0])"}],
+      "expect": [{"file":"rust/crates/geometry/src/exact_step.rs","function":"vector_bytes","category":"invariant not satisfied at end of loop body"}]
     },
     "w26_c12_exact_combined_bits": {
       "defect": "Wraps an oversized precision to zero.",

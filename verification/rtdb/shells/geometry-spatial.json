@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/geometry/src/exact.rs"],
+      "require": {
+        "retained rational bytes use both integer bit lengths": "^pub\\(crate\\) fn bytes\\(value: &Rational\\) -> usize \\{\\s*step::retained\\(step::combined_bits\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\) as usize\\)\\s*\\}",
+        "arithmetic reserves the widest operand before evaluating the calculation": "^pub\\(crate\\) fn arithmetic<T>\\(\\s*work: &mut GeometryWork,\\s*values: &\\[&Rational\\],\\s*calculate: impl FnOnce\\(\\) -> T,\\s*\\) -> Result<T, GeometryRefusal> \\{\\s*let bits = values\\s*\\.iter\\(\\)\\s*\\.map\\(\\|value\\| step::precision\\(value\\.numer\\(\\)\\.bits\\(\\), value\\.denom\\(\\)\\.bits\\(\\)\\)\\)\\s*\\.fold\\(1, step::precision\\) as usize;\\s*let words = step::words\\(bits\\);\\s*work\\.scoped\\(\\|work\\| \\{\\s*work\\.charge\\(step::work_units\\(words\\)\\)\\?;\\s*work\\.allocate\\(step::scratch\\(words\\)\\)\\?;\\s*Ok\\(calculate\\(\\)\\)\\s*\\}\\)\\s*\\}",
+        "conversion reserves the original coordinate words and rejects any nonfinite rational": "^pub\\(crate\\) fn binary64<const N: usize>\\(\\s*raw: \\[f64; N\\],\\s*work: &mut GeometryWork,\\s*\\) -> Result<\\[Rational; N\\], GeometryRefusal> \\{\\s*work\\.charge\\(N\\)\\?;\\s*work\\.allocate\\(step::vector_bytes\\(&raw\\.map\\(f64::to_bits\\)\\)\\)\\?;\\s*raw\\.iter\\(\\)\\s*\\.map\\(\\|value\\| Rational::from_float\\(\\*value\\)\\)\\s*\\.collect::<Option<Vec<_>>>\\(\\)\\s*\\.and_then\\(\\|values\\| values\\.try_into\\(\\)\\.ok\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| crate::invalid\\(\"A coordinate must be finite\"\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/geometry/src/predicates/evaluation.rs"],
       "require": {
         "native spatial operands use the declared preparation and only classify flags its right operand as a region": "let left = admit_operand\\(first, space, false, operation\\.preparation\\(\\), work\\)\\?;\\s*let right = match operands\\.get\\(1\\) \\{\\s*Some\\(value\\) => admit_operand\\(\\s*value,\\s*space,\\s*operation == SpatialOperation::Classify,\\s*operation\\.preparation\\(\\),\\s*work,\\s*\\)\\?,\\s*None => AdmittedOperand::Absent,\\s*\\};\\s*Ok\\(evaluate\\(\\s*operation,\\s*space,\\s*left\\.borrow\\(\\),\\s*right\\.borrow\\(\\),\\s*work,\\s*\\)\\?\\)",

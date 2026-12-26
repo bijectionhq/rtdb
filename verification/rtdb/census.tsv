@@ -2361,7 +2361,8 @@ rust/crates/geometry/src/encounters/geodesic.rs	rust/crates/geometry	kernel+test
 rust/crates/geometry/src/encounters/geodesic_step.rs	rust/crates/geometry	kernel	15	12	2	0	0	0	0	0	0	1	14	0	w22_c08_steps
 rust/crates/geometry/src/encounters/pieces.rs	rust/crates/geometry	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w22_c08_steps
 rust/crates/geometry/src/encounters/time_step.rs	rust/crates/geometry	kernel	5	0	5	0	0	0	0	0	0	0	5	0	-
-rust/crates/geometry/src/exact.rs	rust/crates/geometry	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/geometry/src/exact.rs	rust/crates/geometry	kernel+test	5	0	0	0	0	0	0	3	2	0	0	0	-
+rust/crates/geometry/src/exact_step.rs	rust/crates/geometry	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w26_c12_steps
 rust/crates/geometry/src/float.rs	rust/crates/geometry	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	box_latitudes;box_sides;box_tree;cell_faces;cover_reach;exposed_pieces;pole_angles;polygon_regions;seam_cuts;shape_answers;spatial_candidates;topology_matrix;w22_c05_steps;w22_c08_steps;w23_c05_steps;w23_c06_steps;w26_c13_steps;w26_c14_steps
 rust/crates/geometry/src/generator.rs	rust/crates/geometry	kernel	64	0	0	1	0	14	0	44	0	5	0	0	-
 rust/crates/geometry/src/generator/generator_step.rs	rust/crates/geometry	kernel	20	17	0	0	0	0	0	0	0	3	17	0	w14_c04_steps

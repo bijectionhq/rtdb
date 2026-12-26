@@ -16818,10 +16818,9 @@ rust/crates/geometry/src/encounters/geodesic.rs	distance	shell	geometry-spatial 
 rust/crates/geometry/src/encounters/geodesic.rs	is_inside	shell	geometry-spatial checks the paired distance and tangent tag passed to inside_cut
 rust/crates/geometry/src/encounters/geodesic.rs	neighbour	shell	geometry-spatial checks lookup and argument order before compare_neighbour compares distances
 rust/crates/geometry/src/encounters/geodesic.rs	validate_radius	shell	geometry-spatial checks conversion to bits and the typed refusal returned when admits_radius fails
-rust/crates/geometry/src/exact.rs	arithmetic	shell	Takes the maximum operand precision and reserves the work and scratch bounds before calculation.
-rust/crates/geometry/src/exact.rs	binary64	shell	Reserves the summed coordinate bounds before converting finite coordinates into rationals.
-rust/crates/geometry/src/exact.rs	binary_bytes	shell	Extracts the binary64 field, fraction and bit counts for the rational storage steps.
-rust/crates/geometry/src/exact.rs	bytes	shell	Reads arbitrary-precision bit lengths and passes their combined width to the storage bound.
+rust/crates/geometry/src/exact.rs	arithmetic	shell	geometry-spatial checks that the precision fold supplies both scoped reservations before invoking the calculation.
+rust/crates/geometry/src/exact.rs	binary64	shell	geometry-spatial checks that vector_bytes sees all original words before rational conversion and that any failure refuses the vector.
+rust/crates/geometry/src/exact.rs	bytes	shell	geometry-spatial checks that both arbitrary-precision bit lengths reach the combined storage bound.
 rust/crates/geometry/src/generator.rs	add	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	area_boundary	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	boundary	shell	writes the boundary that boundary_kind chose

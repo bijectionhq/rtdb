@@ -50976,6 +50976,7 @@
         "rtdb_geometry::encounters::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
         "rtdb_geometry::encounters::time_step::record_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+        "rtdb_geometry::exact::exact_step::binary_bytes": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::combined_bits": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::denominator_bits": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::mantissa": "rust/crates/geometry/src/exact_step.rs",
@@ -50986,6 +50987,7 @@
         "rtdb_geometry::exact::exact_step::scratch": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::shift": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::square": "rust/crates/geometry/src/exact_step.rs",
+        "rtdb_geometry::exact::exact_step::vector_bytes": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::words": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::exact::exact_step::work_units": "rust/crates/geometry/src/exact_step.rs",
         "rtdb_geometry::float::at_most": "rust/crates/geometry/src/float.rs",
@@ -53992,6 +53994,12 @@
           "find": "None => usize::MAX,",
           "replace": "None => 0,"
         },
+        "w26_c12_exact_binary_bytes": {
+          "function": "rtdb_geometry::exact::exact_step::binary_bytes",
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "retained((numerator + denominator_bits(scale)) as usize)",
+          "replace": "retained(numerator as usize)"
+        },
         "w26_c12_exact_combined_bits": {
           "function": "rtdb_geometry::exact::exact_step::combined_bits",
           "file": "rust/crates/geometry/src/exact_step.rs",
@@ -54051,6 +54059,12 @@
           "file": "rust/crates/geometry/src/exact_step.rs",
           "find": "        Some(area) => area,\n",
           "replace": "        Some(area) => words,\n"
+        },
+        "w26_c12_exact_vector_bytes": {
+          "function": "rtdb_geometry::exact::exact_step::vector_bytes",
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "binary_bytes(raw[at])",
+          "replace": "binary_bytes(raw[0])"
         },
         "w26_c12_exact_words": {
           "function": "rtdb_geometry::exact::exact_step::words",
