@@ -11,6 +11,11 @@ use vstd::prelude::*;
 verus! {
 pub(crate) open spec fn sized(length: int, most: int) -> bool { 0 < length && length <= most }
 
+// lean-link: submit_order = RTDB.Transaction.Submission.ticketFrame
+pub(super) open spec fn open_ticket_spec(database: bool, sequence: nat, lapse: bool) -> bool {
+    database && sequence > 0 && lapse
+}
+
 /// A count in a narrower word, or nothing where the word cannot hold it.
 pub(crate) open spec fn narrowed(count: usize, most: int, word: Option<int>) -> bool {
     match word {
@@ -18,6 +23,26 @@ pub(crate) open spec fn narrowed(count: usize, most: int, word: Option<int>) -> 
         None => count > most,
     }
 }
+}
+
+/// A lapse of zero remains a present instant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (database, sequence, Some(lapse)),
+))]
+pub(super) fn ticket_fields(database: [u8; 16], sequence: u64, lapse: i64) -> ([u8; 16], u64, Option<i64>) {
+    (database, sequence, Some(lapse))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> open_ticket_spec(database is Some, sequence as nat, lapse is Some),
+    out matches Some(ticket) ==> database == Some(ticket.0) && ticket.1 == sequence && lapse == Some(ticket.2),
+))]
+pub(super) fn open_ticket(database: Option<[u8; 16]>, sequence: u64, lapse: Option<i64>) -> Option<([u8; 16], u64, i64)> {
+    if sequence == 0 { return None; }
+    match (database, lapse) {
+        (Some(id), Some(at)) => Some((id, sequence, at)),
+        _ => None,
+    }
 }
 
 /// Whether a submission binds the log of the database that it is sent to.

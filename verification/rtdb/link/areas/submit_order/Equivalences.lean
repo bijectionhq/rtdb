@@ -35,6 +35,15 @@ theorem link_scope_admitted (width through tuples : Nat) :
     scope_admitted width through tuples ↔ Submission.scopeFrame width through tuples := by
   simp [scope_admitted, Submission.scopeFrame, and_assoc]
 
+theorem link_open_ticket_spec (database : Bool) (sequence : Nat) (lapse : Bool) :
+    open_ticket_spec database sequence lapse ↔ Submission.ticketFrame database sequence lapse := by
+  simp [open_ticket_spec, Submission.ticketFrame, and_assoc]
+
+theorem ticket_readback {Database : Type} (id : Option Database) (sequence : Nat) (atTime : Option Int) :
+    open_ticket_spec id.isSome sequence atTime.isSome ↔
+      ∃ owner prior instant, id = some owner ∧ sequence = Nat.succ prior ∧ atTime = some instant :=
+  (link_open_ticket_spec _ _ _).trans (Submission.ticket_coordinates id sequence atTime)
+
 theorem retry_within_reservation {attached reserved stable limit : Nat}
     (lease : lease_fits attached reserved)
     (budget : operation_fits (stable + reserved + 99) limit) :
@@ -90,6 +99,8 @@ theorem link_binds_later (primary alternative conditional binds : Bool) :
 #print axioms link_operation_fits
 #print axioms link_held_through
 #print axioms link_scope_admitted
+#print axioms link_open_ticket_spec
+#print axioms ticket_readback
 #print axioms retry_within_reservation
 #print axioms scope_readback
 #print axioms link_binds_later

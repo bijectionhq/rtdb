@@ -465,6 +465,8 @@
         "rtdb_adapter_api::typed::submit::submit_step::cell_fits": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::condition_count": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::held_through": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+        "rtdb_adapter_api::typed::submit::submit_step::open_ticket": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+        "rtdb_adapter_api::typed::submit::submit_step::ticket_fields": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::key_sized": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::put_ordinal": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
         "rtdb_adapter_api::typed::submit::submit_step::same_log": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
@@ -2047,6 +2049,24 @@
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "find": "    guards as u64 + globals as u64\n",
           "replace": "    guards as u64\n"
+        },
+        "ticket_drops_lapse": {
+          "function": "rtdb_adapter_api::typed::submit::submit_step::ticket_fields",
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "    (database, sequence, Some(lapse))\n}",
+          "replace": "    (database, sequence, None)\n}"
+        },
+        "ticket_zero_sequence": {
+          "function": "rtdb_adapter_api::typed::submit::submit_step::open_ticket",
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "if sequence == 0 { return None; }",
+          "replace": "if sequence == 1 { return None; }"
+        },
+        "ticket_switched_owner": {
+          "function": "rtdb_adapter_api::typed::submit::submit_step::open_ticket",
+          "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+          "find": "Some((id, sequence, at))",
+          "replace": "Some(([0u8; 16], sequence, at))"
         },
         "w15_c10_submit_step_held_through": {
           "function": "rtdb_adapter_api::typed::submit::submit_step::held_through",

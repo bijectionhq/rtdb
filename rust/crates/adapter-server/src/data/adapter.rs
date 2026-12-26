@@ -2229,15 +2229,25 @@ mod tests {
 
     #[test]
     fn a_submit_decodes_a_dedicated_turn_ticket() {
+        use prost::Message as _;
         use rtdb_typed::reservation::Ticket;
 
         assert_eq!(dedicated_turn(None).unwrap(), Default::default());
+        for (sequence, lapse) in [(1, i64::MIN), (2, 0), (u64::MAX, i64::MAX)] {
+            let issued = Ticket::new(*b"0123456789abcdef", sequence, Timestamp(lapse));
+            let bytes = typed_wire::dedicated_turn_to_wire(&issued).encode_to_vec();
+            let wire = proto::DedicatedTurnTicket::decode(bytes.as_slice()).unwrap();
+            let received = dedicated_turn(Some(&wire)).unwrap().attempt.unwrap();
+            assert_eq!(received, issued);
+            assert_eq!(typed_wire::dedicated_turn_to_wire(&received), wire);
+        }
         let ticket = Ticket::new([1; 16], 4, Timestamp(30));
         let wire = typed_wire::dedicated_turn_to_wire(&ticket);
         assert_eq!(dedicated_turn(Some(&wire)).unwrap().attempt, Some(ticket));
         for malformed in [
             proto::DedicatedTurnTicket { sequence: 0, ..wire.clone() },
             proto::DedicatedTurnTicket { lapse_micros: None, ..wire.clone() },
+            proto::DedicatedTurnTicket { database_id: bytes::Bytes::from_static(&[1; 17]), ..wire.clone() },
             proto::DedicatedTurnTicket { database_id: bytes::Bytes::from_static(&[1; 15]), ..wire },
         ] {
             assert!(matches!(dedicated_turn(Some(&malformed)), Err(Reason::InvalidRequest(_))));

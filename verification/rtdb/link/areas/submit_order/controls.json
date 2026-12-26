@@ -28,6 +28,20 @@
     "theorem": "link_operation_fits"
   },
   {
+    "name": "untimed_turn",
+    "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "find": "database && sequence > 0 && lapse",
+    "replace": "database && sequence > 0",
+    "theorem": "link_open_ticket_spec"
+  },
+  {
+    "name": "sequence_zero_turn",
+    "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "find": "database && sequence > 0 && lapse",
+    "replace": "database && lapse",
+    "theorem": "link_open_ticket_spec"
+  },
+  {
     "name": "invent_held_position",
     "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "find": "match held { Some(position) => position, None => 0 }",

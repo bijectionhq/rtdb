@@ -47,11 +47,19 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
 
 /// Wire form of an ordering owner's reservation ticket.
 pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::DedicatedTurnTicket {
+    let (database, sequence, lapse_micros) = submit_step::ticket_fields(ticket.database(), ticket.sequence(), ticket.lapse().0);
     proto::DedicatedTurnTicket {
-        database_id: Bytes::copy_from_slice(&ticket.database()),
-        sequence: ticket.sequence(),
-        lapse_micros: Some(ticket.lapse().0),
+        database_id: Bytes::copy_from_slice(&database),
+        sequence,
+        lapse_micros,
     }
+}
+
+/// Open a present ticket. A malformed ticket cannot request an unticketed turn.
+pub fn dedicated_turn_from_wire(wire: &proto::DedicatedTurnTicket) -> Option<rtdb_typed::reservation::Ticket> {
+    let database = wire.database_id.as_ref().try_into().ok();
+    let (id, sequence, lapse) = submit_step::open_ticket(database, wire.sequence, wire.lapse_micros)?;
+    Some(rtdb_typed::reservation::Ticket::new(id, sequence, Timestamp(lapse)))
 }
 
 fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Status> {

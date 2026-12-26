@@ -130,6 +130,15 @@ theorem a_single_arm_never_defers {ops guards cancelled : Nat}
   have absent : alternative = false := single.elim (fun h => h.2.2.1) (fun h => h.2.1)
   exact Bool.false_ne_true (absent.symm.trans deferred.2.1)
 
+/-- Ticket shape is checked before the writer decides whether the turn has lapsed. -/
+def ticketFrame (database : Bool) (sequence : Nat) (lapse : Bool) : Prop :=
+  database = true ∧ 0 < sequence ∧ lapse = true
+
+theorem ticket_coordinates {Database : Type} (id : Option Database) (sequence : Nat) (atTime : Option Int) :
+    ticketFrame id.isSome sequence atTime.isSome ↔
+      ∃ owner prior instant, id = some owner ∧ sequence = Nat.succ prior ∧ atTime = some instant := by
+  cases id <;> cases sequence <;> cases atTime <;> simp [ticketFrame]
+
 def requiresAdmission (namespaced supplied : Bool) : Prop :=
   namespaced = true ∨ supplied = true
 

@@ -16,7 +16,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
+use rtdb_typed::{fence::FenceLineageName, generation_floor::GenerationLease, model::TableName, reservation::Turn, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{admission::ClientAdmissionTag, error::Anomaly, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
@@ -451,12 +451,7 @@ fn fence_lineage(
 
 pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
-    let attempt = ticket.map(|ticket| {
-        if ticket.sequence == 0 { return Err(invalid()); }
-        let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;
-        let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
-        Ok(Ticket::new(database, ticket.sequence, lapse))
-    }).transpose()?;
+    let attempt = ticket.map(|wire| typed_wire::dedicated_turn_from_wire(wire).ok_or_else(invalid)).transpose()?;
     Ok(Turn { attempt })
 }
 
@@ -1009,6 +1004,7 @@ mod tests {
     #[test]
     fn decoded_submit_orders_its_admitted_transaction_and_dedicated_turn() {
         use prost::Message;
+        use rtdb_typed::reservation::Ticket;
 
         let database = DatabaseId([6; 16]);
         let basis = SpeculativeGeneration { incarnation: [7; 16], generation: 4 };

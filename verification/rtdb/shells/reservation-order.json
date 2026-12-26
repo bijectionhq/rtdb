@@ -271,11 +271,17 @@
       }
     },
     {
+      "paths": ["rust/crates/adapter-api/src/typed/submit.rs"],
+      "require": {
+        "the dedicated ticket carries its exact owner sequence and lapse through both wire directions": "pub fn dedicated_turn_to_wire\\([^\n]+\\{\\s*let \\(database, sequence, lapse_micros\\) = submit_step::ticket_fields\\(ticket\\.database\\(\\), ticket\\.sequence\\(\\), ticket\\.lapse\\(\\)\\.0\\);\\s*proto::DedicatedTurnTicket \\{\\s*database_id: Bytes::copy_from_slice\\(&database\\),\\s*sequence,\\s*lapse_micros,\\s*\\}\\s*\\}[\\s\\S]*?pub fn dedicated_turn_from_wire\\([^\n]+\\{\\s*let database = wire\\.database_id\\.as_ref\\(\\)\\.try_into\\(\\)\\.ok\\(\\);\\s*let \\(id, sequence, lapse\\) = submit_step::open_ticket\\(database, wire\\.sequence, wire\\.lapse_micros\\)\\?;\\s*Some\\(rtdb_typed::reservation::Ticket::new\\(id, sequence, Timestamp\\(lapse\\)\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "hosted submit decodes its exact dedicated ticket once": "turn: dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\),[\\s\\S]+?fn dedicated_turn\\([^\\n]+\\{[\\s\\S]+?if ticket\\.sequence == 0 \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let database = ticket\\.database_id\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*let lapse = Timestamp\\(ticket\\.lapse_micros\\.ok_or_else\\(invalid\\)\\?\\);\\s*Ok\\(Ticket::new\\(database, ticket\\.sequence, lapse\\)\\)[\\s\\S]+?Ok\\(Turn \\{ attempt \\}\\)"
+        "hosted submit decodes its exact dedicated ticket once": "turn: dedicated_turn\\(request\\.dedicated_turn\\.as_ref\\(\\)\\),[\\s\\S]+?fn dedicated_turn\\([^\\n]+\\{\\s*let invalid = \\|\\| proto::refusal::Reason::InvalidRequest\\(Default::default\\(\\)\\);\\s*let attempt = ticket\\.map\\(\\|wire\\| typed_wire::dedicated_turn_from_wire\\(wire\\)\\.ok_or_else\\(invalid\\)\\)\\.transpose\\(\\)\\?;\\s*Ok\\(Turn \\{ attempt \\}\\)"
       }
     },
     {

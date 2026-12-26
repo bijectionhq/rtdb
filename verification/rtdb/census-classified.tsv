@@ -882,7 +882,8 @@ rust/crates/adapter-api/src/typed/submit.rs	column_type_of	shell	certified: vect
 rust/crates/adapter-api/src/typed/submit.rs	commit_term	shell	builds one commit term
 rust/crates/adapter-api/src/typed/submit.rs	condition_to_wire	shell	maps each kind of condition to its wire kind
 rust/crates/adapter-api/src/typed/submit.rs	deadline_to_wire	shell	maps each deadline edit to its wire kind
-rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_to_wire	shell	copies the fields of a ticket to the wire
+rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_from_wire	shell	Projects the fixed-width owner and wire fields into open_ticket and constructs its admitted ticket.
+rust/crates/adapter-api/src/typed/submit.rs	dedicated_turn_to_wire	shell	Copies the issued owner, sequence and lapse from ticket_fields to protobuf.
 rust/crates/adapter-api/src/typed/submit.rs	enrollment_to_wire	shell	copies an interest to the wire, with its key where it has one
 rust/crates/adapter-api/src/typed/submit.rs	erase_to_wire	shell	certified: reach decides whether a hold spares rows; copies the erasure to the wire
 rust/crates/adapter-api/src/typed/submit.rs	expect_global_from_wire	shell	certified: present decides whether the generation is stated; reads the record
@@ -2249,7 +2250,7 @@ rust/crates/adapter-server/src/protocol/native.rs	decode	shell	converts between 
 rust/crates/adapter-server/src/protocol/native.rs	decode_client_admission_tag	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	decode_generation_lease	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	decode_transaction	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	dedicated_turn	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	dedicated_turn	shell	Transposes the optional ticket decoder and maps a malformed present ticket to InvalidRequest.
 rust/crates/adapter-server/src/protocol/native.rs	expected_incarnation	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	fence_lineage	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation

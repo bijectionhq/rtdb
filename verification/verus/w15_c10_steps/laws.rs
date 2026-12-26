@@ -5,6 +5,25 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59. Reopening an issued turn preserves its owner, sequence and signed lapse.
+fn ticket_round_trip(database: [u8; 16], sequence: u64, lapse: i64) {
+    let wire = submit_step::ticket_fields(database, sequence, lapse);
+    let opened = submit_step::open_ticket(Some(wire.0), wire.1, wire.2);
+    assert(opened == if sequence > 0 { Some((database, sequence, lapse)) } else { None });
+}
+
+/// M59. Every accepted field tuple has one encoding, including a present zero lapse.
+fn ticket_reencodes(database: Option<[u8; 16]>, sequence: u64, lapse: Option<i64>) {
+    match submit_step::open_ticket(database, sequence, lapse) {
+        Some((id, order, at)) => {
+            let wire = submit_step::ticket_fields(id, order, at);
+            assert((Some(wire.0), wire.1, wire.2) == (database, sequence, lapse));
+            assert(order > 0);
+        },
+        None => assert(database is None || sequence == 0 || lapse is None),
+    }
+}
+
 proof fn joined_payload_begins_with_its_domain(domain: Seq<u8>, body: Seq<u8>)
     ensures tokens_step::begins(domain + body, domain),
 {

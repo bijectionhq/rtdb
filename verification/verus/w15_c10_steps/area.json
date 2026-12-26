@@ -44,6 +44,10 @@
     "proof::id_step::keys_alike": "rust/crates/value/src/id/id_step.rs",
     "proof::id_step::uuid_bytes": "rust/crates/value/src/id/id_step.rs",
     "proof::submit_step::same_log": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::ticket_fields": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::submit_step::open_ticket": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
+    "proof::laws::ticket_round_trip": "verification/verus/w15_c10_steps/laws.rs",
+    "proof::laws::ticket_reencodes": "verification/verus/w15_c10_steps/laws.rs",
     "proof::submit_step::key_sized": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::all_distinct": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
     "proof::submit_step::put_ordinal": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
@@ -705,6 +709,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ticket_drops_lapse": {
+      "defect": "The ticket encoder omits its lapse.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","find":"    (database, sequence, Some(lapse))\n}","replace":"    (database, sequence, None)\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","function":"ticket_fields","category":"postcondition not satisfied"}]
+    },
+    "ticket_zero_sequence": {
+      "defect": "The decoder accepts the unissued sequence zero.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","find":"if sequence == 0 { return None; }","replace":"if sequence == 1 { return None; }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","function":"open_ticket","category":"postcondition not satisfied"}]
+    },
+    "ticket_switched_owner": {
+      "defect": "A well-formed ticket is returned with a different owner.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","find":"Some((id, sequence, at))","replace":"Some(([0u8; 16], sequence, at))"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/submit/submit_step.rs","function":"open_ticket","category":"postcondition not satisfied"}]
     },
     "w15_c10_submit_step_held_through": {
       "defect": "Drops the position that evidence states.",
