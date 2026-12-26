@@ -45,6 +45,10 @@ class SystemShellTests(ShellCase):
              "act.had_turn.store(true, Ordering::Relaxed);", "act.had_turn.store(false, Ordering::Relaxed);"),
             ("dropping a watched wait releases exactly one count",
              "act.waiting.fetch_sub(1, Ordering::Relaxed);", "act.waiting.fetch_sub(2, Ordering::Relaxed);"),
+            ("the site availability query reads the build feature",
+             "    cfg!(feature = \"buggify\")\n}", "    true\n}"),
+            ("only the current fault guard receives the inverted enable flag",
+             "faults.pause(!enabled);", "faults.pause(enabled);"),
         ):
             self.check_rejected_replacements("host-effects", law, original, (mutant,))
 

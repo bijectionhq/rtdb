@@ -1141,7 +1141,7 @@ rust/crates/effects/src/actor/exclusive_tests.rs	rust/crates/effects	test	20	0	0
 rust/crates/effects/src/actor/passes.rs	rust/crates/effects	kernel	5	2	0	0	0	1	0	0	0	2	2	0	actor_passes;due_director
 rust/crates/effects/src/actor/passes/tests.rs	rust/crates/effects	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/effects/src/actor/tla.rs	rust/crates/effects	kernel+test	19	0	0	0	0	5	0	0	14	0	0	0	-
-rust/crates/effects/src/buggify.rs	rust/crates/effects	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/effects/src/buggify.rs	rust/crates/effects	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/effects/src/cancel.rs	rust/crates/effects	kernel+test	8	0	0	0	0	2	1	0	4	1	0	0	-
 rust/crates/effects/src/core_dumps.rs	rust/crates/effects	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/effects/src/cpu.rs	rust/crates/effects	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-

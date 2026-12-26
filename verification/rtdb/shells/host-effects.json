@@ -44,6 +44,15 @@
         "only taking a watched turn marks it acquired": "impl TurnWait \\{\\s*pub fn taken\\(self\\) \\{\\s*if let Some\\(act\\) = &self\\.0 \\{\\s*act\\.had_turn\\.store\\(true, Ordering::Relaxed\\);\\s*\\}\\s*\\}\\s*\\}",
         "dropping a watched wait releases exactly one count": "impl Drop for TurnWait \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(act\\) = &self\\.0 \\{\\s*act\\.waiting\\.fetch_sub\\(1, Ordering::Relaxed\\);\\s*\\}\\s*\\}\\s*\\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/effects/src/buggify.rs"
+      ],
+      "require": {
+        "the site availability query reads the build feature": "pub const fn is_compiled\\(\\) -> bool \\{\\s*cfg!\\(feature = \"buggify\"\\)\\s*\\}",
+        "only the current fault guard receives the inverted enable flag": "pub fn set_enabled\\(enabled: bool\\) \\{\\s*if let Some\\(faults\\) = fault_sites::current\\(\\) \\{\\s*faults\\.pause\\(!enabled\\);\\s*\\}\\s*\\}"
+      }
     }
   ]
 }

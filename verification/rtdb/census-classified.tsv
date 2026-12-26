@@ -7379,6 +7379,8 @@ rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watc
 rust/crates/effects/src/act.rs	over	shell	runs the supplied future in the task-local scope of this watch
 rust/crates/effects/src/act.rs	stopped_short	shell	reads the shared short flag from the watch or task scope and reports false outside a scope
 rust/crates/effects/src/act.rs	taken	shell	marks the watched turn as acquired when a watch is present
+rust/crates/effects/src/buggify.rs	is_compiled	shell	reports the compile-time fault site feature
+rust/crates/effects/src/buggify.rs	set_enabled	shell	forwards the inverse enable flag to the current fault guard when present
 rust/crates/effects/src/core_dumps.rs	disable	shell	sets the Unix core limit and Linux dumpable flag to zero and propagates syscall errors
 rust/crates/effects/src/cpu.rs	thread_cpu	shell	forwards the CPU meter read through a reference or Arc
 rust/crates/effects/src/deterministic.rs	active_at	shell	thin deterministic fault-injection wrapper delegating window, sampling, clamping, and ddmin decisions to deterministic_step
