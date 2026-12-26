@@ -1291,7 +1291,8 @@ rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test
 rust/crates/erasure/src/passes/erasure/upload_claim.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	final_receipt;upload_claim
 rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	23	0	0	0	0	12	0	3	8	0	0	0	-
 rust/crates/erasure/src/passes/owed_erase.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	14	0	3	2	0	0	0	-
-rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	6	0	0	13	0	0	0	-
+rust/crates/erasure/src/passes/reach.rs	rust/crates/erasure	kernel+test	19	0	0	0	0	1	0	5	13	0	0	0	-
+rust/crates/erasure/src/passes/reach_step.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	outside_readers
 rust/crates/erasure/src/pending_retirements.rs	rust/crates/erasure	kernel+test	11	0	0	2	0	3	0	0	6	0	0	0	-
 rust/crates/erasure/src/pending_retirements/late.rs	rust/crates/erasure	kernel	4	4	0	0	0	0	0	0	0	0	4	0	late_retirement
 rust/crates/erasure/src/progress.rs	rust/crates/erasure	kernel+test	93	0	0	1	0	1	0	57	33	1	0	0	-

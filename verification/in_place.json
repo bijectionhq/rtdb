@@ -18541,6 +18541,8 @@
         "rtdb_erasure::passes::owed_erase::owed_erase_step::named_loss": "rust/crates/erasure/src/passes/owed_erase_step.rs",
         "rtdb_erasure::passes::owed_erase::owed_erase_step::slot_wait": "rust/crates/erasure/src/passes/owed_erase_step.rs",
         "rtdb_erasure::passes::owed_erase::owed_erase_step::unpublished": "rust/crates/erasure/src/passes/owed_erase_step.rs",
+        "rtdb_erasure::passes::reach::reach_step::may_read": "rust/crates/erasure/src/passes/reach_step.rs",
+        "rtdb_erasure::passes::reach::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
         "rtdb_erasure::pending_retirements::late::first_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::is_late": "rust/crates/erasure/src/pending_retirements/late.rs",
         "rtdb_erasure::pending_retirements::late::since": "rust/crates/erasure/src/pending_retirements/late.rs",
@@ -19942,6 +19944,24 @@
           "file": "rust/crates/erasure/src/passes/owed_erase_step.rs",
           "find": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born && standing\n}",
           "replace": "pub(crate) fn slot_wait(born: bool, standing: bool) -> bool {\n    born\n}"
+        },
+        "one_more_relative": {
+          "function": "rtdb_erasure::passes::reach::reach_step::may_read",
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "known || members < limit",
+          "replace": "known || members <= limit"
+        },
+        "skip_new_catalog": {
+          "function": "rtdb_erasure::passes::reach::reach_step::sharing_probe",
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "if known { None } else { None }"
+        },
+        "drop_known_relative": {
+          "function": "rtdb_erasure::passes::reach::reach_step::sharing_probe",
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "root"
         },
         "w19_c16_owed_erase_unpublished": {
           "function": "rtdb_erasure::passes::owed_erase::owed_erase_step::unpublished",

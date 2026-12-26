@@ -6,6 +6,10 @@
 //! [`rtdb_reclaim::OutsideWalk`] decides from their answers what it may puncture. [`reader_of`] looks for a reader of one file
 //! in a family that is too large to project. Whom either visits, and in which order, the pure [`rtdb_reclaim::Readings`] says.
 
+#[path = "reach_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reach_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_blob::{Dated, key::ObjectKey};
@@ -58,7 +62,7 @@ pub(crate) async fn reader_of(reads: &mut impl ReaderReads, start: Uuid, object:
             }
             continue;
         };
-        if !readings.contains(member) && readings.len() >= MAX_CLOSURE_MEMBERS { return Err(reach_limit()); }
+        if !reach_step::may_read(readings.contains(member), readings.len(), MAX_CLOSURE_MEMBERS) { return Err(reach_limit()); }
         let roots = Dated::read(reads.roots(member)).await?;
         let (word, reads_it) = *roots;
         if reads_it { return Ok(Some(member)); }
@@ -122,15 +126,17 @@ async fn relatives(
     wanted: &BTreeSet<ObjectKey>,
 ) -> Result<Relatives> {
     let mut relatives = Relatives::default();
-    if let Some((parent, root)) = edges.incoming(database).await?
-        && (readings.contains(parent) || shares_cached(edges, probed, root, wanted).await?)
-    {
-        relatives.parent = Some(parent);
+    if let Some((parent, root)) = edges.incoming(database).await? {
+        let asked = match reach_step::sharing_probe(readings.contains(parent), Some(root)) {
+            Some(root) => shares_cached(edges, probed, root, wanted).await?,
+            None => true,
+        };
+        if asked { relatives.parent = Some(parent); }
     }
     let mut walk = BirthWalk::begin();
     while let Some(page) = edges.outgoing_page(database, &mut walk).await? {
         for (child, root) in page {
-            let asked = readings.contains(child) || match root {
+            let asked = match reach_step::sharing_probe(readings.contains(child), root) {
                 Some(root) => shares_cached(edges, probed, root, wanted).await?,
                 None => true,
             };

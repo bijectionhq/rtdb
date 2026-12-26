@@ -15,6 +15,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::reach_step::may_read": "rust/crates/erasure/src/passes/reach_step.rs",
+    "proof::reach_step::sharing_probe": "rust/crates/erasure/src/passes/reach_step.rs",
     "proof::outside_step::noted": "rust/crates/reclaim/src/outside_step.rs",
     "proof::outside_step::cut": "rust/crates/reclaim/src/outside_step.rs",
     "proof::reading_order::onward": "rust/crates/reclaim/src/reading_order.rs",
@@ -25,6 +27,57 @@
     "proof::laws::an_open_birth_takes_nothing": "verification/verus/outside_readers/laws.rs"
   },
   "controls": {
+    "drop_known_relative": {
+      "defect": "A second reading can drop a relative whose birth catalog no longer shares a file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "root"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "function": "sharing_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_new_catalog": {
+      "defect": "A named new catalog is followed without checking whether it shares the file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "if known { None } else { root }",
+          "replace": "if known { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "function": "sharing_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_more_relative": {
+      "defect": "The first new reader past the limit is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "find": "known || members < limit",
+          "replace": "known || members <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/reach_step.rs",
+          "function": "may_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unborn_database_reads_nothing": {
       "defect": "The walk goes on past a database that an attempt can still bear with the file, so its pages go and the fork is born on nothing.",
       "mutate": [

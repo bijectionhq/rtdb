@@ -8969,6 +8969,11 @@ rust/crates/erasure/src/passes/owed_erase.rs	require_ended_mark	shell	Sequences 
 rust/crates/erasure/src/passes/owed_erase.rs	settle_slot	shell	Reads family holds and dispatches the owed_erase_step wait action
 rust/crates/erasure/src/passes/owed_erase.rs	start_is_lost	shell	Maps typed log refusals to the lost-start decision
 rust/crates/erasure/src/passes/owed_erase.rs	still_opens	shell	Adapts the ledger failed-read classification to optional evidence
+rust/crates/erasure/src/passes/reach.rs	birth_under_way	shell	Reports the child from BirthUnderWay under the typed erase refusal
+rust/crates/erasure/src/passes/reach.rs	outside_scope	shell	Drives OutsideWalk steps with dated reads, returning a scope only on Done and propagating birth and walk failures
+rust/crates/erasure/src/passes/reach.rs	reader_of	shell	Drives Readings rounds under may_read, returning a positive root read immediately and absence only on Settled
+rust/crates/erasure/src/passes/reach.rs	relatives	shell	Pages both directions, following every unprobed relative and awaiting shares_cached for every catalog sharing_probe selects
+rust/crates/erasure/src/passes/reach.rs	still_changing	shell	Logs the changing family and returns the existing reach limit refusal
 rust/crates/erasure/src/progress.rs	answered_by	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	attributed_work	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	audit_owed	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
