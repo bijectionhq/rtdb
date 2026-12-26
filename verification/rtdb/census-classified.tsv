@@ -34360,12 +34360,14 @@ rust/crates/cell/src/lifecycle/region_recovery/source.rs	covering	shell	Finds th
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	founder	shell	Translates founder authority and its typed absence into the image bound
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	new	shell	Checks the bucket class before storing the capture ports
 rust/crates/cell/src/lifecycle/region_recovery/source.rs	signer	shell	Records tenure evidence between the two seat checks before lending a signer
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	asker	shell	reads the asking head or route and collects the observations selected by family_check and self_end for may_ask
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	attached_from	shell	projects the fork disposition into attachment
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	departed	shell	consults fork records only when no move was found and passes both observations to departure
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	disposed	shell	reads the birth after a local end and passes the optional result to disposed
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	ended_here	shell	projects the observed pool and head variant into local_end
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	has_birth	shell	translates only unresolved lineage into an absent birth
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	owed	shell	maps work variants to due constructors and delegates hold and follow-up checks
+rust/crates/cell/src/lifecycle/seats/asked_dues.rs	relative_family	shell	reads the disposal or founder evidence and passes it to relative_permitted
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	review_evidence	shell	reads the family for a born member and the head for a missing birth before asked_dues_step::reviewable
 rust/crates/cell/src/lifecycle/seats/asked_dues.rs	same_family	shell	reads both lineage records in order and compares them with same_founder
 rust/crates/columnar/src/documents/floats.rs	append_children	shell	appends visible list children or the required masked slots

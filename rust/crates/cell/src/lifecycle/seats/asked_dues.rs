@@ -58,14 +58,19 @@ impl Seats {
             return Ok(Asker::Relative { held, family });
         }
         let routed = self.records.read_route(&self.cell, asked.database).await?.is_some();
-        let ended = !routed && self.ended_here(asked.database).await?;
+        let unrouted_end = if routed { None } else { Some(self.ended_here(asked.database).await?) };
+        let ended = asked_dues_step::self_end(unrouted_end);
         let departed = if ended { false } else { self.departed(from, asked.database).await? };
         Ok(Asker::Itself { departed, ended })
     }
 
     async fn relative_family(&self, asked: &AskedDues) -> Result<bool> {
-        if self.disposed(asked.database).await? { return Ok(true); }
-        self.same_family(asked.asker, asked.database).await
+        let kinship = if self.disposed(asked.database).await? {
+            asked_dues_step::Kinship::Disposed
+        } else {
+            asked_dues_step::Kinship::Compared(self.same_family(asked.asker, asked.database).await?)
+        };
+        Ok(asked_dues_step::relative_permitted(kinship))
     }
 
     async fn departed(&self, from: &Pool, database: Db) -> Result<bool> {
@@ -175,7 +180,21 @@ impl Seats {
 
 #[cfg(test)]
 mod tests {
-    use super::{WORKS_PER_REQUEST, asked_dues_step::{Review, remote_request, reviewable}};
+    use super::{WORKS_PER_REQUEST, asked_dues_step::{Kinship, Review, relative_permitted, remote_request, reviewable, self_end}};
+
+    #[test]
+    fn only_a_local_end_without_a_route_skips_the_departure_check() {
+        assert!(!self_end(None));
+        assert!(!self_end(Some(false)));
+        assert!(self_end(Some(true)));
+    }
+
+    #[test]
+    fn only_disposal_excuses_the_founder_comparison_for_a_held_relative() {
+        assert!(relative_permitted(Kinship::Disposed));
+        assert!(relative_permitted(Kinship::Compared(true)));
+        assert!(!relative_permitted(Kinship::Compared(false)));
+    }
 
     #[test]
     fn only_a_nonempty_bounded_request_from_another_pool_can_ask() {

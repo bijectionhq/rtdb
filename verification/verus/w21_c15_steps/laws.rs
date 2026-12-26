@@ -57,6 +57,14 @@ proof fn remote_work_is_bounded_even_at_the_edges(works: usize, limit: usize)
 {
 }
 
+proof fn live_dues_cannot_skip_their_route_or_founder(routed: bool, local: bool, same: bool)
+    ensures
+        asked_dues_step::self_end_spec(if routed { None } else { Some(local) }) == (!routed && local),
+        asked_dues_step::relative_permitted_spec(asked_dues_step::Kinship::Compared(same)) == same,
+        asked_dues_step::relative_permitted_spec(asked_dues_step::Kinship::Disposed),
+{
+}
+
 proof fn only_covered_work_can_skip_an_unresolved_review()
     ensures
         asked_dues_step::may_review(asked_dues_step::Review::Covered),

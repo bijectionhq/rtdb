@@ -13,6 +13,19 @@ theorem link_ended (own terminal : Bool) :
     ended own terminal ↔ AskedDues.localEnd own terminal = true := by
   cases own <;> cases terminal <;> simp [ended, AskedDues.localEnd]
 
+theorem link_self_end_spec (observed : Option Bool) :
+    self_end_spec observed ↔ AskedDues.selfEnd observed = true := by
+  cases observed with
+  | none => simp [self_end_spec, AskedDues.selfEnd]
+  | some ended => cases ended <;> simp [self_end_spec, AskedDues.selfEnd]
+
+def kinshipOf (disposed same : Bool) : Kinship :=
+  if disposed then .Disposed else .Compared same
+
+theorem link_relative_permitted_spec (disposed same : Bool) :
+    relative_permitted_spec (kinshipOf disposed same) ↔ AskedDues.familyPermits disposed same = true := by
+  cases disposed <;> cases same <;> simp [relative_permitted_spec, kinshipOf, AskedDues.familyPermits]
+
 theorem link_gone (birth : Option Bool) :
     gone birth ↔ AskedDues.disposed birth = true := by
   cases birth with
@@ -36,6 +49,8 @@ theorem link_may_review (evidence : AskedDues.Review) :
 
 #print axioms link_remote_request_spec
 #print axioms link_ended
+#print axioms link_self_end_spec
+#print axioms link_relative_permitted_spec
 #print axioms link_gone
 #print axioms link_may_review
 

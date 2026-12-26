@@ -200,6 +200,27 @@ def entitled (r : Records) (pool asker database : Nat) : Bool :=
   if asker = database then r.departed pool database || r.endedHere database
   else r.holds pool asker && (r.family asker == r.family database)
 
+/-- The head is read for an end only in the absence of a route. -/
+def selfEnd (unroutedEnd : Option Bool) : Bool := unroutedEnd == some true
+
+theorem skipping_departure_preserves_entitlement (r : Records) (pool database : Nat)
+    (observed : Option Bool) (endRead : r.endedHere database = selfEnd observed) :
+    (if selfEnd observed then true else r.departed pool database) = entitled r pool database database := by
+  cases h : selfEnd observed <;> simp [entitled, endRead, h]
+
+/-- A disposed database owes nothing. A live one requires an actual comparison of founders. -/
+def familyPermits (disposed same : Bool) : Bool := disposed || same
+
+theorem held_relative_needs_kinship_until_disposal (r : Records) (pool asker database : Nat)
+    (other : asker ≠ database) :
+    (r.holds pool asker && familyPermits false (r.family asker == r.family database)) =
+      entitled r pool asker database := by
+  simp [entitled, other, familyPermits]
+
+theorem disposal_needs_no_founder_and_adds_no_work (held same : Bool) (q : Queue) (work fresh : Nat) :
+    serve (held && familyPermits true same) true (fun _ => .nothing) q work fresh = ⟨q, held⟩ := by
+  cases held <;> simp [serve, familyPermits]
+
 theorem the_pool_it_left_may_ask (r : Records) (pool database : Nat) (left : r.departed pool database = true) :
     entitled r pool database database = true := by simp [entitled, left]
 

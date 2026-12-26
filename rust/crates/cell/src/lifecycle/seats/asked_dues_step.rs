@@ -11,6 +11,13 @@ pub(crate) enum FamilyCheck { Reject, Inspect }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: asked_dues
+pub(crate) enum Kinship {
+    Disposed,
+    Compared(bool),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: asked_dues
 pub(crate) enum Review {
     Covered,
     Family(bool),
@@ -27,6 +34,22 @@ pub(crate) open spec fn remote_request_spec(own_pool: bool, works: usize, limit:
 // lean-link: asked_dues = RTDB.Erase.AskedDues.localEnd
 pub(crate) open spec fn ended(own: bool, terminal: bool) -> bool {
     own && terminal
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.selfEnd
+pub(crate) open spec fn self_end_spec(unrouted_end: Option<bool>) -> bool {
+    match unrouted_end {
+        None => false,
+        Some(observed) => observed,
+    }
+}
+
+// lean-link: asked_dues = RTDB.Erase.AskedDues.familyPermits
+pub(crate) open spec fn relative_permitted_spec(kinship: Kinship) -> bool {
+    match kinship {
+        Kinship::Disposed => true,
+        Kinship::Compared(same) => same,
+    }
 }
 
 // lean-link: asked_dues = RTDB.Erase.AskedDues.disposed
@@ -69,6 +92,25 @@ pub(crate) fn relative(asker: u128, database: u128) -> bool {
 ))]
 pub(crate) fn family_check(held: bool) -> FamilyCheck {
     if held { FamilyCheck::Inspect } else { FamilyCheck::Reject }
+}
+
+/// A routed database has no observation that can replace the departure check.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == self_end_spec(unrouted_end),
+))]
+pub(crate) fn self_end(unrouted_end: Option<bool>) -> bool {
+    matches!(unrouted_end, Some(true))
+}
+
+/// A disposed database has no birth left to compare and owes no dues.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == relative_permitted_spec(kinship),
+))]
+pub(crate) fn relative_permitted(kinship: Kinship) -> bool {
+    match kinship {
+        Kinship::Compared(related) => related,
+        Kinship::Disposed => true,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

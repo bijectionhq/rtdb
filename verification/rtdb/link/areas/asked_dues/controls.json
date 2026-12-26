@@ -14,6 +14,20 @@
     "theorem": "link_ended"
   },
   {
+    "name": "a_live_route_skips_departure",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "        None => false,\n        Some(observed) => observed,",
+    "replace": "        None => true,\n        Some(observed) => observed,",
+    "theorem": "link_self_end_spec"
+  },
+  {
+    "name": "disposal_with_no_birth_is_refused",
+    "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
+    "find": "        Kinship::Disposed => true,\n        Kinship::Compared(same) => same,",
+    "replace": "        Kinship::Disposed => false,\n        Kinship::Compared(same) => same,",
+    "theorem": "link_relative_permitted_spec"
+  },
+  {
     "name": "a_skipped_birth_check_counts_as_disposal",
     "file": "rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs",
     "find": "        Some(present) => !present,\n        None => false,",
