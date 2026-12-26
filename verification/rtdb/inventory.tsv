@@ -10439,6 +10439,7 @@ verification/rtdb/shells/one-listener.json	-	shell	keep	r-w1-core	Every connecti
 verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1) [rtdb-tx, rtdb-value, rtdb-cell, rtdb-database, rtdb-crypto, rtdb-keys]	design	active
 verification/rtdb/shells/one-refusal.json	-	shell	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 verification/rtdb/shells/operator-authority.json	-	shell	keep	eg-w8-access	Operator administration requires a live operator of the exact cell [rtdb-cell]	design	active
+verification/rtdb/shells/operator-names.json	-	shell	keep	r-w1-core	Operator name conversions preserve admission and display the stored identity [rtdb-domain]	design	active
 verification/rtdb/shells/ordered-packs.json	-	shell	keep	r-w2-fold	tree verifies page length and digest before decoding [rtdb-fold-persisted, rtdb-format, rtdb-unit-store, rtdb-index]	design	active
 verification/rtdb/shells/ordered-principal-revocations.json	-	shell	keep	eg-w8-access	Ready revocations fence later writer decisions [rtdb-writer]	design	active
 verification/rtdb/shells/ordered-stage-time.json	-	shell	keep	r-w5-compaction	Stage work and section requests use the same timed projection admission [rtdb-maintenance]	design	active
@@ -19218,7 +19219,7 @@ rust/crates/row-deadlines/src/page_sweep_step.rs	w21_c14_steps	verus	keep	r-w1-c
 rust/crates/session/src/serving/multi.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	inferred	active
 rust/crates/session/src/serving/multi/cut_step.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	design	active
 rust/crates/text/src/score/stability.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active
-rust/crates/text/src/score/stability_step.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	design	active
+rust/crates/text/src/score/counts.rs	w21_c03_steps	verus	keep	r-w1-core	Successive rank witnesses use nested bands, the retained prefix and every term of this query	design	active
 rust/crates/tx/src/follower.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower. (w21_c02_steps)	inferred	active
 rust/crates/tx/src/follower/follower_step.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower. (w21_c02_steps)	design	active
 rust/crates/tx/src/index_settlement.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	inferred	active
@@ -19248,7 +19249,10 @@ rust/crates/value/src/byte_order_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-
 rust/crates/value/src/canonical_size.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	inferred	active
 rust/crates/value/src/canonical_size/size_step.rs	w21_c04_steps	verus	keep	r-w1-core	W21-C04: Pure decisions for the wire form of a loss, pages of forks, root sections, the end of a process, canonical sizes and cut times. (w21_c04_steps)	design	active
 rust/crates/value/src/cell.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active
-rust/crates/value/src/cell/cell_step.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	design	active
+rust/crates/value/src/big_endian.rs	w21_c03_steps	verus	keep	r-w1-core	Bytes of a cell number and its place	design	active
+rust/crates/value/src/id/place.rs	w21_c03_steps	verus	keep	r-w1-core	The two forms of a place	design	active
+rust/crates/value/src/cell/number.rs	w21_c03_steps	verus	keep	r-w1-core	Physical cell number and prefix projection	design	active
+rust/crates/value/src/cell/routing.rs	w21_c03_steps	verus	keep	r-w1-core	Anchor coordinate and distinction of Home from a placed cell	design	active
 rust/crates/value/src/compat/type_edn.rs	w21_c14_steps	verus	keep	r-w1-core	W21-C14: EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation. (w21_c14_steps)	inferred	active
 rust/crates/value/src/compat/type_edn_step.rs	w21_c14_steps	verus	keep	r-w1-core	W21-C14: EDN type forms, membership, LIKE matching, deadline sweeps, regional enrollment and spatial evaluation. (w21_c14_steps)	design	active
 rust/crates/value/src/coord.rs	w21_c02_steps	verus	keep	r-w1-core	W21-C02: Pure decisions for cell ranges, the carriers of an erase, log record operations, producer names, clock bounds evidence and the passive log follower. (w21_c02_steps)	inferred	active

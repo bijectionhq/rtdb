@@ -1,5 +1,7 @@
 //! Compositions of the shipped contracts at the caller boundaries.
 
+use crate::{admin_step, admission_step, counts, row_lookup_step};
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound, lemma_div_pos_is_pos};
 use vstd::prelude::*;
 
 verus! {
@@ -43,6 +45,27 @@ proof fn a_counted_version_stays_counted(left_out: bool, at: u64, shown_from: u6
 {
 }
 
+
+/// The radius may stop shrinking at one and either endpoint may saturate.
+proof fn every_box_is_narrower_than_the_last(
+    value: int, first: int, next: int, wide: counts::CountBand, narrow: counts::CountBand,
+)
+    requires
+        0 <= value <= i128::MAX, 0 < first <= next,
+        counts::band_at(wide, value, first), counts::band_at(narrow, value, next),
+    ensures wide.min <= narrow.min <= value <= narrow.max <= wide.max,
+{
+    lemma_div_pos_is_pos(value, first);
+    lemma_fundamental_div_mod(value, first);
+    lemma_fundamental_div_mod(value, next);
+    lemma_mod_pos_bound(value, first);
+    lemma_mod_pos_bound(value, next);
+    let a = value / first;
+    let b = value / next;
+    assert(b <= a) by (nonlinear_arith)
+        requires 0 < first <= next, 0 <= a, next * b <= value, value < first * a + first;
+    assert(counts::radius(value, next) <= counts::radius(value, first));
+}
 
 /// A path that names neither call is served by neither, and one that names a call is not taken for the other.
 proof fn a_path_is_taken_for_its_own_call(create: bool, delete: bool)

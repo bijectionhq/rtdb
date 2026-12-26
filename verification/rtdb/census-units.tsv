@@ -79,7 +79,7 @@ rust/crates/sql-indexes	kernel	194	33	0	7	0	28	1	87	30	8	25.64	33	21.15	0
 rust/crates/sql-syntax	kernel	497	72	3	23	0	0	0	315	23	61	23.73	75	18.16	0
 rust/crates/store	kernel	395	59	0	45	0	1	2	162	85	41	38.66	59	21.93	0
 rust/crates/store-fs	kernel	204	24	0	6	0	0	0	135	31	8	18.18	24	14.55	0
-rust/crates/text	kernel	221	47	0	11	0	31	0	80	44	8	34.32	47	27.81	0
+rust/crates/text	kernel	228	53	0	11	0	31	0	80	45	8	36.57	53	30.29	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
 rust/crates/tx	kernel	4514	794	118	281	0	353	1	1584	1184	199	38.10	897	28.65	0

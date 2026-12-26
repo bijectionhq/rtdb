@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{CountBand, TextBounds, can_center};
+use super::counts::{CountBand, TextBounds, can_center, divisors, retained};
 #[cfg(test)]
 use super::counts::{valid_counts, within_bands};
 use super::weights::{contribution, idf};
@@ -24,11 +24,11 @@ const LOG_SLACK: f64 = 4.0 * f64::EPSILON;
 
 impl TextStatistics {
     pub fn average(&self) -> f64 {
-        if self.documents == 0 { 0.0 } else { self.length as f64 / self.documents as f64 }
+        if self.empty() { 0.0 } else { self.length as f64 / self.documents as f64 }
     }
 
     pub(super) fn term_idf(&self, frequency: i128) -> f64 {
-        if self.documents > 0 { idf(self.documents, frequency) } else { 0.0 }
+        if self.inhabited() { idf(self.documents, frequency) } else { 0.0 }
     }
 
     pub fn accumulate(&mut self, part: Self) {
@@ -58,12 +58,12 @@ impl TextStability {
     /// Equal scoring inputs preserve their tie order across the box. A prefix member and a distinct
     /// scoring input must have strictly separated score intervals wherever their order matters.
     pub fn centered(center: TextStatistics, candidates: &[TextCandidate], prefix: usize) -> Self {
-        let prefix = prefix.min(candidates.len());
+        let prefix = retained(prefix, candidates.len());
         let bounds = if candidates.is_empty() {
             let all = CountBand { min: 0, max: i128::MAX };
             Some(TextBounds { documents: all, length: all, frequencies: vec![all; center.frequencies.len()] })
         } else if can_center(center.documents, center.length, &center.frequencies) {
-            [64, 128, 256, 512, 1024, 2048, 4096].into_iter()
+            divisors().into_iter()
                 .map(|divisor| TextBounds::centered_on(&center, divisor))
                 .find(|bounds| bounds.proves_order(candidates, prefix))
         } else {
@@ -88,13 +88,13 @@ impl TextStability {
 impl TextBounds {
     fn average(&self) -> std::ops::RangeInclusive<f64> {
         self.length.min as f64 / self.documents.max as f64
-            ..=self.length.max as f64 / self.documents.min.max(1) as f64
+            ..=self.length.max as f64 / self.least_documents() as f64
     }
 
     /// Bounds of the score that the scorer computes for `candidate` at any corpus in the box.
     fn score(&self, candidate: &TextCandidate) -> Option<(f64, f64)> {
         let average = self.average();
-        if *average.start() == 0.0 || self.documents.min == 0 { return None; }
+        if !self.scoreable(*average.start() == 0.0) { return None; }
         let mut lower = 0.0;
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
@@ -133,6 +133,19 @@ impl TextBounds {
 mod tests {
     use super::*;
     use crate::score::Scorer;
+
+    #[test]
+    fn successively_tighter_boxes_keep_the_center_at_both_saturation_limits() {
+        assert_eq!((retained(0, 3), retained(usize::MAX, 3)), (0, 3));
+        for value in [0, 1, 63, 128, 4096, i128::MAX] {
+            let mut last = CountBand { min: 0, max: i128::MAX };
+            for divisor in divisors() {
+                let band = CountBand::around(value, divisor);
+                assert!(last.contains(band.min) && last.contains(band.max) && band.contains(value));
+                last = band;
+            }
+        }
+    }
 
     #[test]
     fn signed_counts_and_closed_band_endpoints() {

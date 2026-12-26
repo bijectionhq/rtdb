@@ -33,17 +33,17 @@
     "proof::row_lookup_step::sum": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
     "proof::row_lookup_step::group_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
     "proof::row_lookup_step::row_bytes": "rust/crates/fold-persisted/src/head/row_lookup_step.rs",
-    "proof::stability_step::reach": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::retained": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::next_divisor": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::same_terms": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::empty": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::inhabited": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::least_documents": "rust/crates/text/src/score/stability_step.rs",
-    "proof::stability_step::scoreable": "rust/crates/text/src/score/stability_step.rs",
-    "proof::cell_step::lies_at": "rust/crates/value/src/cell/cell_step.rs",
-    "proof::cell_step::is_home": "rust/crates/value/src/cell/cell_step.rs",
-    "proof::cell_step::first_coordinate": "rust/crates/value/src/cell/cell_step.rs",
+    "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::retained": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::divisors": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::inhabited": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
+    "proof::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
+    "proof::routing::Cell::is_home": "rust/crates/value/src/cell/routing.rs",
+    "proof::place::Place::anchor_cell": "rust/crates/value/src/cell/routing.rs",
     "proof::admin_step::call_named": "rust/crates/adapter-server/src/admin/admin_step.rs",
     "proof::admin_step::message_limit": "rust/crates/adapter-server/src/admin/admin_step.rs",
     "proof::laws::no_relay_carries_a_watch": "verification/verus/w21_c03_steps/laws.rs",
@@ -55,6 +55,61 @@
     "proof::laws::a_path_is_taken_for_its_own_call": "verification/verus/w21_c03_steps/laws.rs"
   },
   "controls": {
+    "an_overwide_prefix_is_not_clipped": {
+      "defect": "The caller splits past the end of the candidates.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if prefix < candidates { prefix } else { candidates }\n}","replace":"prefix\n}"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"retained","category":"postcondition not satisfied"}]
+    },
+    "a_box_widens_again": {
+      "defect": "A later tolerance doubles instead of halving.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"[64, 128, 256, 512, 1024, 2048, 4096]","replace":"[64, 128, 256, 512, 256, 2048, 4096]"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"divisors","category":"postcondition not satisfied"}]
+    },
+    "the_last_document_has_no_average": {
+      "defect": "The average vanishes for a corpus of one document.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"bool { self.documents == 0 }","replace":"bool { self.documents <= 1 }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"empty","category":"postcondition not satisfied"}]
+    },
+    "idf_for_no_documents": {
+      "defect": "An empty corpus reaches the IDF calculation.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"bool { self.documents > 0 }","replace":"bool { self.documents >= 0 }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"inhabited","category":"postcondition not satisfied"}]
+    },
+    "a_zero_denominator": {
+      "defect": "The upper average can divide by zero.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if self.documents.min < 1 { 1 }","replace":"if self.documents.min < 1 { 0 }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"least_documents","category":"postcondition not satisfied"}]
+    },
+    "a_zero_average_is_scored": {
+      "defect": "A box without a positive average can certify a rank.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"self.documents.min != 0 && !zero_average\n","replace":"self.documents.min != 0\n"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"scoreable","category":"postcondition not satisfied"}]
+    },
+    "a_radius_stalls_at_two": {
+      "defect": "The narrowest interval still tolerates a change of two.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"if quotient < 1 { 1 }","replace":"if quotient < 2 { 2 }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"around","category":"postcondition not satisfied"}]
+    },
+    "a_shorter_query_reuses_the_certificate": {
+      "defect": "A certificate can be accepted with fewer terms than the originating query.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"now.frequencies.len() == terms &&","replace":"now.frequencies.len() <= terms &&"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"admits_counts","category":"postcondition not satisfied"}]
+    },
+    "a_placed_cell_goes_home": {
+      "defect": "The stored prefix is ignored.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Place::At(number::place(cell))","replace":"Place::Home"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"place","category":"postcondition not satisfied"}]
+    },
+    "the_last_cell_is_home": {
+      "defect": "The last placed cell aliases Home.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"matches!(self, Self::Home)","replace":"matches!(self, Self::Home | Self::At(u64::MAX))"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"is_home","category":"postcondition not satisfied"}]
+    },
+    "a_place_anchors_at_its_end": {
+      "defect": "A split place uses the last coordinate as coordinator.",
+      "mutate": [{"file":"rust/crates/value/src/cell/routing.rs","find":"Cell::in_place(self, 0)","replace":"Cell::in_place(self, u32::MAX)"}],
+      "expect": [{"file":"rust/crates/value/src/cell/routing.rs","function":"anchor_cell","category":"postcondition not satisfied"}]
+    },
     "w21_c03_admission_relay_refused": {
       "defect": "Lets a peer relay carry a call of any route.",
       "mutate": [

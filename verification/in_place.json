@@ -65377,9 +65377,15 @@
         "rtdb_text::score::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::centered_on": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::least_documents": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::inhabited": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::valid": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::can_center": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::divisors": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::retained": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::valid_counts": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::within_bands": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::spec::declaration": "rust/crates/text/src/spec.rs",
@@ -65396,6 +65402,42 @@
         "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
+        "a_box_widens_again": {
+          "function": "rtdb_text::score::counts::divisors",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "[64, 128, 256, 512, 1024, 2048, 4096]",
+          "replace": "[64, 128, 256, 512, 256, 2048, 4096]"
+        },
+        "an_overwide_prefix_is_not_clipped": {
+          "function": "rtdb_text::score::counts::retained",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if prefix < candidates { prefix } else { candidates }\n}",
+          "replace": "prefix\n}"
+        },
+        "the_last_document_has_no_average": {
+          "function": "rtdb_text::score::counts::TextStatistics::empty",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "bool { self.documents == 0 }",
+          "replace": "bool { self.documents <= 1 }"
+        },
+        "idf_for_no_documents": {
+          "function": "rtdb_text::score::counts::TextStatistics::inhabited",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "bool { self.documents > 0 }",
+          "replace": "bool { self.documents >= 0 }"
+        },
+        "a_zero_denominator": {
+          "function": "rtdb_text::score::counts::TextBounds::least_documents",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "if self.documents.min < 1 { 1 }",
+          "replace": "if self.documents.min < 1 { 0 }"
+        },
+        "a_zero_average_is_scored": {
+          "function": "rtdb_text::score::counts::TextBounds::scoreable",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "self.documents.min != 0 && !zero_average\n",
+          "replace": "self.documents.min != 0\n"
+        },
         "a_corpus_can_have_negative_length": {
           "function": "rtdb_text::score::counts::valid_counts",
           "file": "rust/crates/text/src/score/counts.rs",

@@ -4,6 +4,17 @@
 mod admission_step;
 #[path = "../../../rust/crates/fold-persisted/src/head/row_lookup_step.rs"]
 mod row_lookup_step;
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/value/src/id/place.rs"]
+mod place;
+mod id { pub use crate::place::Place; }
+#[path = "../../../rust/crates/value/src/cell/number.rs"]
+mod number;
+#[path = "../../../rust/crates/value/src/cell/routing.rs"]
+mod routing;
 #[path = "../../../rust/crates/adapter-server/src/admin/admin_step.rs"]
 mod admin_step;
 

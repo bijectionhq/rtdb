@@ -147,8 +147,32 @@ pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) ->
     documents > 0 && length > 0 && valid_counts(documents, length, frequencies)
 }
 
+/// Candidate positions after the retained prefix are unordered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prefix < candidates { prefix } else { candidates },
+    out <= candidates, out <= prefix,
+))]
+pub(super) fn retained(prefix: usize, candidates: usize) -> usize {
+    if prefix < candidates { prefix } else { candidates }
+}
+
+/// Try the widest box first and halve the relative tolerance at each step.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@[0] == 64, out@[6] == 4096,
+    forall|i: int| 0 <= i < 6 ==> #[trigger] out@[i] * 2 == out@[i + 1],
+))]
+pub(super) fn divisors() -> [i128; 7] {
+    [64, 128, 256, 512, 1024, 2048, 4096]
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TextStatistics {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.documents == 0)))]
+    pub(super) fn empty(&self) -> bool { self.documents == 0 }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.documents > 0)))]
+    pub(super) fn inhabited(&self) -> bool { self.documents > 0 }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid(self)))]
     pub(super) fn valid(&self) -> bool {
         valid_counts(self.documents, self.length, &self.frequencies)
@@ -157,6 +181,21 @@ impl TextStatistics {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TextBounds {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if self.documents.min < 1 { 1int } else { self.documents.min as int },
+        out >= 1,
+    ))]
+    pub(super) fn least_documents(&self) -> i128 {
+        if self.documents.min < 1 { 1 } else { self.documents.min }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (self.documents.min != 0 && !zero_average),
+    ))]
+    pub(super) fn scoreable(&self, zero_average: bool) -> bool {
+        self.documents.min != 0 && !zero_average
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires divisor > 0,
         ensures
