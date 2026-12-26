@@ -145,7 +145,8 @@
     "proof::sql_step::extended_batch_shape": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::batch_body": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::batch_advance": "rust/crates/sql/src/sql_step.rs",
-    "proof::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::batch_range": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::prepare_child_layer": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::interval_literal_fractional": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
     "proof::laws::text_epochs_bounds_and_rare_modes_hold": "verification/verus/protocol_parser_steps/laws.rs",
@@ -2146,19 +2147,58 @@
         "category": "postcondition not satisfied"
       }]
     },
+    "sql_batch_charges_prefix": {
+      "defect": "Charge a later statement for all the preceding source bytes.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(next) => Some((end - start, next)),",
+        "replace": "Some(next) => Some((end, next)),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "batch_range",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_batch_allows_overrun": {
+      "defect": "Fund a token span extending past the source.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "if start > end || end > source {",
+        "replace": "if start > end {"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "batch_range",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_prepare_child_stalls": {
+      "defect": "Return the current PREPARE again when it has a child.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "Some(current_layer + 1)",
+        "replace": "Some(current_layer)"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "prepare_child_layer",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "sql_prepare_child_allows_eq_len": {
       "defect": "Prepare child nesting allows layer + 1 == total_layers.",
       "mutate": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    current_layer < usize::MAX && current_layer + 1 < total_layers\n}",
-          "replace": "    current_layer < usize::MAX && current_layer + 1 <= total_layers\n}"
+          "find": "if current_layer < usize::MAX && current_layer + 1 < total_layers {",
+          "replace": "if current_layer < usize::MAX && current_layer + 1 <= total_layers {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql/src/sql_step.rs",
-          "function": "prepare_child_is_nested",
+          "function": "prepare_child_layer",
           "category": "postcondition not satisfied"
         }
       ]

@@ -240,8 +240,8 @@ impl SqlPrepareSyntax {
     }
 
     pub fn child<'input>(&'input self, memory: &'input Arc<MemoryBudget>) -> Result<SqlPrepareChild<'input>> {
-        if sql_step::prepare_child_is_nested(self.layer, self.input.layers.len()) {
-            return Ok(SqlPrepareChild::Prepare(Self { input: Arc::clone(&self.input), layer: self.layer + 1 }));
+        if let Some(layer) = sql_step::prepare_child_layer(self.layer, self.input.layers.len()) {
+            return Ok(SqlPrepareChild::Prepare(Self { input: Arc::clone(&self.input), layer }));
         }
         let span = self.input.leaf.span();
         let allocation = memory.reserve(command_size(span.end - span.start)?)?;
@@ -301,13 +301,7 @@ fn classify_extended_range<'input>(
     }
 }
 
-/// Parses every statement before returning. Inline XTQL text and option values remain unresolved.
-pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<StatementBatch<'input>> {
-    let _lexical = memory.reserve(boundary_lexical_bytes(source).ok_or_else(batch_size)?)?;
-    let mut budget = ParseBudget::new(Arc::clone(memory));
-    let mut tokens = Lexer::new(source)
-        .tokenize(&mut budget)
-        .map_err(|err| parse_error_to_anomaly(err, source))?;
+fn simple_tokens<'a>(tokens: &'a mut Vec<Token>, source: &str) -> Result<&'a [Token]> {
     if matches!(tokens.last().map(|t| &t.kind), Some(TokenKind::Eof)) {
         tokens.pop();
     }
@@ -316,11 +310,21 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
         let span = tokens.last().map_or_else(|| Span::empty(0), |token| token.span);
         return Err(sql_error("Expected an SQL statement", source, span));
     };
-    let tokens = &tokens[..body];
+    Ok(&tokens[..body])
+}
+
+/// Parses every statement before returning. Inline XTQL text and option values remain unresolved.
+pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<MemoryBudget>) -> Result<StatementBatch<'input>> {
+    let _lexical = memory.reserve(boundary_lexical_bytes(source).ok_or_else(batch_size)?)?;
+    let mut budget = ParseBudget::new(Arc::clone(memory));
+    let mut tokens = Lexer::new(source)
+        .tokenize(&mut budget)
+        .map_err(|err| parse_error_to_anomaly(err, source))?;
+    let tokens = simple_tokens(&mut tokens, source)?;
     let ranges = tokens.split(|token| token.kind == TokenKind::Punct(Punct::Semi));
     let count = ranges.clone().count();
     let bytes = Layout::array::<BatchStatement<'_>>(count).map_err(|_| batch_size())?.size();
-    let storage = memory.reserve(bytes.checked_add(256).ok_or_else(batch_size)?)?;
+    let storage = memory.reserve(command_size(bytes)?)?;
     let mut statements = Vec::new();
     statements.try_reserve_exact(count).map_err(|error| {
         Anomaly::from_code(rtdb_format::errors::ALLOCATION_FAILED, error.to_string())
@@ -331,12 +335,14 @@ pub fn parse_statement_batch<'input>(source: &'input str, memory: &'input Arc<Me
             let span = tokens.get(next).or_else(|| tokens.last()).map_or_else(|| Span::empty(0), |t| t.span);
             return Err(sql_error("Expected an SQL statement between semicolons", source, span));
         };
-        let start = first.span.start;
         let end = last.span.end;
-        let allocation = memory.reserve(end - start)?;
+        let (bytes, after) = sql_step::batch_range(
+            next, range.len(), tokens.len(), first.span.start, end, source.len(),
+        ).ok_or_else(batch_size)?;
+        let allocation = memory.reserve(bytes)?;
         let (preparations, command) = parse_batch_statement(source, range, end, memory)?;
         statements.push(BatchStatement { preparations, command, allocation });
-        next = sql_step::batch_advance(next, range.len(), tokens.len()).ok_or_else(batch_size)?;
+        next = after;
     }
     Ok(StatementBatch {
         statements: statements.into_iter(),

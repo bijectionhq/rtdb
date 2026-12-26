@@ -611,6 +611,26 @@ pub(crate) fn batch_advance(start: usize, len: usize, tokens: usize) -> Option<u
     Some(if end == tokens { end } else { end + 1 })
 }
 
+/// One statement consumes a nonempty token range and reserves exactly its source span.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (len > 0 && cursor + len <= tokens && start <= end <= source),
+    out matches Some((bytes, next)) ==> (
+        start + bytes == end && bytes <= source && cursor < next <= tokens
+        && next == cursor + len + (if cursor + len < tokens { 1int } else { 0int })
+    ),
+))]
+pub(crate) fn batch_range(
+    cursor: usize, len: usize, tokens: usize, start: usize, end: usize, source: usize,
+) -> Option<(usize, usize)> {
+    if start > end || end > source {
+        return None;
+    }
+    match batch_advance(cursor, len, tokens) {
+        Some(next) => Some((end - start, next)),
+        None => None,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn extended_ranges_preserve_the_only_statement_and_simple_ranges_stop_at_the_end() {
@@ -630,12 +650,32 @@ fn extended_ranges_preserve_the_only_statement_and_simple_ranges_stop_at_the_end
     assert_eq!(batch_advance(usize::MAX, 1, usize::MAX), None);
 }
 
-/// Whether stepping past `current_layer` inside a nested `PREPARE` wrapper stays within `total_layers`.
+/// The immediate child has its own layer exactly when another PREPARE follows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (current_layer < usize::MAX && current_layer + 1 < total_layers),
+    out is Some <==> current_layer + 1 < total_layers,
+    out matches Some(layer) ==> (layer == current_layer + 1 && layer < total_layers),
 ))]
-pub(crate) fn prepare_child_is_nested(current_layer: usize, total_layers: usize) -> bool {
-    current_layer < usize::MAX && current_layer + 1 < total_layers
+pub(crate) fn prepare_child_layer(current_layer: usize, total_layers: usize) -> Option<usize> {
+    if current_layer < usize::MAX && current_layer + 1 < total_layers {
+        Some(current_layer + 1)
+    } else {
+        None
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_batch_range_charges_its_own_bytes_and_prepare_steps_exactly_one_layer() {
+    assert_eq!(batch_range(0, 2, 5, 3, 10, 21), Some((7, 3)));
+    assert_eq!(batch_range(3, 2, 5, 13, 21, 21), Some((8, 5)));
+    assert_eq!(batch_range(3, 3, 5, 13, 21, 21), None);
+    assert_eq!(batch_range(0, 2, 5, 10, 3, 21), None);
+    assert_eq!(batch_range(0, 2, 5, 3, 22, 21), None);
+    assert_eq!(batch_range(0, 1, 1, 0, usize::MAX, usize::MAX), Some((usize::MAX, 1)));
+    assert_eq!(prepare_child_layer(0, 3), Some(1));
+    assert_eq!(prepare_child_layer(1, 3), Some(2));
+    assert_eq!(prepare_child_layer(2, 3), None);
+    assert_eq!(prepare_child_layer(usize::MAX, usize::MAX), None);
 }
 
 /// Resolves the fractional second precision of a qualified SQL `INTERVAL` literal, defaulting to `6`.

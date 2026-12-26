@@ -64497,6 +64497,7 @@
         "rtdb_sql::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::batch_advance": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::batch_body": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::batch_range": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::cast_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::decimal_cast": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
@@ -64512,7 +64513,7 @@
         "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::path_minus": "rust/crates/sql/src/sql_step.rs",
-        "rtdb_sql::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::prepare_child_layer": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::regexp_replace_arg_kind": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
@@ -64840,11 +64841,29 @@
           "find": "        Some(one) if one >= 1 => Some(one - 1),",
           "replace": "        Some(one) if one >= 1 => Some(one),"
         },
-        "sql_prepare_child_allows_eq_len": {
-          "function": "rtdb_sql::sql_step::prepare_child_is_nested",
+        "sql_batch_charges_prefix": {
+          "function": "rtdb_sql::sql_step::batch_range",
           "file": "rust/crates/sql/src/sql_step.rs",
-          "find": "    current_layer < usize::MAX && current_layer + 1 < total_layers\n}",
-          "replace": "    current_layer < usize::MAX && current_layer + 1 <= total_layers\n}"
+          "find": "Some(next) => Some((end - start, next)),",
+          "replace": "Some(next) => Some((end, next)),"
+        },
+        "sql_batch_allows_overrun": {
+          "function": "rtdb_sql::sql_step::batch_range",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if start > end || end > source {",
+          "replace": "if start > end {"
+        },
+        "sql_prepare_child_stalls": {
+          "function": "rtdb_sql::sql_step::prepare_child_layer",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(current_layer + 1)",
+          "replace": "Some(current_layer)"
+        },
+        "sql_prepare_child_allows_eq_len": {
+          "function": "rtdb_sql::sql_step::prepare_child_layer",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if current_layer < usize::MAX && current_layer + 1 < total_layers {",
+          "replace": "if current_layer < usize::MAX && current_layer + 1 <= total_layers {"
         },
         "sql_qualified_hidden_builtin": {
           "function": "rtdb_sql::expression::expression_step::name_allowed",
