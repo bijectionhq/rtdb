@@ -1,7 +1,7 @@
 // What a reader of a projected page relies on: the columns that it asked for, in the order in which it asked, and nothing of
 // a field that it did not name.
 
-use crate::{event_columns::column_named, projection_step::*};
+use crate::{event_columns::column_named, event_projection_step::{is_asked_for, leaves_out, places_within, within}, projection_step::*};
 use vstd::prelude::*;
 
 verus! {
@@ -162,6 +162,42 @@ fn root_positions(steps: &[Step]) {
         full_width(steps@, steps@.len() as int);
         assert(indices is None <==> (forall|i: int| 0 <= i < steps@.len() ==> !(#[trigger] steps@[i] is Skip)));
         assert(indices matches Some(found) ==> found@ == kept_of(steps@, steps@.len() as int));
+    }
+}
+
+/// Measuring the two retained schemas detects exactly the same omissions as inspecting their steps.
+fn narrower_event(roots: &[Step], put: &[Step]) {
+    let fields = kept(roots);
+    let children = kept(put);
+    let nested = leaves_out(put.len(), children.len());
+    let project = is_asked_for(roots.len(), fields.len(), nested);
+    proof {
+        full_width(roots@, roots@.len() as int);
+        full_width(put@, put@.len() as int);
+        assert(!project <==>
+            (forall|i: int| 0 <= i < roots@.len() ==> !(#[trigger] roots@[i] is Skip)) &&
+            (forall|i: int| 0 <= i < put@.len() ==> !(#[trigger] put@[i] is Skip)));
+    }
+}
+
+/// The places used by the output schema also select a complete page from the full decoder.
+fn decoded_event<T: Clone>(steps: &[Step], wanted: &[usize], columns: &[T])
+    requires columns@.len() == kept_of(steps@, steps@.len() as int).len(),
+{
+    if let Some(positions) = asked(steps, wanted) {
+        assert(within(positions@, columns@.len() as usize));
+        let output = places_within(&positions, columns);
+        assert(output is Some);
+        if let Some(page) = output {
+            proof {
+                let read = read_of(steps@, wanted@, wanted@.len() as int);
+                let source = kept_of(steps@, steps@.len() as int);
+                assert(page@.len() == read.len());
+                assert forall|i: int| 0 <= i < read.len() implies
+                    source[#[trigger] positions@[i] as int] == read[i]
+                    && cloned(columns@[positions@[i] as int], page@[i]) by {}
+            }
+        }
     }
 }
 

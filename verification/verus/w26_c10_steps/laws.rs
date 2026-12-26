@@ -1,6 +1,7 @@
 //! What the decisions of the production callers hold together.
 
 use crate::act_step::short_after;
+use crate::event_projection_step::{Reading, reading, reads, within, places_within};
 use crate::marker_step::{named, names_markers};
 use vstd::prelude::*;
 
@@ -54,6 +55,16 @@ proof fn parts_are_read_only_of_their_form<P, F>(parts: Option<P>, form: Option<
 {
 }
 
+/// A wrong form is an error only on the partial path. A valid container carries its own child plan.
+fn reading_preserves_the_child_plan<P, F>(parts: Option<P>, form: Option<F>) {
+    let read = reading(parts, form);
+    proof {
+        parts_are_read_only_of_their_form(parts, form);
+        assert(read is WrongForm <==> parts is Some && form is None);
+        assert(read matches Reading::Part(p, f) ==> parts == Some(p) && form == Some(f));
+    }
+}
+
 /// A wider page still has every place that a narrower one has.
 proof fn a_wider_page_keeps_the_wanted_places(positions: Seq<usize>, narrow: usize, wide: usize)
     requires within(positions, narrow), narrow <= wide,
@@ -61,6 +72,22 @@ proof fn a_wider_page_keeps_the_wanted_places(positions: Seq<usize>, narrow: usi
 {
     assert forall|at: int| 0 <= at < positions.len() implies #[trigger] positions[at] < wide by {
         assert(positions[at] < narrow);
+    }
+}
+
+/// An extended page supplies a clone for every requested occurrence, including repeated positions.
+fn repeated_columns_of_a_wider_page<T: Clone>(positions: &[usize], columns: &[T], narrow: usize)
+    requires within(positions@, narrow), narrow <= columns@.len(),
+{
+    proof { a_wider_page_keeps_the_wanted_places(positions@, narrow, columns@.len() as usize); }
+    let selected = places_within(positions, columns);
+    assert(selected is Some);
+    if let Some(page) = selected {
+        proof {
+            assert(page@.len() == positions@.len());
+            assert forall|i: int| 0 <= i < positions@.len() implies
+                cloned(columns@[positions@[i] as int], #[trigger] page@[i]) by {}
+        }
     }
 }
 

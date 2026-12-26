@@ -8,6 +8,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::event_projection_step::leaves_out": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::event_projection_step::is_asked_for": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::event_projection_step::places_within": "rust/crates/format/src/ipc/event_projection_step.rs",
+    "proof::laws::narrower_event": "verification/verus/projection_step/laws.rs",
+    "proof::laws::decoded_event": "verification/verus/projection_step/laws.rs",
     "proof::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
     "proof::laws::named_roots": "verification/verus/projection_step/laws.rs",
     "proof::projection_step::a_kept_column_is_found": "rust/crates/format/src/ipc/projection_step.rs",
@@ -28,6 +33,16 @@
     "proof::laws::a_field_of_a_put_is_read_where_it_is_named": "verification/verus/projection_step/laws.rs"
   },
   "controls": {
+    "full_roots_hide_a_narrower_put": {
+      "defect": "A put drops fields without triggering a projection.",
+      "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let project = is_asked_for(roots.len(), fields.len(), nested);","replace":"let project = is_asked_for(roots.len(), fields.len(), false);"}],
+      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"narrower_event","category":"assertion failed"}]
+    },
+    "decoded_event_uses_file_offsets": {
+      "defect": "The reader indexes the compacted columns by original file positions.",
+      "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let output = places_within(&positions, columns);","replace":"let output = places_within(wanted, columns);"}],
+      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"decoded_event","category":"assertion failed"}]
+    },
     "id_probe_takes_other_roots": {
       "defect": "A point probe takes the full root projection.",
       "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let probe = root_step(true, column, union);","replace":"let probe = root_step(false, column, union);"}],

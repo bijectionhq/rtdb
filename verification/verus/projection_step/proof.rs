@@ -15,6 +15,9 @@ mod batch {
 #[path = "../../../rust/crates/format/src/ipc/projection_step.rs"]
 mod projection_step;
 
+#[path = "../../../rust/crates/format/src/ipc/event_projection_step.rs"]
+mod event_projection_step;
+
 mod laws;
 
 fn main() {}

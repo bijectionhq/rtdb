@@ -29,9 +29,41 @@
     "proof::laws::a_table_without_twelve_letters_holds_no_marker": "verification/verus/w26_c10_steps/laws.rs",
     "proof::laws::an_unreadable_cell_names_what_an_empty_one_does": "verification/verus/w26_c10_steps/laws.rs",
     "proof::laws::parts_are_read_only_of_their_form": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::reading_preserves_the_child_plan": "verification/verus/w26_c10_steps/laws.rs",
+    "proof::laws::repeated_columns_of_a_wider_page": "verification/verus/w26_c10_steps/laws.rs",
     "proof::laws::a_wider_page_keeps_the_wanted_places": "verification/verus/w26_c10_steps/laws.rs"
   },
   "controls": {
+    "w26_c10_projection_wrong_form": {
+      "defect": "A partial read of an incompatible container silently returns the entire column.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"None => Reading::WrongForm,","replace":"None => Reading::Whole,"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","function":"reading","category":"postcondition not satisfied"}]
+    },
+    "w26_c10_projection_unchanged": {
+      "defect": "The projector reports an omission for a put whose fields all survive.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"    retained < source\n","replace":"    retained <= source\n"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","function":"leaves_out","category":"postcondition not satisfied"}]
+    },
+    "w26_c10_projection_forgets_put": {
+      "defect": "A narrower put vanishes from the projection decision when every root survives.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"nested || leaves_out(source, retained)","replace":"leaves_out(source, retained)"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","function":"is_asked_for","category":"postcondition not satisfied"}]
+    },
+    "w26_c10_projection_repeats_first": {
+      "defect": "Every selected position gets a clone of the first column.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"selected.push(columns[index].clone());","replace":"selected.push(columns[0].clone());"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","function":"places_within","category":"invariant not satisfied at end of loop body"}]
+    },
+    "w26_c10_projection_keeps_prefix": {
+      "defect": "A missing position returns the successful prefix of a repeated projection.",
+      "mutate": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","find":"            return None;\n","replace":"            return Some(selected);\n"}],
+      "expect": [{"file":"rust/crates/format/src/ipc/event_projection_step.rs","function":"places_within","category":"postcondition not satisfied"}]
+    },
+    "w26_c10_projection_loses_plan": {
+      "defect": "A partial read discards its configured children before interpreting the container.",
+      "mutate": [{"file":"verification/verus/w26_c10_steps/laws.rs","find":"let read = reading(parts, form);","replace":"let read = reading(None::<P>, form);"}],
+      "expect": [{"file":"verification/verus/w26_c10_steps/laws.rs","function":"reading_preserves_the_child_plan","category":"assertion failed"}]
+    },
     "w26_c10_act_marks_short": {
       "defect": "Marks an act that nobody asked to stop.",
       "mutate": [

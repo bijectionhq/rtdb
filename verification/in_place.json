@@ -45832,6 +45832,10 @@
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::strip_zone": "rust/crates/format/src/ipc/decoded_schema_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::union_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::whole_runs": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+        "rtdb_format::ipc::event_projection::event_projection_step::is_asked_for": "rust/crates/format/src/ipc/event_projection_step.rs",
+        "rtdb_format::ipc::event_projection::event_projection_step::leaves_out": "rust/crates/format/src/ipc/event_projection_step.rs",
+        "rtdb_format::ipc::event_projection::event_projection_step::places_within": "rust/crates/format/src/ipc/event_projection_step.rs",
+        "rtdb_format::ipc::event_projection::event_projection_step::reading": "rust/crates/format/src/ipc/event_projection_step.rs",
         "rtdb_format::ipc::flight::flight_step::bitmap_bytes": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::body_charge": "rust/crates/format/src/ipc/flight_step.rs",
         "rtdb_format::ipc::flight::flight_step::buffer_charge": "rust/crates/format/src/ipc/flight_step.rs",
@@ -47553,6 +47557,30 @@
           "file": "rust/crates/format/src/ipc/record_spans_step.rs",
           "find": "if boolean { bitmap_bytes(rows) } else { 0 }",
           "replace": "0"
+        },
+        "event_projection_rejects_whole_field": {
+          "function": "rtdb_format::ipc::event_projection::event_projection_step::reading",
+          "file": "rust/crates/format/src/ipc/event_projection_step.rs",
+          "find": "let Some(parts) = parts else { return Reading::Whole };",
+          "replace": "let Some(parts) = parts else { return Reading::WrongForm };"
+        },
+        "event_projection_ignores_put_width": {
+          "function": "rtdb_format::ipc::event_projection::event_projection_step::leaves_out",
+          "file": "rust/crates/format/src/ipc/event_projection_step.rs",
+          "find": "    retained < source\n",
+          "replace": "    retained > source\n"
+        },
+        "event_projection_needs_both_omissions": {
+          "function": "rtdb_format::ipc::event_projection::event_projection_step::is_asked_for",
+          "file": "rust/crates/format/src/ipc/event_projection_step.rs",
+          "find": "nested || leaves_out(source, retained)",
+          "replace": "nested && leaves_out(source, retained)"
+        },
+        "event_projection_empty_requested_columns_declined": {
+          "function": "rtdb_format::ipc::event_projection::event_projection_step::places_within",
+          "file": "rust/crates/format/src/ipc/event_projection_step.rs",
+          "find": "    Some(selected)\n}",
+          "replace": "    if selected.is_empty() { None } else { Some(selected) }\n}"
         },
         "event_field_drops_requested_payload": {
           "function": "rtdb_format::ipc::projection_step::event_field",
