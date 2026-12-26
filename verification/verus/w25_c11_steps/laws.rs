@@ -20,6 +20,12 @@ proof fn summary_ranks_increase_in_wire_order(first: usize, second: usize)
 {
 }
 
+proof fn a_moved_head_cannot_install(observed: u64, expected: u64, ended: bool, on_segment: bool)
+    requires observed != expected,
+    ensures quarantine::installation_spec(observed, expected, ended, on_segment) is Moved,
+{
+}
+
 proof fn recovery_and_a_continuing_head_certify_the_same_bound(held: u64, recovered: u64)
     requires held == recovered,
     ensures

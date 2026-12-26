@@ -107,6 +107,30 @@ theorem quarantine_returns_exactly_the_held_end (held last position : Nat) (cont
 
 #print axioms quarantine_returns_exactly_the_held_end
 
+inductive QuarantineAction where
+  | moved
+  | ended
+  | recover
+  | checkExisting
+
+def installation (observed expected : Nat) (ended onSegment : Bool) : QuarantineAction :=
+  if observed = expected then
+    if ended then .ended else if onSegment then .recover else .checkExisting
+  else .moved
+
+theorem recovery_requires_the_selected_live_segment (observed expected : Nat) (ended onSegment : Bool) :
+    installation observed expected ended onSegment = .recover ↔
+      observed = expected ∧ ended = false ∧ onSegment = true := by
+  by_cases same : observed = expected <;> cases ended <;> cases onSegment <;> simp [installation, same]
+
+theorem a_moved_head_overrides_even_a_terminal_diagnosis {observed expected : Nat}
+    (moved : observed ≠ expected) (ended onSegment : Bool) :
+    installation observed expected ended onSegment = .moved := by
+  simp [installation, moved]
+
+#print axioms recovery_requires_the_selected_live_segment
+#print axioms a_moved_head_overrides_even_a_terminal_diagnosis
+
 /-- The writer's premise: it acknowledged nothing past the predecessor end of the batch it sent
 when the keeper answered equivocation. -/
 def WriterBound (acked sentPrevious : Nat) : Prop :=

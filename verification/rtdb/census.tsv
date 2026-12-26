@@ -907,8 +907,8 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	rust/crates/cell	kernel	25	0	0	0
 rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs	rust/crates/cell	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w19_c09_steps
 rust/crates/cell/src/lifecycle/seats/physical.rs	rust/crates/cell	out-of-scope	22	0	0	0	0	0	0	0	22	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/point_run.rs	rust/crates/cell	kernel	9	3	0	0	0	0	0	0	0	6	2	0	point_run
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	rust/crates/cell	kernel+test	6	0	0	0	0	1	0	4	1	0	0	0	-
-rust/crates/cell/src/lifecycle/seats/quarantine_step.rs	rust/crates/cell	kernel+test	10	6	2	0	0	0	0	0	2	0	8	0	w25_c11_steps
+rust/crates/cell/src/lifecycle/seats/quarantine.rs	rust/crates/cell	kernel+test	7	0	0	0	0	0	0	6	1	0	0	0	-
+rust/crates/cell/src/lifecycle/seats/quarantine_step.rs	rust/crates/cell	kernel+test	13	6	3	0	0	0	0	0	3	1	9	0	w25_c11_steps
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	rust/crates/cell	kernel+test	37	0	0	0	0	0	0	18	18	1	0	0	-
 rust/crates/cell/src/lifecycle/seats/refused_open/refused_open_step.rs	rust/crates/cell	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w19_c08_steps
 rust/crates/cell/src/lifecycle/seats/restore.rs	rust/crates/cell	kernel+test	28	0	0	0	0	2	0	25	1	0	0	0	-

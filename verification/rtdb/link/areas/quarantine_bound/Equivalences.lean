@@ -12,6 +12,20 @@ namespace RTDB.Link.quarantine_bound
 
 open RTDB.System.SuccessorCut
 
+private def installationOf : QuarantineAction → Installation
+  | .moved => .Moved
+  | .ended => .Ended
+  | .recover => .Recover
+  | .checkExisting => .CheckExisting
+
+theorem link_installation_spec (observed expected : Nat) (ended onSegment : Bool) :
+    installation_spec observed expected ended onSegment =
+      installationOf (installation observed expected ended onSegment) := by
+  by_cases same : observed = expected <;> cases ended <;> cases onSegment <;>
+    simp [installation_spec, installationOf, installation, same]
+
+#print axioms link_installation_spec
+
 theorem link_certified_bound (held : Nat) (continues : Bool) :
     certified_bound held continues = certifiedBound held continues := by
   cases continues <;> simp [certified_bound, accepted, certifiedBound]

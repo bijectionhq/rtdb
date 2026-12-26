@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::quarantine_step::installation": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "proof::laws::a_moved_head_cannot_install": "verification/verus/w25_c11_steps/laws.rs",
     "proof::publication_step::pending_tick": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
     "proof::publication_step::counters": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
     "proof::publication_step::warn_response": "rust/crates/host/src/metric_export/otlp/publication_step.rs",
@@ -74,6 +76,57 @@
     "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
+    "quarantine_recovers_a_moved_head": {
+      "defect": "Recovers over an unexpected revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if observed != expected { return Installation::Moved; }",
+          "replace": "if observed != expected { return Installation::Recover; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "installation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quarantine_rechecks_an_ended_head": {
+      "defect": "Reuses a terminal head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if ended { return Installation::Ended; }",
+          "replace": "if ended { return Installation::CheckExisting; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "installation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quarantine_skips_the_disputed_segment": {
+      "defect": "Skips recovery on the disputed segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if on_segment { Installation::Recover } else { Installation::CheckExisting }",
+          "replace": "if on_segment { Installation::CheckExisting } else { Installation::Recover }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "installation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_previous_digit_advances_in_base_fifteen": {
       "defect": "A digit no longer shifts every earlier digit by four bits.",
       "mutate": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "find": "value = value * 16 + digit as u64;", "replace": "value = value * 15 + digit as u64;"}],

@@ -54,5 +54,19 @@
     "find": "out == accepted(last, same_batch)",
     "replace": "out == Some(last)",
     "theorem": "link_recovered_bound"
+  },
+  {
+    "name": "an_ended_head_overrides_revision_movement",
+    "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "find": "if observed != expected { Installation::Moved }",
+    "replace": "if observed != expected && !ended { Installation::Moved }",
+    "theorem": "link_installation_spec"
+  },
+  {
+    "name": "another_segment_is_rolled_again",
+    "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "find": "else if on_segment { Installation::Recover }",
+    "replace": "else if !on_segment { Installation::Recover }",
+    "theorem": "link_installation_spec"
   }
 ]

@@ -6436,6 +6436,8 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	sealed	shell	names the version a
 rust/crates/cell/src/lifecycle/seats/parking.rs	still_cut	shell	is_still_cut decides; reads the head
 rust/crates/cell/src/lifecycle/seats/parking.rs	suspend_parked	shell	has_batch decides what the cut states; seals it by one compare
 rust/crates/cell/src/lifecycle/seats/parking.rs	suspension_cut	shell	checked_home_version decides; finds the frame at the cut
+rust/crates/cell/src/lifecycle/seats/quarantine.rs	install_quarantine_successor	shell	Dispatches the installation plan and checks the chosen head against the exact held certificate.
+rust/crates/cell/src/lifecycle/seats/quarantine.rs	roll_quarantined	shell	Keeps open votes, submits the counted recovery and checks the returned successor with follows.
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	corrupt	shell	constructs QUARANTINE_EVIDENCE for malformed evidence
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	outside_bound	shell	reports the database and through position in QUARANTINE_OUTSIDE_BOUND
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	quarantined	shell	decodes the evidence and maps seal, log and acknowledged-bound decisions to refusals

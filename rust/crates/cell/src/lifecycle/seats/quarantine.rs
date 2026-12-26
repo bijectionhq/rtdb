@@ -2,7 +2,7 @@
 //! batch's bound is verified against the keepers' recovery, and its exact successor is installed by a direct roll
 //! that continues the held batch, before the quarantine clears.
 
-use logkeeper_contract::{BatchSeal, WriteError, Lsn, Refusal, SegmentGenesis, SegmentRef};
+use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned, WriteError};
 use rtdb_log::{log_error, no_head, write_error};
 use rtdb_cell_records::standing::quarantined;
 use rtdb_store::register::Db;
@@ -17,6 +17,7 @@ use rtdb_cell_records::records::QuarantineEvidenceRecord;
 #[path = "quarantine_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quarantine_step;
+use quarantine_step::Installation;
 
 impl Seats {
     /// The position through which the keepers' recovered seal reseals the held batch `seal` of `db`'s
@@ -50,31 +51,31 @@ impl Seats {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let through = held.last;
         let head = self.observe(db).await?.ok_or_else(no_head)?.head;
-        if head.version.0 != expected_version {
-            return Err(log_error(Refusal::HeadMoved { current: Box::new(head) }));
-        }
-        if let Place::Ended { .. } = decide::place(&head, self.me, &self.pool) {
-            return Err(super::ended(db));
-        }
-        let installed = if head.value.segment().as_ref() == Some(&segment) {
-            let log = self.log(db);
-            log.keep_open_votes(&head.value).await;
-            let sealed = log.recover_hot_at(head.version, held).ours().await.map_err(|error| match error {
-                WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, through),
-                other => write_error(other),
-            })?;
-            if !follows(sealed.head().version.0, expected_version) {
-                return Err(outside_bound(db, through));
-            }
-            sealed.head().clone()
-        } else {
-            // A lost reply, or a successor of the reporting writer. A later one lacks the direct predecessor.
-            head
+        let ended = matches!(decide::place(&head, self.me, &self.pool), Place::Ended { .. });
+        let on_segment = head.value.segment().as_ref() == Some(&segment);
+        let installed = match quarantine_step::installation(head.version.0, expected_version, ended, on_segment) {
+            Installation::Moved => return Err(log_error(Refusal::HeadMoved { current: Box::new(head) })),
+            Installation::Ended => return Err(super::ended(db)),
+            Installation::Recover => self.roll_quarantined(db, &head, held).await?,
+            Installation::CheckExisting => head,
         };
         if !continues_held(&installed.value, &segment.genesis, &held, self.own.verifier.as_ref()) {
             return Err(outside_bound(db, through));
         }
         Ok(installed.version.0)
+    }
+
+    async fn roll_quarantined(&self, db: Db, head: &Versioned<Head>, held: BatchSeal) -> Result<Versioned<Head>> {
+        let log = self.log(db);
+        log.keep_open_votes(&head.value).await;
+        let sealed = log.recover_hot_at(head.version, held).ours().await.map_err(|error| match error {
+            WriteError::Definite(Refusal::InvalidFence) => outside_bound(db, held.last),
+            other => write_error(other),
+        })?;
+        if !follows(sealed.head().version.0, head.version.0) {
+            return Err(outside_bound(db, held.last));
+        }
+        Ok(sealed.head().clone())
     }
 
     /// The quarantined segment and its held batch `seal`, which must be the one `evidence` records for `db` and
@@ -111,7 +112,6 @@ fn outside_bound(db: Db, through: Lsn) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use logkeeper_contract::Head;
     use rtdb_cell_due::due_store::DueStore;
     use rtdb_log::database_scope::HistoryRead;
     use rtdb_store::register::{Cell, NodeId, Pool};
