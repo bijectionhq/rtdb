@@ -1,19 +1,31 @@
 //! Composition laws for the production decisions.
 
-    scalar_key_step as scalar, schema_step as schema, visibility_step as visibility};
+use crate::{
+    family, name_validation_step as names, ordered_index_key_step as keys, reservation_step as reservation,
+    scalar_key_step as scalar, schema_step as schema, visibility_step as visibility,
+};
 use vstd::prelude::*;
 
 verus! {
 
-proof fn family_claim_round_trip(family: keys::Family)
-    ensures keys::decoded(keys::encoded(family)) == Some(family),
+proof fn family_claim_round_trip(claim: family::Family)
+    ensures family::reading(family::written(claim)) == Some(claim),
 {
-    match family {
-        keys::Family::Decimal128(_, scale) => {
-            assert((scale as u8) as i8 == scale) by (bit_vector);
-        }
-        _ => {}
-    }
+    keys::read_family(family::written(claim), claim);
+}
+
+fn family_claim_bytes(claim: family::Family) {
+    let bytes = claim.code();
+    let read = family::Family::of_code(bytes);
+    proof { family_claim_round_trip(claim); }
+    assert(read == Some(claim));
+}
+
+fn ordered_scale_round_trip(scale: i8) {
+    let byte = keys::encode_scale(scale);
+    let read = keys::decode_scale(byte);
+    proof { keys::scale_in_order(scale, read); }
+    assert(read == scale);
 }
 
 proof fn extensions_cannot_bind_plain_storage(same: bool, valid: bool)

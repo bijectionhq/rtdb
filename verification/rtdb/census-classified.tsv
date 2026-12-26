@@ -13405,6 +13405,12 @@ rust/crates/format/src/metadata.rs	write_recency_branch	shell	metadata_step deci
 rust/crates/format/src/metadata.rs	write_run_index	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_slot_overlay	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
+rust/crates/format/src/ordered_index_key.rs	borrowed	shell	Projects each owned atom to its matching borrowed variant.
+rust/crates/format/src/ordered_index_key.rs	encode_atom	shell	Forwards the scalar projection to append_scalar.
+rust/crates/format/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
+rust/crates/format/src/ordered_index_key.rs	is_bound	shell	Passes the optional float word to range_bound.
+rust/crates/format/src/ordered_index_key.rs	owned	shell	Copies borrowed text and bytes into the matching owned atom.
+rust/crates/format/src/ordered_index_key.rs	scalar	shell	Projects atom fields into scalar variants and delegates the scale byte to encode_scale.
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback
 rust/crates/format/src/page_directory.rs	capture_bytes	shell	borrows frame slices for the directory digest builder

@@ -16,6 +16,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::schema_step::union_fits": "rust/crates/columnar/src/schema_step.rs",
     "proof::schema_step::needs_union": "rust/crates/columnar/src/schema_step.rs",
     "proof::schema_step::null_leg": "rust/crates/columnar/src/schema_step.rs",
@@ -81,6 +85,8 @@
     "proof::reservation_step::encode_guard": "rust/crates/typed/src/reservation_step.rs",
     "proof::reservation_step::decode_guard": "rust/crates/typed/src/reservation_step.rs",
     "proof::laws::family_claim_round_trip": "verification/verus/w19_c14_steps/laws.rs",
+    "proof::laws::family_claim_bytes": "verification/verus/w19_c14_steps/laws.rs",
+    "proof::laws::ordered_scale_round_trip": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::extensions_cannot_bind_plain_storage": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::boolean_statistics_distinguish_values": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::nullable_union_keeps_its_value_legs": "verification/verus/w19_c14_steps/laws.rs",
@@ -91,6 +97,78 @@
     "proof::laws::a_possible_zone_has_room_for_both_numbers": "verification/verus/w19_c14_steps/laws.rs"
   },
   "controls": {
+    "family_parts_transposed": {
+      "defect": "The scale is compared in the precision field.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "(bytes[0], bytes[1], bytes[2])",
+        "replace": "(bytes[0], bytes[2], bytes[1])"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "parts", "category": "postcondition not satisfied"}]
+    },
+    "family_ignores_scale": {
+      "defect": "A union admits decimals of different scales.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "a == b && p == q && s == t",
+        "replace": "a == b && p == q"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
+    "decimal_zero_precision": {
+      "defect": "Precision zero denotes an ordered decimal.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "precision > 0 && precision <= 38",
+        "replace": "precision <= 38"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "valid_precision", "category": "postcondition not satisfied"}]
+    },
+    "decimal_extra_digit": {
+      "defect": "A coefficient equal to ten to the precision fits.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "-limit < coefficient && coefficient < limit",
+        "replace": "-limit < coefficient && coefficient <= limit"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "fits_precision", "category": "postcondition not satisfied"}]
+    },
+    "scale_sorted_unsigned": {
+      "defect": "Negative scales sort after nonnegative scales.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "-> u8 { (scale as u8) ^ 0x80 }",
+        "replace": "-> u8 { scale as u8 }"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "encode_scale", "category": "postcondition not satisfied"}]
+    },
+    "scale_read_unsigned": {
+      "defect": "The biased scale is read as a raw signed byte.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "    (byte ^ 0x80) as i8",
+        "replace": "    byte as i8"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "decode_scale", "category": "postcondition not satisfied"}]
+    },
+    "zero_bounds_a_range": {
+      "defect": "Only NaN is excluded from float range bounds.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "Some(key) => float_bits::bounds_a_range(key)",
+        "replace": "Some(key) => key != u64::MAX"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "range_bound", "category": "postcondition not satisfied"}]
+    },
+    "negative_zero_has_an_atom": {
+      "defect": "Negative zero is admitted as a distinct numeric atom.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ordered_index_key_step.rs",
+        "find": "bits == 0 || bits == 0x8000_0000_0000_0000 || float_bits::is_nan(bits)",
+        "replace": "bits == 0 || float_bits::is_nan(bits)"
+      }],
+      "expect": [{"file": "rust/crates/format/src/ordered_index_key_step.rs", "function": "number_atom", "category": "postcondition not satisfied"}]
+    },
     "w19_c14_schema_union_fits": {
       "defect": "Rejects the largest dense union.",
       "mutate": [

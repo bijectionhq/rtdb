@@ -39,6 +39,10 @@ pub type AtomRef<'a> = Scalar<&'a str, &'a [u8]>;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
 pub use family::Family;
+#[allow(clippy::indexing_slicing, reason = "The three fields of a family occupy exactly three bytes.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "ordered_index_key_step.rs"]
+mod step;
 
 impl Atom {
     pub fn of(value: &Value) -> Option<Self> {
@@ -98,12 +102,8 @@ impl<'a> AtomRef<'a> {
             Value::U16(value) => Self::Integer((*value as i16).into()),
             Value::U32(value) => Self::Integer((*value as i32).into()),
             Value::U64(value) => Self::Integer((*value as i64).into()),
-            Value::F32(value) if *value != 0.0 && !value.is_nan() => {
-                Self::FloatOrder(float_order(f64::from(*value)))
-            }
-            Value::F64(value) if *value != 0.0 && !value.is_nan() => {
-                Self::FloatOrder(float_order(*value))
-            }
+            Value::F32(value) => Self::FloatOrder(step::number_atom(f64::from(*value).to_bits())?),
+            Value::F64(value) => Self::FloatOrder(step::number_atom(value.to_bits())?),
             Value::Utf8(value) => Self::Text(value),
             Value::Binary(value) => Self::Binary(value),
             Value::Uuid(value) => Self::Uuid(*value),
@@ -112,7 +112,7 @@ impl<'a> AtomRef<'a> {
                 let scale = value.scale.try_into().ok()?;
                 let coefficient =
                     i128::from_be_bytes(value.unscaled.as_slice().try_into().ok()?);
-                if !decimal_coefficient_fits(precision, coefficient) {
+                if !step::fits_precision(precision, coefficient) {
                     return None;
                 }
                 Self::Decimal128(precision, scale, coefficient)
@@ -140,7 +140,7 @@ impl<'a> AtomRef<'a> {
             Self::Day(value) => KeyScalar::Day(value),
             Self::InstantMicros(value) => KeyScalar::Timestamp(value),
             Self::FloatOrder(value) => KeyScalar::Float64(value),
-            Self::Decimal128(precision, scale, value) => KeyScalar::Decimal(precision, (scale as u8) ^ 0x80, value),
+            Self::Decimal128(precision, scale, value) => KeyScalar::Decimal(precision, step::encode_scale(scale), value),
             Self::Unordered => KeyScalar::Unordered,
             Self::Null => KeyScalar::Null,
         }
@@ -148,7 +148,11 @@ impl<'a> AtomRef<'a> {
 
     /// Whether the key range of a comparison with this value answers it (`verification/verus/sql_key_order`).
     pub fn is_bound(self) -> bool {
-        !matches!(self, Self::FloatOrder(word) if !rtdb_value::float_bits::bounds_a_range(word))
+        step::range_bound(match self {
+            Self::FloatOrder(word) => Some(word),
+            Self::Bool(_) | Self::Integer(_) | Self::Text(_) | Self::Binary(_) | Self::Uuid(_)
+            | Self::Day(_) | Self::InstantMicros(_) | Self::Decimal128(..) | Self::Unordered | Self::Null => None,
+        })
     }
 
     pub fn owned(self) -> Atom {
@@ -168,10 +172,6 @@ impl<'a> AtomRef<'a> {
             Self::Null => Scalar::Null,
         }
     }
-}
-
-fn decimal_coefficient_fits(precision: u8, coefficient: i128) -> bool {
-    (1..=38).contains(&precision) && coefficient.unsigned_abs() < 10_u128.pow(u32::from(precision))
 }
 
 pub use rtdb_value::float_order::{f64_from_key as float_from_order, f64_key as float_order};
@@ -214,7 +214,7 @@ pub fn family(logical: &LogicalType) -> Option<Family> {
             }) => Family::InstantMicros,
             _ => return None,
         };
-        if family.is_some_and(|prior| prior != next) {
+        if !step::agrees(family, next) {
             return None;
         }
         family = Some(next);
@@ -247,7 +247,7 @@ impl KeyCodec {
             let (field, rest) = split_wide_field(key).ok_or_else(malformed)?;
             let atom = match field {
                 WideField::Int128(value) => Scalar::Integer(value),
-                WideField::Decimal(precision, scale, value) => Scalar::Decimal128(precision, (scale ^ 0x80) as i8, value),
+                WideField::Decimal(precision, scale, value) => Scalar::Decimal128(precision, step::decode_scale(scale), value),
                 WideField::Day(day) => Scalar::Day(day),
                 WideField::Unordered => Scalar::Unordered,
             };
@@ -366,6 +366,47 @@ mod tests {
         for tag in 0..8 {
             assert_eq!(Family::of_code([tag, 0, 1]), None);
             assert_eq!(Family::of_code([tag, 1, 0]), None);
+        }
+    }
+
+    #[test]
+    fn decimal_atom_bounds_exclude_both_powers_of_ten() {
+        assert!(!step::fits_precision(0, 0));
+        assert!(!step::fits_precision(39, 0));
+        for precision in 1..=38 {
+            let limit = 10_i128.pow(u32::from(precision));
+            for value in [-limit + 1, 0, limit - 1] { assert!(step::fits_precision(precision, value)); }
+            for value in [i128::MIN, -limit, limit, i128::MAX] { assert!(!step::fits_precision(precision, value)); }
+        }
+    }
+
+    #[test]
+    fn signed_scales_sort_across_zero_and_round_trip_within_their_claim() {
+        let mut previous = None;
+        for scale in i8::MIN..=i8::MAX {
+            let atom = Atom::Decimal128(38, scale, 0);
+            let key = encode(&atom);
+            let mut input = key.as_slice();
+            assert_eq!(KeyCodec::decode_atom(&mut input).unwrap(), atom);
+            assert!(input.is_empty());
+            if let Some(prior) = previous { assert!(prior < key); }
+            previous = Some(key);
+            let family = Family::Decimal128(38, scale);
+            assert!(step::agrees(None, family));
+            assert!(step::agrees(Some(family), family));
+            assert!(!step::agrees(Some(family), Family::Decimal128(37, scale)));
+            assert!(!step::agrees(Some(family), Family::Decimal128(38, scale.wrapping_add(1))));
+        }
+    }
+
+    #[test]
+    fn sql_float_atoms_reject_both_zeros_and_all_nan_signs() {
+        for value in [-0.0, 0.0, f64::NAN, -f64::NAN] {
+            assert_eq!(Atom::of(&Value::F64(value)), None);
+            assert_eq!(Atom::of(&Value::F32(value as f32)), None);
+        }
+        for value in [f64::NEG_INFINITY, -f64::from_bits(1), f64::from_bits(1), f64::INFINITY] {
+            assert_eq!(Atom::of(&Value::F64(value)), Some(Atom::FloatOrder(float_order(value))));
         }
     }
 

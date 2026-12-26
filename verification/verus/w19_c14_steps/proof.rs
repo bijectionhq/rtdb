@@ -1,5 +1,19 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+#[path = "../../../rust/crates/value/src/float_bits.rs"]
+pub mod float_bits;
+#[path = "../../../rust/crates/value/src/scalar_order.rs"]
+pub mod scalar_order;
+#[path = "../../../rust/crates/value/src/decimal_order.rs"]
+pub mod decimal_order;
+#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+mod family;
+#[path = "../../../rust/crates/format/src/ordered_index_key_step.rs"]
+mod ordered_index_key_step;
 #[path = "../../../rust/crates/query-operators/src/scalar_key_step.rs"]
 mod scalar_key_step;
 #[path = "../../../rust/crates/columnar/src/schema_step.rs"]

@@ -2943,6 +2943,7 @@ rust/crates/format/src/ordered_index_key.rs	ordered_selection	verus	keep	r-w4-qu
 rust/crates/format/src/ordered_index_key.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 rust/crates/format/src/ordered_index_key.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	inferred	active
 rust/crates/format/src/ordered_index_key/family.rs	sql_key_order	verus	keep	r-w4-query	Canonical ordered family codes and decimal scale round trips	design	active
+rust/crates/format/src/ordered_index_key/family.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/format/src/ordered_index_key_step.rs	w19_c14_steps	verus	keep	r-w1-core	W19-C14: Ordered key families, scalar readers, Arrow schemas, scan visibility, reservation payloads and name validation. (w19_c14_steps)	design	active
 rust/crates/format/src/packed_bits.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
 rust/crates/format/src/packed_bits.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
@@ -7110,6 +7111,7 @@ rust/crates/value/src/decimal_order.rs	interest_keys	verus	keep	r-w1-core	The in
 rust/crates/value/src/decimal_order.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/value/src/decimal_order.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
 rust/crates/value/src/decimal_order.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/decimal_order.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/decimal_order.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/decimal_order.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/decimal_storage.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
@@ -7276,6 +7278,7 @@ rust/crates/value/src/float_bits.rs	time_order	verus	keep	r-w1-core	Dates, local
 rust/crates/value/src/float_bits.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/float_bits.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
 rust/crates/value/src/float_bits.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
+rust/crates/value/src/float_bits.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/float_bits.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/float_bits.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/float_order.rs	adapter_submit_judge	verus	keep	pass-A	Caller of the verified binary64 order key [P11]	design	active
@@ -7920,6 +7923,7 @@ rust/crates/value/src/scalar_order.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Q
 rust/crates/value/src/scalar_order.rs	time_order	verus	keep	r-w1-core	Dates, local timestamps and instants order as time, and a tie is one place (time_order)	design	active
 rust/crates/value/src/scalar_order.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/scalar_order.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
+rust/crates/value/src/scalar_order.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/scalar_order.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/scalar_order.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/scalar_table.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
@@ -8185,6 +8189,7 @@ rust/crates/value/src/truth.rs	time_order	verus	keep	r-w1-core	Dates, local time
 rust/crates/value/src/truth.rs	truth_rows	verus	keep	r-w4-query	Shared input of truth_rows: SQL's three truth values and how they are joined	inferred	active
 rust/crates/value/src/truth.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
 rust/crates/value/src/truth.rs	vector_hash	verus	keep	r-w1-core	The tree contract implemented by vector hash families (vector_hash)	design	active
+rust/crates/value/src/truth.rs	w19_c14_steps	verus	keep	r-w2-fold	Ordered families preserve claim bytes, decimal magnitude and signed scale order	design	active
 rust/crates/value/src/truth.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/truth.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/tzdb.rs	w19_c10_steps	verus	keep	r-w1-core	W19-C10: Pure decisions for partition snapshots, TZDB decoding, suspended seats, retry receipts, refusal ledgers and feed ranges. (w19_c10_steps)	inferred	active

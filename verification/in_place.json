@@ -28079,6 +28079,17 @@
         "rtdb_format::ordered_index_key::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::ordered_index_key::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
+        "rtdb_format::ordered_index_key::step::agrees": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::decode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::encode_scale": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::family_code": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::fits_precision": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::number_atom": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::parts": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::range_bound": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::read_family": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::scale_in_order": "rust/crates/format/src/ordered_index_key_step.rs",
+        "rtdb_format::ordered_index_key::step::valid_precision": "rust/crates/format/src/ordered_index_key_step.rs",
         "rtdb_format::packed_bits::PackedBits::exact": "rust/crates/format/src/packed_bits.rs",
         "rtdb_format::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
         "rtdb_format::packed_bits::PackedBits::is_empty": "rust/crates/format/src/packed_bits.rs",
@@ -28955,6 +28966,54 @@
           "file": "rust/crates/format/src/ordered_index_key/family.rs",
           "find": "(1, 0, 0) => Self::Integer",
           "replace": "(1, _, 0) => Self::Integer"
+        },
+        "ordered_claim_ignores_scale": {
+          "function": "rtdb_format::ordered_index_key::step::agrees",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "a == b && p == q && s == t",
+          "replace": "a == b && p == q"
+        },
+        "ordered_claim_swaps_fields": {
+          "function": "rtdb_format::ordered_index_key::step::parts",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "(bytes[0], bytes[1], bytes[2])",
+          "replace": "(bytes[0], bytes[2], bytes[1])"
+        },
+        "ordered_decimal_zero_precision": {
+          "function": "rtdb_format::ordered_index_key::step::valid_precision",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "precision > 0 && precision <= 38",
+          "replace": "precision <= 38"
+        },
+        "ordered_decimal_extra_digit": {
+          "function": "rtdb_format::ordered_index_key::step::fits_precision",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "-limit < coefficient && coefficient < limit",
+          "replace": "-limit < coefficient && coefficient <= limit"
+        },
+        "ordered_scale_sorted_unsigned": {
+          "function": "rtdb_format::ordered_index_key::step::encode_scale",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "-> u8 { (scale as u8) ^ 0x80 }",
+          "replace": "-> u8 { scale as u8 }"
+        },
+        "ordered_scale_read_unsigned": {
+          "function": "rtdb_format::ordered_index_key::step::decode_scale",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "    (byte ^ 0x80) as i8",
+          "replace": "    byte as i8"
+        },
+        "ordered_zero_bounds_a_range": {
+          "function": "rtdb_format::ordered_index_key::step::range_bound",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "Some(key) => float_bits::bounds_a_range(key)",
+          "replace": "Some(key) => key != u64::MAX"
+        },
+        "ordered_negative_zero_has_an_atom": {
+          "function": "rtdb_format::ordered_index_key::step::number_atom",
+          "file": "rust/crates/format/src/ordered_index_key_step.rs",
+          "find": "bits == 0 || bits == 0x8000_0000_0000_0000 || float_bits::is_nan(bits)",
+          "replace": "bits == 0 || float_bits::is_nan(bits)"
         },
         "family_scale_lost": {
           "function": "rtdb_format::ordered_index_key::family::Family::code",
