@@ -1,9 +1,18 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{attach_end_step, enrollment_step, part_step, period_step, ranked_change_step};
+use crate::{attach_end_step, enrollment_step, part_step, pass_step, period_step, ranked_change_step};
 use vstd::prelude::*;
 
 verus! {
+
+fn only_a_historical_walk_can_continue(damaged: bool, went: bool) {
+    let current = pass_step::page_gap(pass_step::Names::Current, damaged, went);
+    let birth = pass_step::page_gap(pass_step::Names::Birth, damaged, went);
+    let own = pass_step::page_gap(pass_step::Names::Own, damaged, went);
+    assert(!current);
+    assert(birth ==> own);
+    assert(own && !birth <==> damaged && !went);
+}
 
 /// Every probe of a search leaves both sides smaller than what it splits, so the search ends.
 proof fn each_probe_narrows_the_search(between: int, quarter: int)

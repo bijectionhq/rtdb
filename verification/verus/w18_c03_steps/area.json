@@ -37,6 +37,8 @@
     "proof::pass_step::is_floored": "rust/crates/erasure/src/passes/collection/pass_step.rs",
     "proof::pass_step::is_allocated": "rust/crates/erasure/src/passes/collection/pass_step.rs",
     "proof::pass_step::finds": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+    "proof::laws::only_a_historical_walk_can_continue": "verification/verus/w18_c03_steps/laws.rs",
+    "proof::pass_step::page_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
     "proof::pass_step::leaves_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
     "proof::pass_step::is_settled": "rust/crates/erasure/src/passes/collection/pass_step.rs",
     "proof::period_step::takes": "rust/crates/lang/src/functions/period/period_step.rs",
@@ -452,6 +454,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w18_c03_current_passes_a_lost_page": {
+      "defect": "A current catalog walk continues after the page loses its key.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "find": "match follow {\n        Names::Current => false,",
+        "replace": "match follow {\n        Names::Current => went,"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "function": "page_gap",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w18_c03_pass_leaves_gap": {
       "defect": "Refuses a walk for a page that went whole.",

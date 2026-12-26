@@ -31813,6 +31813,7 @@
         "rtdb_erasure::passes::collection::pass_step::is_floored": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::is_settled": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::leaves_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+        "rtdb_erasure::passes::collection::pass_step::page_gap": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::runs_again": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::pass_step::settles_nothing": "rust/crates/erasure/src/passes/collection/pass_step.rs",
         "rtdb_erasure::passes::collection::retirement_seals::retirement_seals_step::advance": "rust/crates/erasure/src/passes/collection/retirement_seals_step.rs",
@@ -32783,6 +32784,18 @@
           "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
           "find": "pub(super) fn of(left: VecDeque<T>) -> Self { Self { left } }",
           "replace": "pub(super) fn of(_left: VecDeque<T>) -> Self { Self { left: VecDeque::new() } }"
+        },
+        "page_gap_passes_current_failures": {
+          "function": "rtdb_erasure::passes::collection::pass_step::page_gap",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "match follow {\n        Names::Current => false,",
+          "replace": "match follow {\n        Names::Current => true,"
+        },
+        "page_gap_passes_damaged_birth_pages": {
+          "function": "rtdb_erasure::passes::collection::pass_step::page_gap",
+          "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+          "find": "match follow {\n        Names::Current => false,\n        Names::Birth => went,",
+          "replace": "match follow {\n        Names::Current => false,\n        Names::Birth => damaged || went,"
         },
         "point_withdrawal_may_need": {
           "function": "rtdb_erasure::passes::collection::withdrawal::may_need",

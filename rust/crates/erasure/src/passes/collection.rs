@@ -100,6 +100,7 @@ use disposal_evidence::Ending;
 use rooted::{RootCustody, Rooted};
 use claims_after::ClaimsAfter;
 use family_points::FamilyPoints;
+use pass_step::Names;
 use root_names::{Remembered, RootNames};
 
 use rtdb_fold_persisted::catalog::root_ref;
@@ -659,26 +660,9 @@ fn birth_page_went(error: &Anomaly) -> bool {
     error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE])
 }
 
-/// Which names a walk of a root follows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Names {
-    /// All that the root keeps reachable now, with what erases put in place of its objects. A page that is gone refuses.
-    Current,
-    /// Those of a birth catalog. It outlives its own pages, which go once no root names them, so a page that is gone or lost
-    /// its key is a gap.
-    Birth,
-    /// Only what the root's own pages name, which is the same for as long as they are stored. What an erase put in place of
-    /// an object later is not among them. A page that is gone, lost its key or is damaged is a gap.
-    Own,
-}
-
 impl Names {
     fn passes(self, error: &Anomaly) -> bool {
-        match self {
-            Self::Current => false,
-            Self::Birth => birth_page_went(error),
-            Self::Own => pass_step::leaves_gap(is_damaged(error), birth_page_went(error)),
-        }
+        pass_step::page_gap(self, is_damaged(error), birth_page_went(error))
     }
 }
 

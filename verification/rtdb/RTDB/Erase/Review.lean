@@ -15,6 +15,25 @@ evidence behind a `FramesDestroyed` record and `ImagesReviewed` the evidence beh
 
 namespace RTDB.Erase.Review
 
+inductive CatalogWalk where
+  | current
+  | birth
+  | own
+
+def pageGap (walk : CatalogWalk) (damaged went : Bool) : Prop :=
+  match walk with
+  | .current => False
+  | .birth => went = true
+  | .own => damaged = true ∨ went = true
+
+theorem a_current_page_failure_never_becomes_a_gap (damaged went : Bool) :
+    ¬ pageGap .current damaged went := by
+  simp [pageGap]
+
+theorem only_the_original_names_pass_damage_alone (walk : CatalogWalk) :
+    pageGap walk true false ↔ walk = .own := by
+  cases walk <;> simp [pageGap]
+
 /-- What a member holds: its log, which frames are destroyed, its objects, and where each came from. -/
 structure Member (Object : Type) where
   log : List FrameBound.Frame

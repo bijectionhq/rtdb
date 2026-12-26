@@ -10,6 +10,19 @@ namespace RTDB.Link.erase_review
 
 open RTDB.Erase
 
+def namesOf : Review.CatalogWalk → Names
+  | .current => .Current
+  | .birth => .Birth
+  | .own => .Own
+
+theorem link_page_gap_spec (walk : Review.CatalogWalk) (damaged went : Bool) :
+    page_gap_spec (namesOf walk) damaged went ↔ Review.pageGap walk damaged went := by
+  cases walk <;> cases damaged <;> cases went <;> simp [namesOf, page_gap_spec, Review.pageGap]
+
+#print axioms link_page_gap_spec
+#print axioms Review.a_current_page_failure_never_becomes_a_gap
+#print axioms Review.only_the_original_names_pass_damage_alone
+
 def evidenceOf : BirthEvidence → ForkScope.Evidence
   | .Unknown => .unknown
   | .Empty => .empty

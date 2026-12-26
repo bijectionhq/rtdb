@@ -10256,6 +10256,7 @@ rust/crates/erasure/src/passes/collection.rs	audit_for_test	shell	thin async I/O
 rust/crates/erasure/src/passes/collection.rs	beaten	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	birth_names	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	birth_opens	shell	thin collection shell; durable_roots::open_birth decides
+rust/crates/erasure/src/passes/collection.rs	birth_page_went	shell	Projects exactly MISSING_OBJECT and UNIT_UNREADABLE through Code::is_one_of under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	by_seal	shell	thin collection shell; ring_step::claim_matches_seal decides
 rust/crates/erasure/src/passes/collection.rs	catalog_contains	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	catalog_matches	shell	thin async I/O shell over verified collection steps
@@ -10347,7 +10348,7 @@ rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin asy
 rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	page_unneeded	shell	asks the reach kernel about one unclaimed page
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
-rust/crates/erasure/src/passes/collection.rs	passes	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	passes	shell	Supplies the walk and both observations to page_gap under reverse-birth.
 rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	prepare	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	present_strays	shell	thin collection shell; disposal_plan::judge_stray_head decides

@@ -1,5 +1,12 @@
 [
   {
+    "name": "birth_catalog_skips_corruption",
+    "file": "rust/crates/erasure/src/passes/collection/pass_step.rs",
+    "find": "match walk {\n        Names::Current => false,\n        Names::Birth => went,",
+    "replace": "match walk {\n        Names::Current => false,\n        Names::Birth => damaged || went,",
+    "theorem": "link_page_gap_spec"
+  },
+  {
     "name": "a_replacement_inherits_earlier_page_links",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "if writes_data { None } else {",

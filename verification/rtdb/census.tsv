@@ -1402,7 +1402,7 @@ rust/crates/erasure/src/footprint.rs	rust/crates/erasure	kernel+test	43	0	0	0	0	
 rust/crates/erasure/src/footprint_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w15_c01_steps
 rust/crates/erasure/src/incidents.rs	rust/crates/erasure	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/erasure/src/overlooked.rs	rust/crates/erasure	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	overlooked_erase
-rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	241	0	0	16	0	17	0	199	0	9	0	0	-
+rust/crates/erasure/src/passes/collection.rs	rust/crates/erasure	kernel	240	0	0	16	0	16	0	200	0	8	0	0	-
 rust/crates/erasure/src/passes/collection/announcement.rs	rust/crates/erasure	kernel+test	6	0	3	0	0	0	0	0	3	0	3	0	-
 rust/crates/erasure/src/passes/collection/catalog_candidates.rs	rust/crates/erasure	kernel	2	2	0	0	0	0	0	0	0	0	2	0	page_reach
 rust/crates/erasure/src/passes/collection/checkpoint_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w19_c03_steps
@@ -1431,7 +1431,7 @@ rust/crates/erasure/src/passes/collection/last_word_step.rs	rust/crates/erasure	
 rust/crates/erasure/src/passes/collection/late_erase.rs	rust/crates/erasure	kernel	9	0	0	1	0	0	0	8	0	0	0	0	-
 rust/crates/erasure/src/passes/collection/late_erase_step.rs	rust/crates/erasure	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c18_steps
 rust/crates/erasure/src/passes/collection/loss.rs	rust/crates/erasure	kernel	4	0	0	1	0	2	0	0	0	1	0	0	-
-rust/crates/erasure/src/passes/collection/pass_step.rs	rust/crates/erasure	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w18_c03_steps
+rust/crates/erasure/src/passes/collection/pass_step.rs	rust/crates/erasure	kernel+test	13	10	1	0	0	0	0	0	1	1	11	0	w18_c03_steps
 rust/crates/erasure/src/passes/collection/retirement_seals.rs	rust/crates/erasure	kernel+test	8	0	0	0	0	1	0	5	2	0	0	0	-
 rust/crates/erasure/src/passes/collection/retirement_seals_step.rs	rust/crates/erasure	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c19_steps
 rust/crates/erasure/src/passes/collection/ring_step.rs	rust/crates/erasure	kernel	15	14	0	0	0	0	0	0	0	1	14	0	collection_steps

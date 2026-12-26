@@ -72,6 +72,58 @@ pub(super) fn finds(found: bool, met: bool) -> bool {
     found || met
 }
 
+/// Which names a walk of a root follows.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
+pub(super) enum Names {
+    /// All that the root keeps reachable now, with what erases put in place of its objects. A page that is gone refuses.
+    Current,
+    /// Those of a birth catalog. It outlives its own pages, which go once no root names them, so a page that is gone or lost
+    /// its key is a gap.
+    Birth,
+    /// Only what the root's own pages name, which is the same for as long as they are stored. What an erase put in place of
+    /// an object later is not among them. A page that is gone, lost its key or is damaged is a gap.
+    Own,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: erase_review = RTDB.Erase.Review.pageGap
+pub(super) open spec fn page_gap_spec(walk: Names, damaged: bool, went: bool) -> bool {
+    match walk {
+        Names::Current => false,
+        Names::Birth => went,
+        Names::Own => went || damaged,
+    }
+}
+
+}
+
+/// A gap remains unread evidence. A current walk must instead return the failure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == page_gap_spec(follow, damaged, went)))]
+pub(super) fn page_gap(follow: Names, damaged: bool, went: bool) -> bool {
+    match follow {
+        Names::Current => false,
+        Names::Birth => went,
+        Names::Own => leaves_gap(damaged, went),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn current_roots_never_skip_pages_and_only_own_walks_pass_damage() {
+    for damaged in [false, true] {
+        for went in [false, true] {
+            assert!(!page_gap(Names::Current, damaged, went));
+            assert_eq!(page_gap(Names::Birth, damaged, went), went);
+            assert_eq!(page_gap(Names::Own, damaged, went), went || damaged);
+        }
+    }
+}
+
 /// Whether a page that did not open leaves a gap in what a walk names. Every other error refuses the walk.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !damaged && !went))]
 pub(super) fn leaves_gap(damaged: bool, went: bool) -> bool {

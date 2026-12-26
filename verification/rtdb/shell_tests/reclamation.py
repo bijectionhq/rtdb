@@ -564,8 +564,16 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a birth catalog without its page is a gap, and a current root without it refuses",
-            "Self::Current => false,",
-            ("Self::Current => birth_page_went(error),", "Self::Current => true,"),
+            "pass_step::page_gap(self, is_damaged(error), birth_page_went(error))",
+            ("pass_step::page_gap(Names::Birth, is_damaged(error), birth_page_went(error))",
+             "pass_step::page_gap(Names::Own, is_damaged(error), birth_page_went(error))",
+             "pass_step::page_gap(self, birth_page_went(error), is_damaged(error))"),
+        )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "a birth catalog without its page is a gap, and a current root without it refuses",
+            "error.code.is_one_of(&[rtdb_blob::error::MISSING_OBJECT, rtdb_blob::error::UNIT_UNREADABLE])",
+            ("true", "error.code == rtdb_blob::error::MISSING_OBJECT"),
         )
         self.check_rejected_replacements(
             "reclaim-wiring",
