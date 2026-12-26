@@ -19284,6 +19284,7 @@
         "rtdb_erase_ledger::finished::puncture_left": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::receipt_covers_entry": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::receipt_is_valid": "rust/crates/erase-ledger/src/finished.rs",
+        "rtdb_erase_ledger::finished::settled_prefix": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::through": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::finished::unproven_erase_valid": "rust/crates/erase-ledger/src/finished.rs",
         "rtdb_erase_ledger::mark_age::source": "rust/crates/erase-ledger/src/mark_age.rs",
@@ -19429,6 +19430,12 @@
           "file": "rust/crates/erase-ledger/src/finished.rs",
           "find": "    units > 0 && resolves == 0\n}",
           "replace": "    units > 0 && resolves > 0\n}"
+        },
+        "finished_stalls_below_the_first_debt": {
+          "function": "rtdb_erase_ledger::finished::settled_prefix",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    if below < asked { below } else { asked }",
+          "replace": "    if below < asked { 0 } else { asked }"
         },
         "head_step_equal_floor_valid": {
           "function": "rtdb_erase_ledger::retirement::head_step::record_floor_valid",

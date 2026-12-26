@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_shorter_prefix_can_stall_the_ledger",
+    "file": "rust/crates/erase-ledger/src/finished.rs",
+    "find": "settled <= asked && settled < first && (settled == asked || settled + 1 == first)",
+    "replace": "settled <= asked && settled < first",
+    "theorem": "link_settled_prefix_spec"
+  },
+  {
+    "name": "the_first_unpaid_position_counts_as_settled",
+    "file": "rust/crates/erase-ledger/src/finished.rs",
+    "find": "settled < first && (settled == asked || settled + 1 == first)",
+    "replace": "settled <= first && (settled == asked || settled == first)",
+    "theorem": "link_settled_prefix_spec"
+  }
+]

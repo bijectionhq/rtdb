@@ -4,6 +4,31 @@ import RTDB.Reclaim.Provider
 
 namespace RTDB.Erase.Ledger
 
+/-- The remembered position is capped by the request and by the predecessor of the first debt.
+At zero natural subtraction leaves the ledger at zero. -/
+def settledPrefix (asked first settled : Nat) : Prop :=
+  settled = min asked (first - 1)
+
+/-- In a listing of positive positions, the remembered prefix excludes every unpaid entry.
+Any larger prefix within the request would cross at least one of them. -/
+theorem maximal_settled_prefix {owed : List Nat} {asked first settled : Nat}
+    (positive : 0 < first) (present : first ∈ owed) (earliest : ∀ p ∈ owed, first ≤ p)
+    (cut : settledPrefix asked first settled) :
+    settled ≤ asked ∧ (∀ p ∈ owed, settled < p) ∧
+      ∀ n : Nat, n ≤ asked → (∀ p ∈ owed, n < p) → n ≤ settled := by
+  unfold settledPrefix at cut
+  rw [Nat.min_def] at cut
+  refine ⟨?_, ?_, ?_⟩
+  · split at cut <;> omega
+  · intro p hp
+    have lower := earliest p hp
+    split at cut <;> omega
+  · intro n upper excludes
+    have prior := excludes first present
+    split at cut <;> omega
+
+#print axioms maximal_settled_prefix
+
 variable {Unit : Type}
 
 def rewrite (tainted : Unit → Bool) (live : List Unit) : List Unit := live.filter tainted

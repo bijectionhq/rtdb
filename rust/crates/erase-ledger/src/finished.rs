@@ -23,7 +23,7 @@ pub struct Listed {
 pub enum Through {
     /// Each of them settled.
     Settled,
-    /// `due` is the earliest deadline of those that did not settle. Each one through `settled` did.
+    /// `due` is the earliest deadline owed. `settled` stops just before the first owed position, capped at the request.
     Owed { due: i64, settled: u64 },
     /// The mark is below the position, so the ledger may lack an erase through there.
     NotEntered,
@@ -68,6 +68,22 @@ pub open spec fn settled_below(listed: Seq<Listed>, n: int, first: u64) -> bool 
     forall|i: int| 0 <= i < n && (#[trigger] listed[i]).at < first ==> listed[i].owes is None
 }
 
+/// An actual unpaid entry bounds the prefix. Its deadline need not be the earliest deadline.
+pub open spec fn first_owed(listed: Seq<Listed>, n: int, first: u64) -> bool {
+    &&& settled_below(listed, n, first)
+    &&& exists|i: int| 0 <= i < n && (#[trigger] listed[i]).at == first && listed[i].owes is Some
+}
+
+/// A positive first debt bounds progress strictly. Zero cannot justify any progress.
+// lean-link: finished_erase = RTDB.Erase.Ledger.settledPrefix
+pub open spec fn settled_prefix_spec(asked: nat, first: nat, settled: nat) -> bool {
+    if first == 0 {
+        settled == 0
+    } else {
+        settled <= asked && settled < first && (settled == asked || settled + 1 == first)
+    }
+}
+
 /// Each of the first `n` erases settled.
 pub open spec fn all_settled(listed: Seq<Listed>, n: int) -> bool {
     forall|i: int| 0 <= i < n ==> (#[trigger] listed[i]).owes is None
@@ -89,13 +105,27 @@ pub open spec fn is_done(claims: bool, member: Member) -> bool {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        settled_prefix_spec(asked as nat, first as nat, out as nat),
+        out <= asked,
+        first > 0 ==> out < first,
+        first == 0 ==> out == 0,
+))]
+fn settled_prefix(asked: u64, first: u64) -> u64 {
+    let below = if first == 0 { 0 } else { first - 1 };
+    if below < asked { below } else { asked }
+}
+
 /// What the ledger says of the erases through `asked`. `mark` is the newest erase that it accounts for, and `listed` holds each
 /// one through `asked` of which it is not known yet that it settled.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
         Through::Settled => reached(mark, asked) && all_settled(listed@, listed@.len() as int),
         Through::Owed { due, settled } => reached(mark, asked) && earliest(listed@, listed@.len() as int, due)
-            && settled <= asked && settled_through(listed@, settled),
+            && settled <= asked && settled_through(listed@, settled)
+            && (exists|first: u64| #[trigger] first_owed(listed@, listed@.len() as int, first)
+                && settled_prefix_spec(asked as nat, first as nat, settled as nat)),
         Through::NotEntered => !reached(mark, asked),
     },
 ))]
@@ -109,7 +139,7 @@ pub fn through(asked: u64, mark: Option<u64>, listed: &[Listed]) -> Through {
             n <= listed@.len(),
             match owed {
                 None => all_settled(listed@, n as int),
-                Some((due, first)) => earliest(listed@, n as int, due) && settled_below(listed@, n as int, first),
+                Some((due, first)) => earliest(listed@, n as int, due) && first_owed(listed@, n as int, first),
             },
         decreases listed@.len() - n,
     ))]
@@ -131,8 +161,13 @@ pub fn through(asked: u64, mark: Option<u64>, listed: &[Listed]) -> Through {
     match owed {
         None => Through::Settled,
         Some((due, first)) => {
-            let below = if first == 0 { 0 } else { first - 1 };
-            Through::Owed { due, settled: if below < asked { below } else { asked } }
+            let settled = settled_prefix(asked, first);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(first_owed(listed@, listed@.len() as int, first));
+                assert(settled_below(listed@, listed@.len() as int, first));
+            }
+            Through::Owed { due, settled }
         }
     }
 }
@@ -278,6 +313,16 @@ mod tests {
         assert_eq!(through(12, Some(20), &listed([Some(200), Some(150), None])), Through::Owed { due: 150, settled: 7 });
         assert_eq!(through(12, Some(12), &listed([None, Some(150), Some(200)])), Through::Owed { due: 150, settled: 8 });
         assert_eq!(through(12, Some(12), &listed([None, None, Some(120)])), Through::Owed { due: 120, settled: 11 });
+    }
+
+    #[test]
+    fn the_first_debt_bounds_progress_even_when_a_later_erase_is_due_sooner() {
+        let last = Listed { at: u64::MAX, owes: Some(i64::MIN) };
+        let debt = Listed { at: 4, owes: Some(i64::MAX) };
+        assert_eq!(through(u64::MAX, Some(u64::MAX), &[last, debt]), Through::Owed { due: i64::MIN, settled: 3 });
+        assert_eq!(through(u64::MAX, Some(u64::MAX), &[last]), Through::Owed { due: i64::MIN, settled: u64::MAX - 1 });
+        assert_eq!(settled_prefix(2, 4), 2);
+        assert_eq!(settled_prefix(u64::MAX, 0), 0);
     }
 
     #[test]

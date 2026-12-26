@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::finished::settled_prefix": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::through": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::needs_claims": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::is_discharged": "rust/crates/erase-ledger/src/finished.rs",
@@ -117,6 +118,23 @@
           "file": "rust/crates/erase-ledger/src/finished.rs",
           "find": "if first == 0 { 0 } else { first - 1 }",
           "replace": "first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "settled_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_prefix_is_forgotten": {
+      "defect": "The ledger reports zero progress even when every earlier erase has a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "            Through::Owed { due, settled }\n",
+          "replace": "            Through::Owed { due, settled: 0 }\n"
         }
       ],
       "expect": [

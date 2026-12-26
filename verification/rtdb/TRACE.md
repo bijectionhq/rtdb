@@ -1182,7 +1182,7 @@ The table says what is registered. A run record says what passed.
 | [`filter_needs`](../verus/filter_needs/area.json) | 6 | 5 | `rust/crates/typed/src/filter/needs.rs` |
 | [`filter_shape`](../verus/filter_shape/area.json) | 8 | 5 | `rust/crates/typed/src/filter/shape.rs`, `rust/crates/typed/src/query/tuple_expr/number_form.rs` |
 | [`final_receipt`](../verus/final_receipt/area.json) | 13 | 6 | `rust/crates/erase-ledger/src/settled/roots.rs`, `rust/crates/erasure/src/passes/erasure/retained.rs`, `rust/crates/erasure/src/passes/erasure/upload_claim.rs`, `rust/crates/fold-core/src/publish_step.rs` |
-| [`finished_erase`](../verus/finished_erase/area.json) | 10 | 15 | `rust/crates/erase-ledger/src/finished.rs` |
+| [`finished_erase`](../verus/finished_erase/area.json) | 11 | 16 | `rust/crates/erase-ledger/src/finished.rs` |
 | [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
 | [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
 | [`first_ids`](../verus/first_ids/area.json) | 9 | 8 | `rust/crates/fold-persisted/src/persisted/first_ids.rs` |
