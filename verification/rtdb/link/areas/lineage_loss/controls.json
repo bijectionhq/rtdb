@@ -1,0 +1,44 @@
+[
+  {
+    "name": "a_later_erase_relaxes_the_deadline",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "if held < next { held } else { next }",
+    "replace": "if held > next { held } else { next }",
+    "theorem": "link_earliest"
+  },
+  {
+    "name": "missing_images_do_not_trigger_the_incident",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "gone > 0 || unread > 0",
+    "replace": "gone > 0 && unread > 0",
+    "theorem": "link_loses_counts_spec"
+  },
+  {
+    "name": "a_single_unread_row_is_tolerated",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "0 < unread",
+    "replace": "1 < unread",
+    "theorem": "link_overflows_spec"
+  },
+  {
+    "name": "a_complete_prefix_is_split_again",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "if overflows_spec(unread) { shorter } else { None }",
+    "replace": "shorter",
+    "theorem": "link_retry_prefix_spec"
+  },
+  {
+    "name": "a_mark_in_the_restored_cut_causes_a_wake",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "position < erased",
+    "replace": "position <= erased",
+    "theorem": "link_erased_after_spec"
+  },
+  {
+    "name": "a_retired_erase_needs_a_surviving_series",
+    "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "find": "None => forgotten,",
+    "replace": "None => false,",
+    "theorem": "link_warn_table_spec"
+  }
+]

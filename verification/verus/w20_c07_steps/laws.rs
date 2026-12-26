@@ -30,6 +30,14 @@ fn recorded_masks_survive_only_an_unchanged_refresh(
     }
 }
 
+fn settled_mask_never_hides_a_loss(shorter: Option<u64>, gone: u64, unread: u64) {
+    let retry = lineage_masks_step::retry_prefix(shorter, unread);
+    let incident = lineage_masks_step::loses_counts(gone, unread);
+    assert(retry is Some ==> shorter == retry && unread > 0);
+    assert(retry is None && unread > 0 ==> shorter is None && incident);
+    assert(!incident ==> retry is None && gone == 0 && unread == 0);
+}
+
 /// A record waits for the same deadline in whichever order its erases are read.
 proof fn the_first_deadline_ignores_the_order_of_erases(held: Option<i64>, one: i64, other: i64)
     ensures

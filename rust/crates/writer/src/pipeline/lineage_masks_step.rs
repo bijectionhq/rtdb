@@ -10,10 +10,39 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.deadline
 pub open spec fn earliest(held: Option<i64>, next: i64) -> i64 {
     match held {
         Some(held) => if held < next { held } else { next },
         None => next,
+    }
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.countLoss
+pub open spec fn loses_counts_spec(gone: u64, unread: u64) -> bool {
+    gone > 0 || unread > 0
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.overflow
+pub open spec fn overflows_spec(unread: u64) -> bool {
+    0 < unread
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.retry
+pub open spec fn retry_prefix_spec<T>(shorter: Option<T>, unread: u64) -> Option<T> {
+    if overflows_spec(unread) { shorter } else { None }
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.afterCut
+pub open spec fn erased_after_spec(erased: u64, position: u64) -> bool {
+    position < erased
+}
+
+// lean-link: lineage_loss = RTDB.Writer.LineageLoss.warn
+pub open spec fn warn_table_spec(forgotten: bool, erased: Option<u64>, position: u64) -> bool {
+    match erased {
+        Some(mark) => forgotten || erased_after_spec(mark, position),
+        None => forgotten,
     }
 }
 
@@ -112,7 +141,7 @@ pub(crate) fn admits_corrections(family: bool, schema: bool) -> bool {
 
 /// Whether a record leaves out rows of which an operator has to hear.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> gone > 0 || unread > 0,
+    ensures out == loses_counts_spec(gone, unread),
 ))]
 pub(crate) fn loses_counts(gone: u64, unread: u64) -> bool {
     gone != 0 || unread != 0
@@ -128,16 +157,36 @@ pub(crate) fn evidence_room(divisible: bool, part: u64, whole: u64) -> u64 {
 
 /// Whether the evidence of some rows did not fit, so that a shorter prefix of the erases is tried.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> unread > 0,
+    ensures out == overflows_spec(unread),
 ))]
 pub(crate) fn overflows(unread: u64) -> bool {
     unread > 0
 }
 
+/// A split can address unread rows, never rows whose images have already gone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == retry_prefix_spec(shorter, unread),
+))]
+pub(super) fn retry_prefix<T>(shorter: Option<T>, unread: u64) -> Option<T> {
+    if overflows(unread) { shorter } else { None }
+}
+
 /// Whether an erase of samples came after the cut that is restored.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> position < erased,
+    ensures out == erased_after_spec(erased, position),
 ))]
 pub(crate) fn erased_after(erased: u64, position: u64) -> bool {
     erased > position
+}
+
+/// A retired entry can have taken the last place even from a table with no remaining mark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == warn_table_spec(forgotten, erased, position),
+))]
+pub(super) fn warn_table(forgotten: bool, erased: Option<u64>, position: u64) -> bool {
+    if forgotten { return true; }
+    match erased {
+        Some(at) => erased_after(at, position),
+        None => false,
+    }
 }

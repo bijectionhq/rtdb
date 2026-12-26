@@ -27,6 +27,9 @@
     "proof::lineage_masks_step::evidence_room": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::overflows": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
     "proof::lineage_masks_step::erased_after": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::retry_prefix": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::lineage_masks_step::warn_table": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+    "proof::laws::settled_mask_never_hides_a_loss": "verification/verus/w20_c07_steps/laws.rs",
     "proof::expiry_carries_step::included": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::expiry_carries_step::admits_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::expiry_carries_step::folds": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
@@ -406,6 +409,24 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w20_c07_lineage_retry_prefix": {
+      "defect": "Settles unread evidence despite an available shorter prefix.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "find": "if overflows(unread) { shorter } else { None }",
+        "replace": "if overflows(unread) { None } else { shorter }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "retry_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w20_c07_lineage_warn_table": {
+      "defect": "A retired erase silently drops a table without a surviving sample mark.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "find": "if forgotten { return true; }",
+        "replace": "if forgotten && erased.is_some() { return true; }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs", "function": "warn_table", "category": "postcondition not satisfied"}]
     },
     "w20_c07_lineage_erased_after": {
       "defect": "Tells of an erase that the cut already had.",

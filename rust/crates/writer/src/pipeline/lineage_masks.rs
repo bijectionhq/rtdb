@@ -202,9 +202,9 @@ impl WriterCore {
             let room = step::evidence_room(shorter.is_some(), EVIDENCE_BYTES, ENTRY_EVIDENCE_BYTES);
             let masks = head.open_lineage_masks(&self.erasure_reader, &erases).await?;
             let evidence = head.capture_masked_rows(&self.buffers, &masks, &rtdb_tx::typed::cells::StoredGroups, room).await?;
-            match shorter {
-                Some(prefix) if step::overflows(evidence.unread) => erases = prefix,
-                _ => return Ok((erases, evidence)),
+            match step::retry_prefix(shorter, evidence.unread) {
+                Some(prefix) => erases = prefix,
+                None => return Ok((erases, evidence)),
             }
         }
     }
@@ -277,7 +277,8 @@ impl WriterCore {
         let consumed = head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;
         let samples = head.meta.instant_series();
         let series: BTreeSet<_> = samples.series.keys()
-            .filter(|key| followed.contains(&key.table) && samples.erased_at(&key.table).is_some_and(|erased| erased > position))
+            .filter(|key| followed.contains(&key.table)
+                && samples.erased_at(&key.table).is_some_and(|erased| step::erased_after(erased.0, position.0)))
             .map(|key| (key.table.clone(), key.place.clone())).collect();
         let mut unnamed = consumed.unnamed;
         unnamed.extend(tables_told(&head, followed, position));
@@ -327,16 +328,33 @@ impl WriterCore {
 /// The followed tables whose every enrollment is told of a loss after `position`, because nothing names the places that lost.
 fn tables_told(head: &HeadState, followed: BTreeSet<TableRef>, position: Version) -> Vec<TableRef> {
     let samples = head.meta.instant_series();
-    let mut unnamed = Vec::new();
     let forgotten = head.unnamed_erase_after(position).is_some();
-    unnamed.extend(followed.into_iter()
-        .filter(|table| forgotten || samples.erased_at(table).is_some_and(|erased| step::erased_after(erased.0, position.0))));
-    unnamed
+    followed.into_iter()
+        .filter(|table| step::warn_table(forgotten, samples.erased_at(table).map(|at| at.0), position.0))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{step, unreflected_erase};
+
+    #[test]
+    fn an_unknown_loss_reaches_even_tables_without_a_surviving_series() {
+        for mark in [None, Some(0), Some(7), Some(8)] {
+            assert!(step::warn_table(true, mark, 7));
+            assert_eq!(step::warn_table(false, mark, 7), mark == Some(8));
+        }
+    }
+
+    #[test]
+    fn only_a_divisible_overflow_retries_and_irrecoverable_rows_still_count_as_loss() {
+        assert_eq!(step::retry_prefix(Some(4), 0), None);
+        assert_eq!(step::retry_prefix(Some(4), u64::MAX), Some(4));
+        assert_eq!(step::retry_prefix(None::<u64>, 1), None);
+        assert!(step::loses_counts(1, 0));
+        assert!(step::loses_counts(0, 1));
+        assert!(!step::loses_counts(0, 0));
+    }
 
     #[test]
     fn a_recorded_cut_requires_the_same_mark_after_refresh_and_no_unapplied_masks() {

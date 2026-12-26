@@ -36591,9 +36591,11 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	apply_lineage_masks	shell	makes
 rust/crates/writer/src/pipeline/lineage_masks.rs	confirm_recorded_masks	shell	refreshes the ledgers between begin_refresh and confirms on the captured mark
 rust/crates/writer/src/pipeline/lineage_masks.rs	lineage_text_subjects	shell	collects the subjects of each unapplied ledger suffix
 rust/crates/writer/src/pipeline/lineage_masks.rs	masked_deadline_rows	shell	collects the deadline rows of each table with an inherited erase
+rust/crates/writer/src/pipeline/lineage_masks.rs	masked_evidence	shell	captures within evidence_room and repeats only on the prefix returned by retry_prefix
 rust/crates/writer/src/pipeline/lineage_masks.rs	open_row_deadlines	shell	opens the deadline index at the roots of the log head
 rust/crates/writer/src/pipeline/lineage_masks.rs	report_lost_counts	shell	records an incident where loses_counts finds one
 rust/crates/writer/src/pipeline/lineage_masks.rs	shorter_prefix	shell	takes the prefix that fewer_rows names
+rust/crates/writer/src/pipeline/lineage_masks.rs	tables_told	shell	filters followed tables by warn_table on the restored cut and the head's sample and retirement marks
 rust/crates/writer/src/pipeline/lineage_masks.rs	text_corrections	shell	encodes the text correction where admits_corrections finds its schema
 rust/crates/writer/src/pipeline/lineage_masks.rs	unapplied_lineage_masks	shell	lists the foreign ledgers by issuer_rank and keeps those with an unreflected erase
 rust/crates/writer/src/pipeline/log_pressure.rs	due	shell	uses the stored tick selected by repeated, otherwise the caller's current tick

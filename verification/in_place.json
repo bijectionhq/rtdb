@@ -112603,6 +112603,8 @@
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::issuer_rank": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::loses_counts": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::overflows": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::retry_prefix": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+        "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::warn_table": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
         "rtdb_writer::pipeline::log_budget::LogAppend::can_wait": "rust/crates/writer/src/pipeline/log_budget.rs",
         "rtdb_writer::pipeline::log_budget::LogAppend::erasures": "rust/crates/writer/src/pipeline/log_budget.rs",
         "rtdb_writer::pipeline::log_budget::LogAppend::owed": "rust/crates/writer/src/pipeline/log_budget.rs",
@@ -115694,6 +115696,18 @@
           "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
           "find": "    family && schema\n}",
           "replace": "    family\n}"
+        },
+        "w20_c07_lineage_retry_prefix": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::retry_prefix",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "if overflows(unread) { shorter } else { None }",
+          "replace": "if overflows(unread) { None } else { shorter }"
+        },
+        "w20_c07_lineage_warn_table": {
+          "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::warn_table",
+          "file": "rust/crates/writer/src/pipeline/lineage_masks_step.rs",
+          "find": "if forgotten { return true; }",
+          "replace": "if forgotten && erased.is_some() { return true; }"
         },
         "w20_c07_lineage_erased_after": {
           "function": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::erased_after",

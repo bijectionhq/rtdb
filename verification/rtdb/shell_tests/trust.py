@@ -708,7 +708,7 @@ class TrustShellTests(ShellCase):
             ("a restore asks for the rows and the series that the reactions of its cut followed",
              "head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;", "Vec::new();"),
             ("a restore tells every enrollment where a retired erase names no row",
-             ".filter(|table| forgotten || samples", ".filter(|table| samples"),
+             "step::warn_table(forgotten, samples", "step::warn_table(false, samples"),
             ("an awake restore is refused below a retired erase before its record",
              "Ask::Name { position } => forks.database.fork_history().require_named_erases(position, self.floor)?,\n        }\n        Ok(Told::Done)\n    }\n}\n\n/// The restore of the parked head",
              "Ask::Name { .. } => {}\n        }\n        Ok(Told::Done)\n    }\n}\n\n/// The restore of the parked head"),

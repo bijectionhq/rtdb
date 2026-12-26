@@ -249,9 +249,9 @@
         "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
-        "a restore asks for the rows and the series that the reactions of its cut followed": "let Some\\(\\(_, historical\\)\\) = index\\.reaction_cut\\(roots, position\\)\\.await\\?[\\s\\S]*?head\\.rows_consumed_at\\(&self\\.buffers, &self\\.options\\.memory, &followed, cut\\)\\.await\\?;[\\s\\S]*?samples\\.erased_at\\(&key\\.table\\)\\.is_some_and\\(\\|erased\\| erased > position\\)",
+        "a restore asks for the rows and the series that the reactions of its cut followed": "let Some\\(\\(_, historical\\)\\) = index\\.reaction_cut\\(roots, position\\)\\.await\\?[\\s\\S]*?head\\.rows_consumed_at\\(&self\\.buffers, &self\\.options\\.memory, &followed, cut\\)\\.await\\?;[\\s\\S]*?followed\\.contains\\(&key\\.table\\)\\s*&& samples\\.erased_at\\(&key\\.table\\)\\.is_some_and\\(\\|erased\\| step::erased_after\\(erased\\.0, position\\.0\\)\\)",
         "the mask of an inherited erase carries what it takes from the places that reactions follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?let \\(_, lost\\) = head\\.meta\\.instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?;\\s*let series = lost\\.places\\.into_iter\\(\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series, unnamed: BTreeSet::new\\(\\) \\}\\)",
-        "a restore tells every enrollment where a retired erase names no row": "let forgotten = head\\.unnamed_erase_after\\(position\\)\\.is_some\\(\\);\\s*unnamed\\.extend\\(followed\\.into_iter\\(\\)\\s*\\.filter\\(\\|table\\| forgotten \\|\\| samples\\.erased_at\\(table\\)"
+        "a restore tells every enrollment where a retired erase names no row": "let forgotten = head\\.unnamed_erase_after\\(position\\)\\.is_some\\(\\);\\s*followed\\.into_iter\\(\\)\\s*\\.filter\\(\\|table\\| step::warn_table\\(forgotten, samples\\.erased_at\\(table\\)\\.map\\(\\|at\\| at\\.0\\), position\\.0\\)\\)\\s*\\.collect\\(\\)"
       },
       "forbid": {}
     },
