@@ -21796,7 +21796,10 @@ rust/crates/log/src/unread.rs	store_evidence	shell	drives nowhere::begin over on
 rust/crates/log/src/unread.rs	stored_nowhere	shell	projects the destroyed stores from the completed store_evidence inspection
 rust/crates/log/src/unread.rs	uncovered_extent	shell	drives the verified plan of extent_read::begin over the record of keepers
 rust/crates/log/src/unread.rs	walk_uncovered	shell	reads the head and drives the verified plan of walk::begin
-rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	passes the call to raise_version_ceiling_over; SealSends::conclude decides what an error says; open callees: raise_version_ceiling_over (this file)
+rust/crates/log/src/version_ceiling.rs	ended_version_ceiling	shell	Passes the End tag to permits for successor admission before projecting the annex ceiling.
+rust/crates/log/src/version_ceiling.rs	permits_ceiling_access	shell	Projects the same Head::End tag for both raise and successor access under version-ceiling.
+rust/crates/log/src/version_ceiling.rs	raise_version_ceiling	shell	Passes the call to raise_version_ceiling_over and any failure to SealSends::conclude.
+rust/crates/log/src/version_ceiling.rs	raise_version_ceiling_over	shell	Drives the bounded annex retry. permits checks the head, plan selects the standing or requested ceiling and reaches checks the receipt.
 rust/crates/log/src/version_ceiling.rs	version_ceiling	shell	projects the optional ceiling from HeadAnnex::decode or reports Corrupted
 rust/crates/log/src/wall_gap.rs	begin	shell	reads the injected wall clock in microseconds
 rust/crates/log/src/wall_gap.rs	beyond_reach	shell	loads the rejected round counter

@@ -1,5 +1,5 @@
 {
-  "summary": "How far the version ceiling of a head rises, and when it stands high enough. It rises to the least multiple of 2^32 at or above the version asked for, or to the end of the line (over). A ceiling in force is the answer only if it reaches the one asked for (reaches). So a raise never lowers the ceiling and always covers the lease (a_raise_covers_the_lease_and_lowers_nothing).",
+  "summary": "How far the version ceiling of a head rises, and when it stands high enough. It rises to the least multiple of 2^32 at or above the version asked for, or to the end of the line (over). Only an ended register supplies a successor bound (permits). A ceiling in force is the answer only if it reaches the one asked for (reaches), in which case a retry makes no write (plan). So a raise never lowers the ceiling and always covers the lease (a_raise_covers_the_lease_and_lowers_nothing).",
   "flags": [
     "--edition",
     "2024",
@@ -11,11 +11,37 @@
     "rust/crates/log/src/version_ceiling.rs"
   ],
   "required_functions": {
+    "proof::stride::permits": "rust/crates/log/src/version_ceiling/stride.rs",
+    "proof::stride::plan": "rust/crates/log/src/version_ceiling/stride.rs",
+    "proof::laws::a_landed_raise_needs_no_second_write": "verification/verus/ceiling_stride/laws.rs",
+    "proof::laws::a_successor_needs_a_final_ceiling": "verification/verus/ceiling_stride/laws.rs",
     "proof::stride::over": "rust/crates/log/src/version_ceiling/stride.rs",
     "proof::stride::reaches": "rust/crates/log/src/version_ceiling/stride.rs",
     "proof::laws::a_raise_covers_the_lease_and_lowers_nothing": "verification/verus/ceiling_stride/laws.rs"
   },
   "controls": {
+    "a_successor_trusts_a_live_ceiling": {
+      "defect": "A successor accepts a ceiling that could still rise on an open head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "matches!(purpose, Access::Successor) == ended",
+          "replace": "matches!(purpose, Access::Successor) != ended"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/version_ceiling/stride.rs", "function": "permits", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_overwrites_the_ceiling": {
+      "defect": "An already satisfied raise overwrites the higher ceiling with its own request.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "Some(current) => Change::Keep(current),",
+          "replace": "Some(_) => Change::Write(asked),"
+        }
+      ],
+      "expect": [{"file": "rust/crates/log/src/version_ceiling/stride.rs", "function": "plan", "category": "postcondition not satisfied"}]
+    },
     "a_multiple_rises_a_whole_stride": {
       "defect": "A version on a stride raises the ceiling by one stride more.",
       "mutate": [
@@ -55,8 +81,8 @@
       "mutate": [
         {
           "file": "verification/verus/ceiling_stride/laws.rs",
-          "find": "        Some(ceiling) => ceiling,\n",
-          "replace": "        Some(_) => asked,\n"
+          "find": "        Change::Keep(ceiling) => ceiling,\n",
+          "replace": "        Change::Keep(_) => asked,\n"
         }
       ],
       "expect": [

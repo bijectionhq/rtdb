@@ -31,6 +31,10 @@ fn reaches(held: Option<Version>, asked: Version) -> Option<Version> {
     stride::reaches(held.map(|held| held.0), asked.0).map(Version)
 }
 
+fn permits_ceiling_access(head: &Versioned<Head>, access: stride::Access) -> bool {
+    stride::permits(access, matches!(head.value, Head::End { .. }))
+}
+
 /// The version ceiling `head` carries: `None` where no home ever raised one.
 pub fn version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
     Ok(HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?.version_ceiling)
@@ -40,7 +44,7 @@ pub fn version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusa
 /// above it and above the highest version in any surviving shard stream. Only an ended head's ceiling is final, so any
 /// other head is refused [`Refusal::InvalidBasis`]: a ceiling read off an open head may still rise.
 pub fn ended_version_ceiling(head: &Versioned<Head>) -> Result<Option<Version>, Refusal> {
-    if !matches!(head.value, Head::End { .. }) {
+    if !permits_ceiling_access(head, stride::Access::Successor) {
         return Err(Refusal::InvalidBasis);
     }
     version_ceiling(head)
@@ -68,15 +72,15 @@ impl DatabaseLog {
     async fn raise_version_ceiling_over(&self, sends: &mut SealSends, ceiling: Version) -> WriteResult<Version> {
         for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
             let head = self.observe_head().await?.head;
-            if let Head::End { .. } = &head.value {
+            if !permits_ceiling_access(&head, stride::Access::Raise) {
                 return Err(Refusal::Ended { current: Box::new(head) }.into());
             }
             let mut open = self.open_annex(head).await?;
             let annex = open.value_mut();
-            if let Some(held) = reaches(annex.version_ceiling, ceiling) {
-                return Ok(held);
+            match stride::plan(annex.version_ceiling.map(|held| held.0), ceiling.0) {
+                stride::Change::Keep(held) => return Ok(Version(held)),
+                stride::Change::Write(next) => annex.version_ceiling = Some(Version(next)),
             }
-            annex.version_ceiling = Some(ceiling);
             if let Some(committed) = self.resend_annex(sends, open).await? {
                 return reaches(version_ceiling(&committed)?, ceiling).ok_or_else(|| Refusal::Corrupted.into());
             }
@@ -88,6 +92,24 @@ impl DatabaseLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_final_ceiling_cannot_rise_and_an_open_ceiling_cannot_bound_a_successor() {
+        use stride::{Access, Change, permits, plan};
+
+        assert!(permits(Access::Raise, false));
+        assert!(!permits(Access::Raise, true));
+        assert!(!permits(Access::Successor, false));
+        assert!(permits(Access::Successor, true));
+        assert!(matches!(plan(None, 0), Change::Write(0)));
+        assert!(matches!(plan(Some(0), 0), Change::Keep(0)));
+        assert!(matches!(plan(Some(11), 9), Change::Keep(11)));
+        assert!(matches!(plan(Some(9), 11), Change::Write(11)));
+        assert!(matches!(plan(Some(u64::MAX), u64::MAX), Change::Keep(u64::MAX)));
+        assert_eq!(reaches(None, Version(0)), None);
+        assert_eq!(reaches(Some(Version(9)), Version(11)), None);
+        assert_eq!(reaches(Some(Version(13)), Version(11)), Some(Version(13)));
+    }
 
     #[test]
     fn the_ceiling_rises_in_strides_of_two_to_the_thirty_two() {

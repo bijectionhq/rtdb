@@ -5406,9 +5406,9 @@ rust/crates/log/src/unread/unread_step.rs	w16_c08_steps	verus	keep	r-w1-core	W16
 rust/crates/log/src/unread/walk.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
 rust/crates/log/src/unread/walk.rs	uncovered_extent	verus	keep	r-w1-core	The extent that holds an uncovered position is found on the chain or on record, and a position is given up only when nothing on record can serve it (uncovered_extent)	design	active
 rust/crates/log/src/unread/walk.rs	uncovered_walk	verus	keep	r-w1-core	Every asked position ends as opened, below the own log or listed as lost (uncovered_walk)	design	active
-rust/crates/log/src/version_ceiling.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+rust/crates/log/src/version_ceiling.rs	ceiling_stride	verus	keep	r-w1-core	Read successor ceilings only after End and confirm the standing grant before returning from a raise	design	active
 rust/crates/log/src/version_ceiling.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
-rust/crates/log/src/version_ceiling/stride.rs	ceiling_stride	verus	keep	r-w1-core	How far the version ceiling rises	design	active
+rust/crates/log/src/version_ceiling/stride.rs	ceiling_stride	verus	keep	r-w1-core	Stride rounding and RTDB.Log.VersionCeiling permitted, readback and amend decisions for a monotone grant	design	active
 rust/crates/log/src/wall_gap.rs	witness_floor	verus	keep	r-w1-log-link	Clock error measured from the two wall samples bracketing a keeper round	inferred	active
 rust/crates/log/src/writer_seal.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active
 rust/crates/log/src/writer_seal/codec.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover exact kept seal framing and storage cost	design	active

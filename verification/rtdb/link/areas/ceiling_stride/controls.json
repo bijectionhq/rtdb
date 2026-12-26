@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_successor_needs_no_end",
+    "file": "rust/crates/log/src/version_ceiling/stride.rs",
+    "find": "Access::Successor => ended,",
+    "replace": "Access::Successor => true,",
+    "theorem": "link_permits"
+  },
+  {
+    "name": "the_equal_ceiling_is_not_confirmed",
+    "file": "rust/crates/log/src/version_ceiling/stride.rs",
+    "find": "Some(value) => if asked <= value { held } else { None },",
+    "replace": "Some(value) => if asked < value { held } else { None },",
+    "theorem": "link_reaches"
+  },
+  {
+    "name": "a_retry_reports_its_own_smaller_request",
+    "file": "rust/crates/log/src/version_ceiling/stride.rs",
+    "find": "if asked <= value { Change::Keep(value) }",
+    "replace": "if asked <= value { Change::Keep(asked) }",
+    "theorem": "link_plan"
+  }
+]

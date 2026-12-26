@@ -65475,6 +65475,8 @@
         "rtdb_log::unread::walk::whole_range": "rust/crates/log/src/unread/walk.rs",
         "rtdb_log::unread::walk::with_lost": "rust/crates/log/src/unread/walk.rs",
         "rtdb_log::version_ceiling::stride::over": "rust/crates/log/src/version_ceiling/stride.rs",
+        "rtdb_log::version_ceiling::stride::permits": "rust/crates/log/src/version_ceiling/stride.rs",
+        "rtdb_log::version_ceiling::stride::plan": "rust/crates/log/src/version_ceiling/stride.rs",
         "rtdb_log::version_ceiling::stride::reaches": "rust/crates/log/src/version_ceiling/stride.rs",
         "rtdb_log::writer_seal::codec::decode": "rust/crates/log/src/writer_seal/codec.rs",
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
@@ -65901,6 +65903,18 @@
           "file": "rust/crates/log/src/released_record.rs",
           "find": "if cut.covers(db, at) { Some(Self { at }) } else { None }",
           "replace": "if cut.covers(db, at) { None } else { None }"
+        },
+        "a_successor_trusts_a_live_ceiling": {
+          "function": "rtdb_log::version_ceiling::stride::permits",
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "matches!(purpose, Access::Successor) == ended",
+          "replace": "matches!(purpose, Access::Successor) != ended"
+        },
+        "a_retry_overwrites_the_ceiling": {
+          "function": "rtdb_log::version_ceiling::stride::plan",
+          "file": "rust/crates/log/src/version_ceiling/stride.rs",
+          "find": "Some(current) => Change::Keep(current),",
+          "replace": "Some(_) => Change::Write(asked),"
         },
         "restorable_floor_trim_alone_rewrites_the_cut": {
           "function": "rtdb_log::restorable_floor::raise::hot_fields",

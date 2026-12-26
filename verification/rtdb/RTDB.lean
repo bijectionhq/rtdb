@@ -247,6 +247,7 @@ import RTDB.Log.LogkeeperControls
 import RTDB.Log.KeeperRound
 import RTDB.Log.MessagePosition
 import RTDB.Log.NeutralAnnex
+import RTDB.Log.VersionCeiling
 import RTDB.Log.PacketCover
 import RTDB.Log.Settle
 import RTDB.Log.CommitEvidence
