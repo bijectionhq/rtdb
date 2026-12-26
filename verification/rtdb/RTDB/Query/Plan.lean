@@ -840,6 +840,43 @@ theorem total_after_rewrites (t : Total Row) (rows : List Row) (plan : Physical 
     plan.run = [t.aggregate rows] :=
   (total_answer t rows plan.run).mp (the_executed_plan_answers_the_query _ plan sound rewritten)
 
+/-- Unordered answers can differ in their rows while agreeing on their size. -/
+def FixedSize (q : Logical Row) (n : Nat) : Prop :=
+  ∀ out, Allows q out → out.length = n
+
+theorem selected_size (p : Row → Truth) (rows : List Row) :
+    FixedSize (.select p (.rows rows)) (Relational.select p rows).length := by
+  rintro _ ⟨input, perm, rfl⟩
+  unfold Relational.select
+  change input.Perm rows at perm
+  exact (perm.filter (fun r => admits (p r))).length_eq
+
+theorem FixedSize.append {a b : Logical Row} {m n : Nat} (ha : FixedSize a m) (hb : FixedSize b n) :
+    FixedSize (.append a b) (m + n) := by
+  rintro out ⟨x, y, hx, hy, perm⟩
+  rw [perm.length_eq, List.length_append, ha x hx, hb y hy]
+
+/-- The count uses the same range length as the linked RowSlice cursor, even for an unordered input. -/
+theorem FixedSize.slice {q : Logical Row} {n : Nat} (h : FixedSize q n) (offset : Nat) (fetch : Option Nat) :
+    FixedSize (.slice offset fetch q) (sliceLength offset fetch n) := by
+  rintro _ ⟨input, allowed, rfl⟩
+  cases fetch <;> simp [Semantics.slice, sliceLength, h input allowed]
+
+def countRows : Total Nat := ⟨List.length, fun _ _ perm => perm.length_eq⟩
+
+theorem count_after_rewrites {q : Logical Nat} {n : Nat} (size : FixedSize q n) (plan : Physical Nat)
+    (sound : plan.Sound) (rewritten : Rewrites plan.logical (.total countRows q)) :
+    plan.run = [n] := by
+  obtain ⟨input, allowed, result⟩ := the_executed_plan_answers_the_query _ plan sound rewritten
+  exact result.trans (congrArg (fun k => [k]) (size input allowed))
+
+/-- A page has a fixed count, but selecting after paging can lose that guarantee. -/
+theorem selection_after_limit_changes_count :
+    let q : Logical Nat := .select (fun n => some (n == 1)) (.slice 0 (some 1) (.rows [1, 2]))
+    Allows (.total countRows q) [1] ∧ Allows (.total countRows q) [0] := by
+  exact ⟨⟨[1], ⟨[1], ⟨[1, 2], List.Perm.refl _, rfl⟩, rfl⟩, rfl⟩,
+         ⟨[], ⟨[2], ⟨[2, 1], List.Perm.swap _ _ [], rfl⟩, rfl⟩, rfl⟩⟩
+
 /-! ## Predicates that can fail -/
 
 /-- A predicate that can fail for a row, where it has no truth value at all. -/
@@ -901,6 +938,11 @@ theorem a_slice_stays_above_a_selection :
 #print axioms unordered_allows
 #print axioms run_is_allowed
 #print axioms the_executed_plan_answers_the_query
+#print axioms selected_size
+#print axioms FixedSize.append
+#print axioms FixedSize.slice
+#print axioms count_after_rewrites
+#print axioms selection_after_limit_changes_count
 #print axioms total_answer
 #print axioms total_after_rewrites
 #print axioms count_preserves_multiplicity
