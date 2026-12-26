@@ -6688,7 +6688,6 @@
         "rust/crates/cell/src/lifecycle/seats/roll_run.rs",
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
         "rust/crates/cell/src/lifecycle/tenure.rs",
-        "rust/crates/cell/src/passes/cadence.rs",
         "rust/crates/cell/src/residency/held_step.rs"
       ],
       "required": {
@@ -7194,6 +7193,9 @@
         "rtdb_cell::node_dues::node_dues_step::row_expiry_dispatch": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::staging_preparing_lapsed": "rust/crates/cell/src/node_dues/node_dues_step.rs",
         "rtdb_cell::node_dues::node_dues_step::suspension_elapsed_outlasts": "rust/crates/cell/src/node_dues/node_dues_step.rs",
+        "rtdb_cell::passes::cadence::Cadence::priority": "rust/crates/cell/src/passes/cadence.rs",
+        "rtdb_cell::passes::cadence::Cadence::turn": "rust/crates/cell/src/passes/cadence.rs",
+        "rtdb_cell::passes::cadence::report_time": "rust/crates/cell/src/passes/cadence.rs",
         "rtdb_cell::peer::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
         "rtdb_cell::peer::control_client::control_client_step::is_drained": "rust/crates/cell/src/peer/control_client_step.rs",
         "rtdb_cell::peer::control_client::control_client_step::is_registered": "rust/crates/cell/src/peer/control_client_step.rs",
@@ -7583,6 +7585,30 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "observed.saturating_add(incoming)",
           "replace": "incoming"
+        },
+        "cell_due_ties_stop": {
+          "function": "rtdb_cell::passes::cadence::Cadence::priority",
+          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "find": "(Self::Resting, CadenceSource::Due) => Some(1),",
+          "replace": "(Self::Resting, CadenceSource::Due) => Some(0),"
+        },
+        "cell_pass_report_at_threshold": {
+          "function": "rtdb_cell::passes::cadence::report_time",
+          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "find": "elapsed as u128 > after_millis",
+          "replace": "elapsed as u128 >= after_millis"
+        },
+        "a_stop_waits_for_the_pass": {
+          "function": "rtdb_cell::passes::cadence::Cadence::turn",
+          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "find": "(_, CadenceNews::Stop)",
+          "replace": "(Self::Resting, CadenceNews::Stop)"
+        },
+        "passes_without_rest": {
+          "function": "rtdb_cell::passes::cadence::Cadence::turn",
+          "file": "rust/crates/cell/src/passes/cadence.rs",
+          "find": "(Self::Working, CadenceNews::Passed) => Self::Resting,",
+          "replace": "(Self::Working, CadenceNews::Passed) => Self::Working,"
         },
         "cell_zero_quiet_interval_accepted": {
           "function": "rtdb_cell::lifecycle::succession::has_quiet_interval",

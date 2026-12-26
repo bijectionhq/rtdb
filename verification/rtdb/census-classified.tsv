@@ -5565,10 +5565,16 @@ rust/crates/cell/src/node_dues.rs	wake_suspended_for_held_copies	shell	thin node
 rust/crates/cell/src/node_dues.rs	wake_turn	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	withdraw_late_birth	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
 rust/crates/cell/src/node_dues.rs	woken	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to node_dues_step
-rust/crates/cell/src/passes.rs	every	shell	answers each tick of the period; open callees: ticks (this file)
+rust/crates/cell/src/passes.rs	carry_out	shell	runs the single requested pass to completion and reports Passed
+rust/crates/cell/src/passes.rs	every	shell	answers each tick of the period
+rust/crates/cell/src/passes.rs	left	shell	retains the open keys and applies report_time to each last report, recording exactly its returned times
+rust/crates/cell/src/passes.rs	new	shell	constructs a Ticked job with ticks and its callback
 rust/crates/cell/src/passes.rs	open	shell	iterates keys of the open pass map
 rust/crates/cell/src/passes.rs	pass	shell	calls the stored pass callback in both implementations
 rust/crates/cell/src/passes.rs	run_job	shell	drives the cadence of the job until it is stopped; open callees: drive_exclusive (effects/src/actor.rs)
+rust/crates/cell/src/passes.rs	sources	shell	packages the job's due answer or the stop future as a tagged input for Cadence
+rust/crates/cell/src/passes.rs	ticks	shell	constructs a Tokio interval configured to delay missed ticks
+rust/crates/cell/src/passes/driver.rs	posture	shell	translates Resting, Working and Ended one for one into the exclusive driver's posture
 rust/crates/cell/src/peer.rs	admit_adapter	shell	supplies the default adapter refusal
 rust/crates/cell/src/peer.rs	admits	shell	supplies role and pool facts to may_ask
 rust/crates/cell/src/peer.rs	admits_adapter	shell	delegates relay admission to opens

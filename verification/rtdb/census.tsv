@@ -811,8 +811,9 @@ rust/crates/cell/src/node_dues/drop_due_step.rs	rust/crates/cell	kernel	2	1	0	0	
 rust/crates/cell/src/node_dues/node_dues_step.rs	rust/crates/cell	kernel	20	13	0	0	0	0	0	0	0	7	13	0	w9_cilq_steps
 rust/crates/cell/src/node_dues/register_disposal.rs	rust/crates/cell	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-
 rust/crates/cell/src/node_dues/segment_fence.rs	rust/crates/cell	kernel+test	6	0	0	1	0	1	0	0	4	0	0	0	-
-rust/crates/cell/src/passes.rs	rust/crates/cell	kernel+test	26	0	0	2	0	10	1	5	7	1	0	0	-
-rust/crates/cell/src/passes/cadence.rs	rust/crates/cell	kernel	8	1	0	1	0	2	0	0	0	4	1	0	cadence
+rust/crates/cell/src/passes.rs	rust/crates/cell	kernel+test	28	0	0	2	0	4	1	11	9	1	0	0	-
+rust/crates/cell/src/passes/cadence.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	3	0	cadence
+rust/crates/cell/src/passes/driver.rs	rust/crates/cell	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
 rust/crates/cell/src/peer.rs	rust/crates/cell	kernel+test	87	0	0	3	0	1	5	36	36	6	0	0	-
 rust/crates/cell/src/peer/ask_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	ask_step;peer_opening;peer_order
 rust/crates/cell/src/peer/control_client.rs	rust/crates/cell	kernel	27	0	0	1	0	0	0	25	0	1	0	0	-

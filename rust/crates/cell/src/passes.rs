@@ -4,7 +4,9 @@
 //! runs. Where the running pass has to end first, [`rtdb_effects::actor::run_passes`] drives the passes, and [`every`] says
 //! when they are due.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cadence;
+mod driver;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -85,8 +87,8 @@ impl<K: Ord + Clone> Unfinished<K> {
         let mut left = Vec::new();
         for one in open {
             let since = self.since.entry(one.clone()).or_insert(now_millis);
-            if Duration::from_millis(now_millis.saturating_sub(*since).max(0).unsigned_abs()) > self.after {
-                *since = now_millis;
+            if let Some(reported) = cadence::report_time(*since, now_millis, self.after.as_millis()) {
+                *since = reported;
                 left.push(one.clone());
             }
         }
@@ -188,6 +190,34 @@ mod tests {
     use super::*;
 
     const fn seconds(seconds: u64) -> Duration { Duration::from_secs(seconds) }
+
+    #[test]
+    fn a_stop_has_first_place_even_during_a_pass() {
+        use rtdb_effects::actor::exclusive::ExclusiveCore;
+
+        assert_eq!(Cadence::Resting.rank(CadenceSource::Stop), Some(0));
+        assert_eq!(Cadence::Resting.rank(CadenceSource::Due), Some(1));
+        assert_eq!(Cadence::Working.rank(CadenceSource::Stop), Some(0));
+        assert_eq!(Cadence::Working.rank(CadenceSource::Due), None);
+        assert_eq!(Cadence::Ended.rank(CadenceSource::Stop), None);
+        assert_eq!(Cadence::Ended.rank(CadenceSource::Due), None);
+    }
+
+    #[test]
+    fn an_unfinished_pass_restarts_its_report_interval_when_told_or_reopened() {
+        let mut unfinished = Unfinished::told_after(Duration::from_micros(1_500));
+        let open = BTreeSet::from([1]);
+        assert!(unfinished.left(&open, 10).is_empty());
+        assert!(unfinished.left(&open, 9).is_empty());
+        assert!(unfinished.left(&open, 11).is_empty());
+        assert_eq!(unfinished.left(&open, 12), [1]);
+        assert!(unfinished.left(&open, 13).is_empty());
+        assert!(unfinished.left(&BTreeSet::new(), 14).is_empty());
+        assert!(unfinished.left(&open, 15).is_empty());
+        assert_eq!(unfinished.left(&open, 17), [1]);
+        assert_eq!(cadence::report_time(i64::MIN, i64::MAX, i64::MAX as u128), None);
+        assert_eq!(cadence::report_time(i64::MIN, i64::MAX, i64::MAX as u128 - 1), Some(i64::MAX));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn passes_start_at_once_and_then_each_period_until_the_stop() {

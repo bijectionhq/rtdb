@@ -7,14 +7,12 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Cadence {
     /// Waits until the next pass is due.
     Resting,
@@ -24,6 +22,7 @@ pub(super) enum Cadence {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CadenceSource {
     Stop,
     Due,
@@ -31,6 +30,7 @@ pub(super) enum CadenceSource {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CadenceNews {
     Stop,
     Due,
@@ -42,21 +42,14 @@ pub(super) enum CadenceNews {
 /// The one act: a pass of the job.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum CadenceAct {
     Pass,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-    impl ExclusiveLaw for Cadence {
-        /// Every state is one that a job can be in.
-        open spec fn holds(&self) -> bool { true }
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Cadence {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             news is Stop || self is Ended ==> out is Ended,
             // A pass follows only a rest that ended because the pass was due.
@@ -65,6 +58,8 @@ impl Cadence {
             self is Resting && news is Over ==> out is Ended,
             self is Working && news is Passed ==> out is Resting,
             out is Ended ==> self is Ended || news is Stop || (self is Resting && news is Over),
+            self is Working && (news is Due || news is Over) ==> out is Working,
+            self is Resting && news is Passed ==> out is Resting,
     ))]
     pub(super) fn turn(self, news: CadenceNews) -> Self {
         match (self, news) {
@@ -74,31 +69,34 @@ impl Cadence {
             (state, _) => state,
         }
     }
-}
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-impl ExclusiveCore for Cadence {
-    type Source = CadenceSource;
-    type Message = CadenceNews;
-    type Act = CadenceAct;
-
-    fn step(self, message: CadenceNews) -> Self {
-        self.turn(message)
-    }
-
-    fn posture(&self) -> Posture<CadenceAct> {
-        match self {
-            Self::Resting => Posture::Resting,
-            Self::Working => Posture::Acting(CadenceAct::Pass),
-            Self::Ended => Posture::Ended,
-        }
-    }
-
-    fn rank(&self, source: CadenceSource) -> Option<u8> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out == Some(0u8) <==> !(self is Ended) && source is Stop,
+            out == Some(1u8) <==> self is Resting && source is Due,
+            out is None <==> self is Ended || (self is Working && source is Due),
+    ))]
+    pub(super) fn priority(self, source: CadenceSource) -> Option<u8> {
         match (self, source) {
             (Self::Resting | Self::Working, CadenceSource::Stop) => Some(0),
             (Self::Resting, CadenceSource::Due) => Some(1),
-            (_, _) => None,
+            (Self::Working, CadenceSource::Due) | (Self::Ended, _) => None,
         }
+    }
+}
+
+/// Age saturates at the largest signed millisecond interval. A report requires strictly
+/// more time than the threshold, so its whole milliseconds suffice even for a fractional threshold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> now - since > after_millis && after_millis < i64::MAX,
+        out is Some ==> out == Some(now),
+))]
+pub(super) fn report_time(since: i64, now: i64, after_millis: u128) -> Option<i64> {
+    let elapsed = now as i128 - since as i128;
+    if elapsed > 0 && after_millis < i64::MAX as u128 && elapsed as u128 > after_millis {
+        Some(now)
+    } else {
+        None
     }
 }

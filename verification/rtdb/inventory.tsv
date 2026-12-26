@@ -1018,6 +1018,7 @@ rust/crates/cell/src/node_dues/drop_due_step.rs	unfinished_drop	verus	keep	r-w1-
 rust/crates/cell/src/node_dues/node_dues_step.rs	w9_cilq_steps	verus	keep	r-w1-core	W9-CILQ-1..7: pure verified decision steps and state machines for index-witness (witness), query-operators (spill), lineage (lineage/hold_fence), cell (node_dues, control), cell-records (records/names), and eval (parameters) (w9_cilq_steps)	design	active
 rust/crates/cell/src/passes.rs	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	inferred	active
 rust/crates/cell/src/passes/cadence.rs	cadence	verus	keep	r-w1-core	When a job of the cell that works in passes rests, works and ends [rtdb-cell]	design	active
+rust/crates/cell/src/passes/driver.rs	cadence	verus	keep	r-w1-core	The exclusive driver takes its transitions and source priority from Cadence [rtdb-cell]	design	active
 rust/crates/cell/src/peer.rs	ask_step	verus	keep	r-w1-core	Which process of a cell may ask which of another one: pools are kept apart, readers send no act and only Control orders a recovery [rtdb-cell]	inferred	active
 rust/crates/cell/src/peer.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	inferred	active
 rust/crates/cell/src/peer.rs	w13_c09_steps	verus	keep	r-w1-core	W13-C09: Regional import claims, peer endpoints, fence ledger recovery, disposal, founder authority, and object retirement. (w13_c09_steps)	inferred	active

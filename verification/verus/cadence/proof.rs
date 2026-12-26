@@ -9,6 +9,9 @@ pub mod actor { pub use crate::exclusive; }
 #[path = "../../../rust/crates/cell/src/passes/cadence.rs"]
 mod cadence;
 
+#[path = "../../../rust/crates/cell/src/passes/driver.rs"]
+mod driver;
+
 mod laws;
 
 fn main() {}
