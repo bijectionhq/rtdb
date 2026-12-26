@@ -42630,6 +42630,10 @@
         "rtdb_lang::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::Source::is_lowered": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::column_read": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::constant_cell": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::null_array_len": "rust/crates/lang/src/kernel_step.rs",
+        "rtdb_lang::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs",
         "rtdb_lang::like_runs::Place::admits": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
         "rtdb_lang::like_runs::folded_i": "rust/crates/lang/src/like_runs.rs",
@@ -43078,6 +43082,30 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "let cut = if !micros {",
           "replace": "let cut = if micros {"
+        },
+        "kernel_downcasts_annotated_array": {
+          "function": "rtdb_lang::kernel_step::column_read",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "else { ColumnRead::Logical }",
+          "replace": "else { ColumnRead::Downcast }"
+        },
+        "kernel_keeps_undefined": {
+          "function": "rtdb_lang::kernel_step::constant_cell",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "if null || undefined { None }",
+          "replace": "if null { None }"
+        },
+        "kernel_loses_present_rows": {
+          "function": "rtdb_lang::kernel_step::null_array_len",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "Some(count) if count == rows => Some(rows)",
+          "replace": "Some(count) if count <= rows => Some(rows)"
+        },
+        "kernel_misses_first_poll": {
+          "function": "rtdb_lang::kernel_step::poll_due",
+          "file": "rust/crates/lang/src/kernel_step.rs",
+          "find": "    row % 1024 == 0\n",
+          "replace": "    row > 0 && row % 1024 == 0\n"
         },
         "kernel_ignores_row_specialization": {
           "function": "rtdb_lang::kernel_step::Source::call",

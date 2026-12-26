@@ -3973,6 +3973,7 @@ rust/crates/lang/src/aggregate_absence.rs	aggregate_absence	verus	keep	r-w4-quer
 rust/crates/lang/src/aggregate_inputs.rs	aggregate_inputs	verus	keep	r-w4-query	A decimal SUM has every digit that its width holds, and MIN and MAX compare one kind of time (aggregate_inputs).	design	active
 rust/crates/lang/src/aggregate_step.rs	w20_c17_steps	verus	keep	r-w1-core	W20-C17: Cold Parquet policy, candidate lookup, aggregate typing, removal evidence, process key encoding and pool lineage decisions. (w20_c17_steps)	design	active
 rust/crates/lang/src/arithmetic_step.rs	w7_query_plan_steps	verus	keep	r-w1-core	Pure decision, consensus, allocation-bound, join-dispatch, rounding, catalog-lookup, and decorrelation steps carved from query, query-operators, lang, and plan (w7_query_plan_steps)	design	active
+rust/crates/lang/src/arrow_kernel.rs	lang_kernel	verus	keep	r-w4-query	Native kernels preserve missing constants and NULL arrays and downcast only unannotated arrays (lang_kernel).	design	active
 rust/crates/lang/src/bits.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 rust/crates/lang/src/calendar_fields.rs	calendar_fields	verus	keep	r-w4-query	A field that EXTRACT gives is the one that the calendar and the clock have (calendar_fields).	design	active
 rust/crates/lang/src/cast.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
@@ -4045,6 +4046,7 @@ rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An i
 rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
 rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Overload implementations determine lowering, native execution, totality and exact row or batch dispatch (lang_kernel).	design	active
+rust/crates/lang/src/lift.rs	lang_kernel	verus	keep	r-w4-query	Lifted evaluators use the same constant absence and cancellation rules as native kernels (lang_kernel).	design	active
 rust/crates/lang/src/like.rs	like_runs	verus	keep	r-w4-query	A text is LIKE a pattern exactly where its runs stand in it in order, the first at the start and the last at the end (like_runs).	design	active
 rust/crates/lang/src/like_runs.rs	like_runs	verus	keep	r-w4-query	A compiled place admits exactly its literal, wildcard or folded characters and runs stand in order between fixed ends (like_runs).	design	active
 rust/crates/lang/src/operator_row.rs	division	verus	keep	r-w4-query	Caller of division quotient and remainder: RTDB.Query.Arithmetic truncates, quotient_truncates, truncates_unique, remainder_truncates, quotient_within, Controls.floored_differs, Controls.min_by_minus_one (link division)	design	active

@@ -159,8 +159,9 @@ impl Kernel {
             Call::Batch(batch) => batch(args, len, result_type, ctx)?,
             Call::Text(text) => text.eval_column(args, len, result_type, ctx)?,
         };
-        if *result_type == LogicalType::Null && output.array().logical_null_count() == output.len() {
-            return Ok(ChargedColumn::shared(Arc::new(NullArray::new(output.len()))));
+        let nulls = (*result_type == LogicalType::Null).then(|| output.array().logical_null_count());
+        if let Some(rows) = crate::kernel_step::null_array_len(output.len(), nulls) {
+            return Ok(ChargedColumn::shared(Arc::new(NullArray::new(rows))));
         }
         Ok(output)
     }

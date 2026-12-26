@@ -1,15 +1,75 @@
 {
-  "summary": "The concrete overload carries four callback types. A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. The callback implementations and Arrow output remain caller obligations.",
-  "caller_sources": ["rust/crates/lang/src/kernel.rs"],
+  "summary": "A native column uses its row specialization only for single-row calls. A row-only kernel cannot lower. Only native column and text kernels avoid a generic lift and only text promises totality. Missing constants and NULL arrays collapse to NULL. Annotated non-null columns need a logical reader. Canonicalizing a declared NULL result preserves every row. Polling starts at row zero and repeats every 1024 rows. Callback implementations, Arrow counts, downcasts and metadata remain caller obligations.",
+  "caller_sources": [
+    "rust/crates/lang/src/arrow_kernel.rs",
+    "rust/crates/lang/src/kernel.rs",
+    "rust/crates/lang/src/lift.rs"
+  ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
     "proof::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::column": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::is_columnar": "rust/crates/lang/src/kernel_step.rs",
     "proof::kernel_step::Source::is_lowered": "rust/crates/lang/src/kernel_step.rs",
-    "proof::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs"
+    "proof::kernel_step::Source::is_total": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::column_read": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::constant_cell": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::null_array_len": "rust/crates/lang/src/kernel_step.rs",
+    "proof::kernel_step::poll_due": "rust/crates/lang/src/kernel_step.rs"
   },
   "controls": {
+    "kernel_downcasts_annotated_array": {
+      "defect": "A metadata-bearing non-null array bypasses its logical reader.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "else { ColumnRead::Logical }",
+        "replace": "else { ColumnRead::Downcast }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "column_read",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_keeps_undefined": {
+      "defect": "An undefined constant reaches the typed reader as a present value.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "if null || undefined { None }",
+        "replace": "if null { None }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "constant_cell",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_loses_present_rows": {
+      "defect": "Canonicalization erases present cells in a partially null array.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "Some(count) if count == rows => Some(rows)",
+        "replace": "Some(count) if count <= rows => Some(rows)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "null_array_len",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "kernel_misses_first_poll": {
+      "defect": "A short batch never checks cancellation while appending rows.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "find": "    row % 1024 == 0\n",
+        "replace": "    row > 0 && row % 1024 == 0\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/kernel_step.rs",
+        "function": "poll_due",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "kernel_ignores_row_specialization": {
       "defect": "A one-row request invokes the batch callback despite a supplied row implementation.",
       "mutate": [{

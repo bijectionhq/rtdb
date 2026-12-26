@@ -4,7 +4,6 @@
 //! Handles dictionary, run-end-encoded, union, and nested Arrow layouts uniformly through
 //! `rtdb-columnar`'s execution reader and builder without per-function special cases.
 
-
 use rtdb_columnar::ChargedColumn;
 use rtdb_value::{error::Result, logical::LogicalType, value::Value};
 
@@ -26,9 +25,7 @@ pub fn lift_elementwise_column(
     let mut values = Vec::with_capacity(len);
     let mut row_args = Vec::with_capacity(args.len());
     for row in 0..len {
-        if row & 0x3ff == 0 {
-            ctx.check_cancelled()?;
-        }
+        crate::arrow_kernel::check_row(row, ctx)?;
         row_args.clear();
         for arg in args {
             row_args.push(arg.read_row(row)?);
@@ -54,11 +51,8 @@ pub fn eval_column_as_row(
     let operands: Vec<Operand<'_>> = args
         .iter()
         .map(|v| {
-            if matches!(v, Value::Null | Value::Undefined) {
-                Operand::Null
-            } else {
-                Operand::Constant(v)
-            }
+            crate::kernel_step::constant_cell(v, v.is_null(), matches!(v, Value::Undefined))
+                .map_or(Operand::Null, Operand::Constant)
         })
         .collect();
     let charged = func(&operands, 1, result_type, ctx)?;

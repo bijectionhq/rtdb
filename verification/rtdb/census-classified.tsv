@@ -17076,9 +17076,11 @@ rust/crates/lang/src/aggregate.rs	require_boolean_input	shell	applies boolean_le
 rust/crates/lang/src/aggregate.rs	string_agg_output	shell	constructs the fixed UTF-8 output type
 rust/crates/lang/src/aggregate.rs	sum_output	shell	returns null or the common leg and formats a promotion error
 rust/crates/lang/src/aggregate.rs	unsupported	shell	formats the unsupported type with available EDN context
+rust/crates/lang/src/arrow_kernel.rs	check_row	shell	Calls the context cancellation port when kernel_step::poll_due selects the row.
 rust/crates/lang/src/arrow_kernel.rs	filled_column	shell	Checks cancellation, lends credit to the supplied builder, flushes unused credit and charges the funded output
 rust/crates/lang/src/arrow_kernel.rs	primitive	shell	Specializes ArrowInput::new to PrimitiveArray and forwards the constant reader
 rust/crates/lang/src/arrow_kernel.rs	primitive_column	shell	Feeds the supplied cell evaluator to the primitive builder in row order with check_row cancellation checks
+rust/crates/lang/src/arrow_kernel.rs	width	shell	Projects the corresponding signed Width for each typed Arrow input variant.
 rust/crates/lang/src/cast.rs	apply_cast_value	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	apply_decimal_default	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	apply_logical_or_sql_cast	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -17687,9 +17689,11 @@ rust/crates/lang/src/functions/temporal.rs	tstz_ty	shell	thin temporal scalar wr
 rust/crates/lang/src/functions/temporal.rs	unpack_interval	shell	thin temporal scalar wrapper delegating clock unit/bit-width/ticks, decimal fraction/epoch shapes, interval/subsecond quanta, date_bin localization/stride, range_bins microsecond bounds, age prev_month, and epoch_nanos to temporal_step
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
+rust/crates/lang/src/kernel.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
 rust/crates/lang/src/kernel.rs	eval_row	shell	Invokes the callback chosen by Source::call for one row or wraps the selected batch callback in a one-row lift.
 rust/crates/lang/src/kernel.rs	fmt	shell	Writes the variant name and omits the function pointers.
 rust/crates/lang/src/kernel.rs	read_row	shell	Projects NULL and constant cells directly and delegates column reads to the reader for the supplied logical type or field.
+rust/crates/lang/src/lift.rs	eval_column_as_row	shell	Wraps each constant_cell as an operand, invokes the column callback for one row and decodes that row at the supplied type.
 rust/crates/lang/src/like.rs	is_match	shell	Borrows the middle runs as a slice and passes the three Run readers and the emptiness check to like_runs::like.
 rust/crates/lang/src/pg_catalog.rs	format_regclass	shell	delegates to the available catalog
 rust/crates/lang/src/pg_catalog.rs	format_regproc	shell	finds a procedure by OID and reserves its spelling
@@ -17709,6 +17713,7 @@ rust/crates/lang/src/regex.rs	parse	shell	Folds regex_work::RegexFlags::with_fla
 rust/crates/lang/src/regex.rs	pattern_limit	shell	Attaches PATTERN_LIMIT to the supplied wording
 rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to the fixed GENERATE_SERIES argument diagnostic.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
+rust/crates/lang/src/text_kernel.rs	text_input	shell	Passes a UTF-8 constant projection to ArrowInput::new.
 rust/crates/lang/src/types.rs	arithmetic_result	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	arithmetic_scalar	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	bind_timezone	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

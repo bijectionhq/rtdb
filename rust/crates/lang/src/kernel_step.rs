@@ -80,11 +80,76 @@ impl<R: Copy, T: Copy, B: Copy, S: Copy> Source<R, T, B, S> {
     }
 }
 
+/// NULL arrays represent a constant even when annotated.
+/// Other annotated arrays need a reader that understands their logical metadata.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum ColumnRead { Null, Downcast, Logical }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Null <==> null_type,
+    out is Downcast <==> (!null_type && plain),
+    out is Logical <==> (!null_type && !plain),
+))]
+pub(crate) fn column_read(null_type: bool, plain: bool) -> ColumnRead {
+    if null_type { ColumnRead::Null }
+    else if plain { ColumnRead::Downcast }
+    else { ColumnRead::Logical }
+}
+
+/// A constant has the same absence semantics for batch input and a single-row lift.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (null || undefined),
+    out matches Some(cell) ==> cell == value,
+))]
+pub(crate) fn constant_cell<T>(value: T, null: bool, undefined: bool) -> Option<T> {
+    if null || undefined { None } else { Some(value) }
+}
+
+/// Only a result declared NULL supplies a null count.
+/// Replace the output by a NULL array only if this preserves all rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> nulls == Some(rows),
+    out matches Some(length) ==> length == rows,
+))]
+pub(crate) fn null_array_len(rows: usize, nulls: Option<usize>) -> Option<usize> {
+    match nulls {
+        Some(count) if count == rows => Some(rows),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> row % 1024 == 0))]
+pub(crate) fn poll_due(row: usize) -> bool {
+    row % 1024 == 0
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     type Example = Source<u8, u16, u32, char>;
+
+    #[test]
+    fn null_arrays_and_missing_constants_bypass_primitive_readers() {
+        assert!(matches!(column_read(true, false), ColumnRead::Null));
+        assert!(matches!(column_read(true, true), ColumnRead::Null));
+        assert!(matches!(column_read(false, false), ColumnRead::Logical));
+        assert!(matches!(column_read(false, true), ColumnRead::Downcast));
+        assert_eq!(constant_cell(5, true, false), None);
+        assert_eq!(constant_cell(5, false, true), None);
+        assert_eq!(constant_cell(5, false, false), Some(5));
+    }
+
+    #[test]
+    fn null_output_preserves_the_cardinality_and_cancellation_starts_at_zero() {
+        assert_eq!(null_array_len(0, None), None);
+        assert_eq!(null_array_len(0, Some(0)), Some(0));
+        assert_eq!(null_array_len(7, Some(6)), None);
+        assert_eq!(null_array_len(7, Some(7)), Some(7));
+        assert!(poll_due(0));
+        assert!(!poll_due(1023));
+        assert!(poll_due(1024));
+    }
 
     #[test]
     fn a_specialization_only_replaces_single_row_calls() {
