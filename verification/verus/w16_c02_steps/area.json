@@ -18,10 +18,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_set_step::default_from": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
-    "proof::read_set_step::earliest": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
-    "proof::read_set_step::probe_at": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
-    "proof::read_set_step::coverage_charge": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
+    "proof::prefetch_step::history_from": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::earlier": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::within_cut": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
+    "proof::prefetch_step::coverage_bytes": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
     "proof::laws::count_windows": "verification/verus/w16_c02_steps/laws.rs",
     "proof::read_set_step::counted_row": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
     "proof::read_set_step::fold_source": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs",
@@ -156,27 +156,27 @@
     },
     "history_starts_at_the_cut": {
       "defect": "A history read can skip an aged run.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "    if history { i64::MIN } else { cut }\n", "replace": "    cut\n"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "default_from", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "    if history { i64::MIN } else { cut }\n", "replace": "    cut\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "history_from", "category": "postcondition not satisfied"}]
     },
     "a_later_count_shortens_the_window": {
       "defect": "A later count loses the older count's evidence.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "if asked < held { asked } else { held }", "replace": "if asked > held { asked } else { held }"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "earliest", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "if asked < held { asked } else { held }", "replace": "if asked > held { asked } else { held }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "earlier", "category": "postcondition not satisfied"}]
     },
     "the_probe_moves_past_the_basis": {
       "defect": "A lookup targets a batch beyond the head that supplied the reader.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "requested.min(through)", "replace": "requested"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "probe_at", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "requested.min(through)", "replace": "requested"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "within_cut", "category": "postcondition not satisfied"}]
     },
     "one_coverage_copy_is_free": {
       "defect": "Admission does not cover both entries.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "entry.saturating_mul(2)", "replace": "entry"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "function": "coverage_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "find": "entry.saturating_mul(2)", "replace": "entry"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs", "function": "coverage_bytes", "category": "postcondition not satisfied"}]
     },
     "the_first_count_is_forgotten": {
       "defect": "Only the last count contributes to the prefetch horizon.",
-      "mutate": [{"file": "verification/verus/w16_c02_steps/laws.rs", "find": "read_set_step::earliest(read_set_step::earliest(start, first), second)", "replace": "read_set_step::earliest(start, second)"}],
+      "mutate": [{"file": "verification/verus/w16_c02_steps/laws.rs", "find": "prefetch_step::earlier(prefetch_step::earlier(start, first), second)", "replace": "prefetch_step::earlier(start, second)"}],
       "expect": [{"file": "verification/verus/w16_c02_steps/laws.rs", "function": "count_windows", "category": "assertion failed"}]
     },
     "w16_c02_read_set_role_of": {

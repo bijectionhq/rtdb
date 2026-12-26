@@ -62,6 +62,8 @@ mod nominee;
 mod numbered;
 mod prefetch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prefetch_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_set_step;
 mod reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

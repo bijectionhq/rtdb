@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs"]
 mod read_set_step;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs"]
+mod prefetch_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/lifecycle/lifecycle_step.rs"]
 mod lifecycle_step;
 #[path = "../../../rust/crates/cell-records/src/records/members/members_step.rs"]

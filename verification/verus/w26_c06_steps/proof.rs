@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs"]
+mod prefetch_step;
 #[path = "../../../rust/crates/pg-codec/src/binary_step.rs"]
 mod binary_step;
 #[path = "../../../rust/crates/eval/src/selection_step.rs"]

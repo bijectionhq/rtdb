@@ -14358,8 +14358,8 @@ rust/crates/fold-persisted/src/persisted/read_set/keys.rs	matches	shell	Applies 
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	table	shell	gives the table of each kind of read
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	valid_at	shell	gives the time of each kind of count that has one
 rust/crates/fold-persisted/src/persisted/read_set/keys.rs	visible	shell	hands the events to `selected_event` and the found one to `selected_receipt`
-rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	batch_coordinate	shell	Asks the reader at the position bounded by probe_at and projects batch_pos and time from that charged result or propagates a typed refusal.
-rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	prefetch	shell	Projects the key variants that need history into default_from and forwards the same basis to prefetch_from.
+rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	batch_coordinate	shell	Asks the reader at the position bounded by within_cut and projects batch_pos and time from that charged result or propagates a typed refusal.
+rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs	prefetch	shell	Projects the key variants that need history into history_from and forwards the same basis to prefetch_from.
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	add	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admit	shell	thin read-set reader wrapper delegating seek batch/prefetch/window/query/waiting-key decisions to reader_step/page_choice/page_fetch/file_choice
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	admits	shell	gives back what `admits_header`, `header` answer for its own arguments and fields

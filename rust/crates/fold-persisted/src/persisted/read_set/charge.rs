@@ -12,7 +12,7 @@ impl Charge<'_> {
 
     pub(super) fn hold(&mut self, more: usize) -> Result<()> {
         self.admission.hold_prefetched(more)?;
-        self.bytes = self.bytes.saturating_add(more);
+        self.bytes = prefetch_step::with_more(self.bytes, more);
         Ok(())
     }
 }

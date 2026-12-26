@@ -17,7 +17,7 @@ pub async fn prefetch(
         | ReadKey::Shown(_) | ReadKey::Keys { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } => true,
         ReadKey::Count { .. } | ReadKey::Receipt { .. } | ReadKey::BatchTime { .. } | ReadKey::Coverage { .. } => false,
     });
-    let valid_from = Timestamp(read_set_step::default_from(history, set.cut.system_time.0));
+    let valid_from = Timestamp(prefetch_step::history_from(history, set.cut.system_time.0));
     prefetch_from(head, storage, keys, set, valid_from, admission).await
 }
 
@@ -30,13 +30,13 @@ pub async fn prefetch_from(
 ) -> Result<ReadSet> {
     let mut set: ReadSet = basis.into();
     let at = set.cut;
-    if at != head.cut() {
-        head.check_not_undone(at.basis.position())?;
+    if let Some(position) = prefetch_step::checks_undone(at == head.cut(), at.basis.position()) {
+        head.check_not_undone(position)?;
     }
     let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     let missing = head.unresident(&named);
     let resident;
-    let head = if missing.is_empty() { head } else {
+    let head = if prefetch_step::is_resident(missing.len()) { head } else {
         let needed: Vec<_> = named.iter().cloned().collect();
         resident = head.make_resident(&needed).await?;
         &resident
@@ -45,7 +45,7 @@ pub async fn prefetch_from(
     let valid_from = keys.iter().filter_map(|key| match key {
         ReadKey::Count { range, .. } => range.valid_at(),
         _ => None,
-    }).fold(valid_from, |held, asked| Timestamp(read_set_step::earliest(held.0, asked.0)));
+    }).fold(valid_from, |held, asked| Timestamp(prefetch_step::earlier(held.0, asked.0)));
     // This reader hides no row of an earlier table of a name, so it takes no `showing_from`. An erase by unit finds its rows
     // through `Keys` and `Carriers`: the postings and the versions from before a drop stay stored, and an earlier instant
     // still shows them. If either read began at the table's generation, the erase would leave them and still commit.
@@ -72,7 +72,7 @@ pub async fn prefetch_from(
                 let mut rows = vec![(*iid, *from)];
                 while let Some(ReadKey::Believed { table: next, iid, from }) = keys.peek().copied() {
                     if next != table { break; }
-                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *from)); }
+                    if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *from)); }
                     keys.next();
                 }
                 let histories = reader.standing_histories(table, &rows, &mut |event| charge.event(event)).await?;
@@ -87,7 +87,7 @@ pub async fn prefetch_from(
                 let mut later = Vec::new();
                 while let Some(ReadKey::Since { table: next, iid, since }) = keys.peek().copied() {
                     if next != table { break; }
-                    if rows.last().is_none_or(|(last, _)| last != iid) { rows.push((*iid, *since)); } else { later.push((rows.len() - 1, *since)); }
+                    if prefetch_step::asked(rows.last().map(|(last, _)| last == iid)) { rows.push((*iid, *since)); } else { later.push((rows.len() - 1, *since)); }
                     keys.next();
                 }
                 let histories = reader.histories_since(table, &rows, &mut |event| charge.event(event)).await?;
@@ -172,7 +172,7 @@ pub async fn prefetch_from(
                 // Read from the signed sections alone, files and live segments, at the cut: no row is read.
                 let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
                 let entry = std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>();
-                let bytes = read_set_step::coverage_charge(entry, table.schema.len(), table.table.len());
+                let bytes = prefetch_step::coverage_bytes(entry, table.schema.len(), table.table.len());
                 charge.hold(bytes)?;
                 if !head.unresident([table]).is_empty() {
                     return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
@@ -194,7 +194,7 @@ pub(in crate::persisted) async fn batch_coordinate(
     let cut = head.cut();
     let reader = Reader::new(head, storage, cut, memory)?;
     let mut charge = Charge { admission, bytes: 0 };
-    let target = read_set_step::probe_at(pos, cut.basis.position());
+    let target = prefetch_step::within_cut(pos, cut.basis.position());
     reader.batch(head, target, &mut |event| charge.event(event)).await?
         .map(|(iid, time)| {
             let position = batch_pos(iid).ok_or_else(|| Anomaly::from_code(
@@ -206,21 +206,34 @@ pub(in crate::persisted) async fn batch_coordinate(
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp, read_set_step};
+    use super::{Arc, BufferPool, Cut, MemoryBudget, Reader, Timestamp, prefetch_step};
     use crate::{HeadState, catalog::PageCache, history::DbHead, persisted::ColdReadWindow};
     use rtdb_value::coord::{Cut as Basis, SpaceId};
 
     #[test]
+    fn a_reused_round_checks_its_own_basis_and_only_reuses_the_same_row() {
+        assert_eq!(prefetch_step::checks_undone(false, 7), Some(7));
+        assert_eq!(prefetch_step::checks_undone(true, 7), None);
+        assert!(prefetch_step::is_resident(0));
+        assert!(!prefetch_step::is_resident(1));
+        assert!(prefetch_step::asked(None));
+        assert!(prefetch_step::asked(Some(false)));
+        assert!(!prefetch_step::asked(Some(true)));
+        assert_eq!(prefetch_step::with_more(3, 5), 8);
+        assert_eq!(prefetch_step::with_more(usize::MAX - 2, 3), usize::MAX);
+    }
+
+    #[test]
     fn a_count_can_only_widen_the_prefetch_window_and_never_advance_the_probe() {
-        let from = |history| [71, -9, 15].into_iter().fold(read_set_step::default_from(history, 50), read_set_step::earliest);
+        let from = |history| [71, -9, 15].into_iter().fold(prefetch_step::history_from(history, 50), prefetch_step::earlier);
         assert_eq!(from(false), -9);
         assert_eq!(from(true), i64::MIN);
-        assert_eq!(read_set_step::earliest(5, 6), 5);
-        assert_eq!(read_set_step::probe_at(8, 9), 8);
-        assert_eq!(read_set_step::probe_at(u64::MAX, 9), 9);
-        assert_eq!(read_set_step::coverage_charge(10, 4, 5), 29);
-        assert_eq!(read_set_step::coverage_charge(usize::MAX, 0, 0), usize::MAX);
-        assert_eq!(read_set_step::coverage_charge(10, usize::MAX - 21, 2), usize::MAX);
+        assert_eq!(prefetch_step::earlier(5, 6), 5);
+        assert_eq!(prefetch_step::within_cut(8, 9), 8);
+        assert_eq!(prefetch_step::within_cut(u64::MAX, 9), 9);
+        assert_eq!(prefetch_step::coverage_bytes(10, 4, 5), 29);
+        assert_eq!(prefetch_step::coverage_bytes(usize::MAX, 0, 0), usize::MAX);
+        assert_eq!(prefetch_step::coverage_bytes(10, usize::MAX - 21, 2), usize::MAX);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{firing_sources_step, members_step::{self, Stated}, read_set_step, syntax_step, zone_step};
+use crate::{firing_sources_step, members_step::{self, Stated}, prefetch_step, read_set_step, syntax_step, zone_step};
 use vstd::prelude::*;
 
 verus! {
@@ -36,9 +36,9 @@ fn receipts_are_not_counted(iid: u128, versions: usize) {
 
 /// Clipping two count reads to one basis gives the same answer in either order.
 fn count_windows(history: bool, cut: i64, first: i64, second: i64) {
-    let start = read_set_step::default_from(history, cut);
-    let one = read_set_step::earliest(read_set_step::earliest(start, first), second);
-    let two = read_set_step::earliest(read_set_step::earliest(start, second), first);
+    let start = prefetch_step::history_from(history, cut);
+    let one = prefetch_step::earlier(prefetch_step::earlier(start, first), second);
+    let two = prefetch_step::earlier(prefetch_step::earlier(start, second), first);
     assert(one == two);
     assert(one <= first && one <= second && one <= cut);
     assert(history ==> one == i64::MIN);

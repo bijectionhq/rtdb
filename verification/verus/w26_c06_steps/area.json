@@ -4,6 +4,7 @@
     "rust/crates/pg-codec/src/binary.rs",
     "rust/crates/eval/src/selection.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/prefetch.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/charge.rs",
     "rust/crates/host/src/metric_export/otlp/mod.rs",
     "rust/crates/session/src/inputs.rs",
     "rust/crates/typed/src/submit/ordinal.rs"
@@ -59,9 +60,35 @@
     "proof::laws::one_row_is_walked_once": "verification/verus/w26_c06_steps/laws.rs",
     "proof::laws::complete_history_stays_complete": "verification/verus/w26_c06_steps/laws.rs",
     "proof::laws::charges_join": "verification/verus/w26_c06_steps/laws.rs",
+    "proof::laws::round_and_coverage": "verification/verus/w26_c06_steps/laws.rs",
     "proof::laws::no_answer_loses_a_point": "verification/verus/w26_c06_steps/laws.rs"
   },
   "controls": {
+    "w26_c06_skip_undo": {
+      "defect": "A basis different from the head skips the undo check.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"    if same_cut { None } else { Some(requested) }","replace":"    None"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"checks_undone","category":"postcondition not satisfied"}]
+    },
+    "w26_c06_one_missing_is_resident": {
+      "defect": "One missing table is treated as loaded.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"    missing == 0","replace":"    missing <= 1"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"is_resident","category":"postcondition not satisfied"}]
+    },
+    "w26_c06_omit_first_row": {
+      "defect": "The first row of a group is omitted.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"!matches!(same_row, Some(true))","replace":"matches!(same_row, Some(false))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"asked","category":"postcondition not satisfied"}]
+    },
+    "w26_c06_lose_prior_charge": {
+      "defect": "Only the latest charge survives.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","find":"held.saturating_add(more)","replace":"more"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs","function":"with_more","category":"postcondition not satisfied"}]
+    },
+    "w26_c06_free_table_name": {
+      "defect": "The combined round omits the table name.",
+      "mutate": [{"file":"verification/verus/w26_c06_steps/laws.rs","find":"prefetch::coverage_bytes(entry, schema, table)","replace":"prefetch::coverage_bytes(entry, schema, 0)"}],
+      "expect": [{"file":"verification/verus/w26_c06_steps/laws.rs","function":"round_and_coverage","category":"assertion failed"}]
+    },
     "w26_c06_portal_accepts_missing_page": {
       "defect": "A missing page or another row count still binds the arguments.",
       "mutate": [

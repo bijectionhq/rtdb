@@ -2547,14 +2547,21 @@ class TransactionShellTests(ShellCase):
         coverage = "coverage charges both names and the typed entry before accessing the catalog"
         batch = "a batch probe uses one cut and returns the coordinate of the charged batch"
         for law, original, mutant in (
+            ("only admitted bytes enter the total", "prefetch_step::with_more(self.bytes, more)", "more"),
+            ("an earlier basis checks its position before loading missing tables",
+             "head.check_not_undone(position)?;", ""),
+            ("an earlier basis checks its position before loading missing tables",
+             "prefetch_step::is_resident(missing.len())", "true"),
+            ("repeated row questions share only the same identity",
+             "last == iid)) { rows.push((*iid, *since));", "last != iid)) { rows.push((*iid, *since));"),
             (horizon, " | ReadKey::Carriers(_)", ""),
-            (horizon, "read_set_step::default_from(history, set.cut.system_time.0)", "read_set_step::default_from(false, set.cut.system_time.0)"),
-            (count, "read_set_step::earliest(held.0, asked.0)", "held.0"),
+            (horizon, "prefetch_step::history_from(history, set.cut.system_time.0)", "prefetch_step::history_from(false, set.cut.system_time.0)"),
+            (count, "prefetch_step::earlier(held.0, asked.0)", "held.0"),
             (count, ".from_valid(valid_from).showing_from(", ".showing_from("),
             (count, "Account::fetched(has_keys, valid_from,", "Account::fetched(has_keys, Timestamp::MIN,"),
-            (coverage, "coverage_charge(entry, table.schema.len(),", "coverage_charge(entry, 0,"),
+            (coverage, "coverage_bytes(entry, table.schema.len(),", "coverage_bytes(entry, 0,"),
             (coverage, "charge.hold(bytes)?;", ""),
-            (batch, "read_set_step::probe_at(pos, cut.basis.position())", "pos"),
+            (batch, "prefetch_step::within_cut(pos, cut.basis.position())", "pos"),
             (batch, "reader.batch(head, target,", "reader.batch(head, pos,"),
             (batch, "Ok((position, time))", "Ok((target, time))"),
         ):

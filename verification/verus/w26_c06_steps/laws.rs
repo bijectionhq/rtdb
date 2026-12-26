@@ -1,8 +1,19 @@
 //! Laws that join the production decisions of the six callers.
 
+use crate::{binary_step as binary, ledger_step as ledger, otlp_step as otlp, prefetch_step as prefetch, selection_step as selection};
 use vstd::prelude::*;
 
 verus! {
+
+fn round_and_coverage(history: bool, cut: i64, count: i64, held: usize, entry: usize, schema: usize, table: usize) {
+    let horizon = prefetch::history_from(history, cut);
+    let from = prefetch::earlier(horizon, count);
+    assert(history ==> from == i64::MIN);
+    assert(!history ==> from == prefetch::least(cut as int, count as int));
+    let charge = prefetch::coverage_bytes(entry, schema, table);
+    let total = prefetch::with_more(held, charge);
+    assert(total == prefetch::told(held + 2 * entry + schema + table));
+}
 
 fn one_page_and_one_row_bind_the_original_arguments(rows: Option<usize>, arguments: u64) {
     let bound = crate::input_step::bind_one(rows, arguments);
