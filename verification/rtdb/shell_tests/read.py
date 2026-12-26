@@ -824,6 +824,17 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
+    def test_delivery_admission_reads_both_address_lengths_and_all_evidence(self):
+        law = "delivery admission uses the actual receipt flags, address lengths, predecessor count and typed key limit"
+        for original, mutant in (
+            ("self, positioned, receipt, admission,", "self, positioned, true, admission,"),
+            ("self, positioned, receipt, admission,", "self, positioned, receipt, false,"),
+            ("place.len(), id.len(), before,", "id.len(), place.len(), before,"),
+            ("id.len(), before, crate::model::MAX_KEY_BYTES,", "id.len(), 0, crate::model::MAX_KEY_BYTES,"),
+            ("id.len(), before, crate::model::MAX_KEY_BYTES,", "id.len(), before, usize::MAX,"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_change_feed_admission_mutants(self):
         for law, original, mutant in (
             ("only actual readable nonredacted events project stored admission",
