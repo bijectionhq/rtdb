@@ -114,3 +114,96 @@ pub(super) fn reaches_fence(at: Option<u64>, fence: u64) -> bool {
 pub(super) fn proof_fits(version: u64, sealed: bool, framed: bool) -> bool {
     if version > 0 { sealed && framed } else { !sealed && !framed }
 }
+
+/// An erase can advance the head during suspension. A kept fork needs a distinct database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> suspended <= predecessor && same_place
+        && (if keeps { retained == Some((16usize, false)) } else { retained is None }),
+))]
+pub(super) fn restore_scope(
+    suspended: u64, predecessor: u64, same_place: bool, keeps: bool, retained: Option<(usize, bool)>,
+) -> bool {
+    predecessor >= suspended && same_place && match (keeps, retained) {
+        (true, Some((16, false))) | (false, None) => true,
+        _ => false,
+    }
+}
+
+/// A specified time binds the target. An omitted time leaves the version binding intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_database && position == Some(target) && (time is Some ==> time == told),
+))]
+pub(super) fn restores_cut(
+    same_database: bool, target: u64, position: Option<u64>, time: Option<i64>, told: Option<i64>,
+) -> bool {
+    let Some(at) = position else { return false; };
+    same_database && at == target && (time.is_none() || same_time(time, told))
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RestoreProof<M, C, E> {
+    Unchanged,
+    Cold(M, C, E),
+    Invalid,
+}
+
+/// A cold rewind must carry all three pieces together and change writers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unchanged <==> predecessor == successor && marker is None && cut is None && opening is None,
+    out is Cold <==> predecessor < successor && marker is Some && cut is Some && opening is Some,
+    out matches RestoreProof::Cold(m, c, e) ==> marker == Some(m) && cut == Some(c) && opening == Some(e),
+))]
+pub(super) fn restore_proof<M, C, E>(
+    predecessor: u64, successor: u64, marker: Option<M>, cut: Option<C>, opening: Option<E>,
+) -> RestoreProof<M, C, E> {
+    match (marker, cut, opening) {
+        (None, None, None) if predecessor == successor => RestoreProof::Unchanged,
+        (Some(m), Some(c), Some(e)) if predecessor < successor => RestoreProof::Cold(m, c, e),
+        _ => RestoreProof::Invalid,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_keeps_a_distinct_child_only_when_asked() {
+        assert!(restore_scope(5, 6, true, true, Some((16, false))));
+        assert!(restore_scope(5, 5, true, false, None));
+        assert!(!restore_scope(6, 5, true, false, None));
+        assert!(!restore_scope(5, 5, false, false, None));
+        assert!(!restore_scope(5, 6, true, false, Some((16, false))));
+        for kept in [None, Some((16, true)), Some((15, false)), Some((17, false))] {
+            assert!(!restore_scope(5, 6, true, true, kept));
+        }
+    }
+
+    #[test]
+    fn an_unspecified_restore_time_still_requires_the_named_version() {
+        assert!(restores_cut(true, 0, Some(0), None, Some(0)));
+        assert!(restores_cut(true, 0, Some(0), Some(0), Some(0)));
+        assert!(!restores_cut(true, 0, Some(0), Some(0), None));
+        assert!(!restores_cut(true, 0, Some(0), Some(0), Some(1)));
+        assert!(!restores_cut(true, 0, None, None, None));
+        assert!(!restores_cut(true, 0, Some(1), None, None));
+        assert!(!restores_cut(false, 0, Some(0), None, None));
+    }
+
+    #[test]
+    fn only_a_complete_rewind_changes_the_writer() {
+        use RestoreProof::*;
+        for marker in [None, Some(1)] {
+            for cut in [None, Some(2)] {
+                for opening in [None, Some(3)] {
+                    let cold = restore_proof(7, 8, marker, cut, opening);
+                    let same = restore_proof(7, 7, marker, cut, opening);
+                    assert_eq!(cold, if marker.is_some() && cut.is_some() && opening.is_some() { Cold(1, 2, 3) } else { Invalid });
+                    assert_eq!(same, if marker.is_none() && cut.is_none() && opening.is_none() { Unchanged } else { Invalid });
+                }
+            }
+        }
+        assert_eq!(restore_proof(8, 7, Some(1), Some(2), Some(3)), Invalid);
+    }
+}

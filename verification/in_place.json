@@ -4069,6 +4069,9 @@
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::names_child": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::reaches_fence": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_proof": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_scope": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+        "rtdb_adapter_server::verbs::lifecycle::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::same_time": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::lifecycle::receipt_step::succeeds": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
         "rtdb_adapter_server::verbs::submitted_step::told": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
@@ -6913,6 +6916,24 @@
           "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
           "find": "same_child && branched && same_cell\n}",
           "replace": "same_child && same_cell\n}"
+        },
+        "restore_skips_rewind_evidence": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_proof",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "if predecessor == successor => RestoreProof::Unchanged",
+          "replace": "if predecessor <= successor => RestoreProof::Unchanged"
+        },
+        "restore_changes_placement": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::restore_scope",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "predecessor >= suspended && same_place && match",
+          "replace": "predecessor >= suspended && match"
+        },
+        "restore_changes_position": {
+          "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::restores_cut",
+          "file": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+          "find": "same_database && at == target &&",
+          "replace": "same_database && at <= target &&"
         },
         "w20_c03_receipt_proof_fits": {
           "function": "rtdb_adapter_server::verbs::lifecycle::receipt_step::proof_fits",

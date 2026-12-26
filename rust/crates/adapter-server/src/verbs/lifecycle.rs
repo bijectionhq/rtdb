@@ -225,27 +225,24 @@ pub(crate) fn restore_done(
     let successor = serving_scope_reply(done.successor.as_ref(), &database)?;
     let placement = done.predecessor.as_ref().zip(done.successor.as_ref())
         .is_some_and(|(predecessor, successor)| predecessor.pool == successor.pool && predecessor.cell == successor.cell);
-    let kept = match (keeps, &done.kept_database_id) {
-        (true, Some(kept)) => kept.len() == 16 && kept.as_ref() != database.as_slice(),
-        (false, None) => true,
-        _ => false,
-    };
+    let retained = done.kept_database_id.as_ref().map(|kept| (kept.len(), kept.as_ref() == database.as_slice()));
     let invalid = || internal("adapter restore returned invalid scopes or cut evidence");
-    // An erase during the suspension can have moved the head past the epoch that was suspended.
-    if predecessor.writer_epoch < scope.writer_epoch || !placement || !kept {
+    if !receipt_step::restore_scope(scope.writer_epoch, predecessor.writer_epoch, placement, keeps, retained) {
         return Err(invalid());
     }
-    let matches_target = |cut: &proto::Cut| cut.database_id.as_ref() == database.as_slice()
-        && cut.position == Some(to.position)
-        && to.time_micros.is_none_or(|time| cut.time_micros == Some(time));
-    match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
-        (None, None, None) if predecessor == successor => Ok(()),
-        (Some(marker), Some(evidence), Some(marker_evidence)) if predecessor.writer_epoch < successor.writer_epoch => {
-            let cut = evidence.surviving_cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
+    match receipt_step::restore_proof(
+        predecessor.writer_epoch, successor.writer_epoch,
+        done.restored.as_ref(), done.cut_evidence.as_ref(), done.marker_evidence.as_ref(),
+    ) {
+        receipt_step::RestoreProof::Unchanged => Ok(()),
+        receipt_step::RestoreProof::Cold(marker, evidence, marker_evidence) => {
+            let cut = evidence.surviving_cut.as_ref().filter(|cut| receipt_step::restores_cut(
+                cut.database_id.as_ref() == database.as_slice(), to.position, cut.position, to.time_micros, cut.time_micros,
+            )).ok_or_else(invalid)?;
             let successor = done.successor.as_ref().ok_or_else(invalid)?;
             cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)
         }
-        _ => Err(invalid()),
+        receipt_step::RestoreProof::Invalid => Err(invalid()),
     }
 }
 
@@ -431,8 +428,10 @@ mod restore_tests {
         assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
         assert!(restore_done(&done, asked.scope, other_cut, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
-        let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
-        assert!(restore_done(&done, other_epoch, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        let earlier = ScopeRef { writer_epoch: 6, ..asked.scope };
+        assert!(restore_done(&done, earlier, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        let later = ScopeRef { writer_epoch: 8, ..asked.scope };
+        assert!(restore_done(&done, later, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
         assert!(restore_done(&done, asked.scope, asked.target, false, &rtdb_history::frame_facts::AlignedFacts).is_err());
     }

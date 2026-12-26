@@ -47,6 +47,10 @@
     "proof::receipt_step::succeeds": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::reaches_fence": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
     "proof::receipt_step::proof_fits": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restore_scope": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restores_cut": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::receipt_step::restore_proof": "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs",
+    "proof::laws::a_cold_restore_retires_the_suspended_epoch": "verification/verus/w20_c03_steps/laws.rs",
     "proof::id_step::cell_stands": "rust/crates/columnar/src/entity_id/id_step.rs",
     "proof::id_step::cell_turn": "rust/crates/columnar/src/entity_id/id_step.rs",
     "proof::id_step::text_leg": "rust/crates/columnar/src/entity_id/id_step.rs",
@@ -83,6 +87,21 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "restore_keeps_the_parent": {
+      "defect": "The original database is also named as its kept fork.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"(true, Some((16, false))) | (false, None)","replace":"(true, Some((16, _))) | (false, None)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restore_scope","category":"postcondition not satisfied"}]
+    },
+    "restore_ignores_target_time": {
+      "defect": "A timed request accepts a surviving cut at a different time.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"(time.is_none() || same_time(time, told))","replace":"true"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restores_cut","category":"postcondition not satisfied"}]
+    },
+    "restore_keeps_the_rewound_writer": {
+      "defect": "A cold marker comes from the same writer epoch as the head it replaces.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","find":"if predecessor < successor => RestoreProof::Cold","replace":"if predecessor <= successor => RestoreProof::Cold"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs","function":"restore_proof","category":"postcondition not satisfied"}]
+    },
     "type_storage_charges_occupied_slots_again": {
       "defect": "The capacity charge includes slots already paid for by the retained types.",
       "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::list_bytes(spare, width)", "replace": "arguments_step::list_bytes(capacity, width)"}],

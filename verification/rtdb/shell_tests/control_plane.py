@@ -4720,8 +4720,12 @@ class ControlPlaneShellTests(ShellCase):
     def test_aligned_cold_receipts_keep_the_existing_wire_and_authenticate_both_cuts(self):
         shell = "restore-receipt-coordinates"
         for law, original, replacement in (
+            ("only a strictly later writer may offer a complete cold proof",
+             "if predecessor < successor => RestoreProof::Cold", "if predecessor <= successor => RestoreProof::Cold"),
             ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
-             "predecessor.writer_epoch < successor.writer_epoch =>", "predecessor.writer_epoch <= successor.writer_epoch =>"),
+             "predecessor.writer_epoch, successor.writer_epoch,", "successor.writer_epoch, predecessor.writer_epoch,"),
+            ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
+             "to.position, cut.position, to.time_micros, cut.time_micros,", "to.position, cut.position, None, cut.time_micros,"),
             ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
              "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)",
              "Ok(())"),

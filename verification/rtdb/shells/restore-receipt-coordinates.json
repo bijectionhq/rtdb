@@ -54,7 +54,15 @@
         "rust/crates/adapter-server/src/verbs/lifecycle.rs"
       ],
       "require": {
-        "the ordinary cold receipt requires successor epoch, exact source and signed marker": "\\(Some\\(marker\\), Some\\(evidence\\), Some\\(marker_evidence\\)\\) if predecessor\\.writer_epoch < successor\\.writer_epoch => \\{\\s*let cut = evidence\\.surviving_cut\\.as_ref\\(\\)\\.filter\\(\\|cut\\| matches_target\\(cut\\)\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?cold_restore_marker\\(marker, evidence, marker_evidence, cut, successor, &database, facts\\)"
+        "the ordinary cold receipt requires successor epoch, exact source and signed marker": "let predecessor = serving_scope_reply\\(done\\.predecessor\\.as_ref\\(\\), &database\\)\\?;\\s*let successor = serving_scope_reply\\(done\\.successor\\.as_ref\\(\\), &database\\)\\?;[\\s\\S]*?if !receipt_step::restore_scope\\(scope\\.writer_epoch, predecessor\\.writer_epoch, placement, keeps, retained\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*match receipt_step::restore_proof\\(\\s*predecessor\\.writer_epoch, successor\\.writer_epoch,\\s*done\\.restored\\.as_ref\\(\\), done\\.cut_evidence\\.as_ref\\(\\), done\\.marker_evidence\\.as_ref\\(\\),\\s*\\) \\{\\s*receipt_step::RestoreProof::Unchanged => Ok\\(\\(\\)\\),\\s*receipt_step::RestoreProof::Cold\\(marker, evidence, marker_evidence\\) => \\{\\s*let cut = evidence\\.surviving_cut\\.as_ref\\(\\)\\.filter\\(\\|cut\\| receipt_step::restores_cut\\(\\s*cut\\.database_id\\.as_ref\\(\\) == database\\.as_slice\\(\\), to\\.position, cut\\.position, to\\.time_micros, cut\\.time_micros,\\s*\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let successor = done\\.successor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s*cold_restore_marker\\(marker, evidence, marker_evidence, cut, successor, &database, facts\\)\\s*\\}\\s*receipt_step::RestoreProof::Invalid => Err\\(invalid\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs/lifecycle/receipt_step.rs"
+      ],
+      "require": {
+        "only a strictly later writer may offer a complete cold proof": "\\(Some\\(m\\), Some\\(c\\), Some\\(e\\)\\) if predecessor < successor => RestoreProof::Cold\\(m, c, e\\),"
       }
     }
   ]

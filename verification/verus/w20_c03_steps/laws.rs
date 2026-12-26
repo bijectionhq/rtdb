@@ -92,6 +92,21 @@ fn a_current_column_retains_at_least_the_historical_charge(
     assert(current == usize::MAX || current == historical + 128 + header + value + stored);
 }
 
+/// A rewind starts after the suspended writer even if an erase has advanced the predecessor.
+fn a_cold_restore_retires_the_suspended_epoch<M, C, E>(
+    suspended: u64, predecessor: u64, successor: u64, same_place: bool,
+    keeps: bool, retained: Option<(usize, bool)>, marker: Option<M>, cut: Option<C>, opening: Option<E>,
+) {
+    if receipt_step::restore_scope(suspended, predecessor, same_place, keeps, retained) {
+        let route = receipt_step::restore_proof(predecessor, successor, marker, cut, opening);
+        if let receipt_step::RestoreProof::Cold(m, c, e) = route {
+            assert(suspended < successor && same_place);
+            assert(marker == Some(m) && cut == Some(c) && opening == Some(e));
+            assert(keeps ==> retained == Some((16usize, false)));
+        }
+    }
+}
+
 /// No receipt proves version zero and another one with the same evidence.
 proof fn evidence_tells_zero_from_every_other_version(version: u64, sealed: bool, framed: bool)
     requires version > 0, receipt_step::proved(version, sealed, framed),
