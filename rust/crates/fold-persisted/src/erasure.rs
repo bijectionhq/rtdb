@@ -38,11 +38,10 @@ fn event_mask<E>(
     let version = header.version();
     let slot = masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal());
     let columns = unit_mask_columns(masks, table);
-    let closed = match header.op {
-        EventOp::Put if slot.is_none() && !columns.is_empty() => attached_unit_closed(columns)?,
-        // A delete's units lie outside the table's attachment columns, and closing one never undoes the delete.
-        EventOp::Delete if slot.is_none() && masks.has_closed_units() => attached_unit_closed(&[])?,
-        _ => false,
+    let closed = match read_op::attachments(header.op, slot.is_some(), !columns.is_empty(), masks.has_closed_units()) {
+        read_op::Attachments::Columns => attached_unit_closed(columns)?,
+        read_op::Attachments::DeleteUnits => attached_unit_closed(&[])?,
+        read_op::Attachments::Skip => false,
     };
     Ok(EventMask::of(header.op, slot, closed))
 }
@@ -60,12 +59,7 @@ pub fn masked_event_op(
     masks: &LineageErasures, table: &TableRef, header: EventHeader,
     read_event_units: impl FnOnce() -> Result<Vec<UnitDigest>>,
 ) -> Result<Option<EventOp>> {
-    Ok(match captured_mask(masks, table, header, read_event_units)? {
-        EventMask::Retain => Some(header.op),
-        EventMask::Erase => None,
-        EventMask::Delete => Some(EventOp::Delete),
-        EventMask::Redact => Some(EventOp::Redacted),
-    })
+    Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))
 }
 
 fn captured_mask(
@@ -120,11 +114,7 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
 
 /// The masking slot for callers that only need to know whether a version has a visible value.
 pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> Option<Slot> {
-    match stored_event_mask(masks, table, event) {
-        EventMask::Retain => None,
-        EventMask::Erase => Some(Slot::Erased),
-        EventMask::Delete | EventMask::Redact => Some(Slot::Tombstone),
-    }
+    read_op::slot(stored_event_mask(masks, table, event))
 }
 
 /// Applies lineage erasure masks to a decoded event while retaining erase markers.

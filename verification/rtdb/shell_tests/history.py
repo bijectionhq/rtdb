@@ -688,8 +688,8 @@ class HistoryShellTests(ShellCase):
              'units.iter().any(|unit| masks.closes_in_memory(&unit.0))',
              ('units.iter().all(|unit| masks.closes_in_memory(&unit.0))',)),
             ('a closed attachment loses its payload even without an exact report (X20)',
-             'EventMask::Redact => Some(EventOp::Redacted)',
-             ('EventMask::Redact => Some(EventOp::Put)',)),
+             'Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))',
+             ('Ok(Some(EventOp::Put))',)),
             ('a committed closure examines the same attachment column used by storage evidence (X20)',
              "if is_receipts_table(table) || masks.has_closed_units() {",
              ("if is_receipts_table(table) || false {",)),
@@ -1117,7 +1117,7 @@ class HistoryShellTests(ShellCase):
             ("decoded and encoded row masks match any attached unit by digest",
              "units.iter().any(|unit| masks.closes_in_memory(&unit.0))", "units.iter().all(|unit| masks.closes_in_memory(&unit.0))"),
             ("an attachment-only match redacts after checking the exact event coordinate",
-             "EventOp::Put if slot.is_none() && !columns.is_empty() => attached_unit_closed(columns)?,", "EventOp::Put if false => true,"),
+             "read_op::Attachments::Columns => attached_unit_closed(columns)?,", "read_op::Attachments::Columns => false,"),
             ("decoded and encoded row masks match any attached unit by digest",
              "rtdb_catalog::attachment_digests(columns, cells.get(*column))",
              "rtdb_catalog::attachment_digests(columns, None)"),
@@ -1156,7 +1156,7 @@ class HistoryShellTests(ShellCase):
     def test_compaction_persists_the_same_closed_unit_redaction_as_reads(self):
         for shell, law, original, mutation in (
             ("captured-erasure", "the shared encoded mask emits redacted for attachment matches",
-             "EventMask::Redact => Some(EventOp::Redacted)", "EventMask::Redact => Some(EventOp::Delete)"),
+             "Ok(read_op::operation(captured_mask(masks, table, header, read_event_units)?, header.op))", "Ok(Some(EventOp::Delete))"),
             ("held-image-erasure", "the shared mask redacts the original page coordinate with the captured attachment selection",
              "EventMask::Redact => event.redact(data_digest, page),",
              "EventMask::Redact => event.mask_as(EventOp::Delete),"),

@@ -1473,7 +1473,7 @@ rust/crates/fold-persisted/src/durable_roots/roots_step.rs	rust/crates/fold-pers
 rust/crates/fold-persisted/src/durable_roots/staged_selection.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/fold-persisted/src/durable_roots/stored.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	0	0	0	0	6	0	0	-
 rust/crates/fold-persisted/src/erasure.rs	rust/crates/fold-persisted	kernel+test	19	0	0	0	0	16	0	0	3	0	0	0	-
-rust/crates/fold-persisted/src/erasure/read_op.rs	rust/crates/fold-persisted	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/erasure/read_op.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	masked_row
 rust/crates/fold-persisted/src/expiry_entries.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/fold-persisted/src/head.rs	rust/crates/fold-persisted	kernel+test	178	0	0	23	0	0	0	105	50	0	0	0	-
 rust/crates/fold-persisted/src/head/cold_input.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	cold_skip

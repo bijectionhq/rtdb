@@ -95,7 +95,7 @@
         "rust/crates/fold-persisted/src/erasure.rs"
       ],
       "require": {
-        "a closed attachment loses its payload even without an exact report (X20)": "EventOp::Put if slot\\.is_none\\(\\) && !columns\\.is_empty\\(\\) => attached_unit_closed\\(columns\\)\\?,[\\s\\S]*?Ok\\(EventMask::of\\(header\\.op, slot, closed\\)\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\)[\\s\\S]*?EventMask::Redact => Some\\(EventOp::Redacted\\)",
+        "a closed attachment loses its payload even without an exact report (X20)": "let closed = match read_op::attachments\\(header\\.op, slot\\.is_some\\(\\), !columns\\.is_empty\\(\\), masks\\.has_closed_units\\(\\)\\) \\{\\s*read_op::Attachments::Columns => attached_unit_closed\\(columns\\)\\?,\\s*read_op::Attachments::DeleteUnits => attached_unit_closed\\(&\\[\\]\\)\\?,\\s*read_op::Attachments::Skip => false,\\s*\\};\\s*Ok\\(EventMask::of\\(header\\.op, slot, closed\\)\\)[\\s\\S]*?units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\)[\\s\\S]*?Ok\\(read_op::operation\\(captured_mask\\(masks, table, header, read_event_units\\)\\?, header\\.op\\)\\)",
         "a committed closure examines the same attachment column used by storage evidence (X20)": "if\\s*is_receipts_table\\(table\\)\\s*\\|\\| masks\\.has_closed_units\\(\\) \\{\\s*unit_columns\\(table\\)\\s*\\} else \\{\\s*&\\[\\]"
       }
     },

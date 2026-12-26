@@ -1,14 +1,20 @@
 {
-  "summary": "What a mask makes of a row of the live index: it stays, it becomes an erase marker or a tombstone, or it is a delete that loses what it carried. The operation that stands is the one that the mask leaves, so a flush of a masked live index and a rewrite of a file agree.",
+  "summary": "What a mask makes of a row of the live index: it stays, it becomes an erase marker or a tombstone, or it is a delete that loses what it carried. The operation that stands is the one that the mask leaves, so a flush of a masked live index and a rewrite of a file agree. Readers skip attachments at an already masked coordinate, distinguish delete units from put columns and disclose a redaction only to a reader of every row.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/live/state/table.rs"
+    "rust/crates/fold-persisted/src/live/state/table.rs",
+    "rust/crates/fold-persisted/src/erasure.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
-    "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs"
+    "proof::laws::the_live_index_holds_what_the_mask_leaves": "verification/verus/masked_row/laws.rs",
+    "proof::read_op::told": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::attachments": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::operation": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::read_op::slot": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+    "proof::laws::a_masked_read_discloses_only_the_permitted_operation": "verification/verus/masked_row/laws.rs"
   },
   "controls": {
     "a_stripped_delete_reads_as_unchanged": {
@@ -41,6 +47,91 @@
         {
           "file": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
           "function": "masked_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redaction_leaks": {
+      "defect": "A reader without full access learns that a row was redacted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "else { EventOp::Delete }",
+          "replace": "else { EventOp::Redacted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_units_skipped": {
+      "defect": "A delete skips its attached units when there are no put columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "if closures { Attachments::DeleteUnits }",
+          "replace": "if closures && columns { Attachments::DeleteUnits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "attachments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_mask_reopens_columns": {
+      "defect": "A put with an exact mask still opens its columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "if masked { return Attachments::Skip; }",
+          "replace": "if masked && !columns { return Attachments::Skip; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "attachments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_match_keeps_payload": {
+      "defect": "A closed attachment exposes the original assertion.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Redact => Some(EventOp::Redacted)",
+          "replace": "EventMask::Redact => Some(EventOp::Put)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redaction_loses_slice": {
+      "defect": "A redaction erases the entire row instead of its own slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "find": "EventMask::Delete | EventMask::Redact => Some(Slot::Tombstone)",
+          "replace": "EventMask::Delete | EventMask::Redact => Some(Slot::Erased)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/erasure/read_op.rs",
+          "function": "slot",
           "category": "postcondition not satisfied"
         }
       ]

@@ -25,4 +25,19 @@ pub(crate) fn the_live_index_holds_what_the_mask_leaves(op: EventOp, slot: Optio
     assert(stands(row, op) == left);
 }
 
+/// A limited reader cannot distinguish a redaction from a delete, even after an attachment match.
+pub(crate) fn a_masked_read_discloses_only_the_permitted_operation(
+    op: EventOp, slot: Option<crate::mask_step::Slot>, closed: bool, every_row: bool,
+) {
+    let ghost expected = crate::mask_step::reads(op, slot, closed);
+    let found = crate::read_op::operation(EventMask::of(op, slot, closed), op);
+    assert(found == expected);
+    if let Some(held) = found {
+        let shown = crate::read_op::told(held, every_row);
+        assert(shown is Redacted <==> held is Redacted && every_row);
+        assert(!every_row && held is Redacted ==> shown is Delete);
+        assert(!(held is Redacted) ==> shown == held);
+    }
+}
+
 }

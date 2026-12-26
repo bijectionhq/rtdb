@@ -2,6 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_fold_core::erasure::{EventMask, Slot};
 use rtdb_value::time::EventOp;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -21,9 +22,67 @@ pub(super) fn told(op: EventOp, every_row: bool) -> EventOp {
     }
 }
 
+/// Which attachments a row still needs after checking the exact coordinate.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Attachments { Skip, Columns, DeleteUnits }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Columns <==> op is Put && !masked && columns,
+    out is DeleteUnits <==> op is Delete && !masked && closures,
+    out is Skip <==> masked || (!(op is Put && columns) && !(op is Delete && closures)),
+))]
+pub(super) fn attachments(op: EventOp, masked: bool, columns: bool, closures: bool) -> Attachments {
+    if masked { return Attachments::Skip; }
+    match op {
+        EventOp::Put => if columns { Attachments::Columns } else { Attachments::Skip },
+        EventOp::Delete => if closures { Attachments::DeleteUnits } else { Attachments::Skip },
+        EventOp::Erase | EventOp::Redacted => Attachments::Skip,
+    }
+}
+
+/// A reader and a rewrite resolve the same operation before disclosure.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mask.leaves(op)))]
+pub(super) fn operation(mask: EventMask, op: EventOp) -> Option<EventOp> {
+    match mask {
+        EventMask::Retain => Some(op),
+        EventMask::Erase => None,
+        EventMask::Delete => Some(EventOp::Delete),
+        EventMask::Redact => Some(EventOp::Redacted),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> mask is Retain,
+    out == Some(Slot::Erased) <==> mask is Erase,
+    out == Some(Slot::Tombstone) <==> mask is Delete || mask is Redact,
+))]
+pub(super) fn slot(mask: EventMask) -> Option<Slot> {
+    match mask {
+        EventMask::Retain => None,
+        EventMask::Erase => Some(Slot::Erased),
+        EventMask::Delete | EventMask::Redact => Some(Slot::Tombstone),
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_masks_skip_attachments_and_deletes_use_their_own_units() {
+        for op in [EventOp::Put, EventOp::Delete, EventOp::Erase, EventOp::Redacted] {
+            assert_eq!(attachments(op, true, true, true), Attachments::Skip);
+        }
+        assert_eq!(attachments(EventOp::Put, false, true, false), Attachments::Columns);
+        assert_eq!(attachments(EventOp::Put, false, false, true), Attachments::Skip);
+        assert_eq!(attachments(EventOp::Delete, false, false, true), Attachments::DeleteUnits);
+        assert_eq!(attachments(EventOp::Delete, false, true, false), Attachments::Skip);
+        assert_eq!(slot(EventMask::Erase), Some(Slot::Erased));
+        assert_eq!(slot(EventMask::Redact), Some(Slot::Tombstone));
+        assert_eq!(operation(EventMask::Redact, EventOp::Put), Some(EventOp::Redacted));
+        assert_eq!(operation(EventMask::Erase, EventOp::Put), None);
+    }
 
     #[test]
     fn only_a_reader_of_every_row_hears_of_a_redaction() {
