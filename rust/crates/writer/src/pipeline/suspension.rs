@@ -12,7 +12,7 @@ use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure, commits_beyond_erasu
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
-use read_frontier::{Park, SuspendedReading};
+use read_frontier::{Park, Release, SuspendedReading};
 
 use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
@@ -123,17 +123,15 @@ impl SeatLifecycle<'_> {
             }
             None => return Ok(()),
         };
-        if through <= self.database.drop_limit()? { return Ok(()); }
+        if !read_frontier::needs_scan(self.database.drop_limit()?.0, through.0) { return Ok(()); }
         let reading = self.database.write_view().read_suspended(through).await?;
-        match reading {
-            Some(SuspendedReading::Erasure) => {
-                self.database.seat.segments_read = read_frontier::released(self.database.seat.segments_read, through.0);
+        match read_frontier::release(reading, self.database.seat.segments_read, through.0) {
+            Release::Advance(frontier) => {
+                self.database.seat.segments_read = frontier;
                 Ok(())
             }
-            Some(SuspendedReading::NonErase { .. } | SuspendedReading::Unread) => {
-                self.database.write_view().page_kept_records(through).await
-            }
-            None => Ok(()),
+            Release::Page => self.database.write_view().page_kept_records(through).await,
+            Release::Idle => Ok(()),
         }
     }
 }
@@ -159,7 +157,7 @@ impl WriteView<'_> {
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
-        if through <= from { return Ok(Some(SuspendedReading::Erasure)); }
+        if !read_frontier::needs_scan(from.0, through.0) { return Ok(Some(SuspendedReading::Erasure)); }
         let stream = &self.database.require_prefix()?.stream;
         let (after, end) = (stream.version(from)?.0, stream.version(through)?.0);
         Ok(Some(match self.erasures_only_between(after, end).await {

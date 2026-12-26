@@ -1,5 +1,5 @@
 // What a suspended writer drops: only records that were read as erasure, and records at or below the fence.
-use crate::read_frontier::{drop_limit, read_after, reads_all, released};
+use crate::read_frontier::{drop_limit, needs_scan, read_after, reads_all, release, Release, SuspendedReading};
 use vstd::prelude::*;
 
 verus! {
@@ -25,12 +25,20 @@ fn a_suspended_writer_drops_only_what_it_read_as_erasure(
 {
     let before = drop_limit(read, log_floor);
     let from = read_after(before, fence);
-    if through <= from { return before; }
-    match found {
-        Some(seen) => {
-            if reads_all(seen, through) { drop_limit(released(read, through), log_floor) } else { before }
+    if !needs_scan(before, through) { return before; }
+    let reading = if !needs_scan(from, through) {
+        SuspendedReading::Erasure
+    } else {
+        match found {
+            Some(seen) => {
+                if reads_all(seen, through) { SuspendedReading::Erasure } else { SuspendedReading::Unread }
+            }
+            None => SuspendedReading::Unread,
         }
-        None => before,
+    };
+    match release(Some(reading), read, through) {
+        Release::Advance(frontier) => drop_limit(frontier, log_floor),
+        Release::Page | Release::Idle => before,
     }
 }
 

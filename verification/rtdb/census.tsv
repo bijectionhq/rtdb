@@ -4864,8 +4864,8 @@ rust/crates/writer/src/pipeline/seat/view.rs	rust/crates/writer	kernel	15	14	0	0
 rust/crates/writer/src/pipeline/seat/warm_prefix.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	warm_prefix
 rust/crates/writer/src/pipeline/sequencer.rs	rust/crates/writer	kernel	10	8	0	0	0	1	0	0	0	1	8	0	system_time
 rust/crates/writer/src/pipeline/sequencer/tests.rs	rust/crates/writer	test	5	0	0	0	0	0	0	0	5	0	0	0	-
-rust/crates/writer/src/pipeline/suspension.rs	rust/crates/writer	kernel+test	19	0	0	2	0	14	0	2	1	0	0	0	-
-rust/crates/writer/src/pipeline/suspension/read_frontier.rs	rust/crates/writer	kernel	7	5	0	0	0	0	0	0	0	2	5	0	suspended_drop
+rust/crates/writer/src/pipeline/suspension.rs	rust/crates/writer	kernel+test	19	0	0	2	0	13	0	3	1	0	0	0	-
+rust/crates/writer/src/pipeline/suspension/read_frontier.rs	rust/crates/writer	kernel	10	7	0	0	0	0	0	0	0	3	7	0	suspended_drop
 rust/crates/writer/src/pipeline/test_support.rs	rust/crates/writer	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/cases.rs	rust/crates/writer	test	40	0	0	0	0	0	0	0	40	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/cell.rs	rust/crates/writer	test	81	0	0	0	0	0	0	0	81	0	0	0	-

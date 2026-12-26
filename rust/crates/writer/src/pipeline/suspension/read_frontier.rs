@@ -74,3 +74,31 @@ pub(super) fn park(reading: Option<SuspendedReading>) -> Park {
         Some(SuspendedReading::Unread) => Park::Retain,
     }
 }
+
+/// Only a complete erasure reading can carry a replacement frontier.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Release {
+    Advance(u64),
+    Page,
+    Idle,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match reading {
+        None => out == Release::Idle,
+        Some(SuspendedReading::Erasure) => out == Release::Advance(if read < through { through } else { read }),
+        Some(SuspendedReading::NonErase { .. }) => out == Release::Page,
+        Some(SuspendedReading::Unread) => out == Release::Page,
+    },
+))]
+pub(super) fn release(reading: Option<SuspendedReading>, read: u64, through: u64) -> Release {
+    match reading {
+        None => Release::Idle,
+        Some(SuspendedReading::Erasure) => Release::Advance(released(read, through)),
+        Some(SuspendedReading::NonErase { .. }) | Some(SuspendedReading::Unread) => Release::Page,
+    }
+}
+
+/// The covered prefix includes its last position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through > covered)))]
+pub(super) fn needs_scan(covered: u64, through: u64) -> bool { covered < through }

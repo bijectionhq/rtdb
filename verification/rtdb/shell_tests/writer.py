@@ -3671,7 +3671,11 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("a suspended scan succeeds only through its requested end", "Ok(Some(read)) if read_frontier::reads_all(read, end) =>", "Ok(_) =>"),
             ("a rolled segment is released only when its reading found erasure",
-             "Some(SuspendedReading::Erasure) => {\n", "Some(_) => {\n"),
+             "read_frontier::release(reading,", "read_frontier::release(Some(SuspendedReading::Erasure),"),
+            ("only a covered range skips the suspended scan",
+             "read_frontier::needs_scan(from.0, through.0)", "false"),
+            ("a writer extends the release cut without regression",
+             "self.database.seat.segments_read = frontier;", "self.database.seat.segments_read = through.0;"),
             ("a rolled segment that a suspended writer keeps is judged against the deadline of an open erase",
              "self.database.write_view().page_kept_records(through).await", "Ok(())"),
             ("a park over an unread suspended tail is judged against the deadline of an open erase",

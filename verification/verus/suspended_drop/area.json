@@ -13,7 +13,9 @@
     "proof::read_frontier::released": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
     "proof::laws::a_suspended_writer_drops_only_what_it_read_as_erasure": "verification/verus/suspended_drop/laws.rs",
     "proof::laws::a_reading_leaves_no_gap": "verification/verus/suspended_drop/laws.rs",
-    "proof::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs"
+    "proof::read_frontier::park": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::read_frontier::release": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+    "proof::read_frontier::needs_scan": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs"
   },
   "controls": {
     "an_unread_segment_is_dropped": {
@@ -158,6 +160,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
           "function": "park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_kept_segments": {
+      "defect": "The writer releases unread or non-erasure segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "=> Release::Page,",
+          "replace": "=> Release::Advance(released(read, through)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_skips_paging": {
+      "defect": "A kept segment never reaches the deadline check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "=> Release::Page,",
+          "replace": "=> Release::Idle,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_first_uncovered_position": {
+      "defect": "The writer skips the first position after the covered prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "find": "{ covered < through }",
+          "replace": "{ covered < through && through - covered > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/suspension/read_frontier.rs",
+          "function": "needs_scan",
           "category": "postcondition not satisfied"
         }
       ]
