@@ -261,12 +261,19 @@
         "rtdb_adapter_api::typed::planning::planning_step::ordinals": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::places": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::wait_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
+        "rtdb_adapter_api::typed::publication::contribution::Contribution::ordinals": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+        "rtdb_adapter_api::typed::publication::contribution::Contribution::split": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+        "rtdb_adapter_api::typed::publication::contribution::Contribution::stage": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+        "rtdb_adapter_api::typed::publication::contribution::Contribution::width": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+        "rtdb_adapter_api::typed::publication::contribution::append": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+        "rtdb_adapter_api::typed::publication::contribution::shared_guards": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
         "rtdb_adapter_api::typed::publication::publication_step::binds_target": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_no_terminal": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::has_second_arm": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::known_place": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::owes_description": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
         "rtdb_adapter_api::typed::publication::publication_step::part_number": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
+        "rtdb_adapter_api::typed::publication::stage::plan": "rust/crates/adapter-api/src/typed/publication/stage.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
@@ -2403,6 +2410,48 @@
           "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
           "find": "[unreadable_by, dropped_at]",
           "replace": "[None, dropped_at]"
+        },
+        "publication_fallback_records_primary_slots": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::Contribution::ordinals",
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+          "find": "Self::Fallback(edits) => append(&mut ordinals.alternative, edits),",
+          "replace": "Self::Fallback(edits) => append(&mut ordinals.primary, edits),"
+        },
+        "publication_pair_cannot_split": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::Contribution::split",
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+          "find": "if width < 2 {",
+          "replace": "if width < 3 {"
+        },
+        "publication_refuses_an_empty_section": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::Contribution::stage",
+          "file": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+          "find": "if self.width() == 0 {\n            return Ok(true);",
+          "replace": "if self.width() == 0 {\n            return Ok(false);"
+        },
+        "publication_counts_guard_group_as_one": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::Contribution::width",
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+          "find": "Self::ConditionGuards(guards) => guards.len(),",
+          "replace": "Self::ConditionGuards(_) => 1,"
+        },
+        "publication_discards_single_slot": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::append",
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+          "find": "let mut i = 0usize;",
+          "replace": "if items.len() == 1 { return Ok(()); }\n    let mut i = 0usize;"
+        },
+        "publication_shifts_shared_ordinals": {
+          "function": "rtdb_adapter_api::typed::publication::contribution::shared_guards",
+          "file": "rust/crates/adapter-api/src/typed/publication/contribution.rs",
+          "find": "Contribution::Guards { first: 0, items: guards }",
+          "replace": "Contribution::Guards { first: 1, items: guards }"
+        },
+        "publication_drops_unstaged_claim": {
+          "function": "rtdb_adapter_api::typed::publication::stage::plan",
+          "file": "rust/crates/adapter-api/src/typed/publication/stage.rs",
+          "find": "        claim,\n        parts: Vec::new(),",
+          "replace": "        claim: None,\n        parts: Vec::new(),"
         },
         "w22_c03_publication_binds_target": {
           "function": "rtdb_adapter_api::typed::publication::publication_step::binds_target",
