@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Even with equal log coordinates, the discharge and every word of a disposal survive framing.
+fn purge_discharge_positions(at: u64, end: u64) {
+    use crate::purge_step::Member;
+    let rewritten = purge_step::discharge(Some(Member::Rewritten(at)));
+    let clear = purge_step::discharge(Some(Member::Clear(at)));
+    let covered = purge_step::discharge(Some(Member::Covered(at)));
+    let disposed = purge_step::discharge(Some(Member::Disposed { issuer: at, terminal: end }));
+    assert(rewritten.0 != clear.0 && rewritten.0 != covered.0 && clear.0 != covered.0);
+    assert(rewritten.1 == Some(at) && clear.1 == Some(at) && covered.1 == Some(at));
+    assert(disposed.1 == Some(at) && disposed.2 == Some(end));
+    assert(rewritten.2 is None && clear.2 is None && covered.2 is None);
+}
+
 proof fn appending_a_unit_preserves_framing(bytes: int)
     ensures generation_floor_step::complete(bytes) == generation_floor_step::complete(bytes + 40),
 {

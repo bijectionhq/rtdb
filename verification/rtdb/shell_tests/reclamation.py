@@ -1022,14 +1022,19 @@ class ReclamationShellTests(ShellCase):
 
     def test_the_purge_receipt_signature_rejects_an_omitted_durable_position(self):
         law = "the signed receipt binds every durable settlement position (SHARD-v2 R53)"
-        for field in ("member.erase_position", "disposal.at", "disposal.end", "through", "position"):
+        for field in ("member.erase_position", "first", "terminal", "position"):
             self.check_rejected_replacements(
                 "purge-receipt", law, f"hash.update({field}.to_be_bytes());", (f"let _ = {field};",),
             )
-        self.check_rejected_replacements(
-            "purge-receipt", law, "hash.update([3]);\n                    hash.update(at.to_be_bytes());",
-            ("hash.update([3]);\n                    let _ = at;",),
-        )
+        for field, mutant in (
+            ("issuer: disposal.at", "issuer: 0"),
+            ("terminal: disposal.end", "terminal: 0"),
+            ("step::Member::Rewritten(*at)", "step::Member::Rewritten(0)"),
+            ("step::Member::Clear(*at)", "step::Member::Clear(0)"),
+            ("step::Member::Covered(*through)", "step::Member::Covered(0)"),
+            ("let (tag, first, terminal) = step::discharge(value);", "let (tag, terminal, first) = step::discharge(value);"),
+        ):
+            self.check_rejected_replacements("purge-receipt", law, field, (mutant,))
 
     def test_an_unsettled_staging_claim_reports_its_own_receipt_refusal(self):
         self.check_rejected_replacements(

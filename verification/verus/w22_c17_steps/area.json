@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::purge_step::extension_count": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::states_home": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::surface_tag": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::purge_step::discharge": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+    "proof::laws::purge_discharge_positions": "verification/verus/w22_c17_steps/laws.rs",
     "proof::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::is_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::purge_step::part_word": "rust/crates/adapter-api/src/evidence/purge_step.rs",
@@ -87,6 +92,74 @@
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {
+    "w22_c17_extension_singleton": {
+      "defect": "Leave a single-item extension out of the signed image.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "if length == 0 { None } else { Some(part_word(length)) }",
+          "replace": "if length <= 1 { None } else { Some(part_word(length)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "function": "extension_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c17_unknown_home": {
+      "defect": "Drop unknown negative key home identifiers.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "    home != unspecified",
+          "replace": "    home > unspecified"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "function": "states_home",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c17_surface_kind": {
+      "defect": "Frame a deleted surface as punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "Some(Surface::Deleted) => 2,",
+          "replace": "Some(Surface::Deleted) => 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "function": "surface_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c17_disposal_position": {
+      "defect": "Replace the terminal member position with the issuer position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "=> (5, Some(issuer), Some(terminal)),",
+          "replace": "=> (5, Some(issuer), Some(issuer)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "function": "discharge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "purge_exchange_names": {
       "defect": "Write the pool name in the cell slot and the cell name in the pool slot.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"Seal { activation, cell, pool, receipt: receipt.as_slice() }","replace":"Seal { activation, cell: pool, pool: cell, receipt: receipt.as_slice() }"}],

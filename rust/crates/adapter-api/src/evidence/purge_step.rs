@@ -150,3 +150,66 @@ pub(super) fn check(signed: [u8; 32], computed: [u8; 32], required: Option<i32>,
     }
     Ok(())
 }
+
+/// Optional collections are absent when empty. Every other length gets the exact prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> length == 0,
+    out matches Some(count) ==> count as int == length as int,
+))]
+pub(super) fn extension_count(length: usize) -> Option<u64> {
+    if length == 0 { None } else { Some(part_word(length)) }
+}
+
+/// Unknown key homes still bind their original wire number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> home != unspecified))]
+pub(super) fn states_home(home: i32, unspecified: i32) -> bool {
+    home != unspecified
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Surface {
+    Pending,
+    Deleted,
+    Punctured,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == 0 <==> status is None,
+    out == 1 <==> status == Some(Surface::Pending),
+    out == 2 <==> status == Some(Surface::Deleted),
+    out == 3 <==> status == Some(Surface::Punctured),
+))]
+pub(super) fn surface_tag(status: Option<Surface>) -> u8 {
+    match status {
+        None => 0,
+        Some(Surface::Pending) => 1,
+        Some(Surface::Deleted) => 2,
+        Some(Surface::Punctured) => 3,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Member {
+    Rewritten(u64),
+    Clear(u64),
+    Disposed { issuer: u64, terminal: u64 },
+    Covered(u64),
+}
+
+/// The first word belongs to the selected discharge. Only a disposal has a second word.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    value is None ==> out == (0u8, None, None),
+    value matches Some(Member::Rewritten(at)) ==> out == (3u8, Some(at), None),
+    value matches Some(Member::Clear(at)) ==> out == (4u8, Some(at), None),
+    value matches Some(Member::Disposed { issuer, terminal }) ==> out == (5u8, Some(issuer), Some(terminal)),
+    value matches Some(Member::Covered(through)) ==> out == (6u8, Some(through), None),
+))]
+pub(super) fn discharge(value: Option<Member>) -> (u8, Option<u64>, Option<u64>) {
+    match value {
+        None => (0, None, None),
+        Some(Member::Rewritten(at)) => (3, Some(at), None),
+        Some(Member::Clear(at)) => (4, Some(at), None),
+        Some(Member::Disposed { issuer, terminal }) => (5, Some(issuer), Some(terminal)),
+        Some(Member::Covered(through)) => (6, Some(through), None),
+    }
+}

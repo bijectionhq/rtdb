@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/purge.rs"
+      ],
+      "require": {
+        "Purge receipt framing preserves the cut, time coordinates, surface variants and counts, and held presence": "hash\\.update\\(b\"rtdb\\.data\\.v1\\.purge-receipt\\.v2\"\\);\\s*put_bytes\\(&mut hash, &receipt\\.erasure\\);\\s*hash\\.update\\(\\[step::presence_byte\\(receipt\\.erased\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(cut\\) = &receipt\\.erased \\{\\s*put_bytes\\(&mut hash, &cut\\.database_id\\);\\s*match cut\\.position \\{\\s*Some\\(position\\) => hash\\.update\\(position\\.to_be_bytes\\(\\)\\),\\s*None => hash\\.update\\(b\"a cut without its position\"\\),\\s*\\}\\s*put_optional\\(&mut hash, cut\\.time_micros\\);\\s*\\}\\s*for micros in \\[receipt\\.purged_micros, receipt\\.target_micros, receipt\\.deadline_micros\\] \\{\\s*hash\\.update\\(micros\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*hash\\.update\\(step::part_word\\(receipt\\.surfaces\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*for line in &receipt\\.surfaces \\{\\s*hash\\.update\\(line\\.surface\\.to_be_bytes\\(\\)\\);\\s*let status = line\\.status\\.as_ref\\(\\)\\.map\\(\\|status\\| match status \\{\\s*Status::Pending\\(_\\) => step::Surface::Pending,\\s*Status::Deleted\\(_\\) => step::Surface::Deleted,\\s*Status::Punctured\\(_\\) => step::Surface::Punctured,\\s*\\}\\);\\s*hash\\.update\\(\\[step::surface_tag\\(status\\)\\]\\);\\s*hash\\.update\\(line\\.deleted_count\\.to_be_bytes\\(\\)\\);\\s*hash\\.update\\(line\\.punctured_count\\.to_be_bytes\\(\\)\\);\\s*put_bytes\\(&mut hash, &line\\.digest\\);\\s*put_optional\\(&mut hash, line\\.settled_micros\\);\\s*\\}\\s*put_bytes\\(&mut hash, &receipt\\.key_posture\\);\\s*hash\\.update\\(step::part_word\\(receipt\\.databases\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*for database in &receipt\\.databases \\{\\s*put_bytes\\(&mut hash, database\\);\\s*\\}\\s*hash\\.update\\(\\[step::presence_byte\\(receipt\\.held\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(held\\) = receipt\\.held \\{\\s*hash\\.update\\(held\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*put_bytes\\(&mut hash, &receipt\\.audit\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/data/service/reaction_lanes.rs"],
       "require": {
         "The lane read decodes the host before consulting the keyed firing route": "fn lookup_reaction_lane\\([^{]*\\{\\s*let request = self\\.unary_request\\(request, UnaryBudget::Read\\(2\\)\\)\\?;\\s*let body = &request\\.body;\\s*crate::protocol::decode::data::database\\(&body\\.database_id\\)\\?;\\s*let lookup = match member_wake\\(body\\)\\? \\{\\s*Some\\(wake\\) => Lookup::Member\\(wake\\),\\s*None => Lookup::Lane\\(reaction_firing\\(body\\)\\?\\),\\s*\\};\\s*self\\.unary_writer_read\\(\\s*WriterRead::LookupReactionLane, request, \\|body\\| \\(&body\\.database, body\\.writer_epoch, &body\\.database_id\\)",

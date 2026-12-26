@@ -206,6 +206,7 @@ rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads borrowed f
 rust/crates/adapter-api/src/evidence/purge.rs	encode_cbor	shell	writes the four fields of seal_form under the array length from seal_items
 rust/crates/adapter-api/src/evidence/purge.rs	put_bytes	shell	feeds the length word and its bytes to the receipt digest
 rust/crates/adapter-api/src/evidence/purge.rs	put_optional	shell	feeds the optional_time tag and timestamp bytes to the digest
+rust/crates/adapter-api/src/evidence/purge.rs	receipt_digest	shell	Streams canonical receipt fields into SHA-256, with counts, optional tags, key home presence and discharge words supplied by purge_step.
 rust/crates/adapter-api/src/evidence/purge.rs	seal	shell	binds the computed receipt digest to the pool signer and saves the signature
 rust/crates/adapter-api/src/evidence/purge.rs	verify	shell	delegates to verify_accepting with the default key home policy
 rust/crates/adapter-api/src/evidence/purge.rs	verify_accepting	shell	Verifies the signature and passes the exact activation, receipt image and requested home to signed_receipt and check.

@@ -139,6 +139,8 @@
         "rtdb_adapter_api::evidence::purge::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::discharge": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::extension_count": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::is_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::optional_time": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::part_word": "rust/crates/adapter-api/src/evidence/purge_step.rs",
@@ -148,6 +150,8 @@
         "rtdb_adapter_api::evidence::purge::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::purge::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::states_home": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+        "rtdb_adapter_api::evidence::purge::purge_step::surface_tag": "rust/crates/adapter-api/src/evidence/purge_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::admit_binding": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::attests": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
         "rtdb_adapter_api::evidence::read_selection::selection_step::binds": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
@@ -3365,6 +3369,20 @@
           "replace": "Edit::Erase => Some(Address::Home),",
           "defect": "Send terminal erasures with Home writes."
         },
+        "w22_c17_disposal_position": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::discharge",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "=> (5, Some(issuer), Some(terminal)),",
+          "replace": "=> (5, Some(issuer), Some(issuer)),",
+          "defect": "Replace the terminal member position with the issuer position."
+        },
+        "w22_c17_extension_singleton": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::extension_count",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "if length == 0 { None } else { Some(part_word(length)) }",
+          "replace": "if length <= 1 { None } else { Some(part_word(length)) }",
+          "defect": "Leave a single-item extension out of the signed image."
+        },
         "w22_c17_purge_complete_tail": {
           "function": "rtdb_adapter_api::evidence::purge::purge_step::complete_tail",
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
@@ -3412,6 +3430,20 @@
           "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
           "find": "    4\n}",
           "replace": "    3\n}"
+        },
+        "w22_c17_surface_kind": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::surface_tag",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "Some(Surface::Deleted) => 2,",
+          "replace": "Some(Surface::Deleted) => 3,",
+          "defect": "Frame a deleted surface as punctured."
+        },
+        "w22_c17_unknown_home": {
+          "function": "rtdb_adapter_api::evidence::purge::purge_step::states_home",
+          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
+          "find": "    home != unspecified",
+          "replace": "    home > unspecified",
+          "defect": "Drop unknown negative key home identifiers."
         },
         "w23_c01_outcome_names_event": {
           "function": "rtdb_adapter_api::typed::outcome::outcome_step::names_event",

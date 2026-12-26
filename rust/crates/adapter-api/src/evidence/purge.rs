@@ -87,60 +87,51 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1.purge-receipt.v2");
     put_bytes(&mut hash, &receipt.erasure);
-    match &receipt.erased {
-        None => hash.update([0]),
-        Some(cut) => {
-            hash.update([1]);
-            put_bytes(&mut hash, &cut.database_id);
-            match cut.position {
-                Some(position) => hash.update(position.to_be_bytes()),
-                None => hash.update(b"a cut without its position"),
-            }
-            put_optional(&mut hash, cut.time_micros);
+    hash.update([step::presence_byte(receipt.erased.is_some())]);
+    if let Some(cut) = &receipt.erased {
+        put_bytes(&mut hash, &cut.database_id);
+        match cut.position {
+            Some(position) => hash.update(position.to_be_bytes()),
+            None => hash.update(b"a cut without its position"),
         }
+        put_optional(&mut hash, cut.time_micros);
     }
     for micros in [receipt.purged_micros, receipt.target_micros, receipt.deadline_micros] {
         hash.update(micros.to_be_bytes());
     }
-    hash.update((receipt.surfaces.len() as u64).to_be_bytes());
+    hash.update(step::part_word(receipt.surfaces.len()).to_be_bytes());
     for line in &receipt.surfaces {
         hash.update(line.surface.to_be_bytes());
-        match &line.status {
-            None => hash.update([0]),
-            Some(Status::Pending(_)) => hash.update([1]),
-            Some(Status::Deleted(_)) => hash.update([2]),
-            Some(Status::Punctured(_)) => hash.update([3]),
-        }
+        let status = line.status.as_ref().map(|status| match status {
+            Status::Pending(_) => step::Surface::Pending,
+            Status::Deleted(_) => step::Surface::Deleted,
+            Status::Punctured(_) => step::Surface::Punctured,
+        });
+        hash.update([step::surface_tag(status)]);
         hash.update(line.deleted_count.to_be_bytes());
         hash.update(line.punctured_count.to_be_bytes());
         put_bytes(&mut hash, &line.digest);
         put_optional(&mut hash, line.settled_micros);
     }
     put_bytes(&mut hash, &receipt.key_posture);
-    hash.update((receipt.databases.len() as u64).to_be_bytes());
+    hash.update(step::part_word(receipt.databases.len()).to_be_bytes());
     for database in &receipt.databases {
         put_bytes(&mut hash, database);
     }
-    match receipt.held {
-        None => hash.update([0]),
-        Some(held) => {
-            hash.update([1]);
-            hash.update(held.to_be_bytes());
-        }
+    hash.update([step::presence_byte(receipt.held.is_some())]);
+    if let Some(held) = receipt.held {
+        hash.update(held.to_be_bytes());
     }
     put_bytes(&mut hash, &receipt.audit);
-    if !receipt.kept_totals.is_empty() {
+    if let Some(count) = step::extension_count(receipt.kept_totals.len()) {
         hash.update(b"kept-totals\0");
-        hash.update((receipt.kept_totals.len() as u64).to_be_bytes());
+        hash.update(count.to_be_bytes());
         for total in &receipt.kept_totals {
             put_bytes(&mut hash, &total.database_id);
-            match &total.table {
-                None => hash.update([0]),
-                Some(table) => {
-                    hash.update([1]);
-                    put_bytes(&mut hash, table.schema.as_bytes());
-                    put_bytes(&mut hash, table.name.as_bytes());
-                }
+            hash.update([step::presence_byte(total.table.is_some())]);
+            if let Some(table) = &total.table {
+                put_bytes(&mut hash, table.schema.as_bytes());
+                put_bytes(&mut hash, table.name.as_bytes());
             }
             put_bytes(&mut hash, total.index.as_bytes());
             hash.update(total.generation.to_be_bytes());
@@ -149,32 +140,22 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
     }
     if let Some(settlement) = &receipt.durable_settlement {
         hash.update(b"durable-settlement\0");
-        hash.update((settlement.members.len() as u64).to_be_bytes());
+        hash.update(step::part_word(settlement.members.len()).to_be_bytes());
         for member in &settlement.members {
             put_bytes(&mut hash, &member.database_id);
             hash.update(member.erase_position.to_be_bytes());
-            match &member.discharge {
-                None => hash.update([0]),
-                Some(Discharge::RewrittenAt(at)) => {
-                    hash.update([3]);
-                    hash.update(at.to_be_bytes());
-                }
-                Some(Discharge::ClearAt(at)) => {
-                    hash.update([4]);
-                    hash.update(at.to_be_bytes());
-                }
-                Some(Discharge::Disposed(disposal)) => {
-                    hash.update([5]);
-                    hash.update(disposal.at.to_be_bytes());
-                    hash.update(disposal.end.to_be_bytes());
-                }
-                Some(Discharge::CoveredThrough(through)) => {
-                    hash.update([6]);
-                    hash.update(through.to_be_bytes());
-                }
-            }
+            let value = member.discharge.as_ref().map(|cause| match cause {
+                Discharge::RewrittenAt(at) => step::Member::Rewritten(*at),
+                Discharge::ClearAt(at) => step::Member::Clear(*at),
+                Discharge::Disposed(disposal) => step::Member::Disposed { issuer: disposal.at, terminal: disposal.end },
+                Discharge::CoveredThrough(through) => step::Member::Covered(*through),
+            });
+            let (tag, first, terminal) = step::discharge(value);
+            hash.update([tag]);
+            if let Some(first) = first { hash.update(first.to_be_bytes()); }
+            if let Some(terminal) = terminal { hash.update(terminal.to_be_bytes()); }
         }
-        hash.update((settlement.key_shredded_positions.len() as u64).to_be_bytes());
+        hash.update(step::part_word(settlement.key_shredded_positions.len()).to_be_bytes());
         for position in &settlement.key_shredded_positions {
             hash.update(position.to_be_bytes());
         }
@@ -188,18 +169,18 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(retired.floor.to_be_bytes());
         put_bytes(&mut hash, &retired.digest);
     }
-    if !receipt.log_holds.is_empty() {
+    if let Some(count) = step::extension_count(receipt.log_holds.len()) {
         hash.update(b"log-holds\0");
-        hash.update((receipt.log_holds.len() as u64).to_be_bytes());
+        hash.update(count.to_be_bytes());
         for hold in &receipt.log_holds {
             put_bytes(&mut hash, &hold.database_id);
             hash.update(hold.reason.to_be_bytes());
             put_optional(&mut hash, hold.since_micros);
         }
     }
-    if !receipt.lost_regions.is_empty() {
+    if let Some(count) = step::extension_count(receipt.lost_regions.len()) {
         hash.update(b"lost-regions\0");
-        hash.update((receipt.lost_regions.len() as u64).to_be_bytes());
+        hash.update(count.to_be_bytes());
         for lost in &receipt.lost_regions {
             put_bytes(&mut hash, lost.cell.as_bytes());
             put_bytes(&mut hash, lost.region.as_bytes());
@@ -212,7 +193,7 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         hash.update(b"requested\0");
         hash.update(requested.to_be_bytes());
     }
-    if receipt.key_home != proto::KeyHomeKind::Unspecified as i32 {
+    if step::states_home(receipt.key_home, proto::KeyHomeKind::Unspecified as i32) {
         hash.update(b"key-home\0");
         hash.update(receipt.key_home.to_be_bytes());
     }
@@ -415,6 +396,25 @@ mod tests {
         let mut omitted = sealed;
         omitted.family_mask_digest = Bytes::new();
         assert!(verify(&omitted, &signer.slot()).is_err());
+    }
+
+    #[test]
+    fn purge_receipt_preserves_surface_and_discharge_variants_with_equal_positions() {
+        use proto::purge_receipt::member_settlement::Discharge;
+        use proto::surface_purge::Status;
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut sealed = receipt();
+        seal(&mut sealed, "cell", "pool", &signer).unwrap();
+        for status in [None, Some(Status::Pending(proto::Empty {})), Some(Status::Punctured(proto::Empty {}))] {
+            let mut changed = sealed.clone();
+            changed.surfaces[0].status = status;
+            assert!(verify(&changed, &signer.slot()).is_err());
+        }
+        for discharge in [None, Some(Discharge::ClearAt(12)), Some(Discharge::CoveredThrough(12))] {
+            let mut changed = sealed.clone();
+            changed.durable_settlement.as_mut().unwrap().members[0].discharge = discharge;
+            assert!(verify(&changed, &signer.slot()).is_err());
+        }
     }
 
     #[test]

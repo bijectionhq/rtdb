@@ -85,6 +85,16 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (mutant,))
 
+    def test_purge_receipt_surface_and_cut_framing(self):
+        law = "Purge receipt framing preserves the cut, time coordinates, surface variants and counts, and held presence"
+        for original, mutant in (
+            ("step::presence_byte(receipt.erased.is_some())", "0"),
+            ("Status::Deleted(_) => step::Surface::Deleted", "Status::Deleted(_) => step::Surface::Pending"),
+            ("step::part_word(receipt.surfaces.len())", "step::part_word(receipt.databases.len())"),
+            ("step::presence_byte(receipt.held.is_some())", "1"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"
