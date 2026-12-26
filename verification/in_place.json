@@ -55886,6 +55886,7 @@
         "rtdb_lang::calendar_fields::offset_parts": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::quarter_of": "rust/crates/lang/src/calendar_fields.rs",
         "rtdb_lang::calendar_fields::quarter_start": "rust/crates/lang/src/calendar_fields.rs",
+        "rtdb_lang::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
         "rtdb_lang::cast_step::arrow_cast_eligible": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::cast_plan_forces_stable": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::classify_arrow_int_cast": "rust/crates/lang/src/cast_step.rs",
@@ -58001,6 +58002,24 @@
           "file": "rust/crates/lang/src/series_step.rs",
           "find": "    start_signed && end_signed && stride_signed\n",
           "replace": "    start_signed && end_signed\n"
+        },
+        "sql_calls_window_lag_reversed": {
+          "function": "rtdb_lang::call_id::window_signatures",
+          "file": "rust/crates/lang/src/call_id.rs",
+          "find": "(W::Lag, ",
+          "replace": "(W::Lead, "
+        },
+        "sql_calls_window_lost_ordinal": {
+          "function": "rtdb_lang::call_id::window_signatures",
+          "file": "rust/crates/lang/src/call_id.rs",
+          "find": "S::IndexedValue),",
+          "replace": "S::SingleValue),"
+        },
+        "sql_calls_window_dense_spelling": {
+          "function": "rtdb_lang::call_id::window_signatures",
+          "file": "rust/crates/lang/src/call_id.rs",
+          "find": "(W::DenseRank, \"dense_rank\",",
+          "replace": "(W::DenseRank, \"rank\","
         },
         "scalar_fold_date_bin_across_sessions": {
           "function": "rtdb_lang::scalar_id::ScalarId::compares_in_session_zone",

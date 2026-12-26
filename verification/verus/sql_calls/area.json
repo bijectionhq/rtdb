@@ -1,8 +1,9 @@
 {
-  "summary": "SQL syntax binds to the designated scalar for each session value and period predicate. SQL overrides only designated shared builtins. The catalog recognizes bitwise operators and session-sensitive comparisons by scalar identity.",
+  "summary": "Each built-in window spelling has one identity and signature. SQL syntax binds to the designated scalar for each session value and period predicate. SQL overrides only designated shared builtins. The catalog recognizes bitwise operators and session-sensitive comparisons by scalar identity.",
   "caller_sources": [
     "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/catalog.rs",
+    "rust/crates/lang/src/functions/mod.rs",
     "rust/crates/sql/src/expression.rs"
   ],
   "flags": [
@@ -10,9 +11,11 @@
     "--no-external-by-default",
     "--verify-module", "aggregate_op",
     "--verify-module", "scalar_id",
+    "--verify-module", "call_id",
     "--verify-module", "call_step"
   ],
   "required_functions": {
+    "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
     "proof::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
@@ -26,6 +29,21 @@
     "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
   },
   "controls": {
+    "window_lag_reversed": {
+      "defect": "LAG runs the LEAD evaluator.",
+      "mutate": [{"file": "rust/crates/lang/src/call_id.rs", "find": "(W::Lag, ", "replace": "(W::Lead, "}],
+      "expect": [{"file": "rust/crates/lang/src/call_id.rs", "function": "window_signatures", "category": "postcondition not satisfied"}]
+    },
+    "window_lost_ordinal": {
+      "defect": "NTH_VALUE drops its ordinal argument.",
+      "mutate": [{"file": "rust/crates/lang/src/call_id.rs", "find": "S::IndexedValue),", "replace": "S::SingleValue),"}],
+      "expect": [{"file": "rust/crates/lang/src/call_id.rs", "function": "window_signatures", "category": "postcondition not satisfied"}]
+    },
+    "window_dense_spelling": {
+      "defect": "DENSE_RANK shadows RANK.",
+      "mutate": [{"file": "rust/crates/lang/src/call_id.rs", "find": "(W::DenseRank, \"dense_rank\",", "replace": "(W::DenseRank, \"rank\","}],
+      "expect": [{"file": "rust/crates/lang/src/call_id.rs", "function": "window_signatures", "category": "postcondition not satisfied"}]
+    },
     "expose_bitwise_calls": {
       "defect": "Bitwise syntax becomes callable by its internal scalar name.",
       "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "if id.is_bitwise() { return Visibility::Hidden; }", "replace": "if id.is_bitwise() { return Visibility::Public; }"}],

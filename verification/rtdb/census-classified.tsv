@@ -19319,6 +19319,7 @@ rust/crates/lang/src/functions/comparison.rs	try_compare_arrow	shell	thin compar
 rust/crates/lang/src/functions/comparison.rs	unary_predicate_defs	shell	thin comparison shell delegating type-family compatibility, null/ordering, and predicate-shape decisions to verified comparison_step
 rust/crates/lang/src/functions/mod.rs	builtin_scalars	shell	Concatenates the eleven callable family tables in registration order.
 rust/crates/lang/src/functions/mod.rs	builtin_table_fns	shell	Constructs the three static table function definitions with their declared names and parameters.
+rust/crates/lang/src/functions/mod.rs	builtin_windows	shell	Materializes each window_signatures entry as catalog parameters and a fixed or nullable first-argument result.
 rust/crates/lang/src/functions/mod.rs	count	shell	Translates a missing kernel_step::integer_count to the typed SQL overflow.
 rust/crates/lang/src/functions/mod.rs	operand	shell	Translates a missing kernel_step::argument to INVALID_FUNCTION_ARITY.
 rust/crates/lang/src/functions/period.rs	bool_nullable	shell	a constant result type

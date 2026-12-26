@@ -19,7 +19,6 @@ use rtdb_value::{
 
 use crate::catalog::{
     FunctionDef, Nameable, Params, ResultRule, TableFnDef, TableFnId, TypePattern, WindowDef,
-    WindowId,
 };
 
 /// The type of operand `index` of a call.
@@ -52,74 +51,52 @@ pub fn builtin_scalars() -> Vec<FunctionDef> {
 
 /// Returns all built-in window-only callable definitions.
 pub fn builtin_windows() -> Vec<WindowDef> {
-    vec![
-        WindowDef {
-            id: WindowId::RowNumber,
-            names: Nameable::named("row_number"),
-            params: Params::fixed([]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        },
-        WindowDef {
-            id: WindowId::Rank,
-            names: Nameable::named("rank"),
-            params: Params::fixed([]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        },
-        WindowDef {
-            id: WindowId::DenseRank,
-            names: Nameable::named("dense_rank"),
-            params: Params::fixed([]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        },
-        WindowDef {
-            id: WindowId::PercentRank,
-            names: Nameable::named("percent_rank"),
-            params: Params::fixed([]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64)),
-        },
-        WindowDef {
-            id: WindowId::CumeDist,
-            names: Nameable::named("cume_dist"),
-            params: Params::fixed([]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64)),
-        },
-        WindowDef {
-            id: WindowId::Ntile,
-            names: Nameable::named("ntile"),
-            params: Params::fixed([TypePattern::Int]),
-            result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64)),
-        },
-        WindowDef {
-            id: WindowId::Lag,
-            names: Nameable::named("lag"),
-            params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
-            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
-        },
-        WindowDef {
-            id: WindowId::Lead,
-            names: Nameable::named("lead"),
-            params: Params::Optional { min: 1, max: 3, pattern: TypePattern::Any },
-            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
-        },
-        WindowDef {
-            id: WindowId::FirstValue,
-            names: Nameable::named("first_value"),
-            params: Params::fixed([TypePattern::Any]),
-            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
-        },
-        WindowDef {
-            id: WindowId::LastValue,
-            names: Nameable::named("last_value"),
-            params: Params::fixed([TypePattern::Any]),
-            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
-        },
-        WindowDef {
-            id: WindowId::NthValue,
-            names: Nameable::named("nth_value"),
-            params: Params::fixed([TypePattern::Any, TypePattern::Int]),
-            result: ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe())),
-        },
-    ]
+    use crate::call_id::{WindowSignature as S, window_signatures};
+    window_signatures().into_iter().map(|(id, name, signature)| {
+        let value = ResultRule::Derived(|args| Ok(operand(args, 0)?.clone().maybe()));
+        let integer = ResultRule::Fixed(LogicalType::Scalar(ScalarType::I64));
+        let (params, result) = match signature {
+            S::NullaryInteger => (Params::fixed([]), integer),
+            S::NullaryFraction => (Params::fixed([]), ResultRule::Fixed(LogicalType::Scalar(ScalarType::F64))),
+            S::IntegerToInteger => (Params::fixed([TypePattern::Int]), integer),
+            S::OffsetValue => (Params::Optional { min: 1, max: 3, pattern: TypePattern::Any }, value),
+            S::SingleValue => (Params::fixed([TypePattern::Any]), value),
+            S::IndexedValue => (Params::fixed([TypePattern::Any, TypePattern::Int]), value),
+        };
+        WindowDef { id, names: Nameable::named(name), params, result }
+    }).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn window_names_select_their_arity_and_result() {
+    use crate::WindowId;
+    let windows = builtin_windows();
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    let fraction = LogicalType::Scalar(ScalarType::F64);
+    for (name, id, first, last, expected) in [
+        ("row_number", WindowId::RowNumber, 0, 0, integer.clone()),
+        ("rank", WindowId::Rank, 0, 0, integer.clone()),
+        ("dense_rank", WindowId::DenseRank, 0, 0, integer.clone()),
+        ("percent_rank", WindowId::PercentRank, 0, 0, fraction.clone()),
+        ("cume_dist", WindowId::CumeDist, 0, 0, fraction),
+        ("ntile", WindowId::Ntile, 1, 1, integer.clone()),
+        ("lag", WindowId::Lag, 1, 3, text.clone().maybe()),
+        ("lead", WindowId::Lead, 1, 3, text.clone().maybe()),
+        ("first_value", WindowId::FirstValue, 1, 1, text.clone().maybe()),
+        ("last_value", WindowId::LastValue, 1, 1, text.clone().maybe()),
+        ("nth_value", WindowId::NthValue, 2, 2, text.clone().maybe()),
+    ] {
+        let entry = windows.iter().find(|entry| entry.names.canonical() == Some(name)).unwrap();
+        assert_eq!(entry.id, id);
+        for n in 0..=4 {
+            assert_eq!(entry.params.matches_arity(n), (first..=last).contains(&n), "{name}({n})");
+        }
+        let args = if id == WindowId::Ntile { vec![integer.clone()] } else { vec![text.clone(), integer.clone(), text.clone()] };
+        assert!(entry.params.matches(&args[..last]));
+        assert_eq!(entry.result.derive(&args[..last]), Ok(expected));
+    }
 }
 
 /// Returns all built-in table-valued function definitions (`range`, `generate_series`, `unnest`).
