@@ -9660,12 +9660,10 @@ rust/crates/deploy/src/secret.rs	scalar	shell	gives the text of a scalar, and no
 rust/crates/deploy/src/secret.rs	tagged_source	shell	tagged_source of the verified secret_step decides
 rust/crates/deploy/src/secret.rs	variable	shell	names_something of the verified secret_step decides; one lookup
 rust/crates/domain/src/admission.rs	clock	shell	Reads the nonzero epoch and version into the verified clock pair.
-rust/crates/domain/src/admission.rs	epoch	shell	Projects the epoch of the recorded clock.
-rust/crates/domain/src/admission.rs	epoch	shell	authz-write-admission-evidence checks projection of the stored NonZeroU64 without conversion or replacement.
+rust/crates/domain/src/admission.rs	epoch	shell	authz-write-admission-evidence checks the stored nonzero epoch through the clock pair and its first projection.
 rust/crates/domain/src/admission.rs	eq	shell	Compares both stream identifiers and the clock through admission_step.
 rust/crates/domain/src/admission.rs	from_coordinates	shell	NonZeroU64 and position_stands check the epoch and identifiers. Retains the exact version and both identifiers.
 rust/crates/domain/src/admission.rs	from_recorded_structure	shell	Projects each permit arm to its identifier and actor facts. TenantSelector::valid and recordable decide acceptance.
-rust/crates/domain/src/admission.rs	invalid_provenance	shell	Builds the typed invalid admission anomaly.
 rust/crates/domain/src/admission.rs	invalid_provenance	shell	authz-write-admission-evidence checks construction of the single typed Incorrect(Invalid) anomaly without branching.
 rust/crates/domain/src/admission.rs	recorded	shell	Propagates structural and realm checks in order.
 rust/crates/domain/src/admission.rs	require_realm	shell	Checks actor membership or development realm equality and maps a mismatch to invalid provenance.
