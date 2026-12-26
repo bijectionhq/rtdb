@@ -1967,6 +1967,8 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
         let seat = Seat::leased(&log, &observed, writer, Vec::new(), std::time::Instant::now).unwrap();
         let segment = seat.segment();
         let end = segment.genesis.base;
+        log.keep_open_votes(&hot.value).await;
+        assert_eq!(log.kept_votes(&segment).await.unwrap(), None, "votes for the predecessor hold no batch here");
         let record = Record::plain(Bytes::from_static(b"x"), [0; 32]);
         seat.send(end, vec![record], AppendKind::Other, keepers.identities()).await.unwrap().await.unwrap();
         assert_eq!(log.kept_votes(&segment).await.unwrap(), None, "an append stores nothing");
@@ -2451,6 +2453,7 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     struct Probes {
         port: Arc<dyn KeeperPort>,
         malformed: std::sync::Mutex<Option<KeeperId>>,
+        stalled: std::sync::Mutex<Option<KeeperId>>,
     }
 
     impl KeeperPort for Probes {
@@ -2465,6 +2468,15 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
             }
             self.port.call(keeper, request)
         }
+        fn call_member<'a>(
+            &'a self, member: &logkeeper_contract::Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress,
+        ) -> BoxFuture<'a, Result<SegReply, PortError>> {
+            if *self.stalled.lock().unwrap() == Some(member.keeper) && matches!(&request, SegRequest::Absence { .. }) {
+                progress.mark_started();
+                return Box::pin(std::future::pending());
+            }
+            self.call(member.keeper, request)
+        }
     }
 
     let cell = CellId::new("cell").unwrap();
@@ -2472,7 +2484,9 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
     let keepers = MemoryKeepers::new(9, 3, 1000).in_cell(cell.clone()).unwrap();
     let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
     let (registers, keys) = (Arc::new(MemoryRegisters::new()), Arc::new(MemorySegmentKeys::new()));
-    let probes = Arc::new(Probes { port: port.clone(), malformed: std::sync::Mutex::new(None) });
+    let probes = Arc::new(Probes {
+        port: port.clone(), malformed: std::sync::Mutex::new(None), stalled: std::sync::Mutex::new(None),
+    });
     let open = |placed: &[logkeeper_contract::Member]| {
         let tier = LogTier::new(
             super::KeeperBoundary::standard(port.clone(), Placement::Static(placed.to_vec())), registers.clone(), cell.clone(),
@@ -2523,6 +2537,13 @@ async fn a_member_that_comes_back_before_the_end_is_written_refuses_the_loss() {
         if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[0].keeper.0))), "{refused:?}");
     assert_eq!(second.head().await.unwrap(), head, "an undecodable answer vetoes the destruction statement");
     *probes.malformed.lock().unwrap() = None;
+
+    *probes.stalled.lock().unwrap() = Some(replaced[0].keeper);
+    let refused = second.seal_terminal_at(head.version, next.clone(), order.clone()).await.err().unwrap();
+    assert!(matches!(&refused, WriteError::Definite(Refusal::JudgeRefused { code, detail })
+        if code == crate::errors::LOSS_REFUTED.name && detail.contains(&format!("{:032x}", replaced[0].keeper.0))), "{refused:?}");
+    assert_eq!(second.head().await.unwrap(), head, "an incomplete response vetoes the destruction statement");
+    *probes.stalled.lock().unwrap() = None;
 
     keepers.restart(replaced[1].keeper);
     let refused = second.seal_terminal_at(head.version, next.clone(), order.clone()).await.err().unwrap();

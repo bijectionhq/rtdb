@@ -62,7 +62,7 @@
         "rust/crates/log/src/keeper/faulty.rs"
       ],
       "require": {
-        "the fault decorator preserves the member coordinate through the call": "self\\.call_with\\(member\\.keeper, request, move \\|request\\| self\\.inner\\.call_member\\(\\&member, request\\)\\)"
+        "the fault decorator preserves the member coordinate through the call": "self\\.call_with\\(member\\.keeper, request, move \\|request\\| self\\.inner\\.call_member\\(\\&member, request, progress\\)\\)"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/log/src/memory.rs"
       ],
       "require": {
-        "in-process members can be called only in their provisioned zone": "(?s)fn call_member\\([^{]*?\\{\\s*(?://[^\\n]*\\s*)*if !self\\.shared\\.verifier\\.routes\\(member\\) \\{\\s*return Box::pin\\(async \\{ Err\\(PortError::Unreachable\\) \\}\\);\\s*\\}\\s*self\\.call\\(member\\.keeper, request\\)",
+        "in-process members can be called only in their provisioned zone": "(?s)fn call_member<'a>\\([^{]*?\\{\\s*(?://[^\\n]*\\s*)*if !self\\.shared\\.verifier\\.routes\\(member\\) \\{\\s*return Box::pin\\(async \\{ Err\\(PortError::Unreachable\\) \\}\\);\\s*\\}\\s*self\\.call\\(member\\.keeper, request\\)",
         "in-process signatures verify with the zone provisioned for the signing key": "(?s)let \\(expected, zone\\) = self\\.keepers\\.get\\(\\&keeper\\)\\?;.*?verify_signature\\(expected, kind, bytes, value\\)\\)\\.then\\(\\|\\| zone\\.clone\\(\\)\\)"
       }
     }

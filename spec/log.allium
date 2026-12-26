@@ -418,6 +418,8 @@
 -- A Hot successor inherits the old annex after resolving pending deadlines against the certified predecessor end.
 -- The register may refuse a proposal but always stores the exact head that Logkeeper uses for readback and returns.
 -- Saving signed open votes is optional. Before fencing RTDB waits at most 250 ms and retains at most 16 segment entries.
+-- On takeover Logkeeper selects the highest position held by a quorum of distinct open keepers and the lowest votes that show it.
+-- Only selected votes beyond that position require seals. A missing link or a path beyond RTDB's 64-link budget leaves the retained set unchanged.
 -- A verified keeper quorum or certified writer commit establishes commitment. A signature alone cannot settle a new decision.
 -- The verified reply preserves KeeperQuorum, CertifiedWriter or SignedOnly so a caller can require keeper votes.
 -- A required quorum is sought in the current segment's latest acknowledgement and then in its retained vote entry.
@@ -714,6 +716,7 @@ entity LogTier {
 -- A ciphertext shipper has no key-home observation and retries a keeper tombstone quorum as Unreachable.
 -- One member's trim base or failed check never decides a shipment. The shipper reports Trimmed or Corrupted only on a quorum, and each member leads one attempt before a wrong chain fails it.
 -- Logkeeper inspects member absence under fresh trust and identifies a replacement store only from an authenticated reply.
+-- RTDB supplies the deadline. Logkeeper counts a response begun before that deadline as an answer even if the body stalls.
 -- Only a final signed answer from the original store releases a duty by itself.
 -- RTDB can apply an operator's destruction record when that store is silent, including when a verified replacement answered.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
@@ -1362,7 +1365,7 @@ rule RecordDeclaredLoss {
     -- The seal waits out the lost writer's lease after that, so the register asks every member once more between its judgement of the End and the conditional write, and any answer refuses LOSS_REFUTED with nothing written (log/src/scoped_head/replaced_members.rs refuse_an_answering_member). An End without a root needs a sender that can ask: with none, the register refuses it.
     -- A member that returns between its silence to that question and the write is not seen.
     -- Only a recovery that got nothing from the keepers leads to that question (cell/src/decide.rs keepers_gave_nothing). An error of the object store, a register, a key or a permission refuses the loss and changes nothing.
-    -- An undecodable response counts as an answer even if an operator recorded that store as destroyed.
+    -- In both the hot fence and the predecessor probe, an undecodable or incomplete response refutes an operator's destruction statement.
     -- Logkeeper judges signed absence against the segment's own issue time, available even in a successor's retained predecessor header.
     -- Every member is asked in the birth and once more right before the seal. An answer other than a signed absence outranks the statement and refuses LOSS_REFUTED. A silent member that is not named refuses LOSS_EVIDENCE. A stored root at the segment's end refuses LOSS_BOUNDARY_PENDING. A root object at or below that end that does not open refuses with its own error, because it can hold the records once it is put back.
     -- The End's control record accounts for every member of the segment it gives up, with the lost range and who stated it (log/src/lost_end.rs GivenUp, cell/src/lifecycle/acts.rs LossOrder). A reader refuses an End without a root whose record does not (LossRecord::open).

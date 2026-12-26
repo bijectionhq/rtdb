@@ -3988,10 +3988,10 @@ rust/crates/log/src/head_annex/bounded.rs	segment_collection	verus	keep	r-w3-rec
 rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control encoding, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
 rust/crates/log/src/head_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
-rust/crates/log/src/held_votes.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	inferred	active
 rust/crates/log/src/held_votes.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
+rust/crates/log/src/held_votes/ledger.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
 rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
-rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+rust/crates/log/src/held_votes/quorum_step.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/lib.rs	segment_collection	verus	keep	r-w3-reclaim	The scoped head and its annex use the same integer codec	design	active
 rust/crates/log/src/limits.rs	log_engine_steps	verus	keep	r-w1-core	Keeper quota backstop and nonzero segment roll threshold	design	active
@@ -13511,12 +13511,12 @@ verification/verus/kept_stock/laws.rs	-	verus	keep	r-w1-core	a measured stock of
 verification/verus/kept_stock/laws.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
 verification/verus/kept_stock/proof.rs	-	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
 verification/verus/kept_stock/proof.rs	kept_stock	verus	keep	r-w1-core	a measured stock of evidence is current only at the floor in force (kept_stock)	design	active
-verification/verus/kept_votes/area.json	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-verification/verus/kept_votes/area.json	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
-verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which end a round of votes shows and which set is kept	design	active
+verification/verus/kept_votes/area.json	-	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
+verification/verus/kept_votes/area.json	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
+verification/verus/kept_votes/laws.rs	-	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
+verification/verus/kept_votes/laws.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
+verification/verus/kept_votes/proof.rs	-	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
+verification/verus/kept_votes/proof.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active
 verification/verus/key_answer/area.json	-	verus	keep	r-w1-core	What Control answers a node about the binding of a retry key	design	active
 verification/verus/key_answer/area.json	key_answer	verus	keep	r-w1-core	What Control answers a node about the binding of a retry key	design	active
 verification/verus/key_answer/laws.rs	-	verus	keep	r-w1-core	What Control answers a node about the binding of a retry key	design	active

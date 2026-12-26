@@ -40434,8 +40434,6 @@
         "rtdb_log::held_votes::ledger::Ledger::keep": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::of": "rust/crates/log/src/held_votes/ledger.rs",
         "rtdb_log::held_votes::ledger::Ledger::place": "rust/crates/log/src/held_votes/ledger.rs",
-        "rtdb_log::held_votes::quorum_step::count": "rust/crates/log/src/held_votes/quorum_step.rs",
-        "rtdb_log::held_votes::quorum_step::quorum_end": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::held_votes::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
         "rtdb_log::lost_end::evidence::complete": "rust/crates/log/src/lost_end/evidence.rs",
         "rtdb_log::lost_end::evidence::extends": "rust/crates/log/src/lost_end/evidence.rs",

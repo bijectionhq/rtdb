@@ -41,7 +41,7 @@
       ],
       "require": {
         "a process that writes no database sends a keeper only reads": "fn\\s*call\\(\\&self,\\s*keeper:\\s*KeeperId,\\s*request:\\s*SegRequest\\)\\s*\\->\\s*BoxFuture<'_,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call\\(keeper,\\s*request\\)",
-        "a process that writes no database sends a member of a segment only reads": "fn\\s*call_member\\(\\&self,\\s*member:\\s*\\&Member,\\s*request:\\s*SegRequest\\)\\s*\\->\\s*BoxFuture<'_,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call_member\\(member,\\s*request\\)",
+        "a process that writes no database sends a member of a segment only reads": "fn\\s*call_member<'a>\\(\\s*\\&'a\\s+self,\\s*member:\\s*\\&Member,\\s*request:\\s*SegRequest,\\s*progress:\\s*\\&'a\\s+logkeeper::ReplyProgress,?\\s*\\)\\s*\\->\\s*BoxFuture<'a,\\s*Result<SegReply,\\s*PortError>>\\s*\\{\\s*if\\s*!request\\.is_read\\(\\)\\s*\\{\\s*return\\s*Self::refused\\(\\);\\s*\\}\\s*self\\.0\\.call_member\\(member,\\s*request,\\s*progress\\)",
         "a process that writes no database writes no head": "fn\\s*put_if<'a>\\(\\&'a\\s*self,\\s*key:\\s*\\&'a\\s*str,\\s*_:\\s*Bytes,\\s*_:\\s*Condition\\)\\s*\\->\\s*BoxFuture<'a,\\s*Result<Tag,\\s*RegisterError>>\\s*\\{\\s*Box::pin\\(async\\s*move\\s*\\{\\s*Err\\(RegisterError::Denied\\s*\\{",
         "both ports of such a process are the read-only ones": "KeeperBoundary::Standard\\s*\\{\\s*port:\\s*Arc::new\\(ReadPort\\(port\\)\\),\\s*placement\\s*\\},[\\s\\S]*?\\(keepers,\\s*Arc::new\\(ReadHeads\\(heads\\)\\)\\)"
       }

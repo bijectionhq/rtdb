@@ -37,9 +37,9 @@ impl KeeperPort for ReadPort {
         self.0.call(keeper, request)
     }
 
-    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         if !request.is_read() { return Self::refused(); }
-        self.0.call_member(member, request)
+        self.0.call_member(member, request, progress)
     }
 }
 

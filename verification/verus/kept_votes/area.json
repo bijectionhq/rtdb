@@ -1,52 +1,16 @@
 {
-  "summary": "Which end the votes of a segment's open members show, and which of two kept sets stays. The end is the highest one that a quorum of the asked members accepted, and a round without a quorum shows none. Of two sets of one segment the later one stays. That each vote is signed and that the seals reach its end is checked by Logkeeper's `HeldVotes`, not here.",
+  "summary": "Only a later set of votes for the same segment replaces the retained one. Logkeeper selects the highest open quorum and the links for the votes it keeps.",
   "caller_sources": [
-    "rust/crates/log/src/held_votes.rs"
+    "rust/crates/log/src/held_votes/ledger.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::quorum_step::quorum_end": "rust/crates/log/src/held_votes/quorum_step.rs",
     "proof::quorum_step::reaches_past": "rust/crates/log/src/held_votes/quorum_step.rs",
-    "proof::laws::a_short_round_shows_nothing": "verification/verus/kept_votes/laws.rs",
     "proof::laws::an_equal_set_adds_nothing": "verification/verus/kept_votes/laws.rs"
   },
   "controls": {
-    "one_vote_is_enough": {
-      "defect": "An end that a single member accepted counts as held by a quorum.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "find": "if count(accepted, end) >= quorum && reaches_past(highest, end)",
-          "replace": "if count(accepted, end) > 0 && reaches_past(highest, end)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "function": "quorum_end",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "any_held_end_is_shown": {
-      "defect": "The last held end is shown and not the highest one, so the stored votes miss a decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "find": "if count(accepted, end) >= quorum && reaches_past(highest, end)",
-          "replace": "if count(accepted, end) >= quorum"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "function": "quorum_end",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
     "an_earlier_set_replaces_a_later_one": {
       "defect": "A set that ends earlier replaces the kept one.",
       "mutate": [
@@ -61,23 +25,6 @@
           "file": "rust/crates/log/src/held_votes/quorum_step.rs",
           "function": "reaches_past",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "count_leaves_out_an_exact_vote": {
-      "defect": "`count` leaves out a member that accepted exactly the end.",
-      "mutate": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "find": "accepted[at] >= end",
-          "replace": "accepted[at] > end"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/log/src/held_votes/quorum_step.rs",
-          "function": "count",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

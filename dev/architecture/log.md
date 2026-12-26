@@ -515,6 +515,9 @@ The register can reject the bytes and cannot substitute another annex.
 
 A quorum acknowledgement establishes append durability independently of the optional evidence cache.
 Before fencing, RTDB spends at most 250 ms trying to save the last open votes and keeps at most 16 segment entries.
+On takeover, Logkeeper selects the highest end accepted by a quorum of distinct open keepers and the lowest votes covering that end.
+Its `Stamps::open_votes` asks for seals only up to the highest selected vote, so a higher unselected or fenced vote adds no read.
+RTDB supplies the 64-link budget and stores only a complete path within its byte limit.
 An absent, late or evicted set leaves only the evidence the writer can supply.
 `CommitProof::verify` distinguishes `KeeperQuorum`, `CertifiedWriter` and `SignedOnly`.
 Contradictory votes fail verification even alongside a valid signed commit.
@@ -762,7 +765,9 @@ Logkeeper checks fresh signatures, store identity and the time after which an ab
 The issuance time comes from Logkeeper's genesis or the exact predecessor header retained by its successor.
 A refusal or unverified reply, including a malformed response, counts as an answer and leaves the duty open.
 An authenticated replacement can identify its own store only.
-RTDB controls the deadline and decides whether an operator's destruction record covers an original store that did not answer.
+RTDB supplies the deadline and decides whether an operator's destruction record covers an original store that did not answer.
+Logkeeper distinguishes silence from a reply that began before the deadline and stalled.
+Both the hot fence and the last predecessor probe count that incomplete reply as an answer.
 
 ## Whole packet observations
 

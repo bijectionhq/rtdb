@@ -7,11 +7,12 @@
 //! are gone. A successful `drop_segment` says nothing about them: from another pool it sends the keepers nothing.
 //!
 //! Logkeeper inspects a member without initiating a drop, including while its key is live.
-//! RTDB owns the deadline and decides which duties an operator's destruction record can settle.
+//! RTDB sets the deadline and decides which duties an operator's destruction record can settle.
+//! Logkeeper alone determines whether a member answered before that deadline.
 
 use std::{future::Future, sync::Arc, time::Duration};
 
-use futures::future::{Either, join_all, select};
+use futures::future::join_all;
 use bijection_effects::Monotonic;
 use logkeeper::{KeeperInspection, KeeperPort, MemberAbsence};
 use logkeeper_contract::{
@@ -102,11 +103,7 @@ impl OwnKeepers {
         &self, monotonic: &dyn Monotonic, member: &Member, segment: SegmentId,
         issued_by_ms: u64, verifier: &dyn EvidenceVerifier,
     ) -> MemberAbsence {
-        let inspect = self.0.absence(member, segment, issued_by_ms, verifier.now());
-        match select(Box::pin(inspect), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await {
-            Either::Left((reply, _)) => reply,
-            Either::Right(_) => MemberAbsence::Silent,
-        }
+        self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await
     }
 }
 

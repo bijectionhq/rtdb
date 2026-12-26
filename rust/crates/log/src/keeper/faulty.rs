@@ -85,9 +85,9 @@ impl<K: KeeperPort + Send + Sync> KeeperPort for Faulty<K> {
         self.call_with(keeper, request, move |request| self.inner.call(keeper, request))
     }
 
-    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
         let member = member.clone();
-        self.call_with(member.keeper, request, move |request| self.inner.call_member(&member, request))
+        self.call_with(member.keeper, request, move |request| self.inner.call_member(&member, request, progress))
     }
 }
 
@@ -117,8 +117,8 @@ impl KeeperPort for ArcKeeperPort {
         self.0.call(keeper, request)
     }
 
-    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, Result<SegReply, PortError>> {
-        self.0.call_member(member, request)
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, Result<SegReply, PortError>> {
+        self.0.call_member(member, request, progress)
     }
 }
 

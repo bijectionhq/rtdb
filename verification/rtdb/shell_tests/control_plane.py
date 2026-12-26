@@ -289,7 +289,7 @@ class ControlPlaneShellTests(ShellCase):
              'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$id\" \"$zone\"',
              'verify_keeper \"$work/renewed.pem\" \"$state/private-key.pem\" \"$ca\" \"$cell\" \"$other\" \"$zone\"'),
             ("keeper-certified-zones", "the fault decorator preserves the member coordinate through the call",
-             "self.inner.call_member(&member, request)", "self.inner.call(member.keeper, request)"),
+             "self.inner.call_member(&member, request, progress)", "self.inner.call(member.keeper, request)"),
             ("keeper-certified-zones", "in-process members can be called only in their provisioned zone",
              "if !self.shared.verifier.routes(member) {", "if false {"),
             ("keeper-certified-zones", "in-process signatures verify with the zone provisioned for the signing key",

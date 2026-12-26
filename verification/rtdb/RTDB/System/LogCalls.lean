@@ -30,11 +30,11 @@ places where RTDB writes the head object itself.
 | `HeadReads`, `SegmentReads` | `DatabaseLog` | reads |
 | Logkeeper's own `Log`, kept as `native` | `PoolLog` and `DatabaseLog` (`log/src/database_scope.rs`) | `probe_keys` and `wake_retirements` |
 | The store of the head objects | `ScopedHeadRegisters` (`log/src/scoped_head.rs`) | what Logkeeper's operations carry, and three writes of its own: `commit_exact_control`, `write_head` for evidence, and `write_head` for the claim, the cancel and the publication of a private restore |
-| `KeeperPort` | `OwnKeepers` (`keeper_release.rs`); `SegmentShipper` (`recovery_history/segments.rs`) | `ask_empty`, an `Absence`; reads |
+| `KeeperInspection` | `OwnKeepers` (`keeper_release.rs`), `SegmentShipper` (`recovery_history/segments.rs`) | `absence` and authenticated ciphertext reads |
 
-`OwnKeepers::ask_empty` is the one request that RTDB sends beside Logkeeper. It asks whether a member stores
-nothing of a segment whose key may still live. It is a read (`law::absence_answer`): the store after the
-answer is the store before it. So it makes no event.
+`OwnKeepers::ask_empty` asks Logkeeper whether a member stores nothing of a segment whose key may still live.
+RTDB supplies the deadline. Logkeeper decides whether a reply started before the deadline.
+The question is a read (`law::absence_answer`). The store after the answer is the store before it, so it makes no event.
 
 RTDB writes the head object itself in three cases. A control write (`Call.control`) keeps the head and takes the next
 version, which is the event of `set_annex` (`ControlWritten`). Evidence of a birth or a restore (`Call.evidence`) keeps

@@ -13,7 +13,7 @@
         "rust/crates/log/src/database_scope/keeper_release.rs"
       ],
       "require": {
-        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(KeeperInspection\\);\\s*impl OwnKeepers \\{\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*let inspect = self\\.0\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\)\\);\\s*match select\\(Box::pin\\(inspect\\), monotonic\\.sleep\\(RELEASE_CALL_TIMEOUT\\)\\)\\.await \\{\\s*Either::Left\\(\\(reply, _\\)\\) => reply,\\s*Either::Right\\(_\\) => MemberAbsence::Silent,\\s*\\}\\s*\\}\\s*\\}"
+        "the handle on the keepers sends one question and nothing else": "pub\\(super\\) struct OwnKeepers\\(KeeperInspection\\);\\s*impl OwnKeepers \\{\\s*async fn ask_empty\\([^{}]*\\) -> MemberAbsence \\{\\s*self\\.0\\.absence\\(member, segment, issued_by_ms, verifier\\.now\\(\\), monotonic\\.sleep\\(RELEASE_CALL_TIMEOUT\\)\\)\\.await\\s*\\}\\s*\\}"
       }
     },
     {

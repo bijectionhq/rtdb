@@ -1931,7 +1931,7 @@ class LogShellTests(ShellCase):
               "        self.segment_keys.follow_retirement(domain, db, segment).await.map_err(segment_key_error_to_anomaly)")),
             ("only the keeper transport sends a request to a keeper",
              "        self.segment_keys.delete(dead).await.map_err(segment_key_error_to_anomaly)",
-             ("        self.port.call_member(member, request).await",)),
+             ("        self.port.call_member(member, request, progress).await",)),
             ("a head object is written over in five places", "            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",
              ("            self.commit_head(again, encoded.clone(), &on_record).await?;\n            let tag = self.commit_head(replaced, encoded, &on_record).await?.into_tag();",)),
             ("evidence and a private restore write the head in eight places", "        self.write_head(&object, published).await.map_err(read_error).map_err(crate::log_error)?;",

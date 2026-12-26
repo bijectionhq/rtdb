@@ -19,8 +19,8 @@ So a new way to replace a head needs a new case there and here. The shell rules 
 bind the call and forbid another holder of the handle. A node's served log is another database, which
 Logkeeper opens and seals itself (`served.rs`).
 
-RTDB sends a keeper one request of its own, the `Absence` of `OwnKeepers::ask_empty` (`keeper_release.rs`).
-It is a read. It changes no head and chooses no cut. `LogCalls` has it beside the calls of Logkeeper's client.
+RTDB asks Logkeeper for an `Absence` through `OwnKeepers::ask_empty` (`keeper_release.rs`).
+It is a read. It changes no head and chooses no cut. `LogCalls` records it separately from head operations.
 
 **The held seal.** Two routes pass a recovery seal. `recover_hot_at` is called only by the
 quarantine path (`cell/src/lifecycle/seats/quarantine.rs`, `install_quarantine_successor`), whose

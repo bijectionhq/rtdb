@@ -14,13 +14,12 @@
 use std::{future::Future, time::Duration};
 
 use bytes::Bytes;
-use logkeeper_contract::{DbRef, Head, HeldVotes, Lsn, PositionState, ReadResult, SegmentId, SegmentRef, Stamps, VerifiedAppend};
+use logkeeper_contract::{DbRef, Head, HeldVotes, Lsn, ReadResult, SegmentId, SegmentRef, VerifiedAppend};
 use rtdb_history::commit_proof::{MAX_HELD_BYTES, MAX_LINKS};
 
 use crate::DatabaseLog;
 use ledger::MAX_SEGMENTS;
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod quorum_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -42,14 +41,6 @@ impl KeptVotes {
     pub(crate) fn of(append: &VerifiedAppend) -> Option<Self> {
         Some(Self { last: append.end(), votes: HeldVotes::of(append)? })
     }
-}
-
-/// The highest position that `quorum` members of an open segment accepted.
-fn quorum_end(stamps: &Stamps, quorum: usize) -> Option<Lsn> {
-    let open: Vec<u64> = stamps.stamps.iter()
-        .filter(|vote| matches!(vote.state, PositionState::Open))
-        .map(|vote| vote.accepted.0).collect();
-    quorum_step::quorum_end(&open, quorum).map(Lsn)
 }
 
 impl VoteLedger {
@@ -106,16 +97,12 @@ impl DatabaseLog {
 
     async fn collect_votes(&self, segment: &SegmentRef) -> ReadResult<()> {
         if self.scoped_heads.is_none() { return Ok(()); }
-        let quorum = self.verifier.now().replication().quorum();
         let stamps = self.segments.stamp(segment).await?;
-        let Some(end) = quorum_end(&stamps, quorum).filter(|end| *end >= segment.genesis.base) else { return Ok(()) };
-        let links = if stamps.stamps.iter().any(|vote| vote.accepted > end) {
-            self.segments.seals_after(segment, end, MAX_LINKS).await?
-        } else {
-            Vec::new()
-        };
-        let Some(votes) = HeldVotes::for_end(&stamps, &links, end, quorum) else { return Ok(()) };
-        self.store_votes(segment, &KeptVotes { last: end, votes }).await
+        let policy = self.verifier.now().replication();
+        let Some((last, votes)) = stamps.open_votes(segment, policy, MAX_LINKS, |after, limit| {
+            self.segments.seals_after(segment, after, limit)
+        }).await? else { return Ok(()) };
+        self.store_votes(segment, &KeptVotes { last, votes }).await
     }
 
     async fn store_votes(&self, segment: &SegmentRef, kept: &KeptVotes) -> ReadResult<()> {

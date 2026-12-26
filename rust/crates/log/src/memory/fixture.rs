@@ -504,11 +504,11 @@ impl KeeperPort for Silenceable {
         self.inner.call(keeper, request)
     }
 
-    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         if self.silences(member.keeper, &request) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
-        self.inner.call_member(member, request)
+        self.inner.call_member(member, request, progress)
     }
 }
 

@@ -307,19 +307,19 @@ class ReclamationShellTests(ShellCase):
             shell, law, "pub(super) struct OwnKeepers(KeeperInspection);",
             ("pub(super) struct OwnKeepers(pub(super) KeeperInspection);", "pub(super) struct OwnKeepers(Arc<dyn KeeperPort>);"),
         )
+        question = "self.0.absence(member, segment, issued_by_ms, verifier.now(), monotonic.sleep(RELEASE_CALL_TIMEOUT)).await"
         self.check_rejected_replacements(
-            shell, law, "self.0.absence(member, segment, issued_by_ms, verifier.now())",
-            ("self.0.call_member(member, SegRequest::Fence { segment })", "self.0.absence(member, segment, 0, verifier.now())"),
-        )
-        self.check_rejected_replacements(
-            shell, law, "Either::Right(_) => MemberAbsence::Silent,",
-            ("Either::Right(_) => MemberAbsence::Empty,",),
+            shell, law, question,
+            ("self.0.call_member(member, SegRequest::Fence { segment }, progress).await",
+             question.replace("issued_by_ms", "0"),
+             question.replace("monotonic.sleep(RELEASE_CALL_TIMEOUT)", "std::future::pending()"),
+             "MemberAbsence::Silent", "MemberAbsence::Empty"),
         )
         self.check_forbidden_replacements(
             shell, "no other module builds a request that changes a keeper",
             "        self.maintenance.drop_segment(segment, basis.named()).await?;",
-            ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }).await?;",
-             "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }).await?;"),
+            ("        self.port.call_member(member, SegRequest::Drop { segment: segment.id }, progress).await?;",
+             "        self.port.call_member(member, SegRequest::Fence { segment: segment.id }, progress).await?;"),
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",

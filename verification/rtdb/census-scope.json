@@ -1350,10 +1350,6 @@
       "model": "StorageAndEffectsConcurrency",
       "test": "rust/crates/lineage/src/lineage/hold_fence/gate.rs::a_recovery_over_an_unanswered_end_leaves_a_lease_to_renew"
     },
-    "rust/crates/log/src/database_scope/keeper_release.rs::ask_empty": {
-      "model": "LogClientConcurrency",
-      "test": "rust/crates/log/src/database_scope/keeper_release.rs::only_a_final_absence_releases_the_member_without_a_destruction_record"
-    },
     "rust/crates/log/src/held_votes.rs::before_fence": {
       "model": "LogClientConcurrency",
       "test": "rust/crates/log/src/held_votes.rs::the_latest_acknowledged_end_is_the_one_kept"

@@ -73,7 +73,7 @@
         "net/src/transport/client.rs"
       ],
       "require": {
-        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+match\\s+timeout_at\\(deadline,\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(Ok\\(lease\\)\\)\\s+=>\\s+lease,\\s+Ok\\(Err\\(error\\)\\)\\s+=>\\s+return\\s+Came::Unsent\\(error\\),\\s+Err\\(_\\)\\s+=>\\s+return\\s+Came::Unsent\\(TransportError::TimedOut\\),\\s+\\};\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\s+\\{\\s+return\\s+Came::Unsent\\(error\\);\\s+\\}\\s*(?://[^\\n]*\\s*)*let\\s+waiting\\s+=\\s+lease\\.sends\\(\\);\\s+let\\s+answer\\s+=\\s+timeout_at\\(deadline,\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\)\\.await;",
+        "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+match\\s+timeout_at\\(deadline,\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(Ok\\(lease\\)\\)\\s+=>\\s+lease,\\s+Ok\\(Err\\(error\\)\\)\\s+=>\\s+return\\s+Came::Unsent\\(error\\),\\s+Err\\(_\\)\\s+=>\\s+return\\s+Came::Unsent\\(TransportError::TimedOut\\),\\s+\\};\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\s+\\{\\s+return\\s+Came::Unsent\\(error\\);\\s+\\}\\s*(?://[^\\n]*\\s*)*let\\s+waiting\\s+=\\s+lease\\.sends\\(\\);\\s+let\\s+answer\\s+=\\s+timeout_at\\(deadline,\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\),\\s+progress\\)\\)\\.await;",
         "zone mismatch is a refused transport call": "fn\\s+certified\\(lease:\\s+&Lease,\\s+keeper:\\s+KeeperId,\\s+zone:\\s+Option<&Zone>\\)\\s+->\\s+Result<\\(\\),\\s+TransportError>\\s+\\{\\s+let\\s+certified:\\s+&Zone\\s+=\\s+&lease\\.session\\.zone;\\s+in_zone\\(certified,\\s+zone\\)\\.map_err\\(\\|member:\\s+&Zone\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+keeper,\\s+member:\\s+member\\.clone\\(\\),\\s+certified:\\s+certified\\.clone\\(\\),\\s+\\}\\)\\s+\\}"
       }
     },
@@ -90,7 +90,7 @@
         "src/net.rs"
       ],
       "require": {
-        "the TLS port checks the member and maps zone mismatch to unreachable": "use\\s+crate::\\{KeeperPort,\\s+PortError,\\s+port_error::port_error\\};[\\s\\S]*?fn\\s+call_member\\((?:(?!\\n    \\}\\n)[\\s\\S])*?logkeeper_net::call_member\\(self\\.transport\\.as_ref\\(\\),\\s+&member,\\s+&request\\)\\s+\\.await\\s+\\.map_err\\(port_error\\)"
+        "the TLS port checks the member and maps zone mismatch to unreachable": "use\\s+crate::\\{KeeperPort,\\s+PortError,\\s+port_error::port_error\\};[\\s\\S]*?fn\\s+call_member<'a>\\((?:(?!\\n    \\}\\n)[\\s\\S])*?logkeeper_net::call_member\\(self\\.transport\\.as_ref\\(\\),\\s+&member,\\s+&request,\\s+progress\\)\\s+\\.await\\s+\\.map_err\\(port_error\\)"
       }
     },
     {
@@ -98,7 +98,7 @@
         "src/port_error.rs"
       ],
       "require": {
-        "a zone mismatch is unreachable to the caller of the port": "pub\\(crate\\)\\s+fn\\s+port_error\\(error:\\s+TransportError\\)\\s+->\\s+PortError\\s+\\{\\s+match\\s+error\\s+\\{\\s+TransportError::TimedOut\\s+=>\\s+PortError::TimedOut,\\s+(?://[^\\n]*\\s+)*TransportError::Unreachable\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+TransportError::Lost\\s+\\|\\s+TransportError::Protocol\\(_\\)\\s+\\|\\s+TransportError::NotMember\\(_\\)\\s+\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+PortError::Unreachable,\\s+\\}\\s+\\}"
+        "a zone mismatch is unreachable to the caller of the port": "pub\\(crate\\)\\s+fn\\s+port_error\\(error:\\s+TransportError\\)\\s+->\\s+PortError\\s+\\{\\s+match\\s+error\\s+\\{\\s+TransportError::TimedOut\\s+=>\\s+PortError::TimedOut,\\s+TransportError::InvalidReply\\(_\\)\\s+=>\\s+PortError::InvalidReply,\\s+(?://[^\\n]*\\s+)*TransportError::Unreachable\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+TransportError::Lost\\s+\\|\\s+TransportError::Protocol\\(_\\)\\s+\\|\\s+TransportError::NotMember\\(_\\)\\s+\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+PortError::Unreachable,\\s+\\}\\s+\\}"
       }
     },
     {

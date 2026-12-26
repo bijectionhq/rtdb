@@ -58,7 +58,7 @@ impl KeeperPort for BytelessKeepers {
         Box::pin(async { Ok(SegReply::Refused(SegRefusal::NotFound)) })
     }
 
-    fn call_member(&self, member: &Member, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+    fn call_member<'a>(&'a self, member: &Member, request: SegRequest, _progress: &'a logkeeper::ReplyProgress) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         let (SegRequest::Drop { segment } | SegRequest::Absence { segment }) = request else {
             return self.call(member.keeper, request);
         };
@@ -522,11 +522,12 @@ impl KeeperPort for InProcessKeeperPort {
         IdentitySignature::new(vec![identity], ED25519, signature.to_vec())
     }
 
-    fn call_member(
-        &self,
+    fn call_member<'a>(
+        &'a self,
         member: &Member,
         request: SegRequest,
-    ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        _progress: &'a logkeeper::ReplyProgress,
+    ) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         // The keeper and its certified zone route the call; the keeper itself judges the store a request names.
         if !self.shared.verifier.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
@@ -916,9 +917,9 @@ mod held_read_tests {
         };
         let member = keepers.members().remove(0);
         let request = SegRequest::Witness { cell, nonce: [1; 32] };
-        assert!(port.call_member(&member, request.clone()).await.is_ok());
+        assert!(port.call_member(&member, request.clone(), &logkeeper::ReplyProgress::default()).await.is_ok());
         let legacy = Member { zone: Zone::new("eu-west-1a").unwrap(), ..member };
-        assert!(matches!(port.call_member(&legacy, request).await, Err(PortError::Unreachable)));
+        assert!(matches!(port.call_member(&legacy, request, &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
     }
 
     fn held_position(cell: &CellId, pool: &PoolId) -> SegRequest {
@@ -964,7 +965,7 @@ mod held_read_tests {
         };
         let foreign = CellId::new("foreign").unwrap();
         for (scope, refusal) in [(&cell, SegRefusal::Busy), (&foreign, SegRefusal::NotInScope)] {
-            let reply = port.call_member(&member, held_position(scope, &pool)).await.unwrap();
+            let reply = port.call_member(&member, held_position(scope, &pool), &logkeeper::ReplyProgress::default()).await.unwrap();
             assert_eq!(reply, SegReply::Refused(refusal));
         }
         assert!(keepers.stop(member.keeper));

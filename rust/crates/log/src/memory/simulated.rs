@@ -763,11 +763,12 @@ impl KeeperPort for SimulatedKeeperPort {
         IdentitySignature::new(vec![identity], logkeeper_contract::ED25519, signature.to_vec())
     }
 
-    fn call_member(
-        &self,
+    fn call_member<'a>(
+        &'a self,
         member: &Member,
         request: SegRequest,
-    ) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
+        _progress: &'a logkeeper::ReplyProgress,
+    ) -> BoxFuture<'a, std::result::Result<SegReply, PortError>> {
         if !self.shared.verifier.routes(member) {
             return Box::pin(async { Err(PortError::Unreachable) });
         }
@@ -846,8 +847,8 @@ fn simulated_member_delivery_requires_the_certified_zone() {
     let members = keepers.members();
     let wrong = Member { zone: members[1].zone.clone(), ..members[0].clone() };
     let request = SegRequest::Witness { cell: sim.cell.clone(), nonce: [1; 32] };
-    assert!(matches!(port.call_member(&wrong, request.clone()).await, Err(PortError::Unreachable)));
-    assert!(port.call_member(&members[0], request).await.is_ok());
+    assert!(matches!(port.call_member(&wrong, request.clone(), &logkeeper::ReplyProgress::default()).await, Err(PortError::Unreachable)));
+    assert!(port.call_member(&members[0], request, &logkeeper::ReplyProgress::default()).await.is_ok());
     });
 }
 
