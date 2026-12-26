@@ -23,7 +23,10 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
-use expression_step::{self as step, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand, SleepAnswer, Visibility};
+use expression_step::{
+    self as step, AggregateCall, AggregateForm, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand,
+    Quantifier, SleepAnswer, SumInputs, Visibility,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReplacementKey {
@@ -784,11 +787,10 @@ impl ExpressionBinder<'_, '_> {
         else {
             return Err(error("Expected an aggregate function call"));
         };
-        if over.is_some() {
-            return Err(unsupported("Aggregate window functions"));
-        }
-        if null_treatment.is_some() || units.is_some() {
-            return Err(grammar_rejected("Aggregate null treatment"));
+        match step::aggregate_call(over.is_some(), null_treatment.is_some(), units.is_some()) {
+            AggregateCall::Window => return Err(unsupported("Aggregate window functions")),
+            AggregateCall::InvalidTreatment => return Err(grammar_rejected("Aggregate null treatment")),
+            AggregateCall::Ordinary => {}
         }
         let raw_name = object_name_str(fn_name);
         if let Some(kind) = percentile_kind(&raw_name) {
@@ -810,32 +812,26 @@ impl ExpressionBinder<'_, '_> {
         let argument = argument
             .map(|expr| self.aggregate_input(input, expr, format!("_aggregate_in_{index}")))
             .transpose()?;
+        let form = match kind {
+            AggregateFunction::ArrayAgg => AggregateForm::Array,
+            AggregateFunction::CountStar => AggregateForm::CountStar,
+            AggregateFunction::Count | AggregateFunction::SqlSum | AggregateFunction::Average
+            | AggregateFunction::Min | AggregateFunction::Max => AggregateForm::SupportsDistinct,
+            _ => AggregateForm::AllOnly,
+        };
+        if !step::aggregate_order_allowed(form, order_by.len()) {
+            return Err(grammar_rejected("An aggregate argument modifier"));
+        }
         let mut bound_order = Vec::new();
-        if !order_by.is_empty() {
-            if kind != AggregateFunction::ArrayAgg {
-                return Err(grammar_rejected("An aggregate argument modifier"));
-            }
-            for o in order_by {
-                bound_order.push(self.relational_sort_expr(o, input, &BTreeMap::new())?);
-            }
+        for order in order_by {
+            bound_order.push(self.relational_sort_expr(order, input, &BTreeMap::new())?);
         }
-        if matches!(kind, AggregateFunction::ArrayAgg | AggregateFunction::CountStar) && distinct.is_some() {
-            return Err(grammar_rejected("An aggregate set quantifier"));
-        }
-        let is_distinct = *distinct == Some(true);
-        if is_distinct
-            && !matches!(
-                kind,
-                AggregateFunction::Count
-                    | AggregateFunction::SqlSum
-                    | AggregateFunction::Average
-                    | AggregateFunction::Min
-                    | AggregateFunction::Max
-                    | AggregateFunction::ArrayAgg
-            )
-        {
-            return Err(unsupported("The aggregate factory does not support DISTINCT"));
-        }
+        let is_distinct = match step::quantifier(form, *distinct) {
+            Quantifier::All => false,
+            Quantifier::Distinct => true,
+            Quantifier::Invalid => return Err(grammar_rejected("An aggregate set quantifier")),
+            Quantifier::Unsupported => return Err(unsupported("The aggregate factory does not support DISTINCT")),
+        };
         for (order_index, order) in bound_order.iter_mut().enumerate() {
             order.expr = self.aggregate_input(input, order.expr.clone(), format!("_aggregate_sort_{index}_{order_index}"))?;
         }
@@ -915,19 +911,8 @@ impl ExpressionBinder<'_, '_> {
             return Err(error("Percentile requires WITHIN GROUP with exactly one ORDER BY expression"));
         };
         let (descending, _) = sql_step::sort_flags(order.descending, order.nulls_first);
-        let mut argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
-        if !matches!(argument, Expr::Column { .. }) {
-            let field = self.state.ids.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;
-            let mut projections = input
-                .schema()
-                .fields()
-                .iter()
-                .map(|field| rtdb_plan::NamedExpr { field: field.clone(), expr: field.expression() })
-                .collect::<Vec<_>>();
-            projections.push(rtdb_plan::NamedExpr { field: field.clone(), expr: argument });
-            *input = Arc::new(Arc::clone(input).project(projections)?);
-            argument = field.expression();
-        }
+        let argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
+        let argument = self.aggregate_input(input, argument, format!("_percentile_sort_{index}"))?;
         let function_kind = AggregateFunction::Percentile { kind, fraction, descending };
         Ok(AggregateExpr {
             field: self
@@ -1060,23 +1045,27 @@ fn trunc_field(expression: &ast::Expr) -> Result<String> {
 /// Where no DECIMAL of at most 64 digits does, the SUM refuses the input.
 fn exact_sum_input(input: Expr) -> Expr {
     use rtdb_value::logical::ScalarType as S;
-    let mut common: Option<S> = None;
-    let (mut decimal, mut integer) = (false, false);
+    let mut common: Option<(SumInputs, S)> = None;
     for leg in &input.data_type().legs() {
         let scalar = match leg {
             LogicalType::Null => continue,
             LogicalType::Scalar(scalar) => scalar,
             _ => return input,
         };
-        match scalar {
-            S::Decimal { .. } => decimal = true,
-            S::I8 | S::I16 | S::I32 | S::I64 => integer = true,
+        let next = match scalar {
+            S::Decimal { .. } => SumInputs::Decimals,
+            S::I8 | S::I16 | S::I32 | S::I64 => SumInputs::Integers,
             _ => return input,
-        }
-        let Some(next) = common.as_ref().map_or_else(|| Some(scalar.clone()), |common| rtdb_lang::promote_scalar(common, scalar)) else { return input };
-        common = Some(next);
+        };
+        common = Some(match common {
+            None => (next, scalar.clone()),
+            Some((seen, prior)) => {
+                let Some(promoted) = rtdb_lang::promote_scalar(&prior, scalar) else { return input };
+                (step::sum_widens(seen, next), promoted)
+            }
+        });
     }
-    if let (true, true, Some(S::Decimal { precision, scale, .. })) = (decimal, integer, common)
+    if let Some((SumInputs::Mixed, S::Decimal { precision, scale, .. })) = common
         && let Ok(target) = CastTarget::decimal(Some(precision.into()), Some(scale.into()))
     {
         return Expr::cast_target(input, target);

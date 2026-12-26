@@ -52920,6 +52920,8 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_rule": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
@@ -52929,9 +52931,11 @@
         "rtdb_sql::expression::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::JsonAccess::takes_path": "rust/crates/sql/src/infix_step.rs",
         "rtdb_sql::infix_step::operator": "rust/crates/sql/src/infix_step.rs",
@@ -53016,6 +53020,30 @@
         "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
+        "sql_window_loses_priority": {
+          "function": "rtdb_sql::expression::expression_step::aggregate_call",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if over {\n        AggregateCall::Window",
+          "replace": "if over && !treatment {\n        AggregateCall::Window"
+        },
+        "sql_ordinary_aggregate_orders": {
+          "function": "rtdb_sql::expression::expression_step::aggregate_order_allowed",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "count == 0 || matches!(form, AggregateForm::Array)",
+          "replace": "count <= 1 || matches!(form, AggregateForm::Array)"
+        },
+        "sql_count_star_accepts_all": {
+          "function": "rtdb_sql::expression::expression_step::quantifier",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(_, None) => Quantifier::All,",
+          "replace": "(_, None) | (AggregateForm::CountStar, Some(false)) => Quantifier::All,"
+        },
+        "sql_sum_loses_mixed_leg": {
+          "function": "rtdb_sql::expression::expression_step::sum_widens",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,",
+          "replace": "(_, SumInputs::Decimals) => SumInputs::Decimals,"
+        },
         "sql_quoted_bare_name": {
           "function": "rtdb_sql::expression::expression_step::bare_name_ok",
           "file": "rust/crates/sql/src/expression/expression_step.rs",

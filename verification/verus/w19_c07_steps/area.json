@@ -61,6 +61,8 @@
     "proof::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::aggregate_call": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::aggregate_order_allowed": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::quantifier": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::sum_widens": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::write_step::leaves_open": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
@@ -85,10 +87,114 @@
     "proof::laws::a_skipped_suffix_cannot_attach_sleep": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::only_a_bare_form_takes_two_arguments": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_optional_argument_takes_nothing_away": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::an_ordered_aggregate_takes_no_quantifier": "verification/verus/w19_c07_steps/laws.rs",
+    "proof::laws::sum_widening_is_order_independent": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_interval_grows_with_the_head": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
   },
   "controls": {
+    "sql_window_loses_priority": {
+      "defect": "Check aggregate null treatment before recognizing a window.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if over {\n        AggregateCall::Window",
+          "replace": "if over && !treatment {\n        AggregateCall::Window"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "aggregate_call",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_ordinary_aggregate_orders": {
+      "defect": "Accept a single argument sort key on every aggregate.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "count == 0 || matches!(form, AggregateForm::Array)",
+          "replace": "count <= 1 || matches!(form, AggregateForm::Array)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "aggregate_order_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_count_star_accepts_all": {
+      "defect": "Treat COUNT(ALL *) like COUNT(*).",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(_, None) => Quantifier::All,",
+          "replace": "(_, None) | (AggregateForm::CountStar, Some(false)) => Quantifier::All,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "quantifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_sum_loses_mixed_leg": {
+      "defect": "Forget an integer leg when a decimal is encountered.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "(SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,",
+          "replace": "(_, SumInputs::Decimals) => SumInputs::Decimals,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "sum_widens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_invalid_implies_ordered": {
+      "defect": "Claim every invalid set quantifier occurs on an orderable aggregate.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "assert(ordered ==> explicit is Invalid);",
+          "replace": "assert((explicit is Invalid) ==> ordered);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "an_ordered_aggregate_takes_no_quantifier",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_sum_drops_last": {
+      "defect": "Claim that dropping the final input preserves the need to widen.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "assert(left == right);",
+          "replace": "assert(ab == right);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "sum_widening_is_order_independent",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "sql_quoted_bare_name": {
       "defect": "Treat a quoted column as a bare scalar name.",
       "mutate": [

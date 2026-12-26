@@ -1,4 +1,4 @@
-//! Decisions that determine whether binding an expression may attach a query effect.
+//! SQL expression binding decisions for effects, catalog names, literal syntax and aggregates.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -339,4 +339,133 @@ fn catalog_constants_distinguish_bare_references_empty_calls_and_wildcards() {
     assert!(!precision_ok(b"2.0"));
     assert!(!precision_ok("1４".as_bytes()));
     assert!(is_modified(false, false, false, false, true));
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AggregateCall {
+    Ordinary,
+    Window,
+    InvalidTreatment,
+}
+
+/// A window call is refused here before the ordinary aggregate grammar is checked.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Window <==> over,
+    out is InvalidTreatment <==> (!over && (treatment || units)),
+    out is Ordinary <==> (!over && !treatment && !units),
+))]
+pub(super) fn aggregate_call(over: bool, treatment: bool, units: bool) -> AggregateCall {
+    if over {
+        AggregateCall::Window
+    } else if treatment || units {
+        AggregateCall::InvalidTreatment
+    } else {
+        AggregateCall::Ordinary
+    }
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AggregateForm {
+    Array,
+    CountStar,
+    SupportsDistinct,
+    AllOnly,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Quantifier {
+    All,
+    Distinct,
+    Invalid,
+    Unsupported,
+}
+
+/// Argument ordering is bound before reporting an invalid set quantifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (count == 0 || form is Array),
+))]
+pub(super) fn aggregate_order_allowed(form: AggregateForm, count: usize) -> bool {
+    count == 0 || matches!(form, AggregateForm::Array)
+}
+
+/// An explicit ALL differs from omitting a quantifier on ARRAY_AGG and COUNT(*).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is All <==> (written is None || (written == Some(false) && (form is SupportsDistinct || form is AllOnly))),
+    out is Distinct <==> (written == Some(true) && form is SupportsDistinct),
+    out is Invalid <==> (written is Some && (form is Array || form is CountStar)),
+    out is Unsupported <==> (written == Some(true) && form is AllOnly),
+))]
+pub(super) fn quantifier(form: AggregateForm, written: Option<bool>) -> Quantifier {
+    match (form, written) {
+        (_, None) => Quantifier::All,
+        (AggregateForm::Array, _) | (AggregateForm::CountStar, _) => Quantifier::Invalid,
+        (_, Some(false)) => Quantifier::All,
+        (AggregateForm::SupportsDistinct, Some(true)) => Quantifier::Distinct,
+        (AggregateForm::AllOnly, Some(true)) => Quantifier::Unsupported,
+    }
+}
+
+/// A nonempty set of exact numeric input types, ignoring nullable legs.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SumInputs {
+    Integers,
+    Decimals,
+    Mixed,
+}
+
+/// Every integer and decimal combination needs an exact common decimal cast.
+/// Combining more legs cannot drop either kind once encountered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Integers <==> (left is Integers && right is Integers),
+    out is Decimals <==> (left is Decimals && right is Decimals),
+    out is Mixed <==> (left is Mixed || right is Mixed || left != right),
+))]
+pub(super) fn sum_widens(left: SumInputs, right: SumInputs) -> SumInputs {
+    match (left, right) {
+        (SumInputs::Integers, SumInputs::Integers) => SumInputs::Integers,
+        (SumInputs::Decimals, SumInputs::Decimals) => SumInputs::Decimals,
+        _ => SumInputs::Mixed,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_syntax_keeps_omission_separate_from_explicit_all() {
+    use AggregateForm::*;
+    use Quantifier::*;
+    assert_eq!(aggregate_call(true, true, true), AggregateCall::Window);
+    assert_eq!(aggregate_call(false, false, true), AggregateCall::InvalidTreatment);
+    assert!(aggregate_order_allowed(Array, 1));
+    assert!(!aggregate_order_allowed(CountStar, 1));
+    assert!(aggregate_order_allowed(SupportsDistinct, 0));
+    for form in [Array, CountStar] {
+        assert_eq!(quantifier(form, None), All);
+        assert_eq!(quantifier(form, Some(false)), Invalid);
+        assert_eq!(quantifier(form, Some(true)), Invalid);
+    }
+    assert_eq!(quantifier(SupportsDistinct, Some(true)), Distinct);
+    assert_eq!(quantifier(AllOnly, Some(true)), Unsupported);
+    assert_eq!(quantifier(AllOnly, Some(false)), All);
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn exact_sum_cast_survives_additional_input_types() {
+    use SumInputs::*;
+    assert_eq!(sum_widens(Integers, Integers), Integers);
+    assert_eq!(sum_widens(Decimals, Decimals), Decimals);
+    for (first, second) in [(Decimals, Integers), (Integers, Decimals)] {
+        let both = sum_widens(first, second);
+        assert_eq!(both, Mixed);
+        assert_eq!(sum_widens(both, first), Mixed);
+        assert_eq!(sum_widens(second, both), Mixed);
+    }
 }

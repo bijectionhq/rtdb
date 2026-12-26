@@ -57,4 +57,28 @@ fn an_optional_argument_takes_nothing_away(name: crate::expression_step::Catalog
     assert(two ==> three);
 }
 
+/// Permitting argument ordering and permitting an explicit set quantifier are disjoint.
+fn an_ordered_aggregate_takes_no_quantifier(form: crate::expression_step::AggregateForm, distinct: bool) {
+    let ordered = crate::expression_step::aggregate_order_allowed(form, 1);
+    let explicit = crate::expression_step::quantifier(form, Some(distinct));
+    let omitted = crate::expression_step::quantifier(form, None);
+    assert(ordered ==> explicit is Invalid);
+    assert(omitted is All);
+}
+
+/// Widening depends on the kinds present, independently of leg order and grouping.
+fn sum_widening_is_order_independent(
+    a: crate::expression_step::SumInputs,
+    b: crate::expression_step::SumInputs,
+    c: crate::expression_step::SumInputs,
+) {
+    let ab = crate::expression_step::sum_widens(a, b);
+    let ba = crate::expression_step::sum_widens(b, a);
+    let bc = crate::expression_step::sum_widens(b, c);
+    let left = crate::expression_step::sum_widens(ab, c);
+    let right = crate::expression_step::sum_widens(a, bc);
+    assert(ab == ba);
+    assert(left == right);
+}
+
 }
