@@ -5,6 +5,16 @@ use super::*;
 use std::sync::Arc;
 use rtdb_writer::due::{DueSet, ReportPosition};
 
+#[test]
+fn caller_chosen_birth_uses_the_public_reservation_horizon() {
+    let first_millis = 23_456;
+    let held = Provisioned::held_from(first_millis);
+    assert_eq!(held, first_millis * 1000 + rtdb_history::lineage::UNBORN_HOLD_MICROS);
+    assert_eq!(witness_step::asked_at(held, UNBORN_HOLD_MICROS), first_millis * 1000);
+    assert_eq!(Provisioned::held_from(i64::MAX), i64::MAX);
+    assert_eq!(Provisioned::held_from(i64::MIN), i64::MIN);
+}
+
 #[tokio::test]
 async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix() {
     let records = ControlRecords::on(RegisterStore::in_memory());

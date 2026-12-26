@@ -9,7 +9,7 @@
 use crate::standing::ReceiptKey;
 use bijection_effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
-use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, DatabaseClass};
+use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, DatabaseClass, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_tx::ledger::DEFAULT_MAX_RETRY_WINDOW;
 use std::collections::{BTreeSet, VecDeque};
@@ -527,9 +527,6 @@ pub struct Provisioned {
     pub held_until_micros: Option<i64>,
 }
 
-/// How long an unborn id that its caller chose is kept, from the first request on.
-const UNBORN_HELD: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
-
 impl Provisioned {
     /// Whether an order of `owner` goes on with this birth. A retry key lives for a day and a birth may take longer, so the
     /// caller that reserved the birth continues it under every later key. The caller of this compares the request.
@@ -539,12 +536,12 @@ impl Provisioned {
 
     /// Until when an id that its caller chose is kept, where the first request came at `now_millis`.
     pub fn held_from(now_millis: i64) -> i64 {
-        witness_step::held_until(now_millis, i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX))
+        witness_step::held_until(now_millis, UNBORN_HOLD_MICROS)
     }
 
     /// When the first request for an id that its caller chose came, in microseconds.
     pub fn asked_at_micros(&self) -> Option<i64> {
-        self.held_until_micros.map(|until| witness_step::asked_at(until, i64::try_from(UNBORN_HELD.as_micros()).unwrap_or(i64::MAX)))
+        self.held_until_micros.map(|until| witness_step::asked_at(until, UNBORN_HOLD_MICROS))
     }
 
     /// Whether `self` reserves the same birth as `asked`, whoever of the same caller's keys came first.

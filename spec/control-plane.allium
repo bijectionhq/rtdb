@@ -2448,7 +2448,9 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- A finished birth answers its outcome again, or Moved once the database left the pool of its birth. Under a later key it is refused PoolClosed with MAY_HAVE_APPLIED while that pool is closed. An ended id is never born again.
     -- The unbound timer ends no birth that its caller can continue. It binds the reserved name to a born database.
     -- A birth that ended before its name was bound keeps the name from nobody. The next create takes it before the disposal of the ended one.
-    -- An unborn one keeps its id, name and pool for 7 days from the first request, and the timer stays armed. Then, or once its pool drains, the id is fenced for good and disposal frees the name.
+    -- An unborn one keeps its id, name and pool for the public UNBORN_HOLD_MICROS interval (7 days) from the first request, and the timer stays armed.
+    -- The hold is a scheduling horizon, never proof that a particular id ended unborn.
+    -- Then, or once its pool drains, the id is fenced for good and disposal frees the name.
     -- The timer is armed before the birth record is written. A taken name, and an id whose head slot is used or fenced, are refused before the record.
     -- The pool is read again after the timer is armed. A pool that drains or is closed by then is refused PoolClosed, and nothing is recorded.
     -- A first claim that meets a birth of its own reservation is dispatched again as a retry.

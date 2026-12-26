@@ -49,6 +49,12 @@ use crate::{
 
 pub use crate::basis::interval::RestoreMark;
 
+/// Nominal reservation lifetime from the first request for a caller-chosen
+/// database id, in microseconds. A draining pool can end the reservation
+/// earlier. Declared genesis databases are exempt. Elapsed time alone is
+/// never evidence that a specific birth ended unborn.
+pub const UNBORN_HOLD_MICROS: i64 = 7 * 24 * 60 * 60 * 1_000_000;
+
 /// Why a child database is born, chosen at its birth and fixed for its life.
 ///
 /// It decides who owns the duties the parent had accepted at the cut. One database at most may own a duty that leads to

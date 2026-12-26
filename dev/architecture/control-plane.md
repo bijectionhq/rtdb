@@ -550,7 +550,10 @@ A continued birth is dispatched as a retry, because its own birth root and head 
 A birth that finished answers the same outcome again, or `Moved` once its database left the pool it was born in. While that pool drains or is closed, a later key is refused `rtdb.cell/pool-closed`. An id that ended stays spent (`rtdb.multi/planned-ended`).
 The unbound timer fires 420 s after an attempt stopped. It ends no birth that its caller can continue.
 It gives a born database the name that the Create reserved, and the first writer signs the birth.
-An unborn one keeps its id, its name and its pool for 7 days from the first request (`Provisioned::held_until_micros`). The timer stays armed and asks again every 420 s, so the pool cannot retire over the birth.
+An unborn one keeps its id, its name and its pool for 7 days from the first request (`Provisioned::held_until_micros`).
+The reservation and clients share `rtdb_history::lineage::UNBORN_HOLD_MICROS`.
+The deadline schedules review and supplies no evidence that a particular database was never born.
+The timer stays armed and asks again every 420 s, so the pool cannot retire over the birth.
 Each review of a birth that still waits puts it into the gauges `rtdb_births_awaited` and `rtdb_births_awaited_oldest_age_seconds` of its node (`AwaitedBirths`).
 After the 7 days, or at the next review once the pool drains, the timer fences the unborn id for good, and disposal frees the name. The caller then begins again under a new id.
 It still ends a born database whose name another one holds, or whose pool is closed.
