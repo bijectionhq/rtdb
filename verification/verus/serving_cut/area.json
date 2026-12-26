@@ -2,6 +2,7 @@
   "summary": "The cut that a typed read answers at and what a node may say of a position of its log: a read at a named position answers exactly there, a replica read keeps the bound that it was given, a page with evidence never crosses the birth of its database, a predecessor authorizes a reservation only in the incarnation that stands, an erase is denied only past a confirmed head, and a signed tip answers only up to itself. That the head was confirmed is proved with the seat (`seat_serving`, `fresh_cut`), and that a replica shows no head below its bound in `replica_publication`.",
   "caller_sources": [
     "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/serving/owner_counters.rs",
     "rust/crates/database/src/read/bound.rs"
   ],
   "flags": [
@@ -10,6 +11,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cut_step::counter_owner": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::counter_floor": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::counter_refresh": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::laws::a_counter_closes_only_on_authenticated_time": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::a_pending_page_asks_from_its_own_cut": "verification/verus/serving_cut/laws.rs",
     "proof::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
@@ -24,6 +30,33 @@
     "proof::laws::a_held_tip_signs_what_it_answers_for": "verification/verus/serving_cut/laws.rs"
   },
   "controls": {
+    "sweep_foreign_owner": {
+      "defect": "A sweep opens for an owner other than Home.",
+      "mutate": [{
+        "file": "rust/crates/database/src/serving/cut_step.rs",
+        "find": "    home == owner",
+        "replace": "    home <= owner"
+      }],
+      "expect": [{"file": "rust/crates/database/src/serving/cut_step.rs", "function": "counter_owner", "category": "postcondition not satisfied"}]
+    },
+    "sweep_stale_witness": {
+      "defect": "A stale witness rolls the closure floor below the captured cut.",
+      "mutate": [{
+        "file": "rust/crates/database/src/serving/cut_step.rs",
+        "find": "Some(lower) if lower > cut => lower,",
+        "replace": "Some(lower) => lower,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/serving/cut_step.rs", "function": "counter_floor", "category": "postcondition not satisfied"}]
+    },
+    "sweep_forgets_captured_position": {
+      "defect": "A pending page requests idle advancement from the beginning of the log.",
+      "mutate": [{
+        "file": "rust/crates/database/src/serving/cut_step.rs",
+        "find": "if pending.is_some() { Some(version) }",
+        "replace": "if pending.is_some() { Some(0) }"
+      }],
+      "expect": [{"file": "rust/crates/database/src/serving/cut_step.rs", "function": "counter_refresh", "category": "postcondition not satisfied"}]
+    },
     "a_certified_read_answers_at_the_head": {
       "defect": "A replica answers a read at a cut that the writer certified from its own newer head.",
       "mutate": [

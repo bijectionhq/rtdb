@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/database/src/serving/owner_counters.rs"
+      ],
+      "require": {
+        "the sweep advances from the pending page and repeats the same selection": "(?s)let captured = self\\s*\\.capture_counter_page\\(owner, writer_epoch, due_through, after\\)\\s*\\.await\\?;\\s*let Some\\(after_version\\) = cut_step::counter_refresh\\(captured\\.cut\\.basis\\.version\\(\\)\\.0, captured\\.page\\.next_due_micros\\) else \\{\\s*return Ok\\(captured\\);\\s*\\};\\s*self\\.handle\\s*\\.writes\\s*\\.advance_idle_owner_time\\(Version\\(after_version\\), Version\\(u64::MAX\\)\\)\\s*\\.await\\?;\\s*self\\.capture_counter_page\\(owner, writer_epoch, due_through, after\\)\\s*\\.await",
+        "the Home sweep closes only under the confirmed clock and its keeper witness": "(?s)if !cut_step::counter_owner\\(owner, rtdb_writer::cut_evidence::HOME_OWNER\\) \\{\\s*return Err\\(rtdb_writer::cut_evidence::owner_certificate_required\\(Version\\(0\\)\\)\\);\\s*\\}\\s*let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let cut = head\\.cut\\(\\);\\s*let meta = &head\\.registers\\(\\)\\.fold\\(\\)\\.meta;\\s*let floor = Timestamp\\(cut_step::counter_floor\\(cut\\.system_time\\.0, meta\\.witnessed_lo\\(\\)\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*Ok\\(coverage\\(\\s*meta,\\s*Tenure \\{\\s*database,\\s*owner,\\s*epoch: writer_epoch,\\s*\\},\\s*cut,\\s*floor,\\s*due_through,\\s*after,\\s*head\\.registers\\(\\)\\.owner_read_evidence\\(\\)\\.edep_at\\(cut\\.basis\\.version\\(\\)\\)\\?,",
+        "counter coverage projects the same cut into incarnation restore and page": "(?s)let through = cut\\.basis\\.version\\(\\);\\s*let incarnation = FenceIncarnation \\{\\s*database: tenure\\.database,\\s*marker: Version\\(home\\.incarnation_at\\(through\\.0\\)\\),\\s*\\};\\s*CounterCoverage \\{\\s*tenure,\\s*cut,\\s*incarnation,\\s*last_restore: match home\\.restore_coverage\\(through\\.0\\) \\{\\s*rtdb_fold_persisted::history::RestoreCoverage::Last\\(mark\\) => Some\\(mark\\),\\s*rtdb_fold_persisted::history::RestoreCoverage::None => None,\\s*\\},\\s*erasure_dependency,\\s*page: home\\.owner_counter_page\\(tenure, through, floor, due_through, after\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {

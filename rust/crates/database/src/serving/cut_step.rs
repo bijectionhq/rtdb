@@ -115,9 +115,70 @@ pub(super) fn tip_answers(held: Option<u64>, covers: u64) -> bool {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: counter_sweep = RTDB.Read.CounterSweep.serves
+pub open spec fn serves_counter(owner: u32, home: u32) -> bool {
+    owner == home
+}
+
+// lean-link: counter_sweep = RTDB.Read.CounterSweep.floor
+pub open spec fn closure_floor(cut: i64, witness: Option<i64>) -> i64 {
+    match witness {
+        Some(lower) => if cut < lower { lower } else { cut },
+        None => cut,
+    }
+}
+
+// lean-link: counter_sweep = RTDB.Read.CounterSweep.refresh
+pub open spec fn refresh_from(version: u64, pending: Option<i64>) -> Option<u64> {
+    match pending {
+        Some(_) => Some(version),
+        None => None,
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == serves_counter(owner, home)))]
+pub(super) fn counter_owner(owner: u32, home: u32) -> bool {
+    home == owner
+}
+
+/// A sweep's requested wake time cannot certify the closure of a counter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == closure_floor(cut, witness),
+    out >= cut,
+    out > cut ==> witness == Some(out),
+))]
+pub(super) fn counter_floor(cut: i64, witness: Option<i64>) -> i64 {
+    match witness {
+        Some(lower) if lower > cut => lower,
+        _ => cut,
+    }
+}
+
+/// A pending page asks for an idle advance from its own captured position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == refresh_from(version, pending)))]
+pub(super) fn counter_refresh(version: u64, pending: Option<i64>) -> Option<u64> {
+    if pending.is_some() { Some(version) } else { None }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_counter_sweep_uses_only_the_captured_clock_and_position() {
+        assert!(counter_owner(0, 0));
+        assert!(!counter_owner(1, 0));
+        assert_eq!(counter_floor(i64::MIN, None), i64::MIN);
+        assert_eq!(counter_floor(-2, Some(-3)), -2);
+        assert_eq!(counter_floor(-2, Some(-1)), -1);
+        assert_eq!(counter_floor(0, Some(i64::MAX)), i64::MAX);
+        assert_eq!(counter_refresh(7, None), None);
+        assert_eq!(counter_refresh(7, Some(0)), Some(7));
+        assert_eq!(counter_refresh(u64::MAX, Some(i64::MIN)), Some(u64::MAX));
+    }
 
     #[test]
     fn a_read_at_a_position_answers_there_and_nowhere_else() {

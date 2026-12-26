@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_different_owner_serves_the_sweep",
+    "file": "rust/crates/database/src/serving/cut_step.rs",
+    "find": "    owner == home\n}",
+    "replace": "    owner >= home\n}",
+    "theorem": "link_serves_counter"
+  },
+  {
+    "name": "the_keeper_can_move_the_closure_floor_backwards",
+    "file": "rust/crates/database/src/serving/cut_step.rs",
+    "find": "if cut < lower { lower } else { cut }",
+    "replace": "if cut < lower { lower } else { lower }",
+    "theorem": "link_closure_floor"
+  },
+  {
+    "name": "a_complete_page_also_advances_time",
+    "file": "rust/crates/database/src/serving/cut_step.rs",
+    "find": "Some(_) => Some(version),\n        None => None,",
+    "replace": "Some(_) => Some(version),\n        None => Some(version),",
+    "theorem": "link_refresh_from"
+  }
+]

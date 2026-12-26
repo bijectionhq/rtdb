@@ -1193,11 +1193,11 @@ rust/crates/database/src/retained_batches.rs	rust/crates/database	kernel+test	15
 rust/crates/database/src/retained_batches/batch_step.rs	rust/crates/database	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	w20_c04_steps
 rust/crates/database/src/serving.rs	rust/crates/database	kernel+test	160	0	0	19	0	3	1	132	2	3	0	0	-
 rust/crates/database/src/serving/access.rs	rust/crates/database	kernel	7	6	0	0	0	0	0	0	0	1	6	0	attachment_access
-rust/crates/database/src/serving/cut_step.rs	rust/crates/database	kernel+test	11	6	0	0	0	0	0	0	4	1	6	0	serving_cut
+rust/crates/database/src/serving/cut_step.rs	rust/crates/database	kernel+test	15	6	3	0	0	0	0	0	5	1	9	0	serving_cut
 rust/crates/database/src/serving/delivery_step.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	answer_delivery
 rust/crates/database/src/serving/family_member.rs	rust/crates/database	kernel+test	7	0	0	1	0	2	0	1	1	2	0	0	-
 rust/crates/database/src/serving/feed_wait.rs	rust/crates/database	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	feed_wait
-rust/crates/database/src/serving/owner_counters.rs	rust/crates/database	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/database/src/serving/owner_counters.rs	rust/crates/database	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/database/src/serving/role.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	attachment_access
 rust/crates/database/src/serving/serving_step.rs	rust/crates/database	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w7_db_cell_sql_steps
 rust/crates/database/src/standing_holds.rs	rust/crates/database	kernel+test	6	0	0	0	0	0	0	3	2	1	0	0	-

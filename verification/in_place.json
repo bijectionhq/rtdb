@@ -22713,6 +22713,9 @@
         "rtdb_database::serving::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::can_be_recorded": "rust/crates/database/src/serving/cut_step.rs",
+        "rtdb_database::serving::cut_step::counter_floor": "rust/crates/database/src/serving/cut_step.rs",
+        "rtdb_database::serving::cut_step::counter_owner": "rust/crates/database/src/serving/cut_step.rs",
+        "rtdb_database::serving::cut_step::counter_refresh": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::standing_incarnation": "rust/crates/database/src/serving/cut_step.rs",
         "rtdb_database::serving::cut_step::tip_answers": "rust/crates/database/src/serving/cut_step.rs",
@@ -22754,6 +22757,24 @@
         "rtdb_database::visibility::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs"
       },
       "controls": {
+        "sweep_foreign_owner": {
+          "function": "rtdb_database::serving::cut_step::counter_owner",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "    home == owner",
+          "replace": "    home <= owner"
+        },
+        "sweep_stale_witness": {
+          "function": "rtdb_database::serving::cut_step::counter_floor",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Some(lower) if lower > cut => lower,",
+          "replace": "Some(lower) => lower,"
+        },
+        "sweep_forgets_captured_position": {
+          "function": "rtdb_database::serving::cut_step::counter_refresh",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "if pending.is_some() { Some(version) }",
+          "replace": "if pending.is_some() { Some(0) }"
+        },
         "a_later_image_tells_of_the_erase": {
           "function": "rtdb_database::feeds::line_point::LinePoint::is_before",
           "file": "rust/crates/database/src/feeds/line_point.rs",

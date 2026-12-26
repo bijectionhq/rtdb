@@ -30,12 +30,12 @@ impl HostedDatabase {
         let captured = self
             .capture_counter_page(owner, writer_epoch, due_through, after)
             .await?;
-        if captured.page.next_due_micros.is_none() {
+        let Some(after_version) = cut_step::counter_refresh(captured.cut.basis.version().0, captured.page.next_due_micros) else {
             return Ok(captured);
-        }
+        };
         self.handle
             .writes
-            .advance_idle_owner_time(captured.cut.basis.version(), Version(u64::MAX))
+            .advance_idle_owner_time(Version(after_version), Version(u64::MAX))
             .await?;
         self.capture_counter_page(owner, writer_epoch, due_through, after)
             .await
@@ -49,16 +49,13 @@ impl HostedDatabase {
         after: Option<&Address>,
     ) -> Result<CounterCoverage> {
         let database = DatabaseId(self.database_id());
-        if owner != rtdb_writer::cut_evidence::HOME_OWNER {
+        if !cut_step::counter_owner(owner, rtdb_writer::cut_evidence::HOME_OWNER) {
             return Err(rtdb_writer::cut_evidence::owner_certificate_required(Version(0)));
         }
         let head = self.linearizable_head().await?;
         let cut = head.cut();
         let meta = &head.registers().fold().meta;
-        let floor = meta
-            .witnessed_lo()
-            .unwrap_or(Timestamp::MIN)
-            .max(cut.system_time);
+        let floor = Timestamp(cut_step::counter_floor(cut.system_time.0, meta.witnessed_lo().map(|time| time.0)));
         Ok(coverage(
             meta,
             Tenure {
