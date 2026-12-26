@@ -183,6 +183,11 @@ impl Families {
         }
     }
 
+    /// Bound a logical-clock sweep to one visit per pending birth at entry.
+    pub fn reservation_count(&self) -> usize {
+        self.reservations.len()
+    }
+
     /// Schedule the first pending birth. A wake is a hint, never a clock witness.
     pub fn next_reservation(&self) -> Option<Timestamp> {
         self.reservations.first().map(|&(deadline, _)| Timestamp(deadline))
@@ -899,7 +904,12 @@ mod tests {
         let (id, _, lower) = directory.due_reservation(LocalClock::Logical, ordered).unwrap();
         assert_eq!(id, [4; 16]);
         assert_eq!(lower.as_timestamp(), deadline);
+        assert_eq!(directory.reservation_count(), 2);
         assert!(directory.attach_fork_at(&members[3], lower).is_err());
+        assert_eq!(directory.reservation_count(), 2);
+        let live = LocalClock::Logical.witness(Some(Timestamp(0))).unwrap();
+        directory.attach_fork_at(&members[1], live).unwrap();
+        assert_eq!(directory.reservation_count(), 1);
     }
 
     #[test]

@@ -32371,6 +32371,7 @@ rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exh
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
 rust/crates/typed-memory/src/memory/family.rs	ordered_time	shell	Looks up the roster and its members, checks each slot with names_member and folds their order times through extend_family_order.
 rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
+rust/crates/typed-memory/src/memory/family.rs	reservation_count	shell	Returns the cardinality of the pending reservation index for bounded logical sweeps.
 rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
 rust/crates/typed-memory/src/memory/family.rs	retire	shell	Moves the live slot to the retired directory and removes its roster entry only after next_revision admits the root's new revision.
 rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the presence of a retired root.

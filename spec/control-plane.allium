@@ -2404,6 +2404,7 @@ rule AttachPublishesAReservedFork {
     -- A lower bound at the preparation deadline ends the reservation even if the caller never retries.
     -- The host publishes the disposition, membership retirement and release of the parent's lease together.
     -- Logical fixtures rotate among independent parent clocks so one stationary parent cannot block another.
+    -- The number of pending births at entry bounds one rotation after logical time advances.
     -- An attached child has no preparation timer, including after a checkpoint or clock rollback.
     -- An Attach whose own Fork is not prepared yet is refused as unavailable. The birth record stands behind the reservation's timer, so the fork is prepared or expires.
     -- An Attach of a fork that ended is refused ForkDiscardSelected, for good. It is NOT_APPLIED, also on a repeat, if the expiry or a discard took the fork, because no attach ever published such a fork (fork_step::never_attached).
