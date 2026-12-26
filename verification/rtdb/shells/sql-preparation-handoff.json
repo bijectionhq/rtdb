@@ -3,6 +3,8 @@
     {
       "paths": ["rust/crates/session/src/sql_preparation.rs"],
       "require": {
+        "cloning keeps the original SQL, schema order and timezone together": "impl Clone for SqlPreparationImage \\{\\s*fn clone\\(&self\\) -> Self \\{\\s*let \\(source, search_path, timezone\\) = sql_preparation_step::copy_image\\(&self\\.source, &self\\.search_path, &self\\.timezone\\);\\s*Self \\{ source, search_path, timezone \\}\\s*\\}",
+        "image equality compares the three fields of each operand": "impl PartialEq for SqlPreparationImage \\{\\s*fn eq\\(&self, other: &Self\\) -> bool \\{\\s*sql_preparation_step::same_image\\(\\s*\\(&self\\.source, &self\\.search_path, &self\\.timezone\\),\\s*\\(&other\\.source, &other\\.search_path, &other\\.timezone\\),\\s*\\)\\s*\\}",
         "the reservation covers the supplied SQL image and every search path capacity": "let overflow = \\|\\| Anomaly::from_code\\(crate::errors::PREPARATION_SIZE, [^;]+;\\s*let bytes = charge_step::definition\\(name\\.len\\(\\), image\\.source\\.capacity\\(\\), image\\.timezone\\.capacity\\(\\)\\)\\s*\\.ok_or_else\\(overflow\\)\\?;\\s*let bytes = image\\.search_path\\.iter\\(\\)\\.try_fold\\(bytes, \\|bytes, schema\\| \\{\\s*charge_step::with_schema\\(bytes, schema\\.capacity\\(\\)\\)\\.ok_or_else\\(overflow\\)\\s*\\}\\)\\?;\\s*let reservation = memory\\.reserve\\(bytes\\)\\?;\\s*let bound = match body \\{\\s*Some\\(body\\) => OnceLock::from\\(body\\),\\s*None => OnceLock::new\\(\\),\\s*\\};\\s*Ok\\(Arc::new\\(Self \\{ image, bound, _memory: reservation \\}\\)\\)",
         "a successful rebind can fill the retained definition only once": "pub fn remember_body\\(&self, body: SqlPreparedBody\\) \\{\\s*let _ = self\\.bound\\.set\\(body\\);\\s*\\}"
       }

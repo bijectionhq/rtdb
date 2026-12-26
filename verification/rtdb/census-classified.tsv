@@ -28128,6 +28128,8 @@ rust/crates/session/src/snapshot_token.rs	invalid_token	shell	wraps the supplied
 rust/crates/session/src/snapshot_token.rs	issue	shell	Serializes a committed capture with its cap and supplied history, seals it and emits the prefixed encoding. The session-state law binds the inputs.
 rust/crates/session/src/sql_preparation.rs	body	shell	gives back what it holds
 rust/crates/session/src/sql_preparation.rs	charge	shell	folds charge_step over each search path capacity and retains the reservation with the supplied image and binding under sql-preparation-handoff
+rust/crates/session/src/sql_preparation.rs	clone	shell	passes the SQL, ordered search path and timezone to copy_image and rebuilds the same fields under sql-preparation-handoff
+rust/crates/session/src/sql_preparation.rs	eq	shell	forwards both complete images in field order to same_image under sql-preparation-handoff
 rust/crates/session/src/sql_preparation.rs	remember_body	shell	OnceLock::set retains the first binding and drops a later one without replacing it
 rust/crates/session/src/sql_preparation.rs	statement	shell	forwards either admitted control to its own statement accessor
 rust/crates/session/src/statement.rs	acquire	shell	thin statement prepare/rebind/Arrow-cast/cache shell delegating decisions to verified statement_step

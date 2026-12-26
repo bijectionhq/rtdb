@@ -1928,6 +1928,14 @@ class TransactionShellTests(ShellCase):
         shell = "sql-preparation-handoff"
         reservation = "the reservation covers the supplied SQL image and every search path capacity"
         for law, original, replacement in (
+            ("cloning keeps the original SQL, schema order and timezone together",
+             "copy_image(&self.source, &self.search_path, &self.timezone)", "copy_image(&self.source, &[], &self.timezone)"),
+            ("cloning keeps the original SQL, schema order and timezone together",
+             "Self { source, search_path, timezone }", "Self { source: timezone, search_path, timezone: source }"),
+            ("image equality compares the three fields of each operand",
+             "(&other.source, &other.search_path, &other.timezone)", "(&other.source, &other.search_path, &self.timezone)"),
+            ("image equality compares the three fields of each operand",
+             "(&other.source, &other.search_path, &other.timezone)", "(&other.source, &self.search_path, &other.timezone)"),
             (reservation, "image.source.capacity()", "image.source.len()"),
             (reservation, "image.timezone.capacity()", "0"),
             (reservation, "image.search_path.iter().try_fold(bytes,", "image.search_path.iter().try_fold(0,"),

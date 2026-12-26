@@ -110,4 +110,10 @@ fn restored_preparation_keeps_schema_order_and_duplicates() {
     other.search_path.swap(0, 1);
     other.search_path.pop();
     assert_ne!(image, other);
+    let mut changed_zone = image.clone();
+    changed_zone.timezone = "Europe/Paris".into();
+    assert_ne!(image, changed_zone);
+    let mut changed_source = image.clone();
+    changed_source.source.push(' ');
+    assert_ne!(image, changed_source);
 }
