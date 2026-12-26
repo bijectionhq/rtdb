@@ -24,13 +24,31 @@
     "proof::laws::batch_readback": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::reopen_field": "verification/verus/w26_c07_steps/laws.rs",
     "proof::scalars_step::carries_prefix": "rust/crates/eval/src/run/column/scalars_step.rs",
-    "proof::snapshot_token_step::same_database": "rust/crates/session/src/snapshot_token_step.rs",
+    "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
+    "proof::laws::a_redeemed_snapshot_has_the_expected_database": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::a_later_delete_takes_from_an_open_put": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::the_only_version_meets_every_edit": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::a_put_after_its_commit_does_not_hold_before_it": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::a_kept_field_keeps_its_wire_type": "verification/verus/w26_c07_steps/laws.rs"
   },
   "controls": {
+    "w26_c07_snapshot_refuses_its_own_database": {
+      "defect": "An authenticated payload cannot be redeemed even at its own database.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "find": "    same\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "function": "same_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c07_edit_time_written": {
       "defect": "A put without a start covers all time.",
       "mutate": [

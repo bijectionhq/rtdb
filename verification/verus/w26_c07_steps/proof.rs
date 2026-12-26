@@ -4,6 +4,15 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
+}
+#[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
+mod named;
 
 #[path = "../../../rust/crates/typed/src/filter/instants.rs"]
 pub mod instants;

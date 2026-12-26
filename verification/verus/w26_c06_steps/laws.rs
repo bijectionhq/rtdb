@@ -4,6 +4,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn one_page_and_one_row_bind_the_original_arguments(rows: Option<usize>, arguments: u64) {
+    let bound = crate::input_step::bind_one(rows, arguments);
+    assert(bound == Some(arguments) <==> rows == Some(1usize));
+    assert(bound is None <==> rows != Some(1usize));
+}
+
 /// A written value leaves its reader less than one group to divide away, and never a power to raise.
 proof fn a_written_scale_reads_back_within_one_group(groups: int, scale: int)
     requires 0 <= scale,

@@ -12,6 +12,16 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_redeemed_snapshot_has_the_expected_database(
+    payload: crate::coord::Cut, expected: [u8; 16], history: [u8; 32],
+    admitted: Option<(crate::coord::Cut, [u8; 32])>,
+) {
+    let authenticated = crate::named::same_database(payload.database.0, expected);
+    let named = crate::named::is_named(admitted, payload, history);
+    assert(authenticated && named ==> payload.database.0 == expected && admitted == Some((payload, history)));
+    assert(payload.database.0 == expected && admitted == Some((payload, history)) ==> authenticated && named);
+}
+
 /// M59 at the batch boundary after Prost has framed the record.
 fn batch_readback<T>(payload: Vec<u8>, objects: Vec<T>) -> (out: Result<(Vec<u8>, Vec<T>), MissingRecord>)
     ensures out matches Ok(pair) && pair.0 == payload && pair.1 == objects,

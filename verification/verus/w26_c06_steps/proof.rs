@@ -11,6 +11,9 @@ mod ordinal_step;
 #[path = "../../../rust/crates/host/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;
 
+#[path = "../../../rust/crates/session/src/inputs/input_step.rs"]
+mod input_step;
+
 mod laws;
 
 fn main() {}

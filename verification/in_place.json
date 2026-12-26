@@ -89369,6 +89369,12 @@
           "find": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    default_tz_empty\n}",
           "replace": "pub fn submit_needs_default_tz(default_tz_empty: bool) -> bool {\n    !default_tz_empty\n}"
         },
+        "w26_c07_snapshot_refuses_its_own_database": {
+          "function": "rtdb_session::snapshot_token::named::same_database",
+          "file": "rust/crates/session/src/snapshot_token/named.rs",
+          "find": "    same\n}",
+          "replace": "    false\n}"
+        },
         "snapshot_database_comparison_is_reversed": {
           "function": "rtdb_session::snapshot_token::named::same_database",
           "file": "rust/crates/session/src/snapshot_token/named.rs",
@@ -89882,6 +89888,12 @@
           "file": "rust/crates/session/src/statement_batch_step.rs",
           "find": "    if multiple { many } else { empty }\n",
           "replace": "    if !multiple { many } else { empty }\n"
+        },
+        "w26_c06_portal_accepts_missing_page": {
+          "function": "rtdb_session::inputs::input_step::bind_one",
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Some(_) | None => None,",
+          "replace": "Some(_) | None => Some(arguments),"
         },
         "a_portal_binds_an_empty_page": {
           "function": "rtdb_session::inputs::input_step::bind_one",

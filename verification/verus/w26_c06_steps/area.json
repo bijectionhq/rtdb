@@ -46,7 +46,8 @@
     "proof::ledger_step::settled": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
     "proof::ledger_step::abandoned": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
     "proof::ledger_step::gained": "rust/crates/host/src/metric_export/otlp/ledger_step.rs",
-    "proof::inputs_step::is_one_row": "rust/crates/session/src/inputs_step.rs",
+    "proof::input_step::bind_one": "rust/crates/session/src/inputs/input_step.rs",
+    "proof::laws::one_page_and_one_row_bind_the_original_arguments": "verification/verus/w26_c06_steps/laws.rs",
     "proof::ordinal_step::discloses": "rust/crates/typed/src/submit/ordinal_step.rs",
     "proof::ordinal_step::keeps_each": "rust/crates/typed/src/submit/ordinal_step.rs",
     "proof::ordinal_step::names_mutation": "rust/crates/typed/src/submit/ordinal_step.rs",
@@ -61,6 +62,23 @@
     "proof::laws::no_answer_loses_a_point": "verification/verus/w26_c06_steps/laws.rs"
   },
   "controls": {
+    "w26_c06_portal_accepts_missing_page": {
+      "defect": "A missing page or another row count still binds the arguments.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Some(_) | None => None,",
+          "replace": "Some(_) | None => Some(arguments),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "function": "bind_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c06_binary_digits_truncated": {
       "defect": "Refuses a message that ends exactly after its digits.",
       "mutate": [

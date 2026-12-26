@@ -6616,7 +6616,7 @@ rust/crates/session/src/connection/write_retry_step.rs	w19_c10_steps	verus	keep	
 rust/crates/session/src/inputs.rs	w22_c15_steps	verus	keep	r-w1-core	Portal binding uses the row count of a single page. A validated Flight batch takes the result of its document decoder before attempting ingest.	design	active
 rust/crates/session/src/inputs.rs	w26_c06_steps	verus	keep	r-w1-core	W26-C06: Pure decisions for binary numerics, row masks, read rounds, OTLP publications, bound arguments and receipt ordinals. (w26_c06_steps)	inferred	active
 rust/crates/session/src/inputs/input_step.rs	w22_c15_steps	verus	keep	r-w1-core	Only a single page of one row may bind a portal. A failed document decode retains its error and never selects ingest conversion.	design	active
-rust/crates/session/src/inputs_step.rs	w26_c06_steps	verus	keep	r-w1-core	W26-C06: Pure decisions for binary numerics, row masks, read rounds, OTLP publications, bound arguments and receipt ordinals. (w26_c06_steps)	design	active
+rust/crates/session/src/inputs/input_step.rs	w26_c06_steps	verus	keep	r-w1-core	A single portal page binds exactly one row and carries the original arguments. (w26_c06_steps)	design	active
 rust/crates/session/src/key_births.rs	transaction_basis	verus	keep	r-w1-core	Without an answer from Control only a receipt that the named birth decided itself can settle a key.	design	active
 rust/crates/session/src/key_births/settle_step.rs	transaction_basis	verus	keep	r-w1-core	Untracked keys require Home. Only the named birth can answer locally. Only a complete miss releases a key. Failed lookups preserve expiry and never release it.	design	active
 rust/crates/session/src/node_runtime.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	inferred	active
@@ -6671,7 +6671,7 @@ rust/crates/session/src/snapshot_token.rs	session_values	verus	keep	r-w1-core	Au
 rust/crates/session/src/snapshot_token.rs	tighter_limit	verus	keep	r-w1-core	The tighter of two optional limits admits exactly what both admit.	inferred	active
 rust/crates/session/src/snapshot_token.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	inferred	active
 rust/crates/session/src/snapshot_token/named.rs	session_values	verus	keep	r-w1-core	Only the same database, position and history can answer a restored snapshot. An absent committed read cannot match.	design	active
-rust/crates/session/src/snapshot_token_step.rs	w26_c07_steps	verus	keep	r-w1-core	W26-C07: Pure decisions for the valid time of an edit, record field framing, widened columns and snapshot token databases. (w26_c07_steps)	design	active
+rust/crates/session/src/snapshot_token/named.rs	w26_c07_steps	verus	keep	r-w1-core	A redeemed snapshot names the expected database, original position and retained history. (w26_c07_steps)	design	active
 rust/crates/session/src/sql_preparation.rs	byte_sum	verus	keep	r-w4-query	Charge each installed or restored SQL preparation before retaining it.	design	active
 rust/crates/session/src/sql_preparation.rs	w26_c08_steps	verus	keep	r-w1-core	W26-C08: Exact BM25 counts, retained erase views, gathered column layouts, maintenance cycles, SQL preparation images and decision leaf bytes. (w26_c08_steps)	inferred	active
 rust/crates/session/src/sql_preparation/charge_step.rs	byte_sum	verus	keep	r-w4-query	The reservation includes the name, source and zone capacities and every schema slot and capacity, or refuses overflow.	design	active
@@ -9177,6 +9177,7 @@ rust/crates/value/src/coord/cut.rs	signed_header	verus	keep	r-w1-core	An address
 rust/crates/value/src/coord/cut.rs	system_time	verus	keep	r-w6-tenure	Production database, logical cut and decision time for replay and rebind (new, database_id, version, position, is_at, frontier, predecessor_time)	design	active
 rust/crates/value/src/coord/cut.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/value/src/coord/cut.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/value/src/coord/cut.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
 rust/crates/value/src/coord/cut_line.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/value/src/coord/cut_line.rs	cut_line	verus	keep	r-w1-core	the order of two cuts, the bytes of a basis and the identity of a database that ship; no Lean statement (cut_line)	design	active
 rust/crates/value/src/coord/line.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
@@ -9262,6 +9263,7 @@ rust/crates/value/src/coord/line.rs	value_line	verus	keep	r-w2-fold	Shared input
 rust/crates/value/src/coord/line.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/coord/line.rs	w23_c02_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
 rust/crates/value/src/coord/line.rs	w24_c01_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
+rust/crates/value/src/coord/line.rs	w26_c07_steps	verus	keep	r-w1-core	The snapshot comparison uses the production Cut and Version for the admitted read. (w26_c07_steps)	inferred	active
 rust/crates/value/src/coord/line.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
 rust/crates/value/src/coord/terminal.rs	cut_line	verus	keep	r-w1-core	A suspension reports the history version and the same optional time at every physical position (writer.allium)	design	active
 rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
