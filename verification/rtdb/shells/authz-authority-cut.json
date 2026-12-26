@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs"],
+      "require": {
+        "activation requires both exact inventories and every disposition and predecessor": "fn closure_stands\\(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool\\) -> bool \\{\\s*same_inventory && same_owners && disposed && installed\\s*\\}",
+        "bootstrap requires zero legacy items and the sole fresh grant root": "fn can_bootstrap\\(legacy_count: usize, sole_grant_root: bool, empty_scans: bool\\) -> bool \\{\\s*legacy_count == 0 && sole_grant_root && empty_scans\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/store/src/register/family.rs"
       ],
@@ -23,8 +30,8 @@
       "require": {
         "the old inventory requires a complete scan of every family": "!Family::ALL\\.iter\\(\\)\\.all\\(\\|family\\| self\\.complete_scans\\.get\\(family\\)\\.is_some_and\\(nonzero\\)\\)",
         "terminal revocations and folds can only be imported or quarantined": "Self::Retired\\(proof\\) => \\(Disposed::Retired, proof\\),[\\s\\S]*?disposes\\(how, family\\.holder\\(\\), matches!\\(family, Family::Revocations \\| Family::RevocationFolds\\), nonzero\\(&proof\\)\\)",
-        "activation validates the matching inventory including fenced holders": "(?s)Self::Fenced\\(proof\\) => \\(Disposed::Fenced, proof\\),.*?disposes\\(how, family\\.holder\\(\\), .*?!self\\.legacy\\.iter\\(\\)\\.map\\(\\|\\(item, _\\)\\| item\\)\\.eq\\(plan\\.legacy\\.iter\\(\\)\\)\\s*\\|\\| !self\\.legacy\\.iter\\(\\)\\.all\\(\\|\\(item, disposition\\)\\| disposition\\.valid\\(item\\.family\\)\\)",
-        "the same plan and installed successor predecessors precede the activation CAS": "(?s)!self\\.installed\\.iter\\(\\)\\.map\\(\\|\\(owner, _\\)\\| owner\\)\\.eq\\(plan\\.successor_owners\\.iter\\(\\)\\).*?HeldCut::Closing \\{ same_plan: held == plan \\}.*?HeldCut::Active \\{ same_plan: held == plan, same_closure: closure == Some\\(evidence\\) \\}.*?pub\\(super\\) async fn activate_authority_cut.*?plan\\.validate\\(cell\\)\\?;\\s*closure\\.validate\\(plan\\)\\?;.*?register\\.exchange\\(&key.*?activating\\(held\\.map\\(\\|cut\\| cut\\.compared\\(plan, Some\\(closure\\)\\)\\), unavailable\\(\\)\\)",
+        "activation validates the matching inventory including fenced holders": "(?s)Self::Fenced\\(proof\\) => \\(Disposed::Fenced, proof\\),.*?disposes\\(how, family\\.holder\\(\\), .*?let complete = cut_rule_step::closure_stands\\(\\s*self\\.legacy\\.iter\\(\\)\\.map\\(\\|\\(item, _\\)\\| item\\)\\.eq\\(plan\\.legacy\\.iter\\(\\)\\),\\s*self\\.legacy\\.iter\\(\\)\\.all\\(\\|\\(item, disposition\\)\\| disposition\\.valid\\(item\\.family\\)\\),\\s*self\\.installed\\.iter\\(\\)\\.map\\(\\|\\(owner, _\\)\\| owner\\)\\.eq\\(plan\\.successor_owners\\.iter\\(\\)\\),\\s*self\\.installed\\.iter\\(\\)\\.all\\(\\|\\(_, predecessor\\)\\| nonzero\\(predecessor\\)\\),\\s*\\);\\s*if complete \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(unavailable\\(\\)\\) \\}",
+        "the same plan and installed successor predecessors precede the activation CAS": "(?s)let complete = cut_rule_step::closure_stands\\(\\s*self\\.legacy\\.iter\\(\\)\\.map\\(\\|\\(item, _\\)\\| item\\)\\.eq\\(plan\\.legacy\\.iter\\(\\)\\),\\s*self\\.legacy\\.iter\\(\\)\\.all\\(\\|\\(item, disposition\\)\\| disposition\\.valid\\(item\\.family\\)\\),\\s*self\\.installed\\.iter\\(\\)\\.map\\(\\|\\(owner, _\\)\\| owner\\)\\.eq\\(plan\\.successor_owners\\.iter\\(\\)\\),\\s*self\\.installed\\.iter\\(\\)\\.all\\(\\|\\(_, predecessor\\)\\| nonzero\\(predecessor\\)\\),\\s*\\);\\s*if complete \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(unavailable\\(\\)\\) \\}.*?HeldCut::Closing \\{ same_plan: held == plan \\}.*?HeldCut::Active \\{ same_plan: held == plan, same_closure: closure == Some\\(evidence\\) \\}.*?pub\\(super\\) async fn activate_authority_cut.*?plan\\.validate\\(cell\\)\\?;\\s*closure\\.validate\\(plan\\)\\?;.*?register\\.exchange\\(&key.*?activating\\(held\\.map\\(\\|cut\\| cut\\.compared\\(plan, Some\\(closure\\)\\)\\), unavailable\\(\\)\\)",
         "an active epoch reopens only against the exact authenticated successor predecessor": "(?s)pub\\(super\\) async fn open_active_authority.*?let \\(plan, closure\\) = self\\.active_authority_cut\\(cell\\)\\.await\\?;\\s*if incarnation != plan\\.successor \\|\\| closure\\.installed\\.binary_search\\(&\\(owner, restored_predecessor\\)\\)\\.is_err\\(\\).*?async fn active_authority_cut.*?let Some\\(CutState::Active \\{ plan, closure \\}\\).*?plan\\.validate\\(cell\\)\\?;\\s*closure\\.validate\\(&plan\\)\\?;"
       }
     },
@@ -53,7 +60,7 @@
       "require": {
         "a fresh plan follows two complete scans that find no authority record": "(?s)async fn fresh_plan.*?for _ in 0\\.\\.2 \\{\\s*if !self\\.scan_authority_records\\(cell\\)\\.await\\?\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);",
         "the fresh scan covers every pool scope of each pool-scoped evidence family": "(?s)let pool_keys = self\\.store\\(\\)\\.list_all\\(&format!\\(\\\"\\{\\}/\\{\\}/\\\", RegisterNamespace::ROOT, ScopeKind::Pool\\)\\)\\.await\\?;.*?for family in families \\{",
-        "only the recorded fresh plan completes without legacy closure evidence": "let fresh = plan\\.legacy\\.is_empty\\(\\)\\s*&& plan\\.successor_owners == \\[grant_root_owner\\(cell\\)\\]\\s*&& Family::ALL\\.iter\\(\\)\\.all\\(\\|family\\| plan\\.complete_scans\\.get\\(family\\) == Some\\(&empty_scan\\(cell, \\*family\\)\\)\\);",
+        "only the recorded fresh plan completes without legacy closure evidence": "let owner = grant_root_owner\\(cell\\);\\s*let fresh = cut_rule_step::can_bootstrap\\(\\s*plan\\.legacy\\.len\\(\\),\\s*plan\\.successor_owners == \\[owner\\],\\s*Family::ALL\\.iter\\(\\)\\.all\\(\\|family\\| plan\\.complete_scans\\.get\\(family\\) == Some\\(&empty_scan\\(cell, \\*family\\)\\)\\),\\s*\\);\\s*fresh\\.then\\(\\|\\| CutClosure \\{ legacy: Vec::new\\(\\), installed: vec!\\[\\(owner, empty_predecessor\\(cell\\)\\)\\] \\}\\)",
         "any other closing plan stays closed": "Some\\(CutState::Closing \\{ plan \\}\\) => \\{\\s*let Some\\(closure\\) = fresh_closure\\(cell, &plan\\) else \\{ return Ok\\(AuthorityEpoch::LegacyClosed\\) \\};"
       }
     },

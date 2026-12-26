@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/verbs/directory/directory_step.rs"],
+      "require": {
+        "a proved fork floor uses the predecessor for imported histories and cannot exceed its cut": "fn fork_floor_fits\\(imported: bool, predecessor: u64, start: u64, at: u64, proved: bool\\) -> bool \\{\\s*let boundary = if imported \\{ predecessor \\} else \\{ start \\};\\s*proved && boundary <= at\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/floor_evidence.rs"
       ],
@@ -30,7 +36,7 @@
         "rust/crates/adapter-server/src/verbs/directory.rs"
       ],
       "require": {
-        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s*let\\s*\\(birth,\\s*genesis\\)\\s*=\\s*seal_evidence::verify_fork_birth_with_genesis\\(proof\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s*boundary\\s*=\\s*if\\s*birth\\.imported_root\\(\\)\\.is_some\\(\\)\\s*\\{\\s*genesis\\.predecessor_end\\(\\)\\.0\\s*\\}\\s*else\\s*\\{\\s*start\\.position\\s*\\};\\s*if\\s+!fork_birth_proves\\(base,\\s+proof\\)\\s+\\|\\|\\s*boundary\\s*>\\s+at\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
+        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s*let\\s*\\(birth,\\s*genesis\\)\\s*=\\s*seal_evidence::verify_fork_birth_with_genesis\\(proof\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*if !directory_step::fork_floor_fits\\(\\s*birth\\.imported_root\\(\\)\\.is_some\\(\\), genesis\\.predecessor_end\\(\\)\\.0, start\\.position, at, fork_birth_proves\\(base, proof\\),\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*\\}"
       }
     },
     {

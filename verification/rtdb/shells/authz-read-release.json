@@ -13,7 +13,7 @@
       ],
       "require": {
         "a joint release keeps every window of both authorities": "pub fn and\\(mut self, other: Self\\) -> Self \\{\\s*self\\.bounds\\.extend\\(other\\.bounds\\);\\s*self\\s*\\}",
-        "a relayed mint consumes the peer and ends at the carried keeper witness, its certificate credential on that witness or thirty seconds, on monotonic clocks only": "pub fn relayed\\([\\s\\S]*?peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,[\\s\\S]*?anchor: &logkeeper_contract::effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,\\s*\\) -> Option<Self> \\{\\s*let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?\\s*\\.min\\(Duration::from_secs\\(30\\)\\);\\s*Some\\(Self::bounded\\(ReleaseWindow \\{ sampled, clock: SuspendSample::ThroughSuspend\\(through_suspend\\), allowance, relay_owner: Some\\(Arc::clone\\(monotonic\\)\\) \\}\\)\\)"
+        "a relayed mint consumes the peer and ends at the carried keeper witness, its certificate credential on that witness or thirty seconds, on monotonic clocks only": "pub fn relayed\\([\\s\\S]*?peer: rtdb_identity::network_caps::RelayPeer, witness: &rtdb_value::relay::RelayWitness,[\\s\\S]*?anchor: &bijection_effects::RelayAnchor, monotonic: &Arc<dyn Monotonic>,\\s*\\) -> Option<Self> \\{\\s*let \\(sampled, through_suspend, counted\\) = anchor\\.observe\\(monotonic\\)\\?;\\s*let allowance = rtdb_value::relay::release_allowance\\(witness, counted, peer\\.credential_fence_us\\(\\)\\)\\?\\s*\\.min\\(Duration::from_secs\\(30\\)\\);\\s*Some\\(Self::bounded\\(ReleaseWindow \\{ sampled, clock: SuspendSample::ThroughSuspend\\(through_suspend\\), allowance, relay_owner: Some\\(Arc::clone\\(monotonic\\)\\) \\}\\)\\)"
       }
     },
     {
@@ -537,7 +537,7 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "only a configured fence actor can release without a chain window": "impl\\s+FenceEnrollmentRead\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+logkeeper_contract::effects::Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+match\\s+self\\.capability\\s+\\{\\s+Some\\(chain\\)\\s+=>\\s+AnswerRelease::for_fence_enrollments\\(chain\\.observed_roots\\(wall\\)\\?,\\s+sampled,\\s+wall\\),\\s+None\\s+=>\\s+Ok\\(AnswerRelease::for_configured_read\\(\\)\\),"
+        "only a configured fence actor can release without a chain window": "impl\\s+FenceEnrollmentRead\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+bijection_effects::Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+match\\s+self\\.capability\\s+\\{\\s+Some\\(chain\\)\\s+=>\\s+AnswerRelease::for_fence_enrollments\\(chain\\.observed_roots\\(wall\\)\\?,\\s+sampled,\\s+wall\\),\\s+None\\s+=>\\s+Ok\\(AnswerRelease::for_configured_read\\(\\)\\),"
       }
     },
     {

@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/cell/src/head_access/remote_idle_beacon/call_step.rs"],
+      "require": {
+        "the idle peer refuses permission denied and both protocol errors without retry": "fn call_fault\\(code: i32\\) -> CallFault \\{\\s*match code \\{\\s*7 => CallFault::Forbidden,\\s*3 \\| 12 => CallFault::Unknown,\\s*_ => CallFault::Lost,\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
         "rust/crates/writer/src/pipeline/tests.rs"
@@ -101,7 +107,7 @@
         "The idle requester uses the authenticated Home route and Mark-only request": "let connector = tower::service_fn\\([\\s\\S]*?let HomeWriter::Live\\(member\\) = route\\.peer_of\\(database, &budget\\)\\.await[\\s\\S]*?dialer\\.open_idle_owner\\(&member, database, &budget\\)\\.await[\\s\\S]*?connect_with_connector_lazy\\(connector\\)[\\s\\S]*?impl IdleBeacon for RemoteIdleBeacon \\{[\\s\\S]*?let channel = self\\.channel\\(database, budget\\);[\\s\\S]*?budget\\.run\\(idle_owner_time\\(channel\\.clone\\(\\), through\\)\\)\\.await[\\s\\S]*?MarkRequest \\{ through: through\\.0 \\}[\\s\\S]*?PathAndQuery::from_static\\(IDLE_OWNER_TIME_PATH\\)",
         "The same owner-time call retries PeerIo at most five times and preserves in-band errors": "const HOME_ATTEMPTS: usize = 5;[\\s\\S]*?let mut tried = 1;\\s*loop \\{\\s*let answer = budget\\.run\\(idle_owner_time\\(channel\\.clone\\(\\), through\\)\\)\\.await\\.ok_or_else\\(expired\\)\\?;\\s*let peer_io = answer\\.as_ref\\(\\)\\.is_err_and\\(\\|error\\| matches!\\(error\\.kind, Kind::Unavailable\\(UnavailableKind::PeerIo\\)\\)\\);\\s*let Some\\(next\\) = head_access_step::idle_retry\\(peer_io, tried, HOME_ATTEMPTS\\) else \\{ return answer \\};\\s*tried = next;\\s*if !budget\\.retry_after\\(Duration::from_millis\\(10u64 << tried\\.min\\(6\\)\\)\\)\\.await \\{\\s*return Err\\(expired\\(\\)\\);\\s*\\}\\s*\\}[\\s\\S]*?match reply\\.error \\{\\s*Some\\(error\\) => Err\\(decode_anomaly\\(&error\\)\\),\\s*None => mark_of\\(&reply\\),",
         "the reply binds a complete position and timestamp or reports the missing field": "match head_access_step::idle_reply\\(reply\\.w, present\\(\"mark\\.time_micros\", reply\\.time_micros\\)\\) \\{\\s*IdleReply::Empty => Ok\\(None\\),\\s*IdleReply::MissingPosition => Err\\(Anomaly::from_code\\(UNKNOWN_CALL, [^\\n]*\\)\\),\\s*IdleReply::MissingTime\\(refused\\) => Err\\(Anomaly::from_code\\(UNKNOWN_CALL, [^\\n]*\\)\\),\\s*IdleReply::Mark\\(position, time\\) => Ok\\(Some\\(IdleMark \\{ at: Version\\(position\\), time: Timestamp\\(time\\) \\}\\)\\),",
-        "peer permission and protocol errors cannot enter the transport retry path": "tonic::Code::PermissionDenied => Anomaly::from_code\\(FORBIDDEN, status\\.message\\(\\)\\.to_owned\\(\\)\\),[\\s\\S]*?tonic::Code::Unimplemented \\| tonic::Code::InvalidArgument => Anomaly::from_code\\(UNKNOWN_CALL, status\\.message\\(\\)\\.to_owned\\(\\)\\),\\s*_ => Anomaly::from_code\\(HOME_UNREACHABLE,"
+        "peer permission and protocol errors cannot enter the transport retry path": "fn call_error\\(status: Status\\) -> Anomaly \\{\\s*match call_step::call_fault\\(status\\.code\\(\\) as i32\\) \\{\\s*call_step::CallFault::Forbidden => Anomaly::from_code\\(FORBIDDEN, status\\.message\\(\\)\\.to_owned\\(\\)\\),\\s*call_step::CallFault::Unknown => Anomaly::from_code\\(UNKNOWN_CALL, status\\.message\\(\\)\\.to_owned\\(\\)\\),\\s*call_step::CallFault::Lost => Anomaly::from_code\\(HOME_UNREACHABLE, format!\\(\"A shard peer call was lost: \\{status\\}\"\\)\\),\\s*\\}\\s*\\}"
       },
       "forbid": {
         "The base idle requester has no placed Home client": "\\b(?:FollowerHome|FollowerPorts|remote_home|rtdb_shard_api|rtdb_shard)\\b"
