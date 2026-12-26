@@ -15229,12 +15229,26 @@ fn range_split_checks_every_physical_child_before_it_seals() {
         assert!(other.matches_fork(&members[&first], closing, Some(&left)).unwrap());
         assert!(other.matches_fork(&a, closing, Some(&left)).is_err());
         assert_eq!(other.filter_digest(second), Some(second_digest));
+        // Even a copy of the exact reservation belongs to its own opening.
+        use super::family::transition::{ForkReceipt, ForkReservation};
+        let reserved = members.get_mut(&second).unwrap();
+        assert!(directory.replay_fork(second, Some(reserved), ForkReceipt::Born(())).is_err());
+        assert!(directory.attach_fork(reserved).is_err());
+        assert!(directory.discard_fork(second, ForkReservation::Born(reserved)).is_err());
         let root = members.get_mut(&parent).unwrap();
+        assert!(matches!(directory.seal_split(root, closing, None, &[one(), two()]), Err(SealError::Database(_))));
+        assert!(!root.is_terminal());
         assert_eq!(other.seal_split(root, closing, None, &[one(), two()]).unwrap(), first);
         other.drop_member(members.get_mut(&first).unwrap()).unwrap();
         assert_eq!(other.fork_source(first), None);
         assert_eq!(other.filter_digest(first), None);
         assert!(!other.snapshot().unwrap().windows(32).any(|bytes| bytes == first_digest));
+    }
+    for (n, share) in [(8, ForkShare::Branch(None)), (9, ForkShare::Continue)] {
+        let whole = directory.fork(&db, 1, KeptCopy { id: [n; 16], token_key: [n; 32] }, share).unwrap();
+        assert_eq!(directory.filter_digest(whole.id), None);
+        assert!(matches!(directory.seal_split(&mut db, closing, Some(closing), &[target(whole.id, first_digest)]),
+            Err(SealError::WrongFilter(id)) if id == whole.id));
     }
     // A restore copy has the right physical birth but no fork reservation.
     let copy = directory.restore(&mut db, closing, Some(KeptCopy { id: [4; 16], token_key: [4; 32] })).unwrap().copy.unwrap();
