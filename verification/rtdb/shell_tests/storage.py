@@ -4,6 +4,32 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_keyring_codec_preserves_all_runs_and_their_checked_fields(self):
+        encode = "the stored runs preserve the cover, punctures, scoped patch pages and object names in order"
+        decode = "only a canonical checked keyring can supply scoped pages"
+        for law, original, mutant in (
+            (encode, "tail: node.seed.as_bytes()", "tail: &[]"),
+            (encode, "PUNCTURES, punctures.len()", "PUNCTURES, 0"),
+            (encode, "scope: successor.scope", "scope: [0; 16]"),
+            (encode, "segment: successor.segment", "segment: 0"),
+            (encode, "(object.to_be_bytes(), name.as_bytes())", "(object.to_le_bytes(), name.as_bytes())"),
+            (decode, "stored::read(input.left())", "stored::read(bytes)"),
+            (decode, "leaf.index()?;", ""),
+            (decode, "insert(Successor { patch, page, scope, segment })", "insert(Successor { patch, page, scope, segment: 0 })"),
+            (decode, "Leaf { object, page: 0 }.index()?;", ""),
+            (decode, "exclude_punctures(&cover, &punctures)?;", ""),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, (mutant,))
+
+    def test_secret_store_and_readback_belong_to_the_requested_record(self):
+        law = "the secret of a database is created once and read back"
+        for original, mutant in (
+            ("Told::Opened(self.opened.is_some())", "Told::Opened(true)"),
+            ("series(keys()?, database).create(GENERATION)", "series(keys()?, database).create(2)"),
+            ("&wrapping(database, &record.name())", '&wrapping(database, "")'),
+        ):
+            self.check_rejected_replacements("deadline-copies", law, original, (mutant,))
+
     def test_key_scope_arguments_and_claim_refusal(self):
         ring = "a dedicated keyring uses the domain, full lineage and compartment in order"
         cold = "a cold object binds its immutable name after its unit"

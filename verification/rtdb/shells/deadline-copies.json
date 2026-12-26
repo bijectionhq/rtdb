@@ -297,7 +297,7 @@
   "rust/crates/keys/src/database_secret.rs"
  ],
  "require": {
-  "the secret of a database is created once and read back": "Ask::Open\\s+\\|\\s+Ask::ReadBack\\s+=>\\s+\\{\\s+self\\.opened\\s+=\\s+self\\.secrets\\.open\\(database,\\s+record\\)\\.await\\?;[\\s\\S]*?Ask::Key\\s+=>\\s+series\\(keys\\(\\)\\?,\\s+database\\)\\.create\\(GENERATION\\)\\.await\\?,[\\s\\S]*?record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;"
+  "the secret of a database is created once and read back": "let \\(database, record\\) = \\(self\\.database, self\\.record\\);\\s*let keys = \\|\\| match &self\\.secrets\\.0 \\{\\s*Source::Service \\{ keys, \\.\\. \\} => Ok\\(keys\\),\\s*(?://[^\\n]*\\n\\s*)?Source::Memory => Err\\(unordered\\(\\)\\),\\s*\\};\\s*match ask \\{\\s*Ask::Open \\| Ask::ReadBack => \\{\\s*self\\.opened = self\\.secrets\\.open\\(database, record\\)\\.await\\?;\\s*return Ok\\(Told::Opened\\(self\\.opened\\.is_some\\(\\)\\)\\);\\s*\\}\\s*Ask::Key => series\\(keys\\(\\)\\?, database\\)\\.create\\(GENERATION\\)\\.await\\?,\\s*Ask::Store => \\{\\s*let keys = keys\\(\\)\\?;\\s*let secret = random_key\\(keys\\.entropy\\(\\)\\)\\?;\\s*let generation = series\\(keys, database\\)\\.name\\(GENERATION\\);\\s*let wrapped = keys\\.wrap\\(generation, &secret, &wrapping\\(database, &record\\.name\\(\\)\\)\\)\\.await\\?;\\s*record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;\\s*\\}\\s*\\}\\s*Ok\\(Told::Done\\)"
  }
 }
   ]

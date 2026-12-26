@@ -19413,6 +19413,7 @@ rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of t
 rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service identity and grant scope to end_series and drives the admitted plan with the same retirement handle
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
+rust/crates/keys/src/database_secret.rs	answer	shell	performs the secret_run request on the original database and record, reporting only the opened readback or a completed write under deadline-copies
 rust/crates/keys/src/database_secret.rs	derive	shell	derives page and name keys with the ordered purpose and database inputs
 rust/crates/keys/src/database_secret.rs	ensure	shell	drives creation and translates read-back failures
 rust/crates/keys/src/database_secret.rs	fixed_subkeys	shell	passes the secret to DatabaseSubkeys::derive
@@ -19888,6 +19889,8 @@ rust/crates/keys/src/keyrings/keyring.rs	successors	shell	rotation::successors d
 rust/crates/keys/src/keyrings/keyring.rs	update_in_step	shell	applies one change and settles a recovery region that is behind
 rust/crates/keys/src/keyrings/keyring/format.rs	aad	shell	Concatenates the format word and path for authenticated data
 rust/crates/keys/src/keyrings/keyring/format.rs	corrupt	shell	Constructs the typed keyring corruption error
+rust/crates/keys/src/keyrings/keyring/format.rs	decode	shell	projects only the checked stored runs through reads_layout, stored::read, leaf bounds and exclude_punctures under page-successors
+rust/crates/keys/src/keyrings/keyring/format.rs	encode	shell	writes the four ordered runs through put_run with leaf_layout and the checked field projections under page-successors
 rust/crates/keys/src/keyrings/keyring/format.rs	exclude_punctures	shell	Maps the cover exclusion verdict to the keyring corruption error
 rust/crates/keys/src/keyrings/keyring/format.rs	open	shell	passes the opened bytes to decode; open_sealed decides whether they are authentic; open callees: decode (this file), aad (this file)
 rust/crates/keys/src/keyrings/keyring/format.rs	put_run	shell	Writes the checked count and delegates each entry to the stored shape
