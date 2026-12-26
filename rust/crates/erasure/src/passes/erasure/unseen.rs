@@ -40,6 +40,36 @@ pub(crate) open spec fn unseen(roots: Seq<Shown>, version: u64, starts: i64) -> 
 
 }
 
+/// A section without a generation can name any version, including zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= oldest,
+        generation is None ==> out == 0,
+        generation matches Some(at) ==> out == (if at < oldest { at } else { oldest }),
+))]
+pub(super) fn oldest_generation(oldest: u64, generation: Option<u64>) -> u64 {
+    match generation {
+        None => 0,
+        Some(at) => if at < oldest { at } else { oldest },
+    }
+}
+
+/// Each root contributes its own cap, including a root retained across a restore.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if newest < cap { cap } else { newest }),
+))]
+pub(super) fn newest_cap(newest: u64, cap: u64) -> u64 {
+    if cap > newest { cap } else { newest }
+}
+
+/// Either a version found in a file or a version hidden from every retained root can require a retraction.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (files == 0 && roots == 0),
+))]
+pub(super) fn search_needed(files: usize, roots: usize) -> bool {
+    files > 0 || roots > 0
+}
+
 /// Whether no root of `roots` shows an entry of `version` whose valid slice begins at `starts`. Without a root nothing is
 /// known, and the entry stays.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unseen(roots@, version, starts)))]
@@ -95,6 +125,17 @@ mod tests {
     const RESTORED: Shown = Shown { to: 5, ..WHOLE };
     const DROPPED: Shown = Shown { from: 9, ..WHOLE };
     const AT_VALID_TIME: Shown = Shown { until: 100, ..WHOLE };
+
+    #[test]
+    fn a_missing_generation_and_an_older_restore_cannot_narrow_the_search() {
+        let oldest = [Some(9), None, Some(12)].into_iter().fold(u64::MAX, oldest_generation);
+        let newest = [7, 5].into_iter().fold(0, newest_cap);
+        assert_eq!((oldest, newest), (0, 7));
+        assert!(may_hide(&[RESTORED], oldest, newest));
+        assert!(search_needed(0, 1));
+        assert!(search_needed(1, 0));
+        assert!(!search_needed(0, 0));
+    }
 
     #[test]
     fn an_entry_goes_only_once_no_retained_root_shows_its_version() {

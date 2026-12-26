@@ -19164,6 +19164,9 @@
         "rtdb_erasure::passes::erasure::taken_step::waits_for": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
         "rtdb_erasure::passes::erasure::unseen::hidden": "rust/crates/erasure/src/passes/erasure/unseen.rs",
         "rtdb_erasure::passes::erasure::unseen::may_hide": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+        "rtdb_erasure::passes::erasure::unseen::newest_cap": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+        "rtdb_erasure::passes::erasure::unseen::oldest_generation": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+        "rtdb_erasure::passes::erasure::unseen::search_needed": "rust/crates/erasure/src/passes/erasure/unseen.rs",
         "rtdb_erasure::passes::erasure::upload_claim::one_proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
         "rtdb_erasure::passes::erasure::upload_claim::proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
         "rtdb_erasure::passes::erasure::upload_claim::swaps_closed": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
@@ -19376,6 +19379,24 @@
           "file": "rust/crates/erasure/src/passes/collection/root_names/number_set.rs",
           "find": "pub(super) fn empty() -> Self { Self { words: Vec::new() } }",
           "replace": "pub(super) fn empty() -> Self { let mut words = Vec::new(); words.push(1); Self { words } }"
+        },
+        "generation_absence_keeps_the_old_bound": {
+          "function": "rtdb_erasure::passes::erasure::unseen::oldest_generation",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "        None => 0,",
+          "replace": "        None => oldest,"
+        },
+        "a_later_restore_replaces_the_high_water_mark": {
+          "function": "rtdb_erasure::passes::erasure::unseen::newest_cap",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "if cap > newest { cap } else { newest }",
+          "replace": "cap"
+        },
+        "a_retraction_requires_a_surviving_row": {
+          "function": "rtdb_erasure::passes::erasure::unseen::search_needed",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "    files > 0 || roots > 0",
+          "replace": "    files > 0"
         },
         "an_undone_version_counts_as_shown": {
           "function": "rtdb_erasure::passes::erasure::unseen::hidden",

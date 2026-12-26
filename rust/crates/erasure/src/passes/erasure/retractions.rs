@@ -15,7 +15,7 @@ use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, object::ObjectName, timestamp::Timestamp};
 
-use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide}};
+use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide, newest_cap, oldest_generation, search_needed}};
 
 /// The object of each index section beside `file`: those written with it, and those that a backfill built later. A failed
 /// backfill has none.
@@ -46,8 +46,8 @@ impl Unseen {
             .or_insert_with(|| Roots { shown: Vec::new(), oldest: u64::MAX, newest: 0 });
         let generations = file.descriptor.sections.iter().map(|held| held.generation)
             .chain(file.descriptor.index_backfills.iter().map(|backfill| backfill.generation));
-        roots.oldest = generations.map(|generation| generation.unwrap_or(0)).fold(roots.oldest, u64::min);
-        roots.newest = roots.newest.max(file.capped_at.0);
+        roots.oldest = generations.fold(roots.oldest, oldest_generation);
+        roots.newest = newest_cap(roots.newest, file.capped_at.0);
         if !roots.shown.contains(&shown) { roots.shown.push(shown); }
     }
 
@@ -121,7 +121,7 @@ impl<'a> Beside<'a> {
     /// Whether a section beside `file` that still opens names one of these versions, asserted or retracted. The patch of a
     /// file drops each section that a backfill built, so one of those needs no rewrite of its own.
     pub(super) async fn named_beside(&self, store: &UnitStore, file: &publication::File, source: SourceCut) -> Result<bool> {
-        if self.view.files.is_empty() && self.shown.is_empty() { return Ok(false) }
+        if !search_needed(self.view.files.len(), self.shown.len()) { return Ok(false) }
         let named = self.on(source)?;
         for object in section_objects(file) {
             let Some((key, _, _)) = super::sealed_object(Some(object))? else { continue };

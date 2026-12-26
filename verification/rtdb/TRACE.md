@@ -1916,7 +1916,7 @@ The table says what is registered. A run record says what passed.
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/typed/src/filter/unmet.rs` |
 | [`unnamed_row`](../verus/unnamed_row/area.json) | 22 | 16 | `rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs`, `rust/crates/erasure/src/passes/erasure/searched_step.rs` |
 | [`unnest_runs`](../verus/unnest_runs/area.json) | 15 | 20 | `rust/crates/columnar/src/unnest_runs.rs` |
-| [`unseen_entry`](../verus/unseen_entry/area.json) | 7 | 13 | `rust/crates/erasure/src/passes/erasure/unseen.rs` |
+| [`unseen_entry`](../verus/unseen_entry/area.json) | 11 | 16 | `rust/crates/erasure/src/passes/erasure/unseen.rs` |
 | [`unseen_records`](../verus/unseen_records/area.json) | 2 | 4 | `rust/crates/tx/src/replay/unseen.rs` |
 | [`upload_claim`](../verus/upload_claim/area.json) | 6 | 5 | `rust/crates/erasure/src/passes/erasure/upload_claim.rs` |
 | [`upload_discard_run`](../verus/upload_discard_run/area.json) | 8 | 9 | `rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs` |
