@@ -58,4 +58,4 @@ impl CursorTiming {
     }
 }
 
-fn millis(elapsed: Duration) -> TraceValue { TraceValue::Unsigned(step::told_millis(elapsed.as_millis())) }
+fn millis(elapsed: Duration) -> TraceValue<'static> { TraceValue::Unsigned(step::told_millis(elapsed.as_millis())) }

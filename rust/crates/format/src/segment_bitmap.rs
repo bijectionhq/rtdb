@@ -18,6 +18,7 @@
 
 use rtdb_value::{error::{Anomaly, Result}, varint};
 
+use crate::segment_bitmap_step;
 use chunks::{Chunk, Chunks, Merge};
 use wire::{FILL, LITERAL, Malformed, SINGLE};
 

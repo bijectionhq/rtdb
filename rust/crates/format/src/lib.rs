@@ -66,6 +66,8 @@ pub mod probe;
 pub mod run_index;
 pub mod float_xor;
 pub mod segment_bitmap;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_bitmap_step;
 pub mod timeline_segments;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -230,7 +230,7 @@ fn no_node() -> Anomaly { Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a
 
 /// Whether the membership view shows capacity to place a database in `pool` now.
 fn has_capacity(
-    membership: &rtdb_cell_membership::membership::Membership, pool: &Pool, wall: &dyn logkeeper_contract::effects::WallClock,
+    membership: &rtdb_cell_membership::membership::Membership, pool: &Pool, wall: &dyn bijection_effects::WallClock,
 ) -> bool {
     let now = rtdb_cell_records::timing::wall_millis(wall);
     matches!(membership.placement_capacity(pool, now), rtdb_cell_membership::pool_envelope::PlacementCapacity::Available(_))
