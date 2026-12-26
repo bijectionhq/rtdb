@@ -429,8 +429,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "    if has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }",
-          "replace": "    if false && has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }"
+          "find": "(Some(_), Some(_)) => Err(SoleHeaderFault::Duplicate),",
+          "replace": "(Some(value), Some(_)) => Ok(value),"
         }
       ],
       "expect": [
@@ -442,12 +442,29 @@
       ]
     },
     "check_sole_header_contract_omits_duplicate": {
-      "defect": "`check_sole_header` stops promising `Duplicate` when `has_second` is true.",
+      "defect": "The contract allows a duplicate refusal on a single selector.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "        Err(SoleHeaderFault::Duplicate) => has_first && has_second,",
-          "replace": "        Err(SoleHeaderFault::Duplicate) => has_first,"
+          "find": "Err(SoleHeaderFault::Duplicate) => first is Some && second is Some,",
+          "replace": "Err(SoleHeaderFault::Duplicate) => first is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "sole_header_requires_exactly_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sole_selector_substitution": {
+      "defect": "The contract permits decoding a different selector from the sole one received.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "Ok(value) => first == Some(value) && second is None,",
+          "replace": "Ok(_) => first is Some && second is None,"
         }
       ],
       "expect": [

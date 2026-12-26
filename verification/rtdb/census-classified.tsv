@@ -32015,7 +32015,7 @@ rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/pool.rs	set_target	shell	writes the encoded pool target into one metadata entry
-rust/crates/wire/src/grpc/pool.rs	take_target	shell	checks verified pool_rule::check_sole_header, decodes prost PoolTarget, and validates PoolName
+rust/crates/wire/src/grpc/pool.rs	take_target	shell	decodes only the value returned by pool_rule::check_sole_header and validates both PoolName fields before removing the metadata
 rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
 rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
 rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target

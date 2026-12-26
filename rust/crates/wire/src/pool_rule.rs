@@ -15,20 +15,18 @@ pub enum SoleHeaderFault {
     Duplicate,
 }
 
-/// Accepts iff a header appeared at least once (`has_first`) and not a second time (`!has_second`).
+/// Only a sole selector reaches the decoder, unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out {
-        Ok(()) => has_first && !has_second,
-        Err(SoleHeaderFault::Missing) => !has_first,
-        Err(SoleHeaderFault::Duplicate) => has_first && has_second,
+        Ok(value) => first == Some(value) && second is None,
+        Err(SoleHeaderFault::Missing) => first is None,
+        Err(SoleHeaderFault::Duplicate) => first is Some && second is Some,
     },
 ))]
-pub fn check_sole_header(has_first: bool, has_second: bool) -> Result<(), SoleHeaderFault> {
-    if !has_first {
-        return Err(SoleHeaderFault::Missing);
+pub fn check_sole_header<T>(first: Option<T>, second: Option<T>) -> Result<T, SoleHeaderFault> {
+    match (first, second) {
+        (None, _) => Err(SoleHeaderFault::Missing),
+        (Some(_), Some(_)) => Err(SoleHeaderFault::Duplicate),
+        (Some(value), None) => Ok(value),
     }
-    if has_second {
-        return Err(SoleHeaderFault::Duplicate);
-    }
-    Ok(())
 }

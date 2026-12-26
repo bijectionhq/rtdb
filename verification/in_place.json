@@ -85034,8 +85034,8 @@
         "pool_rule_accepts_duplicate": {
           "function": "rtdb_wire::pool_rule::check_sole_header",
           "file": "rust/crates/wire/src/pool_rule.rs",
-          "find": "    if has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }",
-          "replace": "    if false && has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }"
+          "find": "(Some(_), Some(_)) => Err(SoleHeaderFault::Duplicate),",
+          "replace": "(Some(value), Some(_)) => Ok(value),"
         },
         "restore_certificate_loses_its_last_tag": {
           "function": "rtdb_wire::told::table::adapter_extensions",

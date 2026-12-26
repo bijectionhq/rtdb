@@ -207,12 +207,13 @@ fn message_type_distinguishes_map(repeated: bool, size: usize, s: usize, b: usiz
 }
 
 /// Sole header check accepts iff exactly one header value is present.
-fn sole_header_requires_exactly_one(has_first: bool, has_second: bool)
+fn sole_header_requires_exactly_one(first: Option<u64>, second: Option<u64>)
 {
-    let res = check_sole_header(has_first, has_second);
-    assert(res is Ok <==> (has_first && !has_second));
-    assert((res matches Err(SoleHeaderFault::Missing)) <==> !has_first);
-    assert((res matches Err(SoleHeaderFault::Duplicate)) <==> (has_first && has_second));
+    let res = check_sole_header(first, second);
+    assert(res is Ok <==> first is Some && second is None);
+    assert(res matches Ok(value) ==> first == Some(value));
+    assert((res matches Err(SoleHeaderFault::Missing)) <==> first is None);
+    assert((res matches Err(SoleHeaderFault::Duplicate)) <==> first is Some && second is Some);
 }
 
 }

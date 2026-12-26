@@ -41,15 +41,10 @@ pub struct PoolRoute {
 pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
     let values = metadata.get_all_bin(POOL_TARGET_HEADER);
     let mut values = values.iter();
-    let first = values.next();
-    let second = values.next();
-    if let Err(fault) = pool_rule::check_sole_header(first.is_some(), second.is_some()) {
-        return Err(match fault {
-            SoleHeaderFault::Missing => Status::invalid_argument("The request must name one target pool"),
-            SoleHeaderFault::Duplicate => Status::invalid_argument("The request repeats its target pool"),
-        });
-    }
-    let value = first.ok_or_else(|| Status::invalid_argument("The request must name one target pool"))?;
+    let value = pool_rule::check_sole_header(values.next(), values.next()).map_err(|fault| match fault {
+        SoleHeaderFault::Missing => Status::invalid_argument("The request must name one target pool"),
+        SoleHeaderFault::Duplicate => Status::invalid_argument("The request repeats its target pool"),
+    })?;
     let bytes = value.to_bytes().map_err(|_| Status::invalid_argument("Invalid target pool metadata"))?;
     let target = if rtdb_effects::buggify!("wire::fragment_pool_target") {
         let (first, rest) = bytes.split_at(bytes.len() / 2);
@@ -80,8 +75,10 @@ mod tests {
         let duplicate = request.metadata().get_bin(POOL_TARGET_HEADER).unwrap().clone();
         request.metadata_mut().append_bin(POOL_TARGET_HEADER, duplicate);
         assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(request.metadata().get_all_bin(POOL_TARGET_HEADER).iter().count(), 2);
         request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(b"not protobuf"));
         assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
     }
 
     #[test]
