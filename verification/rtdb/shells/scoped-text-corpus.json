@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/typed/derive.rs"],
+      "require": {
+        "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time\\(\\);.*?if sliced && let Some\\(window\\) = window && witness_entry_slice_excluded\\(entry, current_text, window, live_at\\) \\{\\s*continue;\\s*\\}.*?fn witness_entry_slice_excluded\\(.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?!ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/host/tests/authz_noninterference.rs"],
       "require": {
         "two-world ranking includes a same-place hidden insert and unrestricted score controls": "(?s)async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical.*?right\\.append_ranked_row\\(5, b\"private-b\", b\"one\", [^\\n]+\\)\\.await;.*?native_query\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, control_sql\\).*?data_read\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, database_id\\(MAIN\\), vec!\\[control_query\\.clone\\(\\)\\]\\).*?assert_ne!\\(unrestricted_sql\\[0\\], unrestricted_sql\\[1\\],.*?assert_ne!\\(unrestricted_typed\\[0\\], unrestricted_typed\\[1\\],"
@@ -18,6 +24,7 @@
       "require": {
         "typed ranking only selects epochs with full row access": "let may_be_sampled = access == RowAccess::All && query\\.staged\\.is_empty\\(\\) && !defined\\.def\\.valid_time\\(\\);\\s*let published = if may_be_sampled ",
         "a page says that its scores may be sampled exactly when it may read the epochs": "footprint\\.text_scores_may_be_sampled = may_be_sampled;",
+        "a non-temporal text read selects physical slices at the pinned cut": "(?s)let valid = if defined\\.def\\.valid_time\\(\\) \\{ query\\.predicate\\.valid \\} else \\{ ValidSelect::At\\(cut\\.system_time\\.0\\) \\};.*?let live_at = query\\.predicate\\.expiry_instant\\(cut\\.system_time\\);.*?let mut text = TextRead::new\\(\\*analyzer, terms, &valid, live_at\\.0\\)\\?",
         "typed ranking expands and folds through the admitted section view": "(?s)async fn text_page.*?if let Some\\(admitted\\) = &admitted \\{\\s*sources = sources\\.into_iter\\(\\)\\.map\\(\\|source\\| RankedSectionsAtPlace \\{\\s*place: source\\.place,\\s*sections: source\\.sections\\.with_admitted_versions\\(Some\\(admitted\\)\\),\\s*\\}\\)\\.collect\\(\\);\\s*\\}\\s*text\\.expand\\(sources\\.iter\\(\\).*?let local = sources\\.iter\\(\\)\\.map\\(\\|source\\| text\\.statistics\\(source, &query\\.staged\\)\\)"
       }
     },
