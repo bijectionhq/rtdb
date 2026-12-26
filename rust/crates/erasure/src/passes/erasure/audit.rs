@@ -199,7 +199,7 @@ impl<'a> ContentAudit<'a> {
         } else { 0 };
         let found = content.audit(&erased).await?;
         let (holds, pages) = (!found.holding.is_empty(), held_pages + found.read + found.sealed_off);
-        if !holds && !settles(of_rows(unread.len())) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
+        if content_step::leave_open(holds, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, pages)); }
         Ok(self.settle(name, holds, pages))
     }
 
@@ -232,7 +232,7 @@ impl<'a> ContentAudit<'a> {
             // A row whose units cannot be read counts only where it would be missed if it carried a closed unit.
             unread.retain(|row| source.precedes_erase(&row.version) && unnamed_step::any_missed(&[carrying(row.iid, &row.version)]));
         }
-        if !missed && !settles(of_rows(unread.len())) { return Ok(self.leave_unread(name, table, key, unread, found.pages)); }
+        if content_step::leave_open(missed, settles(of_rows(unread.len()))) { return Ok(self.leave_unread(name, table, key, unread, found.pages)); }
         Ok(self.settle(name, missed, found.pages))
     }
 

@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::laws::a_partial_search_never_caches_a_clean_answer": "verification/verus/w14_c02_steps/laws.rs",
     "proof::read_files_step::admitted_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
     "proof::read_files_step::reported_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
     "proof::read_files_step::observes": "rust/crates/database/src/read_files/read_files_step.rs",
@@ -74,6 +76,19 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "unjudged_rows_count_as_clean": {
+      "defect": "A search without a finding settles even when relevant rows remain unread.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "find": "    !found && !judged",
+        "replace": "    false"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "function": "leave_open",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w14_c02_read_files_step_admitted_bytes": {
       "defect": "Admits all of memory for every byte limit.",
       "mutate": [

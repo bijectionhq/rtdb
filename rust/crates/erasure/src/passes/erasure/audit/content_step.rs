@@ -67,6 +67,14 @@ pub(crate) fn verdict(holds: bool) -> Read {
     if holds { Read::Holds } else { Read::Clean }
 }
 
+/// A positive finding already fails the audit. Otherwise every relevant row needs a judgement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (found || judged),
+))]
+pub(crate) fn leave_open(found: bool, judged: bool) -> bool {
+    !found && !judged
+}
+
 /// The verdict over two readings: one that holds a subject decides, and one left unread keeps the erase open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -159,5 +167,21 @@ pub(crate) fn bears_value(coarsened: Option<bool>) -> bool {
     match coarsened {
         Some(coarse) => !coarse,
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_judged_search_without_a_finding_can_be_clean() {
+        for found in [false, true] {
+            for judged in [false, true] {
+                let read = if leave_open(found, judged) { Read::Unread } else { verdict(found) };
+                assert_eq!(read == Read::Clean, judged && !found);
+                assert_eq!(read == Read::Holds, found);
+            }
+        }
     }
 }

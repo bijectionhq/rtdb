@@ -14,7 +14,8 @@
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {
-        "the audit records the verdict and the examined pages of the exact selected view": "let found = content\\.audit\\(&erased\\)\\.await\\?;\\s*let \\(holds, pages\\) = \\(!found\\.holding\\.is_empty\\(\\), held_pages \\+ found\\.read \\+ found\\.sealed_off\\);\\s*if !holds && !settles\\(of_rows\\(unread\\.len\\(\\)\\)\\) \\{ return Ok\\(self\\.leave_unread\\(name, table, key, unread, pages\\)\\); \\}\\s*Ok\\(self\\.settle\\(name, holds, pages\\)\\)"
+        "an unnamed row search accounts for every unread candidate before settlement": "if content_step::leave_open\\(missed, settles\\(of_rows\\(unread\\.len\\(\\)\\)\\)\\) \\{ return Ok\\(self\\.leave_unread\\(name, table, key, unread, found\\.pages\\)\\); \\}\\s*Ok\\(self\\.settle\\(name, missed, found\\.pages\\)\\)",
+        "the audit records the verdict and the examined pages of the exact selected view": "let found = content\\.audit\\(&erased\\)\\.await\\?;\\s*let \\(holds, pages\\) = \\(!found\\.holding\\.is_empty\\(\\), held_pages \\+ found\\.read \\+ found\\.sealed_off\\);\\s*if content_step::leave_open\\(holds, settles\\(of_rows\\(unread\\.len\\(\\)\\)\\)\\) \\{ return Ok\\(self\\.leave_unread\\(name, table, key, unread, pages\\)\\); \\}\\s*Ok\\(self\\.settle\\(name, holds, pages\\)\\)"
       }
     },
     {

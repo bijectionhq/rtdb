@@ -59,6 +59,16 @@ fn lost_writer_is_told_once(reply: Result<u64, u8>, no_writer: bool) {
     }
 }
 
+/// The completed and deferred branches agree with the cache for a freshly examined name.
+fn a_partial_search_never_caches_a_clean_answer(found: bool, judged: bool) {
+    let open = content_step::leave_open(found, judged);
+    let read = if open { content_step::Read::Unread } else { content_step::verdict(found) };
+    let cached = content_step::remembered(!open && !found, open, !open && found);
+    assert(cached == Some(read));
+    assert((read is Clean) <==> (judged && !found));
+    assert((read is Holds) <==> found);
+}
+
 fn an_unread_object_keeps_the_erase_open(holds: bool) {
     let read = content_step::verdict(holds);
     let whole = content_step::joined(read, content_step::Read::Unread);
