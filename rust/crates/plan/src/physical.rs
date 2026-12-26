@@ -9,7 +9,7 @@ use rtdb_value::{
 use crate::{
     AggregateExpr, ApplyKind, BinaryOp, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
-    WindowFunction, number_bound::{Compared, partition_limit}, sorted_prefix::{Key, sorted_by},
+    WindowFunction, number_bound::{Compared, partition_limit}, sorted_prefix::{Key, prefix_width, sorted_by},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,10 +69,7 @@ pub struct WindowInputOrder {
 
 impl WindowInputOrder {
     pub fn plan(input: &PhysicalNode, partition_by: &[ColumnId], order_by: &[SortExpr]) -> Option<Self> {
-        let width = partition_by.len().checked_add(order_by.len())?;
-        if width == 0 {
-            return None;
-        }
+        let width = prefix_width(partition_by.len(), order_by.len())?;
         let mut columns = Vec::with_capacity(width);
         columns.extend_from_slice(partition_by);
         for order in order_by {

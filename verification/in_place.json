@@ -39851,6 +39851,7 @@
         "rtdb_plan::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
         "rtdb_plan::selection_step::moves_below": "rust/crates/plan/src/selection_step.rs",
+        "rtdb_plan::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::test_places::going_binds": "rust/crates/plan/src/test_places.rs",
         "rtdb_plan::test_places::going_reads": "rust/crates/plan/src/test_places.rs",
@@ -39866,6 +39867,12 @@
         "rtdb_plan::tests_beneath::needle": "rust/crates/plan/src/tests_beneath.rs"
       },
       "controls": {
+        "plan_empty_prefix": {
+          "function": "rtdb_plan::sorted_prefix::prefix_width",
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "Some(0) | None => None,",
+          "replace": "None => None,"
+        },
         "plan_identity_read": {
           "function": "rtdb_plan::access_step::identity_read",
           "file": "rust/crates/plan/src/access_step.rs",

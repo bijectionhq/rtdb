@@ -10,6 +10,19 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A window needs a nonempty prefix with a slot for every partition and order key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> 0 < (partition as int) + order <= usize::MAX,
+        out matches Some(width) ==> width as int == (partition as int) + order,
+))]
+pub(crate) fn prefix_width(partition: usize, order: usize) -> Option<usize> {
+    match partition.checked_add(order) {
+        Some(0) | None => None,
+        Some(width) => Some(width),
+    }
+}
+
 /// A key of a sort.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -68,6 +81,15 @@ mod tests {
     use super::*;
 
     const fn up(column: u32) -> Key { Key { column: Some(column), descending: false, nulls_first: false } }
+
+    #[test]
+    fn prefix_width_is_nonempty_and_never_wraps() {
+        assert_eq!(prefix_width(0, 0), None);
+        assert_eq!(prefix_width(0, 1), Some(1));
+        assert_eq!(prefix_width(3, 0), Some(3));
+        assert_eq!(prefix_width(usize::MAX - 1, 1), Some(usize::MAX));
+        assert_eq!(prefix_width(usize::MAX, 1), None);
+    }
 
     #[test]
     fn a_window_reads_an_input_that_is_sorted_by_its_keys_first() {
