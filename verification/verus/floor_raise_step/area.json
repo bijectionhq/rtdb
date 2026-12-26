@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::reaction_log": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::reaction_window": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::laws::a_pin_only_witnesses_its_own_strict_clamp": "verification/verus/floor_raise_step/laws.rs",
+    "proof::laws::a_retry_requires_a_distinct_present_cut": "verification/verus/floor_raise_step/laws.rs",
+    "proof::laws::restore_uses_the_seated_log_and_requested_cap": "verification/verus/floor_raise_step/laws.rs",
     "proof::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -22,6 +28,21 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "pin_report_uses_a_different_clamp": {
+      "defect": "A pin above the lowest hold justifies a report at that hold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "find": "if clamp == held { PinReport::Witness }", "replace": "if clamp <= held { PinReport::Witness }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "function": "pin_report", "category": "postcondition not satisfied"}]
+    },
+    "reaction_log_uses_fresh_over_seated": {
+      "defect": "The reader loses the seated writer's reaction hold when a fresh reader exists.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "find": "(false, Some(log)) => Some(log),", "replace": "(false, Some(log)) => fresh,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "function": "reaction_log", "category": "postcondition not satisfied"}]
+    },
+    "cap_uses_live_window": {
+      "defect": "A restore reads the current floor instead of resolving its checkpoint.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "find": "Some(through) => ReactionWindow::Checkpoint(through),", "replace": "Some(through) => ReactionWindow::Live(head, floor),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs", "function": "reaction_window", "category": "postcondition not satisfied"}]
+    },
     "retry_with_a_missing_root": {
       "defect": "Once the annex advances the writer accepts a missing root in both its code and contract.",
       "mutate": [

@@ -107330,7 +107330,10 @@
         "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::reaction_log": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+        "rtdb_writer::pipeline::floor_raise::raise_step::reaction_window": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
         "rtdb_writer::pipeline::floor_raise::raise_step::within_head": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -108303,6 +108306,24 @@
           "file": "rust/crates/writer/src/due/first_step.rs",
           "find": "(Some(at), Some(other)) => at <= other,",
           "replace": "(Some(at), Some(other)) => at < other,"
+        },
+        "floor_raise_pin_excludes_witness": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::pin_report",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "if clamp == held { PinReport::Witness }",
+          "replace": "if clamp != held { PinReport::Witness }"
+        },
+        "floor_raise_placed_uses_fresh_log": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::reaction_log",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "(true, _) => None,",
+          "replace": "(true, _) => fresh,"
+        },
+        "floor_raise_live_forgets_floor": {
+          "function": "rtdb_writer::pipeline::floor_raise::raise_step::reaction_window",
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "None => ReactionWindow::Live(head, floor),",
+          "replace": "None => ReactionWindow::Live(head, 0),"
         },
         "floor_raise_matching_cut_rolls": {
           "function": "rtdb_writer::pipeline::floor_raise::raise_step::roll_past_cut",

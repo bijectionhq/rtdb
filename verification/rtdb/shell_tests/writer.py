@@ -3527,6 +3527,24 @@ class WriterShellTests(ShellCase):
             ("retry_key: Vec::new(),\n            fingerprint,\n            outcome,",),
         )
 
+    def test_floor_retry_and_hold_sources_keep_their_evidence(self):
+        retry = "only a distinct unpublished raise and an in-place roll permit one retry after an unreadable root"
+        source = "the live hold comes from the current local log and its observed head"
+        window = "a capped hold reads the matching checkpoint at zero floor and propagates missing evidence errors"
+        report = "the clamp report only includes binding pins and needs a witness at the reported version"
+        for law, original, mutant in (
+            (retry, "if !raise_step::roll_past_cut(cut, raised)", "if !raise_step::roll_past_cut(cut, None)"),
+            (retry, "finish_raised_floor(writer_epoch).await?;", "finish_raised_floor(writer_epoch).await;"),
+            (source, "placed, self.db_log.seat()", "false, self.db_log.seat()"),
+            (source, "self.reaction_history_at(log, &observed, None)", "Ok(None)"),
+            (window, "cap.map(|v| v.0)", "None"),
+            (window, "index.reaction_cut(roots, Version(end)).await?", "index.reaction_cut(roots, Version(end)).await.ok().flatten()"),
+            (window, "checkpoint, Version(end), Version(0)", "checkpoint, Version(end), head.meta.floor_version()"),
+            (report, "raise_step::pin_report(at, requested, clamp)", "raise_step::pin_report(at, requested, at)"),
+            (report, "PinReport::Below => {}", "PinReport::Below => witnessed = true,"),
+        ):
+            self.check_rejected_replacements("floor-raise", law, original, (mutant,))
+
     def test_floor_raise_carries_the_clamp_through_publication_and_collection(self):
         admission = "the request is checked before clamping and the folded position rules out a second append"
         collection = "collection and answer retirement follow the observed effective floor"

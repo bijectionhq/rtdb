@@ -17,7 +17,7 @@ use super::*;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod raise_step;
-use raise_step::{clamps_further, needs_record, raise_end, unfinished};
+use raise_step::{PinReport, ReactionWindow, clamps_further, needs_record, raise_end, unfinished};
 
 impl WriterCore {
     /// Raises this database's history floor to the batch at `requested` (spec/history.allium `RaiseFloor`).
@@ -95,11 +95,11 @@ impl WriterCore {
 
     /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
     pub(super) async fn reaction_history_after(&self) -> Result<Option<Version>> {
-        if self.options.row_deadline_store.is_none() || self.require_prefix()?.transactions.head().meta.placed() {
-            return Ok(None);
-        }
-        let log = self.db_log.seat().map(|seat| &seat.log).or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log()));
-        let Some(log) = log else { return Ok(None); };
+        if self.options.row_deadline_store.is_none() { return Ok(None); }
+        let placed = self.require_prefix()?.transactions.head().meta.placed();
+        let Some(log) = raise_step::reaction_log(
+            placed, self.db_log.seat().map(|seat| &seat.log), self.seat.fresh.as_ref().map(|fresh| fresh.log()),
+        ) else { return Ok(None); };
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         self.reaction_history_at(log, &observed, None).await
     }
@@ -126,10 +126,10 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options.memory, log.db.cell.as_str(), Db(log.database()))
             .with_lineage(head.snapshot().lineage_keys());
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
-        match cap {
-            None => index.reaction_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await,
-            Some(cap) => match index.reaction_cut(roots, cap).await? {
-                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap, Version(0)).await,
+        match raise_step::reaction_window(head.cut().basis.version().0, head.meta.floor_version().0, cap.map(|v| v.0)) {
+            ReactionWindow::Live(at, floor) => index.reaction_history_after(roots, Version(at), Version(floor)).await,
+            ReactionWindow::Checkpoint(end) => match index.reaction_cut(roots, Version(end)).await? {
+                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, Version(end), Version(0)).await,
                 None => Ok(None),
             },
         }
@@ -187,11 +187,17 @@ impl WriterCore {
     /// The live pins that hold below `requested`, if one of them holds at `clamp`, where the raise ended.
     async fn pins_that_clamp(&self, head: &HeadState, clamp: u64, requested: u64) -> Result<Option<HoldingPins>> {
         let mut below = Vec::new();
+        let mut witnessed = false;
         for (name, pin) in head.meta.live_pins(None) {
             let at = self.held_at(head, pin).await?;
-            if raise_step::limits_raise(at, requested) { below.push((at, name, pin)); }
+            match raise_step::pin_report(at, requested, clamp) {
+                PinReport::Outside => continue,
+                PinReport::Below => {}
+                PinReport::Witness => witnessed = true,
+            }
+            below.push((at, name, pin));
         }
-        if !below.iter().any(|(at, ..)| *at == clamp) { return Ok(None); }
+        if !witnessed { return Ok(None); }
         Ok(HoldingPins::of(below))
     }
 }

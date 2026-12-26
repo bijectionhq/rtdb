@@ -35784,6 +35784,10 @@ rust/crates/writer/src/pipeline/fences.rs	stamps_lineage	shell	gathers the three
 rust/crates/writer/src/pipeline/fences.rs	start_fence_open	shell	stores the state that enrollment_step::opening names
 rust/crates/writer/src/pipeline/fences.rs	unbound_lineage	shell	builds one refusal
 rust/crates/writer/src/pipeline/fences.rs	with_local_fence_gate	shell	attaches the gate that enrollment_step::needs_gate and waits judge
+rust/crates/writer/src/pipeline/floor_raise.rs	finish_ordered_raise	shell	Retries an unreadable root only after roll_past_cut and an in-place roll, then uses the observed effective floor for collection and answer retirement
+rust/crates/writer/src/pipeline/floor_raise.rs	pins_that_clamp	shell	Feeds each resolved pin through pin_report and requires a witness at the reported clamp
+rust/crates/writer/src/pipeline/floor_raise.rs	reaction_history_after	shell	Passes the placed flag and both handles to reaction_log and propagates the head read error
+rust/crates/writer/src/pipeline/floor_raise.rs	reaction_history_at	shell	Dispatches reaction_window to the live interval or its exact checkpoint and propagates lookup errors
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	supplies the current pinned read time to floor_clamp_with_pin
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp_with_pin	shell	folds each reaction, hold, read and registered fork frontier through clamps_further and propagates missing registration or read errors
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_raise_pending	shell	reads the projected version, annex and optional newest root for unfinished and propagates history errors

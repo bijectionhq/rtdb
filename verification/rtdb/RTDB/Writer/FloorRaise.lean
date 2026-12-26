@@ -21,6 +21,41 @@ def admitted (requested head : Nat) : Prop := requested ≤ head
 def binding (held requested : Nat) : Prop := held < requested
 def target (requested : Nat) (clamp : Option Nat) : Nat := min requested (clamp.getD requested)
 
+inductive PinReport where
+  | outside
+  | below
+  | witness
+
+def pinReport (held requested clamp : Nat) : PinReport :=
+  if held < requested then (if held = clamp then .witness else .below) else .outside
+
+theorem witness_is_the_clamped_cut (held requested clamp : Nat) :
+    pinReport held requested clamp = .witness ↔
+      binding held requested ∧ target requested (some held) = clamp := by
+  by_cases h : held < requested
+  · by_cases same : held = clamp
+    · subst clamp
+      simp [pinReport, binding, target, h, Nat.min_eq_right (Nat.le_of_lt h)]
+    · simp [pinReport, binding, target, h, Nat.min_eq_right (Nat.le_of_lt h), same]
+  · simp [pinReport, binding, h]
+
+def rollover (cut : Option (Option Nat)) (raised : Option Nat) : Prop :=
+  ∃ previous, cut = some previous ∧ previous ≠ raised
+
+theorem a_missing_cut_cannot_roll (raised : Option Nat) : ¬ rollover none raised := by
+  simp [rollover]
+
+inductive ReactionWindow where
+  | live (head floor : Nat)
+  | checkpoint (cap : Nat)
+
+def reactionWindow (head floor : Nat) : Option Nat → ReactionWindow
+  | none => .live head floor
+  | some cap => .checkpoint cap
+
+theorem a_restore_is_independent_of_the_live_window (cap head floor later raised : Nat) :
+    reactionWindow head floor (some cap) = reactionWindow later raised (some cap) := rfl
+
 def record (goal effective : Nat) (folded : Option Nat) : Prop :=
   max effective (folded.getD 0) < goal
 

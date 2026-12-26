@@ -5291,8 +5291,8 @@ rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/fences.rs	rust/crates/writer	kernel	25	0	0	1	0	0	0	23	0	1	0	0	-
 rust/crates/writer/src/pipeline/fences/drain_step.rs	rust/crates/writer	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	fence_drain
 rust/crates/writer/src/pipeline/fences/enrollment_step.rs	rust/crates/writer	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w18_c03_steps
-rust/crates/writer/src/pipeline/floor_raise.rs	rust/crates/writer	kernel	10	0	0	0	0	4	0	6	0	0	0	0	-
-rust/crates/writer/src/pipeline/floor_raise/raise_step.rs	rust/crates/writer	kernel+test	9	2	6	0	0	0	0	0	1	0	8	0	floor_raise_step
+rust/crates/writer/src/pipeline/floor_raise.rs	rust/crates/writer	kernel	10	0	0	0	0	0	0	10	0	0	0	0	-
+rust/crates/writer/src/pipeline/floor_raise/raise_step.rs	rust/crates/writer	kernel+test	16	2	9	0	0	0	0	0	3	2	11	0	floor_raise_step
 rust/crates/writer/src/pipeline/flow.rs	rust/crates/writer	kernel+test	13	0	0	2	0	8	0	0	3	0	0	0	-
 rust/crates/writer/src/pipeline/flow/flow_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	flow_step
 rust/crates/writer/src/pipeline/flush.rs	rust/crates/writer	kernel+test	239	0	0	10	0	8	1	181	29	10	0	0	-

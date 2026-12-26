@@ -7,6 +7,21 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: writer_floor
+pub(super) enum PinReport {
+    Outside,
+    Below,
+    Witness,
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: writer_floor
+pub(super) enum ReactionWindow {
+    Live(u64, u64),
+    Checkpoint(u64),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -23,6 +38,23 @@ pub open spec fn within_head_spec(requested: u64, head: u64) -> bool { head >= r
 
 // lean-link: writer_floor = RTDB.Writer.FloorRaise.binding
 pub open spec fn limits_raise_spec(held: u64, requested: u64) -> bool { requested > held }
+
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.pinReport
+pub(super) open spec fn pin_report_spec(held: u64, requested: u64, clamp: u64) -> PinReport {
+    if held >= requested { PinReport::Outside }
+    else if held == clamp { PinReport::Witness }
+    else { PinReport::Below }
+}
+
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.rollover
+pub open spec fn roll_past_cut_spec(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
+    match cut { Some(previous) => previous != raised, None => false }
+}
+
+// lean-link: writer_floor = RTDB.Writer.FloorRaise.reactionWindow
+pub(super) open spec fn reaction_window_spec(head: u64, floor: u64, cap: Option<u64>) -> ReactionWindow {
+    match cap { Some(last) => ReactionWindow::Checkpoint(last), None => ReactionWindow::Live(head, floor) }
+}
 
 // lean-link: writer_floor = RTDB.Writer.FloorRaise.target
 pub open spec fn raise_end_spec(requested: u64, clamp: Option<u64>) -> u64 {
@@ -66,13 +98,42 @@ pub open spec fn lowest(holds: Seq<u64>, n: int) -> Option<u64>
 /// An unreadable root warrants rolling past an unpublished cut only if the cut and head folded different raises.
 /// No cut and a cut that folded no raise are distinct.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (cut matches Some(floor) && floor != raised),
+    ensures out == roll_past_cut_spec(cut, raised),
+        out == (cut matches Some(floor) && floor != raised),
 ))]
 pub(super) fn roll_past_cut(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
     match (cut, raised) {
         (None, _) | (Some(None), None) => false,
         (Some(None), Some(_)) | (Some(Some(_)), None) => true,
         (Some(Some(at)), Some(head)) => at != head,
+    }
+}
+
+/// A report names every binding pin, but only a binding pin at the clamp can justify it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == pin_report_spec(held, requested, clamp)))]
+pub(super) fn pin_report(held: u64, requested: u64, clamp: u64) -> PinReport {
+    if !limits_raise(held, requested) { return PinReport::Outside; }
+    if clamp == held { PinReport::Witness } else { PinReport::Below }
+}
+
+/// Placed lanes live elsewhere. A seated log takes precedence over a fresh reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if placed { None } else { match seated { Some(log) => Some(log), None => fresh } },
+))]
+pub(super) fn reaction_log<T>(placed: bool, seated: Option<T>, fresh: Option<T>) -> Option<T> {
+    match (placed, seated) {
+        (true, _) => None,
+        (false, Some(log)) => Some(log),
+        (false, None) => fresh,
+    }
+}
+
+/// A restore reads the checkpoint at its cap, independently of the current head and floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reaction_window_spec(head, floor, cap)))]
+pub(super) fn reaction_window(head: u64, floor: u64, cap: Option<u64>) -> ReactionWindow {
+    match cap {
+        None => ReactionWindow::Live(head, floor),
+        Some(through) => ReactionWindow::Checkpoint(through),
     }
 }
 
@@ -147,4 +208,21 @@ fn a_raise_stops_at_the_lowest_hold_and_is_recorded_once() {
     assert!(needs_record(7, 6, None) && needs_record(7, 6, Some(6)));
     assert!(!needs_record(7, 7, None) && !needs_record(7, 6, Some(7)));
     assert!(unfinished(7, 7, None) && unfinished(7, 6, Some(7)) && unfinished(7, 7, Some(6)) && !unfinished(7, 7, Some(7)));
+}
+
+#[test]
+fn a_pin_only_witnesses_a_strict_clamp_at_its_own_cursor() {
+    assert!(matches!(pin_report(4, 7, 4), PinReport::Witness));
+    assert!(matches!(pin_report(5, 7, 4), PinReport::Below));
+    assert!(matches!(pin_report(7, 7, 7), PinReport::Outside));
+    assert!(matches!(pin_report(8, 7, 8), PinReport::Outside));
+}
+
+#[test]
+fn a_capped_reaction_read_ignores_the_live_floor() {
+    assert_eq!(reaction_log(true, Some(1), Some(2)), None);
+    assert_eq!(reaction_log(false, Some(1), Some(2)), Some(1));
+    assert_eq!(reaction_log(false, None, Some(2)), Some(2));
+    assert!(matches!(reaction_window(9, 6, None), ReactionWindow::Live(9, 6)));
+    assert!(matches!(reaction_window(9, 6, Some(0)), ReactionWindow::Checkpoint(0)));
 }
