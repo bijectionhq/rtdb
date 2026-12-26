@@ -1801,10 +1801,12 @@ class ReclamationShellTests(ShellCase):
     def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
         judged = "only a born fork without a registered root at its inherited log position is disposed as unwritten"
         for original, replacement in (
-            ("parent.source_through == ended.end().0", "parent.source_through <= ended.end().0"),
+            ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(cap.0, ended.end().0, cap.0)"),
+            ("unwritten_fork(cap.0, ended.end().0, parent.source_through)", "unwritten_fork(ended.end().0, ended.end().0, parent.source_through)"),
+            ("LogEnded::unsealed_fork(db.0, &head.value, *cap)", "LogEnded::unsealed_fork(db.0, &head.value, ended.end())"),
             ("manifest.born_of.is_some_and(|parent| {", "manifest.born_of.is_none_or(|parent| {"),
-            ("RootBasis::Fork { .. },", "RootBasis::Genesis,"),
-            ("} if memo.is_empty()\n                )", "} if true\n                )"),
+            ("RootBasis::Fork { cap, .. },", "RootBasis::Genesis,"),
+            ("} = &head.value\n                && memo.is_empty()", "} = &head.value\n                && true"),
             (".read_root_register(db.0)\n                    .await?\n                    .is_none()",
              ".read_root_register(db.0).await?.is_some()"),
         ):

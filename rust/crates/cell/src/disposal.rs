@@ -287,26 +287,24 @@ impl DisposalRunner {
                 }
             }
             if ended.kind() == rtdb_log::ended::EndKind::Dropped
-                && matches!(
-                    &head.value,
-                    Head::End {
-                        basis: logkeeper_contract::RootBasis::Fork { .. },
-                        cause: EndCause::Terminal { memo, .. },
-                        ..
-                    } if memo.is_empty()
-                )
+                && let Head::End {
+                    basis: logkeeper_contract::RootBasis::Fork { cap, .. },
+                    cause: EndCause::Terminal { memo, .. },
+                    ..
+                } = &head.value
+                && memo.is_empty()
             {
                 let store = self.databases.opener().store();
                 let manifest = rtdb_lineage::lineage::lineage(store.as_ref(), db.0).await?;
                 if manifest.born_of.is_some_and(|parent| {
                     matches!(parent.birth, rtdb_lineage::lineage::Birth::Fork { .. } | rtdb_lineage::lineage::Birth::BitemporalFork { .. })
-                        && parent.source_through == ended.end().0
+                        && disposal_step::unwritten_fork(cap.0, ended.end().0, parent.source_through)
                 }) && rtdb_reclaim_ledger::collection::CollectionRecords::new(store.as_ref())
                     .read_root_register(db.0)
                     .await?
                     .is_none()
                 {
-                    ended = LogEnded::unsealed_fork(db.0, &head.value, ended.end())?;
+                    ended = LogEnded::unsealed_fork(db.0, &head.value, *cap)?;
                 }
             }
         }

@@ -48,6 +48,7 @@
     "proof::fence_recovery_step::annex_mark": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
     "proof::fence_recovery_step::writer_presence": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
     "proof::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::increment_deferrals": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::backoff_factor": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::cap_delay": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -608,6 +609,23 @@
         {
           "file": "rust/crates/cell/src/control/fence_recovery/fence_recovery_step.rs",
           "function": "writer_presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposal_fork_cap": {
+      "defect": "A written fork reaching its parent's imported version skips log coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "cap == end && birth_cut == end",
+          "replace": "birth_cut == end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "unwritten_fork",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8033,6 +8033,7 @@
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::retention_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::selected_end": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::edge::opening_step::admissible_limits": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::reserve_connection": "rust/crates/cell/src/edge/opening_step.rs",
         "rtdb_cell::edge::opening_step::select_ingress": "rust/crates/cell/src/edge/opening_step.rs",
@@ -9892,6 +9893,12 @@
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
           "find": "    if next > latest { latest } else { next }\n}",
           "replace": "    next\n}"
+        },
+        "disposal_fork_birth": {
+          "function": "rtdb_cell::disposal::disposal_step::unwritten_fork",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "cap == end && birth_cut == end",
+          "replace": "cap == end"
         },
         "w13_c09_disposal_selected_end": {
           "function": "rtdb_cell::disposal::disposal_step::selected_end",

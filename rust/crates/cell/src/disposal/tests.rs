@@ -14,6 +14,16 @@ use super::*;
 use rtdb_cell_records::records::NameRecord;
 use rtdb_cell_due::due_queue::DueMarker;
 
+#[test]
+fn reaching_the_imported_parents_version_does_not_make_a_written_fork_empty() {
+    use disposal_step::unwritten_fork;
+
+    assert!(unwritten_fork(8, 8, 8));
+    assert!(!unwritten_fork(8, 108, 108));
+    assert!(!unwritten_fork(8, 8, 108));
+    assert!(!unwritten_fork(8, 9, 8));
+}
+
 struct TestDatabases {
     opener: DatabaseOpener,
     collection: Arc<crate::erasure_bridge::DomainCollection>,

@@ -32,6 +32,15 @@ pub(crate) fn selected_end(ended: bool, recorded: u64, selected: u64) -> bool {
     ended && recorded == selected
 }
 
+/// Only the fork basis identifies the start of the child's log.
+/// The lineage cut must also agree for the collection ledger to accept this ending.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (end == cap && end == birth_cut),
+))]
+pub(crate) fn unwritten_fork(cap: u64, end: u64, birth_cut: u64) -> bool {
+    cap == end && birth_cut == end
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if count == u32::MAX { count } else { (count + 1) as u32 },
 ))]

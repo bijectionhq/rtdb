@@ -23,6 +23,8 @@
 -- A pending ending has no series grant, even when its owned prefixes are already empty.
 -- A retry reads the terminal, unborn, or declared-loss ending from its durable admission record.
 -- An unsealed fork can skip initial coverage only when its checked end agrees with the cut in its lineage birth.
+-- The end must also equal the fork cap in the selected log basis.
+-- A child of an imported parent can reach the parent's recorded version after writing records of its own.
 -- The puncture deadline is the erase deadline less the key lease.
 -- A keeper witness whose upper bound is at or before that limit proves the landing on time.
 -- A lower bound strictly past the limit proves the landing late.
