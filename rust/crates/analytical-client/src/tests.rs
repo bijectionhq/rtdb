@@ -302,6 +302,13 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
         ..Default::default()
     };
     assert!(admit(valid.clone()).page_size_exceeded());
+    let mut second_placed = valid.clone();
+    second_placed.registry_owners.push(RegistryOwnerEvidence {
+        owner: Some(1), edep_evidence: evidence(Base(0)),
+    });
+    let rejected = admit(second_placed);
+    assert_eq!(rejected, ReadError::Protocol("invalid custody evidence on a refusal"));
+    assert!(!rejected.page_size_exceeded());
     for edep_evidence in [evidence(Base(0)), evidence(NoneThrough(0)), evidence(Base(u64::MAX))] {
         assert!(admit(wire::Refusal { edep_evidence, ..valid.clone() }).page_size_exceeded());
     }

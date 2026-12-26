@@ -34,6 +34,7 @@
     "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
     "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -44,6 +45,16 @@
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "protocol_error_retries_as_limit": {
+      "defect": "A malformed limit or other protocol error shrinks the next page.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+    },
+    "unbounded_message_limit_cannot_retry": {
+      "defect": "A missing numeric limit masks an ordinary message-size refusal.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, limit } => limit.is_some() && smaller_page(*kind),"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+    },
     "nested_walk_loses_child_count": {
       "defect": "The reader checks the outer count flag after walking a child with too many entries.",
       "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"within_budget(total.too_many, frame, total.memory)","replace":"within_budget(prior.too_many, frame, total.memory)"}],

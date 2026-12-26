@@ -116,8 +116,24 @@ pub(super) fn diagnose(cause: Cause) -> ReadError {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.refusedRead
+pub open spec fn read_envelope_spec(effect: int, recorded: bool, work: nat) -> bool {
+    effect == 1 && !recorded && work == 0
+}
+
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.pageBound
+pub open spec fn smaller_page_spec(kind: int) -> bool {
+    kind == 4 || kind == 18
+}
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (effect == NOT_APPLIED && !recorded && work == 0),
+    ensures out == read_envelope_spec(effect as int, recorded, work as nat),
+        out <==> (effect == NOT_APPLIED && !recorded && work == 0),
 ))]
 pub(super) fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
     effect == NOT_APPLIED && !recorded && work == 0
@@ -132,17 +148,34 @@ pub(super) fn read_dependency(sent: Sent) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (named && !placed),
+    ensures out == (named && !placed),
 ))]
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.singleLogOwner
 pub(super) fn single_log_owner(named: bool, placed: bool) -> bool {
     named && !placed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (kind == PAGE_BYTES || kind == MESSAGE_SIZE),
+    ensures out == smaller_page_spec(kind as int),
+        out <==> (kind == PAGE_BYTES || kind == MESSAGE_SIZE),
 ))]
-pub(super) fn smaller_page(kind: i32) -> bool {
+fn smaller_page(kind: i32) -> bool {
     kind == MESSAGE_SIZE || kind == PAGE_BYTES
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ReadError {
+    /// Only these bounds can be addressed by making the same page smaller.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (*self matches ReadError::LimitExceeded { kind, limit }
+            && smaller_page_spec(kind as int)),
+    ))]
+    pub fn page_size_exceeded(&self) -> bool {
+        match self {
+            Self::LimitExceeded { kind, .. } => smaller_page(*kind),
+            _ => false,
+        }
+    }
 }
 
 /// Both Data.Read and a proxied status carry the diagnostic as an exact name.

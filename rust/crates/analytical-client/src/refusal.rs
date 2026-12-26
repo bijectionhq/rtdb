@@ -16,13 +16,6 @@ const _: () = assert!(
 
 pub use refusal_step::ReadError;
 
-impl ReadError {
-    /// Only these bounds can be addressed by making the same page smaller.
-    pub fn page_size_exceeded(&self) -> bool {
-        matches!(self, Self::LimitExceeded { kind, .. } if refusal_step::smaller_page(*kind))
-    }
-}
-
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
         use refusal_step::Cause;

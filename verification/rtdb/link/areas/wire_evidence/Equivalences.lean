@@ -83,6 +83,34 @@ theorem link_known_opening (certificate : Option Bool) :
   | none => simp [known_opening, knownOpening]
   | some single => cases single <;> simp [known_opening, knownOpening]
 
+theorem link_read_envelope_spec (effect : Int) (recorded : Bool) (work : Nat) :
+    read_envelope_spec effect recorded work ↔ refusedRead effect recorded work := by
+  cases recorded <;> simp [read_envelope_spec, refusedRead, and_assoc]
+
+theorem link_single_log_owner (named placed : Bool) :
+    single_log_owner named placed ↔ singleLogOwner named placed := by
+  cases named <;> cases placed <;> simp [single_log_owner, singleLogOwner]
+
+theorem link_smaller_page_spec (kind : Int) :
+    smaller_page_spec kind ↔ pageBound kind := by
+  simp [smaller_page_spec, pageBound]
+
+theorem smaller_page_evidence {effect kind : Int} {work : Nat} {recorded : Bool}
+    {owners : List (Bool × Bool)}
+    (envelope : read_envelope_spec effect recorded work)
+    (allOwners : ∀ o ∈ owners, single_log_owner o.1 o.2)
+    (limit : smaller_page_spec kind) :
+    effect = 1 ∧ recorded = false ∧ work = 0 ∧
+      (∀ o ∈ owners, o = (true, false)) ∧ (kind = 4 ∨ kind = 18) :=
+  smaller_page_keeps_read_only (owners := owners) ((link_read_envelope_spec _ _ _).mp envelope)
+    (fun o member => (link_single_log_owner _ _).mp (allOwners o member))
+    ((link_smaller_page_spec _).mp limit)
+
+#print axioms link_read_envelope_spec
+#print axioms link_single_log_owner
+#print axioms link_smaller_page_spec
+#print axioms smaller_page_evidence
+
 theorem link_cursor_shape (arity bytes : Nat) (timed : Bool) :
     cursor_shape arity bytes timed ↔ cursorShape arity bytes timed := by
   cases timed <;> simp [cursor_shape, cursorShape]

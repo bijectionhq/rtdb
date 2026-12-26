@@ -76,6 +76,30 @@ def primaryPayload (bytes : Nat) (rankedResume rankedMeta : Bool) : Prop :=
 
 def knownOpening (certificate : Option Bool) : Prop := certificate ≠ some false
 
+/-- A PrimaryRows refusal cannot acknowledge an order, a recorded cut or completed work. -/
+def refusedRead (effect : Int) (recorded : Bool) (work : Nat) : Prop :=
+  effect = 1 ∧ recorded = false ∧ work = 0
+
+def singleLogOwner (named placed : Bool) : Prop := named = true ∧ placed = false
+
+/-- The two ordinary byte bounds in Data.Refusal.LimitKind. -/
+def pageBound (kind : Int) : Prop := kind = 4 ∨ kind = 18
+
+theorem smaller_page_keeps_read_only {effect kind : Int} {work : Nat} {recorded : Bool}
+    {owners : List (Bool × Bool)}
+    (envelope : refusedRead effect recorded work)
+    (allOwners : ∀ o ∈ owners, singleLogOwner o.1 o.2)
+    (limit : pageBound kind) :
+    effect = 1 ∧ recorded = false ∧ work = 0 ∧
+      (∀ o ∈ owners, o = (true, false)) ∧ (kind = 4 ∨ kind = 18) := by
+  obtain ⟨unused, noCut, noWork⟩ := envelope
+  refine ⟨unused, noCut, noWork, ?_, limit⟩
+  intro o member
+  obtain ⟨named, single⟩ := allOwners o member
+  exact Prod.ext named single
+
+#print axioms smaller_page_keeps_read_only
+
 def cursorShape (arity bytes : Nat) (timed : Bool) : Prop :=
   0 < bytes ∧ arity = (if timed then 2 else 1)
 

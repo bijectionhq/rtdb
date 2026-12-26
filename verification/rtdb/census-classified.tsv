@@ -2473,7 +2473,6 @@ rust/crates/analytical-client/src/lib.rs	scalar	shell	borrows each typed value u
 rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
 rust/crates/analytical-client/src/refusal.rs	from	shell	checks the read envelope and owners via refusal_step and projects each recognized protobuf reason and admitted limit into diagnose
-rust/crates/analytical-client/src/refusal.rs	page_size_exceeded	shell	passes the limit kind of a LimitExceeded refusal to refusal_step::smaller_page
 rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
 rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
 rust/crates/analytical-client/src/request.rs	requirements	shell	parses a single served revision and formats it with the projection names chosen by required_features

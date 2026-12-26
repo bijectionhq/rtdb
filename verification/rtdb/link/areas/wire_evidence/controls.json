@@ -56,6 +56,27 @@
     "theorem": "link_permits_footprint"
   },
   {
+    "name": "a_recorded_read_can_shrink",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "effect == 1 && !recorded && work == 0",
+    "replace": "effect == 1 && work == 0",
+    "theorem": "link_read_envelope_spec"
+  },
+  {
+    "name": "placed_owner_can_shrink",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "ensures out == (named && !placed),",
+    "replace": "ensures out == (named || !placed),",
+    "theorem": "link_single_log_owner"
+  },
+  {
+    "name": "a_non_byte_limit_can_shrink",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "kind == 4 || kind == 18",
+    "replace": "kind == 4 || kind == 18 || kind == 0",
+    "theorem": "link_smaller_page_spec"
+  },
+  {
     "name": "same_valid_time_replays",
     "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "find": "equal && old < new",
