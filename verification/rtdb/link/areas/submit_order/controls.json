@@ -63,6 +63,13 @@
     "theorem": "link_binds_target"
   },
   {
+    "name": "ignore_an_unnamed_alternative_fence",
+    "file": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "find": "if named { primary || alternative } else { !primary && !alternative }",
+    "replace": "if named { primary || alternative } else { !primary }",
+    "theorem": "link_write_lineage_spec"
+  },
+  {
     "name": "publication_loses_a_condition_only_part",
     "file": "rust/crates/adapter-api/src/typed/publication/publication_step.rs",
     "find": "out == (condition || edits > 0)",

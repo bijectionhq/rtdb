@@ -56,6 +56,16 @@ theorem scoped_submission (held : Option Nat) (tuples : Nat) :
 def publicationTarget (sameDatabase sameKey blinded fenced : Bool) : Prop :=
   sameDatabase = true ∧ sameKey = true ∧ blinded = false ∧ fenced = false
 
+def lineageFrame (named primary alternative : Bool) : Prop :=
+  named = (primary || alternative)
+
+theorem publication_excludes_both_fence_arms {database key blinded named primary alternative : Bool}
+    (target : publicationTarget database key blinded named)
+    (lineage : lineageFrame named primary alternative) :
+    primary = false ∧ alternative = false := by
+  have absent := target.2.2.2
+  cases primary <;> cases alternative <;> simp [lineageFrame, absent] at lineage ⊢
+
 /-- Two accepted targets of one submission agree on both its database and retry identity. -/
 theorem unique_publication_target {D K : Type} [DecidableEq D] [DecidableEq K]
     (request first second : D × K) (blinded fenced : Bool)

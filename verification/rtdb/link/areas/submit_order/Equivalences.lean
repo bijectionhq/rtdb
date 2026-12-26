@@ -63,6 +63,20 @@ theorem link_binds_target (database key blinded fenced : Bool) :
     binds_target database key blinded fenced ↔ Submission.publicationTarget database key blinded fenced := by
   cases blinded <;> cases fenced <;> simp [binds_target, Submission.publicationTarget, and_assoc]
 
+theorem link_write_lineage_spec (named primary alternative : Bool) :
+    write_lineage_spec named primary alternative ↔ Submission.lineageFrame named primary alternative := by
+  cases named <;> cases primary <;> cases alternative <;> simp [write_lineage_spec, Submission.lineageFrame]
+
+theorem publication_has_no_fence_write {database key blinded named primary alternative : Bool}
+    (target : binds_target database key blinded named)
+    (lineage : write_lineage_spec named primary alternative) :
+    primary = false ∧ alternative = false :=
+  Submission.publication_excludes_both_fence_arms ((link_binds_target _ _ _ _).mp target)
+    ((link_write_lineage_spec _ _ _).mp lineage)
+
+#print axioms link_write_lineage_spec
+#print axioms publication_has_no_fence_write
+
 theorem link_has_second_arm (condition : Bool) (edits : Nat) :
     has_second_arm condition edits ↔ Submission.carriesAlternative condition edits := by
   cases condition <;> simp [has_second_arm, Submission.carriesAlternative]

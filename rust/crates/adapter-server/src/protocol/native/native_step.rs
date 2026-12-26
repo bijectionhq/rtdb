@@ -30,6 +30,33 @@ pub(crate) enum Debit {
 verus! {
 pub(crate) open spec fn frame_control(tag: bool, lease: bool, epochs: bool, quorum: bool) -> bool { tag || lease || epochs || quorum }
 pub(crate) open spec fn transaction_control(fences: bool, custody: bool) -> bool { fences || custody }
+
+// lean-link: submit_order = RTDB.Transaction.Submission.lineageFrame
+pub(super) open spec fn write_lineage_spec(named: bool, primary: bool, alternative: bool) -> bool {
+    if named { primary || alternative } else { !primary && !alternative }
+}
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum WriteLineage<T> {
+    Mismatch,
+    Unfenced,
+    Fenced(T),
+}
+
+/// A conditional fence write needs its lineage before either arm has been chosen.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !(out is Mismatch) <==> write_lineage_spec(name is Some, primary, alternative),
+    out is Unfenced <==> name is None && !primary && !alternative,
+    out is Fenced <==> name is Some && (primary || alternative),
+    out matches WriteLineage::Fenced(held) ==> name == Some(held),
+))]
+pub(super) fn write_lineage<T>(name: Option<T>, primary: bool, alternative: bool) -> WriteLineage<T> {
+    match (name, primary || alternative) {
+        (Some(held), true) => WriteLineage::Fenced(held),
+        (None, false) => WriteLineage::Unfenced,
+        (Some(_), false) | (None, true) => WriteLineage::Mismatch,
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

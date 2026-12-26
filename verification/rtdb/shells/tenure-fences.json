@@ -349,7 +349,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "a native submit names a fence lineage exactly when it carries a fence write": "if fence_lineage\\.is_some\\(\\) != fence_writes \\{\\s*return Err\\(invalid_request_status\\("
+        "a native submit names a fence lineage exactly when it carries a fence write": "let fence_lineage = request\\.fence_lineage\\.as_deref\\(\\)\\.map\\(\\|name\\| FenceLineageName::new\\(name\\)\\s*\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"[^\"]*\"\\)\\)\\)\\.transpose\\(\\)\\?;\\s*let writes = \\|branch: &\\[tx::Mutation\\]\\| branch\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, tx::Mutation::Fence\\(_\\)\\)\\);\\s*match native_step::write_lineage\\(fence_lineage, writes\\(ops\\), alternative\\.is_some_and\\(\\|arm\\| writes\\(&arm\\.on_false\\)\\)\\) \\{\\s*WriteLineage::Mismatch => Err\\(invalid_request_status\\(\"[^\"]*\"\\)\\),\\s*WriteLineage::Unfenced => Ok\\(None\\),\\s*WriteLineage::Fenced\\(name\\) => Ok\\(Some\\(name\\)\\),"
       }
     },
     {

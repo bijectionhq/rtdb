@@ -439,14 +439,15 @@ fn blinding(request: &proto::SubmitRequest) -> Result<Option<tx::Blinding>, Stat
 fn fence_lineage(
     request: &proto::SubmitRequest, ops: &[tx::Mutation], alternative: Option<&tx::Alternative>,
 ) -> Result<Option<FenceLineageName>, Status> {
+    use native_step::WriteLineage;
     let fence_lineage = request.fence_lineage.as_deref().map(|name| FenceLineageName::new(name)
         .ok_or_else(|| invalid_request_status("A fence lineage name is 1 to 64 bytes of [0-9A-Za-z._-]"))).transpose()?;
-    let fence_writes = ops.iter().chain(alternative.into_iter().flat_map(|arm| &arm.on_false))
-        .any(|op| matches!(op, tx::Mutation::Fence(_)));
-    if fence_lineage.is_some() != fence_writes {
-        return Err(invalid_request_status("A submit names a fence lineage exactly when it carries a fence write"));
+    let writes = |branch: &[tx::Mutation]| branch.iter().any(|op| matches!(op, tx::Mutation::Fence(_)));
+    match native_step::write_lineage(fence_lineage, writes(ops), alternative.is_some_and(|arm| writes(&arm.on_false))) {
+        WriteLineage::Mismatch => Err(invalid_request_status("A submit names a fence lineage exactly when it carries a fence write")),
+        WriteLineage::Unfenced => Ok(None),
+        WriteLineage::Fenced(name) => Ok(Some(name)),
     }
-    Ok(fence_lineage)
 }
 
 pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
@@ -1469,6 +1470,25 @@ mod tests {
         wire.mutations.clear();
         assert!(decode_transaction(&wire, None, 1 << 20, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err(), "a lineage name without a fence write is refused");
         assert!(lower_publication_part(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_err());
+
+        let conditional = tx::Submit {
+            ops: vec![],
+            alternative: Some(tx::Alternative {
+                condition: tx::Condition::RequireUnique(tx::UniqueCondition {
+                    table: TableName::new("app", "jobs").unwrap(), index: "by_id".into(),
+                    place: vec![1], values: vec![rtdb_typed::model::Value::Int64(1)],
+                }),
+                on_false: submit.ops.clone(),
+            }),
+            ..submit
+        };
+        let wire = typed_wire::submit_to_wire(&conditional, database, "ledger", Some(1), None).unwrap();
+        let mut received = proto::SubmitRequest::decode(wire.encode_to_vec().as_slice()).unwrap();
+        let memory = MemoryBudget::new(1 << 26);
+        assert_eq!(decode_transaction(&received, None, 1 << 20, &memory).unwrap().bind(LogId::of(database)), conditional);
+        assert!(lower_publication_part(&received, received.encoded_len(), &memory).is_err());
+        received.fence_lineage = None;
+        assert!(decode_transaction(&received, None, 1 << 20, &memory).is_err());
     }
 
 }

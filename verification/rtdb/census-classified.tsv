@@ -2252,7 +2252,7 @@ rust/crates/adapter-server/src/protocol/native.rs	decode_generation_lease	shell	
 rust/crates/adapter-server/src/protocol/native.rs	decode_transaction	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	dedicated_turn	shell	Transposes the optional ticket decoder and maps a malformed present ticket to InvalidRequest.
 rust/crates/adapter-server/src/protocol/native.rs	expected_incarnation	shell	converts between native submit fields and the typed transaction representation
-rust/crates/adapter-server/src/protocol/native.rs	fence_lineage	shell	converts between native submit fields and the typed transaction representation
+rust/crates/adapter-server/src/protocol/native.rs	fence_lineage	shell	Parses the name and projects fence writes from both arms into write_lineage, preserving its name or refusal.
 rust/crates/adapter-server/src/protocol/native.rs	from	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	generation_unit	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	lower_add	shell	converts between native submit fields and the typed transaction representation

@@ -297,7 +297,7 @@ rust/crates/adapter-server/src/protocol/lapse_step.rs	rust/crates/adapter-server
 rust/crates/adapter-server/src/protocol/lifecycle.rs	rust/crates/adapter-server	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/mod.rs	rust/crates/adapter-server	kernel+test	6	0	0	0	0	0	0	0	5	1	0	0	-
 rust/crates/adapter-server/src/protocol/native.rs	rust/crates/adapter-server	kernel+test	62	0	0	3	0	0	0	36	22	1	0	0	-
-rust/crates/adapter-server/src/protocol/native/native_step.rs	rust/crates/adapter-server	kernel	20	15	0	0	0	0	0	0	0	5	15	0	w13_c10_steps
+rust/crates/adapter-server/src/protocol/native/native_step.rs	rust/crates/adapter-server	kernel	22	15	1	0	0	0	0	0	0	6	16	0	w13_c10_steps
 rust/crates/adapter-server/src/protocol/pages.rs	rust/crates/adapter-server	kernel+test	91	0	0	1	0	0	1	35	51	3	0	0	-
 rust/crates/adapter-server/src/protocol/pages/pages_step.rs	rust/crates/adapter-server	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w15_c07_steps
 rust/crates/adapter-server/src/protocol/ports.rs	rust/crates/adapter-server	kernel	6	0	0	0	0	0	0	1	0	5	0	0	-

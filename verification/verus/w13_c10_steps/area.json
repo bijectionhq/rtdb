@@ -93,6 +93,8 @@
     "proof::native_step::lease_absent": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::ordered_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::data_frame": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::native_step::write_lineage": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
+    "proof::laws::fence_lineage_covers_both_arms": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::data_writer_admission": "verification/verus/w13_c10_steps/laws.rs",
     "proof::native_step::ordered_transaction": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
     "proof::native_step::awaiting_claim": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
@@ -971,6 +973,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "native_ignores_alternative_fence": {
+      "defect": "A fence in the alternative can proceed without a lineage.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"match (name, primary || alternative) {","replace":"match (name, primary) {"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"write_lineage","category":"postcondition not satisfied"}]
+    },
+    "native_accepts_an_unused_lineage": {
+      "defect": "A submit names a lineage without writing any fence.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","find":"(Some(_), false) | (None, true) => WriteLineage::Mismatch,","replace":"(Some(held), false) => WriteLineage::Fenced(held), (None, true) => WriteLineage::Mismatch,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/native/native_step.rs","function":"write_lineage","category":"postcondition not satisfied"}]
     },
     "native_foreign_writer": {
       "defect": "A frame for another database reaches the data writer.",
