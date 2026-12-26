@@ -30,6 +30,40 @@ def scope (dutyHere dropHere : Bool) (named erased : Nat) : Prop :=
 def openGenesis (stored requested : Nat) (sameDatabase : Bool) : Prop :=
   stored = requested ∧ sameDatabase = true
 
+def refutingKeeper (keeper : Nat) (answered : Bool) : Option Nat :=
+  if answered then some keeper else none
+
+def asker (cell domain pool : Bool) (bound requested : Nat) : Prop :=
+  cell = true ∧ domain = true ∧ pool = true ∧ bound = requested
+
+theorem asker_placement {α : Type} [DecidableEq α] (c d p c' d' p' : α) (db db' : Nat) :
+    asker (decide (c = c')) (decide (d = d')) (decide (p = p')) db db' ↔
+      (c, d, p, db) = (c', d', p', db') := by
+  simp [asker]
+
+#print axioms asker_placement
+
+/-- Every outstanding keeper that prevents release under a destruction statement is reported in the loss veto.
+The report names no other keeper. -/
+theorem veto_iff (owing : List (Nat × Bool)) (keeper : Nat) :
+    keeper ∈ owing.filterMap (fun p => refutingKeeper p.1 p.2) ↔
+      ∃ answered, (keeper, answered) ∈ owing ∧ settle (some answered) true = none := by
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨k, a⟩, mem, named⟩
+    cases a with
+    | false => simp [refutingKeeper] at named
+    | true =>
+      have same : k = keeper := Option.some.inj named
+      subst k
+      exact ⟨true, mem, rfl⟩
+  · rintro ⟨a, mem, blocks⟩
+    cases a with
+    | false => cases blocks
+    | true => exact ⟨(keeper, true), mem, rfl⟩
+
+#print axioms veto_iff
+
 /-- Opening an installed predecessor and settling its retirement cannot change the segment. -/
 theorem opened_retirement (stored requested erased : Nat) (sameDatabase dutyHere dropHere : Bool) :
     (openGenesis stored requested sameDatabase ∧ scope dutyHere dropHere requested erased) ↔

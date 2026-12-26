@@ -2337,7 +2337,7 @@ mod tests {
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, RootBasis};
 
-    fn with_scoped_cell(run: impl AsyncFnOnce(crate::memory::KeeperCell)) {
+    pub(super) fn with_scoped_cell(run: impl AsyncFnOnce(crate::memory::KeeperCell)) {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let runtime = DeterministicEffects::new(Seed(20), FaultPlan::empty()).unwrap();

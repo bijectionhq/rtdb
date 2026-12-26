@@ -5,6 +5,14 @@ namespace RTDB.Link.keeper_round
 
 open RTDB.Log
 
+theorem link_can_ask_spec (cell domain pool : Bool) (bound requested : Nat) :
+    can_ask_spec cell domain pool bound requested ↔ KeeperRound.asker cell domain pool bound requested := by
+  simp [can_ask_spec, KeeperRound.asker, and_assoc]
+
+theorem link_refuting_keeper (keeper : Nat) (answered : Bool) :
+    refuting_keeper keeper answered = KeeperRound.refutingKeeper keeper answered := by
+  cases answered <;> rfl
+
 theorem link_recorded_release_spec (outstanding : Option Bool) (recorded : Bool) :
     recorded_release_spec outstanding recorded = KeeperRound.settle outstanding recorded := by
   cases outstanding with
@@ -35,6 +43,8 @@ theorem link_same_duty (db segment members issue : Bool) :
     same_duty db segment members issue ↔ KeeperRound.sameDuty db segment members issue := by
   simp [same_duty, KeeperRound.sameDuty, and_assoc]
 
+#print axioms link_can_ask_spec
+#print axioms link_refuting_keeper
 #print axioms link_recorded_release_spec
 #print axioms link_issued_ms
 #print axioms link_open_genesis

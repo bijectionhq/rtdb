@@ -1,6 +1,7 @@
 {
   "summary": "Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions.",
   "caller_sources": [
+    "rust/crates/log/src/scoped_head/replaced_members.rs",
     "rust/crates/log/src/database_scope/keeper_release.rs",
     "rust/crates/log/src/lost_end.rs",
     "rust/crates/geometry/src/generator.rs",
@@ -31,6 +32,8 @@
     "proof::keeper_release_step::complete_round": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::keeper_release_step::refuting_keeper": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+    "proof::laws::a_returning_keeper_vetoes_both_routes": "verification/verus/w19_c19_steps/laws.rs",
     "proof::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "proof::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
@@ -102,6 +105,26 @@
     "proof::laws::a_moved_writer_cannot_claim_a_seat": "verification/verus/w19_c19_steps/laws.rs"
   },
   "controls": {
+    "the_statement_masks_a_returning_keeper": {
+      "defect": "The recheck and its contract report a silent member in place of a returning keeper.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "ensures out == if answered { Some(keeper) } else { None },",
+          "replace": "ensures out == if !answered { Some(keeper) } else { None },"
+        },
+        {
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "if !answered { return None; }",
+          "replace": "if answered { return None; }"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/w19_c19_steps/laws.rs",
+        "function": "a_returning_keeper_vetoes_both_routes",
+        "category": "assertion failed"
+      }]
+    },
     "history_reuses_predecessor": {
       "defect": "The first frame repeats the previous end.",
       "mutate": [{

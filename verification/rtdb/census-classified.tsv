@@ -38459,10 +38459,10 @@ rust/crates/log/src/probe.rs	new	shell	Initializes the probe monitor with an emp
 rust/crates/log/src/probe.rs	no_word	shell	Attaches the log-unavailable anomaly to a probe refusal.
 rust/crates/log/src/probe.rs	node_probe_log	shell	Passes the dedicated probe domain and node coordinates to node_log.
 rust/crates/log/src/probe.rs	roll	shell	Reads or births the head, seals the empty segment and returns the writer accepted by probe_step::installed.
-rust/crates/log/src/scoped_head/replaced_members.rs	bind_loss_asker	shell	Allocates and binds a handle while holding the registry lock.
+rust/crates/log/src/scoped_head/replaced_members.rs	bind_loss_asker	shell	Under one registry lock, advances next_binding past every still-bound guard id before inserting the new handle.
 rust/crates/log/src/scoped_head/replaced_members.rs	drop	shell	Removes the released binding under the handle lock.
 rust/crates/log/src/scoped_head/replaced_members.rs	loss_asker	shell	Visits bound handles newest first and clones the first matching scope.
-rust/crates/log/src/scoped_head/replaced_members.rs	refuse_an_answering_member	shell	Inspects the unrooted segment and refuses the write if a keeper answers.
+rust/crates/log/src/scoped_head/replaced_members.rs	refuse_an_answering_member	shell	Inspects the complete unrooted roster at its issued time and reports the refuting_keeper identities as LOSS_REFUTED.
 rust/crates/maintenance/src/derived_lane.rs	build_derived_job	shell	stage against a pinned snapshot and publish only for the current owner
 rust/crates/maintenance/src/derived_lane.rs	plan_derived_jobs	shell	enumerate live tries and collect builds for uncovered history
 rust/crates/maintenance/src/derived_lane.rs	should_retire	shell	read typed record fields and dispatch intrinsic or SQL retirement

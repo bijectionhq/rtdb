@@ -61843,6 +61843,7 @@
         "rtdb_log::database_scope::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::refuting_keeper": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::uncheckpointed": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::key_step::GoneKey::segment": "rust/crates/log/src/database_scope/key_step.rs",
@@ -62173,6 +62174,14 @@
         "rtdb_log::scoped_head::ownership::selects_held": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::unsealed": "rust/crates/log/src/scoped_head/ownership.rs",
         "rtdb_log::scoped_head::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::can_ask": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::increment": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::keep_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::next_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::previous_binding": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::same_database": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::same_pool": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
+        "rtdb_log::scoped_head::replaced_members::replaced_members_step::same_scope": "rust/crates/log/src/scoped_head/replaced_members_step.rs",
         "rtdb_log::scoped_head::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::birth_stamp": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::bounded_epoch": "rust/crates/log/src/scoped_head/restore.rs",
@@ -62660,6 +62669,12 @@
           "file": "rust/crates/log/src/ended/tail_step.rs",
           "find": "last - previous == count as u64",
           "replace": "last - previous <= count as u64"
+        },
+        "wrong_keeper_refutes_the_loss": {
+          "function": "rtdb_log::database_scope::keeper_release_step::refuting_keeper",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "    Some(keeper)\n}",
+          "replace": "    Some(0)\n}"
         },
         "ended_node_inverts_statement": {
           "function": "rtdb_log::ended_node::covered_end::covered_end",

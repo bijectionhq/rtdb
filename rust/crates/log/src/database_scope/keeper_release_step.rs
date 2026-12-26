@@ -93,6 +93,16 @@ pub(super) fn recorded_release(outstanding: Option<bool>, recorded: bool) -> Opt
     }
 }
 
+/// An outstanding store that answers at the last inspection refutes the declared loss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if answered { Some(keeper) } else { None },
+))]
+// lean-link: keeper_round = RTDB.Log.KeeperRound.refutingKeeper
+pub(crate) fn refuting_keeper(keeper: u128, answered: bool) -> Option<u128> {
+    if !answered { return None; }
+    Some(keeper)
+}
+
 /// A live head in the pool still needs its hold without a walk.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> same_pool && !ended,
@@ -153,6 +163,8 @@ mod tests {
 
     #[test]
     fn release_binds_the_exact_issue_and_both_database_names() {
+        assert_eq!(refuting_keeper(u128::MAX, true), Some(u128::MAX));
+        assert_eq!(refuting_keeper(0, false), None);
         assert!(issued_ms(u64::MAX, u64::MAX));
         assert!(!issued_ms(6, 5));
         assert!(!issued_ms(5, 6));

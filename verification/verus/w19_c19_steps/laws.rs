@@ -36,6 +36,15 @@ fn an_answering_store_keeps_its_duty(reply: crate::release_step::Reply, recorded
     keeper_release_step::recorded_release(Some(crate::release_step::answered(reply)), recorded)
 }
 
+/// The same store cannot refute loss and be released under the operator's statement.
+fn a_returning_keeper_vetoes_both_routes(keeper: u128, reply: crate::release_step::Reply) {
+    let answered = crate::release_step::answered(reply);
+    let veto = keeper_release_step::refuting_keeper(keeper, answered);
+    let release = keeper_release_step::recorded_release(Some(answered), true);
+    assert(veto == Some(keeper) <==> release is None);
+    assert(veto is None <==> release == Some(true));
+}
+
 /// Owning the port and being able to inspect a segment do not establish that its key was retired.
 fn a_release_needs_the_exact_retirement(
     port: Option<u64>, own_pool: bool, duty_here: bool, drop_here: bool, kept: u128, erased: u128, members: bool,

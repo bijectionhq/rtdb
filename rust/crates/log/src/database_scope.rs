@@ -51,6 +51,7 @@ mod walk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_chain;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
+pub(crate) use keeper_release_step::refuting_keeper;
 use keeper_release::OwnKeepers;
 pub use rtdb_log_release::HistoryGivenUp;
 mod terminal_segments;

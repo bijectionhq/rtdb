@@ -12,7 +12,8 @@ pub open spec fn successor(id: u64) -> u64 {
     if id == u64::MAX { 0 } else { (id + 1) as u64 }
 }
 
-pub open spec fn related(cell: bool, domain: bool, pool: bool, local: u128, requested: u128) -> bool {
+// lean-link: keeper_round = RTDB.Log.KeeperRound.asker
+pub open spec fn can_ask_spec(cell: bool, domain: bool, pool: bool, local: u128, requested: u128) -> bool {
     cell && domain && pool && local == requested
 }
 }
@@ -61,7 +62,7 @@ pub(crate) fn same_database(local: u128, requested: u128) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> related(cell, domain, pool, local, requested),
+    ensures out == can_ask_spec(cell, domain, pool, local, requested),
 ))]
 pub(crate) fn can_ask(cell: bool, domain: bool, pool: bool, local: u128, requested: u128) -> bool {
     same_scope(cell, domain, pool) && same_database(local, requested)

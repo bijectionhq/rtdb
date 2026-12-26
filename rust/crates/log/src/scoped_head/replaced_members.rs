@@ -18,7 +18,7 @@ use logkeeper::RegisterError;
 use logkeeper_contract::{DbRef, HeadRecord};
 
 use super::ScopedHeadRegisters;
-use crate::database_scope::DatabaseLog;
+use crate::database_scope::{DatabaseLog, refuting_keeper};
 
 /// The handles whose End is on its way to the register. A handle holds the port to the keepers of its own pool, which the
 /// registers do not.
@@ -44,8 +44,12 @@ impl Drop for LossAskerGuard {
 impl ScopedHeadRegisters {
     pub(crate) fn bind_loss_asker(&self, log: DatabaseLog) -> LossAskerGuard {
         let mut askers = self.loss_askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        askers.next_id = replaced_members_step::next_binding(askers.next_id);
-        let id = askers.next_id;
+        // A live guard can outlast wraparound. The vector cannot hold every u64, so some id is free.
+        let mut id = replaced_members_step::next_binding(askers.next_id);
+        while askers.bound.iter().any(|(held, _)| !replaced_members_step::keep_binding(*held, id)) {
+            id = replaced_members_step::next_binding(id);
+        }
+        askers.next_id = id;
         askers.bound.push((id, log));
         LossAskerGuard { askers: Arc::clone(&self.loss_askers), id }
     }
@@ -78,8 +82,8 @@ impl ScopedHeadRegisters {
                 code: crate::errors::LOG_SCOPE.name.to_owned(),
                 detail: format!("The keepers of the segment that this End gives up cannot be asked: {refusal:?}"),
             })?.owing;
-        let answering: Vec<_> = owing.iter().filter(|owing| owing.answered)
-            .map(|owing| format!("{:032x}", owing.member.keeper.0)).collect();
+        let answering: Vec<_> = owing.iter().filter_map(|owing| refuting_keeper(owing.member.keeper.0, owing.answered))
+            .map(|keeper| format!("{keeper:032x}")).collect();
         if answering.is_empty() { return Ok(()); }
         Err(RegisterError::Refused {
             code: crate::errors::LOSS_REFUTED.name.to_owned(),
@@ -89,5 +93,34 @@ impl ScopedHeadRegisters {
                  and declare the loss again under a new retry key: the records are then recovered from it", answering.join(", "),
             ),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn wrapping_the_handle_counter_never_unbinds_another_seal() {
+        crate::scoped_head::tests::with_scoped_cell(async |cell| {
+            let (log, registers) = cell.scoped_handle(1, Arc::new(logkeeper_contract::NoRoots), |_| Ok(None));
+            let pool = crate::PoolLog::new(log, cell.verifier(), crate::CellLimits::TEST_DEFAULT, cell.scope());
+            let first = pool.database(Uuid::from_u128(1));
+            let second = pool.database(Uuid::from_u128(2));
+            registers.loss_askers.lock().unwrap().next_id = u64::MAX;
+            let zero = registers.bind_loss_asker(first.clone());
+            let one = registers.bind_loss_asker(first.clone());
+            registers.loss_askers.lock().unwrap().next_id = u64::MAX;
+            let two = registers.bind_loss_asker(second.clone());
+            assert_eq!((zero.id, one.id, two.id), (0, 1, 2));
+            drop(zero);
+            assert!(registers.loss_asker(&first.db).is_some());
+            drop(one);
+            assert!(registers.loss_asker(&first.db).is_none());
+            assert!(registers.loss_asker(&second.db).is_some());
+            drop(two);
+            assert!(registers.loss_asker(&second.db).is_none());
+        });
     }
 }

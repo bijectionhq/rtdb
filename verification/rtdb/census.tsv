@@ -2978,7 +2978,7 @@ rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	9	0	0	0
 rust/crates/log/src/database_scope/head_acts.rs	rust/crates/log	kernel+test	11	0	0	2	0	3	0	4	1	1	0	0	-
 rust/crates/log/src/database_scope/history_step.rs	rust/crates/log	kernel	9	5	0	0	0	0	0	0	0	4	5	0	refused_read
 rust/crates/log/src/database_scope/keeper_release.rs	rust/crates/log	kernel+test	21	0	0	2	0	1	0	13	4	1	0	0	-
-rust/crates/log/src/database_scope/keeper_release_step.rs	rust/crates/log	kernel+test	13	5	5	0	0	0	0	0	2	1	10	0	w19_c19_steps
+rust/crates/log/src/database_scope/keeper_release_step.rs	rust/crates/log	kernel+test	14	5	6	0	0	0	0	0	2	1	11	0	w19_c19_steps
 rust/crates/log/src/database_scope/key_step.rs	rust/crates/log	kernel	24	13	0	0	0	0	0	0	0	11	13	0	dead_key_sweep;older_keys
 rust/crates/log/src/database_scope/older_keys.rs	rust/crates/log	kernel	7	4	0	0	0	0	0	0	0	3	4	0	older_keys
 rust/crates/log/src/database_scope/release_step.rs	rust/crates/log	kernel+test	16	8	1	0	0	0	0	0	1	6	9	0	release_walk;w19_c19_steps
@@ -3068,7 +3068,8 @@ rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
 rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	25	9	7	0	0	0	0	0	6	3	16	0	seat_ownership
 rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	2	4	0	0	0	0	-
-rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
+rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
+rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/log/src/scoped_head/replaced_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c19_steps
 rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	29	23	4	0	0	0	0	0	0	2	27	0	segment_collection
 rust/crates/log/src/scoped_head/restore_debt.rs	rust/crates/log	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	restore_spans

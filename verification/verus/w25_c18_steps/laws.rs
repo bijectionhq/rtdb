@@ -26,7 +26,7 @@ proof fn suppressing_a_repeat_does_not_hide_silence(undecided: bool, repeated: b
 
 proof fn different_databases_never_share_an_asker(cell: bool, domain: bool, pool: bool, a: u128, b: u128)
     requires a != b,
-    ensures !replaced_members_step::related(cell, domain, pool, a, b),
+    ensures !replaced_members_step::can_ask_spec(cell, domain, pool, a, b),
 {
 }
 

@@ -1119,6 +1119,9 @@ rule HeadLeaseExcludesASuccessorFence {
 rule DeclaredLossRestsOnItsCertificate {
     -- A declared loss seals End without a quorum fence, so no quorum fence certificate bounds the lost writer's appends.
     -- Its safety rests on rtdb.allium Provider contract LK-10 and on the Logkeeper LossCertificate the End records (RootBasis::Lost): every member the evidence does not name signed a Fenced position of the lost segment in the judged round, so it admits no append of the segment again, and the named members are accounted by X-4 alone (QuorumGoneAfterDeclaration).
+    -- Each registered seal keeps a distinct binding to its keeper handle until its own guard is dropped, even when binding numbers wrap.
+    -- The final check of an unrooted segment needs a handle for the same cell, domain, pool and database.
+    -- A reply from any outstanding keeper at that check vetoes the loss before the register write.
     -- A named member's silence is never evidence: it is not recorded, it only fails to refute, and a named member that signed anything refutes the evidence (UnprovenLoss, LOSS_CONTRADICTED).
     -- The certificate binds the lost segment's membership and the Hot head version the End commits over: declare_lost admits the sealed End only under the certificate of the segment, version and operator names it admitted (cell/src/decide.rs certified_loss), and every RTDB read of a lost End verifies it (log/src/database_scope.rs check_head, through Logkeeper RootBasis::check): lost_end before roots are released, and verify_loss_link before a successor's first seat.
     -- A certificate of another segment, membership or round admits nothing; Logkeeper's seal refuses one judged over another version before its CAS.
