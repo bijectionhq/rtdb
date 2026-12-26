@@ -2,6 +2,29 @@ import Std
 
 namespace RTDB.Cell.PrincipalRevocations
 
+inductive CutRole where
+  | holder
+  | terminal
+  | record
+
+inductive Disposition where
+  | fence
+  | retire
+  | carry
+
+/-- Fencing ends a holder's authority.
+A terminal revocation, including its fold, has to survive the cut. -/
+def cutPermits (role : CutRole) (action : Disposition) (proved : Bool) : Prop :=
+  proved = true ∧ match role with
+    | .holder => action = .fence
+    | .terminal => action = .carry
+    | .record => action ≠ .fence
+
+theorem terminal_survives (action : Disposition) (proved : Bool)
+    (accepted : cutPermits .terminal action proved) :
+    action = .carry ∧ proved = true :=
+  ⟨accepted.2, accepted.1⟩
+
 def mayAct (member revoked : Bool) : Bool := member && !revoked
 
 def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Bool :=

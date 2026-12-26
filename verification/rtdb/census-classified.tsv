@@ -4141,6 +4141,7 @@ rust/crates/cell-records/src/records/authority_cut.rs	open_authority_epoch	shell
 rust/crates/cell-records/src/records/authority_cut.rs	require_active_authority_cut	shell	active_authority_cut decides
 rust/crates/cell-records/src/records/authority_cut.rs	scan_authority_records	shell	lists the keys of each family; cut_rule_step decides which keys of a pool belong
 rust/crates/cell-records/src/records/authority_cut.rs	unavailable	shell	builds a refusal
+rust/crates/cell-records/src/records/authority_cut.rs	valid	shell	Maps the four wire dispositions to their witness and passes the exact family and digest presence to witness_step::disposes. The authz-authority-cut gate binds both projections.
 rust/crates/cell-records/src/records/authority_cut.rs	validate	shell	gathers evidence and maps cut_rule_step::plan_stands and closure_stands to the typed refusal
 rust/crates/cell-records/src/records/control_members.rs	cas	shell	write_route decides; writes the record or the seat, or words the refusal
 rust/crates/cell-records/src/records/control_members.rs	control_roster	shell	constructs the roster register and the sole roster key for the control pool

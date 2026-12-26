@@ -28,10 +28,21 @@ fn an_unread_member_proves_nothing(exhaustive: bool, names: u64, unread: usize)
 }
 
 /// RECORD-WITNESS-4: a revocation is carried on by every cut, and never retired or fenced away.
-fn a_revocation_is_carried_on(proved: bool) {
-    let retired = disposes(Disposed::Retired, false, true, proved);
-    let fenced = disposes(Disposed::Fenced, false, true, proved);
-    assert(!retired && !fenced);
+fn a_revocation_is_carried_on(proved: bool, fold: bool) {
+    let family = if fold { Family::RevocationFolds } else { Family::Revocations };
+    let retired = disposes(Disposed::Retired, family, proved);
+    let fenced = disposes(Disposed::Fenced, family, proved);
+    let carried = disposes(Disposed::CarriedOn, family, proved);
+    assert(!retired && !fenced && carried == proved);
+}
+
+fn fencing_excludes_retiring_and_importing(family: Family, proved: bool) {
+    let retired = disposes(Disposed::Retired, family, proved);
+    let fenced = disposes(Disposed::Fenced, family, proved);
+    let carried = disposes(Disposed::CarriedOn, family, proved);
+    assert((fenced || carried) == proved);
+    assert(fenced ==> !retired && !carried);
+    assert(retired ==> carried);
 }
 
 /// RECORD-WITNESS-5: what an annex says of another database covers no head.

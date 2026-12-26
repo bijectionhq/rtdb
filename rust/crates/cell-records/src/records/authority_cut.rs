@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}, witness_step::{Disposed, disposes}};
+use super::{Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, cut_step::{HeldCut, activating, beginning}, witness_step::{Disposed, Family, disposes}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_rule_step;
@@ -18,31 +18,6 @@ const SCAN_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-scan/v1\0";
 const GRANT_ROOT_OWNER_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-owner/grant-roots/v1\0";
 const EMPTY_PREDECESSOR_DOMAIN: &[u8] = b"rtdb.authz/authority-cut-predecessor/empty/v1\0";
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(super) enum Family {
-    Issuance,
-    Grants,
-    Births,
-    Publications,
-    Revocations,
-    RevocationFolds,
-    Receipts,
-    Staging,
-    Pins,
-    Tickets,
-    HeldAnswers,
-    Logs,
-    Checkpoints,
-    Backups,
-    Ingress,
-    Egress,
-    Relays,
-    Writers,
-    Homes,
-    Lifecycle,
-}
-
 impl Family {
     const ALL: [Self; 20] = [
         Self::Issuance, Self::Grants, Self::Births, Self::Publications, Self::Revocations,
@@ -50,10 +25,6 @@ impl Family {
         Self::HeldAnswers, Self::Logs, Self::Checkpoints, Self::Backups, Self::Ingress,
         Self::Egress, Self::Relays, Self::Writers, Self::Homes, Self::Lifecycle,
     ];
-
-    fn holder(self) -> bool {
-        matches!(self, Self::Issuance | Self::Ingress | Self::Egress | Self::Relays | Self::Writers | Self::Homes | Self::Lifecycle)
-    }
 
     fn name(self) -> &'static str {
         match self {
@@ -167,7 +138,7 @@ impl Disposition {
             Self::Retired(proof) => (Disposed::Retired, proof),
             Self::Imported(proof) | Self::Quarantined(proof) => (Disposed::CarriedOn, proof),
         };
-        disposes(how, family.holder(), matches!(family, Family::Revocations | Family::RevocationFolds), nonzero(&proof))
+        disposes(how, family, nonzero(&proof))
     }
 }
 
@@ -436,6 +407,23 @@ mod tests {
     use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    #[test]
+    fn only_a_proved_fence_releases_a_holder_and_only_ordinary_records_retire() {
+        for family in Family::ALL {
+            let holder = matches!(family, Family::Issuance | Family::Ingress | Family::Egress | Family::Relays
+                | Family::Writers | Family::Homes | Family::Lifecycle);
+            let terminal = matches!(family, Family::Revocations | Family::RevocationFolds);
+            assert_eq!(Disposition::Fenced([1; 32]).valid(family), holder);
+            assert_eq!(Disposition::Retired([1; 32]).valid(family), !holder && !terminal);
+            assert_eq!(Disposition::Imported([1; 32]).valid(family), !holder);
+            assert_eq!(Disposition::Quarantined([1; 32]).valid(family), !holder);
+            assert!(!Disposition::Fenced([0; 32]).valid(family));
+            assert!(!Disposition::Retired([0; 32]).valid(family));
+            assert!(!Disposition::Imported([0; 32]).valid(family));
+            assert!(!Disposition::Quarantined([0; 32]).valid(family));
+        }
+    }
 
     #[test]
     fn terminal_rows_and_folds_can_only_be_imported_or_quarantined() {

@@ -25,7 +25,8 @@
     "proof::laws::the_time_of_a_birth_reads_back": "verification/verus/record_witness/laws.rs",
     "proof::laws::an_unread_member_proves_nothing": "verification/verus/record_witness/laws.rs",
     "proof::laws::a_revocation_is_carried_on": "verification/verus/record_witness/laws.rs",
-    "proof::laws::another_database_covers_nothing": "verification/verus/record_witness/laws.rs"
+    "proof::laws::another_database_covers_nothing": "verification/verus/record_witness/laws.rs",
+    "proof::laws::fencing_excludes_retiring_and_importing": "verification/verus/record_witness/laws.rs"
   },
   "controls": {
     "any_caller_owns_a_held_birth": {
@@ -101,7 +102,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell-records/src/records/witness_step.rs",
-          "find": "        Disposed::Retired => !holder && !revocation,\n        Disposed::CarriedOn => !holder,\n    }\n}",
+          "find": "        Disposed::Retired => !holder && !terminal,\n        Disposed::CarriedOn => !holder,\n    }\n}",
           "replace": "        Disposed::Retired => !holder,\n        Disposed::CarriedOn => !holder,\n    }\n}"
         }
       ],
@@ -160,6 +161,57 @@
         {
           "file": "rust/crates/cell-records/src/records/witness_step.rs",
           "function": "suspension_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "folds_lose_the_terminal_mark": {
+      "defect": "Allows retiring both a terminal revocation and its fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "Family::Revocations | Family::RevocationFolds => (false, true),",
+          "replace": "Family::Revocations | Family::RevocationFolds => (false, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "disposes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_is_imported": {
+      "defect": "Allows a holder to carry its authority over the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "Disposed::CarriedOn => !holder,",
+          "replace": "Disposed::CarriedOn => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "disposes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unproved_fence_releases_a_holder": {
+      "defect": "Accepts a missing proof of fencing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "find": "    proved && match how {",
+          "replace": "    match how {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/witness_step.rs",
+          "function": "disposes",
           "category": "postcondition not satisfied"
         }
       ]

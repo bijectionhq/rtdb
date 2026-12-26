@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_fold_loses_its_revocation",
+    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "find": "Family::RevocationFolds => how == Disposed::CarriedOn,",
+    "replace": "Family::RevocationFolds => how != Disposed::Fenced,",
+    "theorem": "link_disposal_permitted"
+  },
+  {
+    "name": "a_holder_may_be_retired",
+    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "find": "Family::Lifecycle => how == Disposed::Fenced,",
+    "replace": "Family::Lifecycle => how != Disposed::CarriedOn,",
+    "theorem": "link_disposal_permitted"
+  },
+  {
+    "name": "a_missing_proof_covers_the_cut",
+    "file": "rust/crates/cell-records/src/records/witness_step.rs",
+    "find": "    proved && match family {",
+    "replace": "    true && match family {",
+    "theorem": "link_disposal_permitted"
+  },
+  {
     "name": "a_second_confirmation_changes_the_order",
     "file": "rust/crates/cell-records/src/records/kek_order_step.rs",
     "find": "Some(told) => !told,",

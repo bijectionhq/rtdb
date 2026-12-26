@@ -38,25 +38,73 @@ pub(crate) fn proves_absence(exhaustive: bool, unreadable_names: u64, unread_mem
     exhaustive && unreadable_names == 0 && unread_members == 0
 }
 
+/// The declaration order is also the inventory order and the names are stored on the wire.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
+// lean-link: control_words
+pub(crate) enum Family {
+    Issuance,
+    Grants,
+    Births,
+    Publications,
+    Revocations,
+    RevocationFolds,
+    Receipts,
+    Staging,
+    Pins,
+    Tickets,
+    HeldAnswers,
+    Logs,
+    Checkpoints,
+    Backups,
+    Ingress,
+    Egress,
+    Relays,
+    Writers,
+    Homes,
+    Lifecycle,
+}
+
 /// How a cut of the authority disposed of one record of the authority before it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: control_words
 pub(crate) enum Disposed { Fenced, Retired, CarriedOn }
 
-/// Whether the disposal fits the record. Who holds the authority is fenced, and only that. A revocation is never retired,
-/// as the principal would be admitted again.
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: control_words = RTDB.Cell.PrincipalRevocations.cutPermits
+pub(crate) open spec fn disposal_permitted(how: Disposed, family: Family, proved: bool) -> bool {
+    proved && match family {
+        Family::Issuance | Family::Ingress | Family::Egress | Family::Relays | Family::Writers
+            | Family::Homes | Family::Lifecycle => how == Disposed::Fenced,
+        Family::Revocations | Family::RevocationFolds => how == Disposed::CarriedOn,
+        Family::Grants | Family::Births | Family::Publications | Family::Receipts | Family::Staging
+            | Family::Pins | Family::Tickets | Family::HeldAnswers | Family::Logs | Family::Checkpoints
+            | Family::Backups => how != Disposed::Fenced,
+    }
+}
+}
+
+/// A holder must be fenced. Retiring a terminal revocation would readmit its principal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> proved && match how {
-        Disposed::Fenced => holder,
-        Disposed::Retired => !holder && !revocation,
-        Disposed::CarriedOn => !holder,
-    },
+    out <==> disposal_permitted(how, family, proved),
 ))]
-pub(crate) fn disposes(how: Disposed, holder: bool, revocation: bool, proved: bool) -> bool {
+pub(crate) fn disposes(how: Disposed, family: Family, proved: bool) -> bool {
+    let (holder, terminal) = match family {
+        Family::Issuance | Family::Ingress | Family::Egress | Family::Relays | Family::Writers
+            | Family::Homes | Family::Lifecycle => (true, false),
+        Family::Revocations | Family::RevocationFolds => (false, true),
+        Family::Grants | Family::Births | Family::Publications | Family::Receipts | Family::Staging
+            | Family::Pins | Family::Tickets | Family::HeldAnswers | Family::Logs | Family::Checkpoints
+            | Family::Backups => (false, false),
+    };
     proved && match how {
         Disposed::Fenced => holder,
-        Disposed::Retired => !holder && !revocation,
+        Disposed::Retired => !holder && !terminal,
         Disposed::CarriedOn => !holder,
     }
 }

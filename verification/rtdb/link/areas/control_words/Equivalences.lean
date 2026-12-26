@@ -1,11 +1,32 @@
 import RTDB.Link.Generated
 import RTDB.Cell.Membership
+import RTDB.Cell.PrincipalRevocations
 import RTDB.Cell.Settlement
 import RTDB.Cell.StoreAdmission
 
 namespace RTDB.Link.control_words
 
 open RTDB.Cell
+
+private def cutRole : Family → PrincipalRevocations.CutRole
+  | .Issuance | .Ingress | .Egress | .Relays | .Writers | .Homes | .Lifecycle => .holder
+  | .Revocations | .RevocationFolds => .terminal
+  | .Grants | .Births | .Publications | .Receipts | .Staging | .Pins | .Tickets
+  | .HeldAnswers | .Logs | .Checkpoints | .Backups => .record
+
+private def actionOf : Disposed → PrincipalRevocations.Disposition
+  | .Fenced => .fence
+  | .Retired => .retire
+  | .CarriedOn => .carry
+
+theorem link_disposal_permitted (how : Disposed) (family : Family) (proved : Bool) :
+    disposal_permitted how family proved ↔ PrincipalRevocations.cutPermits (cutRole family) (actionOf how) proved := by
+  cases family <;> cases how <;> simp [disposal_permitted, PrincipalRevocations.cutPermits, cutRole, actionOf]
+
+theorem a_fold_reaches_the_successor (how : Disposed) (proved : Bool)
+    (accepted : disposal_permitted how .RevocationFolds proved) :
+    actionOf how = .carry ∧ proved = true :=
+  PrincipalRevocations.terminal_survives _ _ ((link_disposal_permitted how .RevocationFolds proved).mp accepted)
 
 /-- The roster supplies the exact registration comparison and the recorded deadline. -/
 private def observed {Tag : Type} [DecidableEq Tag] (current : Option (Tag × Int))
@@ -60,6 +81,8 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
   rw [link_wait_complete, link_last_acceptance] at done
   exact StoreAdmission.every_earlier_observation_has_expired upper lower allowed term behind representable earlier done
 
+#print axioms link_disposal_permitted
+#print axioms a_fold_reaches_the_successor
 #print axioms link_last_acceptance
 #print axioms link_wait_complete
 #print axioms admission_excludes_older_appends
