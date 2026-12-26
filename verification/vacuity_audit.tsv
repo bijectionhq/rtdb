@@ -13,7 +13,7 @@ control	rust/crates/index/src/kept_total/coverage.rs	accepted	SumColumn::name		I
 control	rust/crates/log-release/src/trim_cut.rs	accepted	TrimCut::checkpoint		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/maintenance/src/merge/dealt.rs	accepted	Dealt::none		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/query-operators/src/row_chains.rs	accepted	Runs::rows		It lends the only value of that type that it holds, so no body here has another one to lend.
-control	rust/crates/query-operators/src/row_chains.rs	accepted	Chains::new Runs::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
+control	rust/crates/query-operators/src/row_chains.rs	accepted	Chains::new		Without an item of type T the constructor cannot populate its only field, a vector of rows containing T.
 control	rust/crates/query-operators/src/slot_table.rs	accepted	SlotTable::new		The types are parameters, so an empty value is the only one that a body here can make, and no wrong body can break the promise.
 control	rust/crates/session/src/admission/authority.rs	accepted	DatabaseAdmission::reader_scope		It lends the only value of that type that it holds, so no body here has another one to lend.
 control	rust/crates/session/src/txn/submission_key.rs	accepted	SubmissionKey::identity		It lends the only value of that type that it holds, so no body here has another one to lend.

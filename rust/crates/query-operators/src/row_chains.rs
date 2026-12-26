@@ -247,7 +247,10 @@ impl<T: Copy> Chains<T> {
     }
 
     /// The rows in input order, without what links them.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@.len() == self.count()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@.len() == self.count(),
+        forall|row: int| 0 <= row < self.count() ==> #[trigger] out@[row].item == self.kept(row),
+    ))]
     pub fn into_rows(self) -> Vec<Row<T>> { self.rows }
 }
 
@@ -427,6 +430,7 @@ mod tests {
     fn a_walk_meets_the_rows_of_its_key_in_input_order() {
         let keys = [3, 1, 3, 3, 2, 1, 3];
         let mut runs = Runs::new();
+        assert!(runs.last.is_empty());
         let mut firsts = [None; 4];
         for (row, &key) in keys.iter().enumerate() {
             let appended = match firsts[key] {
@@ -435,6 +439,7 @@ mod tests {
             };
             assert_eq!(appended, Some(row));
         }
+        runs.reserve(8);
         runs.keep(3, 9);
         let chains = runs.finish();
         for (first, rows) in [(0, vec![0, 2, 3, 6]), (1, vec![1, 5]), (4, vec![4])] {

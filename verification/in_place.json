@@ -79971,8 +79971,26 @@
           "find": "let out = Self { value: matched, known: there, len };",
           "replace": "let out = Self { value: matched, known: None, len };"
         },
-        "a_reserve_forgets_the_ends": {
+        "empty_runs_have_a_tail": {
+          "function": "rtdb_query_operators::row_chains::Runs::new",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "Self { rows: Chains::new(), last: Vec::new() }",
+          "replace": "let mut last = Vec::new(); last.push(END); Self { rows: Chains::new(), last }"
+        },
+        "a_chain_repeats_the_first_payload": {
+          "function": "rtdb_query_operators::row_chains::Chains::into_rows",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn into_rows(self) -> Vec<Row<T>> { self.rows }",
+          "replace": "pub fn into_rows(self) -> Vec<Row<T>> { let mut rows = self.rows; if rows.len() > 1 { let first = rows[0]; rows[1] = first; } rows }"
+        },
+        "a_reserve_forgets_the_rows": {
           "function": "rtdb_query_operators::row_chains::Chains::reserve",
+          "file": "rust/crates/query-operators/src/row_chains.rs",
+          "find": "pub fn reserve(&mut self, more: usize) { self.rows.reserve(more); }",
+          "replace": "pub fn reserve(&mut self, more: usize) { self.rows.clear(); self.rows.reserve(more); }"
+        },
+        "a_reserve_forgets_the_ends": {
+          "function": "rtdb_query_operators::row_chains::Runs::reserve",
           "file": "rust/crates/query-operators/src/row_chains.rs",
           "find": "        self.last.reserve(more);\n        #[cfg(verus_keep_ghost)]\n        proof! { the_ends_stay(*old(self), *self); }\n",
           "replace": "        self.last.reserve(more);\n        #[cfg(verus_keep_ghost)]\n        proof! { the_ends_stay(*old(self), *self); }\n        self.last.clear();\n"

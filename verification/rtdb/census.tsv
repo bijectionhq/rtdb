@@ -3582,7 +3582,7 @@ rust/crates/query-operators/src/result/tests.rs	rust/crates/query-operators	test
 rust/crates/query-operators/src/row_batch_policy.rs	rust/crates/query-operators	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/query-operators/src/row_batch_policy/demand.rs	rust/crates/query-operators	kernel+test	11	8	0	0	0	0	0	0	3	0	8	0	row_batch_policy
 rust/crates/query-operators/src/row_batch_policy_step.rs	rust/crates/query-operators	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w25_c12_steps
-rust/crates/query-operators/src/row_chains.rs	rust/crates/query-operators	kernel+test	17	16	0	0	0	0	0	0	1	0	13	0	row_chains;take_once
+rust/crates/query-operators/src/row_chains.rs	rust/crates/query-operators	kernel+test	17	16	0	0	0	0	0	0	1	0	14	0	row_chains;take_once
 rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	16	6	4	0	0	0	0	0	6	0	10	0	row_slice
 rust/crates/query-operators/src/row_tiles.rs	rust/crates/query-operators	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	row_tiles
 rust/crates/query-operators/src/run_starts.rs	rust/crates/query-operators	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	run_starts

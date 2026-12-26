@@ -33,6 +33,24 @@
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "empty_runs_have_a_tail": {
+      "defect": "A tail without a row shifts the first key's end past its starting position.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/row_chains.rs",
+        "find": "Self { rows: Chains::new(), last: Vec::new() }",
+        "replace": "let mut last = Vec::new(); last.push(END); Self { rows: Chains::new(), last }"
+      }],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
+    "a_chain_repeats_the_first_payload": {
+      "defect": "The second row repeats the first item even though the row count is unchanged.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/row_chains.rs",
+        "find": "pub fn into_rows(self) -> Vec<Row<T>> { self.rows }",
+        "replace": "pub fn into_rows(self) -> Vec<Row<T>> { let mut rows = self.rows; if rows.len() > 1 { let first = rows[0]; rows[1] = first; } rows }"
+      }],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "into_rows", "category": "postcondition not satisfied"}]
+    },
     "a_reserve_forgets_the_ends": {
       "defect": "the ends of the walks are lost when room is made",
       "mutate": [
