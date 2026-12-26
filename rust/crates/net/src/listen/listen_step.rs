@@ -39,6 +39,26 @@ pub open spec fn late(since: Option<u64>, now: u64, limit: u64) -> bool {
 
 } // verus!
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Defaults {
+    pub(super) places: usize,
+    pub(super) handshake_ms: u64,
+    pub(super) unread_ms: u64,
+    pub(super) initial_ms: u64,
+    pub(super) maximum_ms: u64,
+}
+
+/// One scale for all four limits, before the listener converts them into durations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.places == 256,
+        out.handshake_ms == 10000 && out.unread_ms == 120000,
+        out.initial_ms == 10 && out.maximum_ms == 1000,
+))]
+pub(super) fn defaults() -> Defaults {
+    Defaults { places: 256, handshake_ms: 10_000, unread_ms: 120_000, initial_ms: 10, maximum_ms: 1_000 }
+}
+
 /// Service and refusal pools share the same nonzero capacity.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out >= 1, configured == 0 ==> out == 1, configured > 0 ==> out == configured,
@@ -84,6 +104,17 @@ pub(super) fn admit(serving: u64, refusing: u64, places: u64) -> Arrival {
     } else {
         Arrival::Close
     }
+}
+
+/// Service has priority. Even a stale excess count cannot create a place in a zero-capacity pool.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Serve <==> places > 0 && service > 0,
+        out is Refuse <==> places > 0 && service == 0 && refusal > 0,
+        out is Close <==> places == 0 || (service == 0 && refusal == 0),
+))]
+pub(super) fn from_permits(places: u64, service: u64, refusal: u64) -> Arrival {
+    admit(occupied(places, service), occupied(places, refusal), places)
 }
 
 /// Keeps the first instant of a wait. Only a peer that did its part ends it.

@@ -2804,6 +2804,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_one_listener_mutants(self):
         for law, original, mutant in (
+            ("default listener limits use milliseconds",
+             "Duration::from_millis(limits.handshake_ms)", "Duration::from_secs(limits.handshake_ms)"),
+            ("default listener limits use milliseconds",
+             "Duration::from_millis(limits.initial_ms)", "Duration::from_millis(limits.maximum_ms)"),
+            ("the listener samples free permits from each pool",
+             "self.permits.available_permits() as u64", "refusals.available_permits() as u64"),
+            ("the listener samples free permits from each pool",
+             "refusals.available_permits() as u64", "self.permits.available_permits() as u64"),
             ("each failed accept sleeps for the next configured pause before retrying",
              "next_pause(paused, config.backoff_initial, config.backoff_max)", "next_pause(None, config.backoff_initial, config.backoff_max)"),
             ("each failed accept sleeps for the next configured pause before retrying",

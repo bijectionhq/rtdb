@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::listen_step::defaults": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::from_permits": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::default_listener": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::after_poll": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::progress_at_deadline": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
@@ -28,6 +31,40 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "default_handshake_without_a_budget": {
+      "defect": "A default listener grants no time for its first byte or TLS handshake.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "handshake_ms: 10_000",
+          "replace": "handshake_ms: 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "defaults",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inverted_permit_pools": {
+      "defect": "A free refusal slot grants service even when every service slot is occupied.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "admit(occupied(places, service), occupied(places, refusal), places)",
+          "replace": "admit(occupied(places, refusal), occupied(places, service), places)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "from_permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "alarm_from_stale_wait": {
       "defect": "A peer that makes progress at its deadline is still expired by the previous wait.",
       "mutate": [

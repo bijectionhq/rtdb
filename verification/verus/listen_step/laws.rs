@@ -1,5 +1,8 @@
 // The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
-use crate::listen_step::{Alarm, Arrival, admit, after_poll, arrival, elapsed, late, occupied, overdue, waiting, waits_since};
+use crate::listen_step::{
+    Alarm, Arrival, admit, after_poll, arrival, capacity, defaults, elapsed, from_permits, late,
+    occupied, overdue, waiting, waits_since,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -30,15 +33,29 @@ pub fn alarm_budget(since: u64, now: u64, limit: u64)
     }
 }
 
+/// The two default pools cannot be confused, and each wait has a nonzero budget.
+pub fn default_listener() {
+    let limits = defaults();
+    let places = capacity(limits.places) as u64;
+    let first = from_permits(places, places, places);
+    let full = from_permits(places, 0, places);
+    let exhausted = from_permits(places, 0, 0);
+    assert(first is Serve && full is Refuse && exhausted is Close);
+    assert(0 < limits.initial_ms < limits.maximum_ms < limits.handshake_ms < limits.unread_ms);
+}
+
 /// Relate the two semaphore observations to the decision at the point of admission.
 pub fn free_permits_select_arrival(places: u64, service: u64, refusal: u64)
     requires service <= places, refusal <= places,
 {
     let serving = occupied(places, service);
     let refusing = occupied(places, refusal);
-    match admit(serving, refusing, places) {
-        Arrival::Serve => { assert(service > 0); }
-        Arrival::Refuse => { assert(service == 0 && refusal > 0); }
+    let decision = from_permits(places, service, refusal);
+    let direct = admit(serving, refusing, places);
+    assert(decision == direct);
+    match decision {
+        Arrival::Serve => { assert(service > 0 && serving + 1 <= places); }
+        Arrival::Refuse => { assert(service == 0 && refusal > 0 && refusing + 1 <= places); }
         Arrival::Close => { assert(service == 0 && refusal == 0); }
     }
 }

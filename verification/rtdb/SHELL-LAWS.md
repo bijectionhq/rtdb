@@ -248,7 +248,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`oidc-issuer-exchange`](shells/oidc-issuer-exchange.json) | 3 | 2 | - | `auth` |
 | [`oidc-proof-lifetime`](shells/oidc-proof-lifetime.json) | 5 | 0 | - | `auth` |
 | [`oidc-validity`](shells/oidc-validity.json) | 9 | 0 | - | `auth`, `host` |
-| [`one-listener`](shells/one-listener.json) | 3 | 1 | - | `net`, every crate |
+| [`one-listener`](shells/one-listener.json) | 12 | 1 | - | `net`, every crate |
 | [`one-placer`](shells/one-placer.json) | 7 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `keys`, `tx`, `value` |
 | [`one-refusal`](shells/one-refusal.json) | 16 | 0 | - | `columnar`, `lang`, `value` |
 | [`operator-authority`](shells/operator-authority.json) | 32 | 3 | - | `**`, `adapter-api`, `adapter-server`, `cell-records`, `cell`, `host`, `identity`, `trust`, `writer` |

@@ -52188,10 +52188,13 @@
     "rust/crates/net": {
       "required": {
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::after_poll": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::capacity": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::defaults": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::from_permits": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::permits_alpn": "rust/crates/net/src/listen/listen_step.rs",
@@ -52218,6 +52221,12 @@
         "rtdb_net::net_step::wall_usable": "rust/crates/net/src/net_step.rs"
       },
       "controls": {
+        "alarm_from_stale_wait": {
+          "function": "rtdb_net::listen::listen_step::after_poll",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "(since, alarm(since, now, limit))",
+          "replace": "(since, alarm(before, now, limit))"
+        },
         "available_counted_as_held": {
           "function": "rtdb_net::listen::listen_step::occupied",
           "file": "rust/crates/net/src/listen/listen_step.rs",
@@ -52229,6 +52238,12 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "    if mandatory {",
           "replace": "    if !mandatory {"
+        },
+        "default_handshake_without_a_budget": {
+          "function": "rtdb_net::listen::listen_step::defaults",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "handshake_ms: 10_000",
+          "replace": "handshake_ms: 0"
         },
         "empty_peer_trust_store": {
           "function": "rtdb_net::net_step::nonempty_store",
@@ -52247,6 +52262,12 @@
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "find": "None => Alarm::Cancel,",
           "replace": "None => Alarm::Expire,"
+        },
+        "inverted_permit_pools": {
+          "function": "rtdb_net::listen::listen_step::from_permits",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "admit(occupied(places, service), occupied(places, refusal), places)",
+          "replace": "admit(occupied(places, refusal), occupied(places, service), places)"
         },
         "long_wait_expires": {
           "function": "rtdb_net::listen::listen_step::clock_nanos",

@@ -69,12 +69,13 @@ pub struct AcceptConfig {
 
 impl Default for AcceptConfig {
     fn default() -> Self {
+        let limits = listen_step::defaults();
         Self {
-            max_connections: 256,
-            handshake_timeout: Duration::from_secs(10),
-            unread: Duration::from_secs(120),
-            backoff_initial: Duration::from_millis(10),
-            backoff_max: Duration::from_secs(1),
+            max_connections: limits.places,
+            handshake_timeout: Duration::from_millis(limits.handshake_ms),
+            unread: Duration::from_millis(limits.unread_ms),
+            backoff_initial: Duration::from_millis(limits.initial_ms),
+            backoff_max: Duration::from_millis(limits.maximum_ms),
         }
     }
 }
@@ -257,8 +258,6 @@ impl Listening {
         let connections = CancellationToken::new();
         let places = listen_step::capacity(self.config.max_connections);
         let refusals = Arc::new(Semaphore::new(places));
-        // Only this loop takes places, so what it reads as free stays free until it takes it.
-        let held = move |of: &Semaphore| listen_step::occupied(places as u64, of.available_permits() as u64);
 
         loop {
             let mut stream = tokio::select! {
@@ -270,7 +269,10 @@ impl Listening {
 
             let within = self.config.handshake_timeout;
             let shutdown = connections.clone();
-            let arrival = listen_step::admit(held(&self.permits), held(&refusals), places as u64);
+            // Only this loop takes places, so what it reads as free stays free until it takes it.
+            let arrival = listen_step::from_permits(
+                places as u64, self.permits.available_permits() as u64, refusals.available_permits() as u64,
+            );
             let permit = match arrival {
                 Arrival::Serve => self.permits.clone().try_acquire_owned().ok(),
                 Arrival::Refuse | Arrival::Close => None,
@@ -332,6 +334,23 @@ impl Listening {
         while tasks.join_next().await.is_some() {}
         Ok(())
     }
+}
+
+#[test]
+fn default_listener_prioritises_service_then_refusal_until_both_pools_are_full() {
+    use listen_step::from_permits;
+    let config = AcceptConfig::default();
+    assert_eq!(config.handshake_timeout, Duration::from_secs(10));
+    assert_eq!(config.unread, Duration::from_secs(120));
+    assert_eq!(config.backoff_initial, Duration::from_millis(10));
+    assert_eq!(config.backoff_max, Duration::from_secs(1));
+    let places = config.max_connections as u64;
+    assert_eq!(places, 256);
+    assert_eq!(from_permits(places, 1, places), Arrival::Serve);
+    assert_eq!(from_permits(places, 1, 0), Arrival::Serve);
+    assert_eq!(from_permits(places, 0, 1), Arrival::Refuse);
+    assert_eq!(from_permits(places, 0, 0), Arrival::Close);
+    assert_eq!(from_permits(0, u64::MAX, u64::MAX), Arrival::Close);
 }
 
 #[test]
