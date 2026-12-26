@@ -2,9 +2,26 @@
 
 use crate::lineage::*;
 use crate::issuer_order::{Stand, Turned, enrolled, newer, turned};
+use crate::reseal::{Seal, a_span_takes_ranks, rank, resealed, sound, state, tidy};
 use vstd::prelude::*;
 
 verus! {
+
+/// Joining receipts updates exactly the lineages selected by the public span predicate.
+fn a_join_keeps_the_later_receipt(
+    held: &[Seal], span: FenceSpan, asked: FenceLineage, previous: u64, offered: u64,
+)
+    requires
+        sound(span), asked.ledger == span.start().ledger,
+        tidy(asked.ledger, held@), state(held@, rank(asked), Some(previous)),
+{
+    let selected = span.contains(asked);
+    let next = resealed(held, span, offered, true);
+    proof {
+        a_span_takes_ranks(span, asked);
+        assert(state(next@, rank(asked), Some(if selected && previous < offered { offered } else { previous })));
+    }
+}
 
 /// An equal edition with conflicting lineages can neither act nor be installed.
 fn conflicting_lineages_cannot_enroll(held: Stand, offered: Stand, was_active: bool, active: bool)

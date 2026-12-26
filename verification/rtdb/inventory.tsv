@@ -6663,7 +6663,10 @@ rust/crates/typed/src/fence/fence_step.rs	w7_typed_mem_steps	verus	keep	r-w1-cor
 rust/crates/typed/src/fence/issued.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
 rust/crates/typed/src/fence/issuer_order.rs	fence_line	verus	keep	r-w1-core	A conflicting edition cannot enroll and an older activation cannot enable a newer issuer [spec/transaction.allium]	design	active
 rust/crates/typed/src/fence/lineage.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/typed/src/fence/mark.rs	fence_line	verus	keep	r-w1-core	Receipt selection when joining touching fence spans	design	active
 rust/crates/typed/src/fence/mark.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
+rust/crates/typed/src/fence/reseal.rs	fence_line	verus	keep	r-w1-core	Resealing preserves every receipt outside the selected span and joins receipts by lineage inside it	design	active
+rust/crates/typed/src/fence/spans.rs	fence_line	verus	keep	r-w1-core	Coalescing adjacent stretches with the same receipt during resealing	design	active
 rust/crates/typed/src/fence/spans.rs	fence_mark	verus	keep	r-w1-core	How the mark of one fence moves	design	active
 rust/crates/typed/src/filter.rs	adapter_submit_judge	verus	keep	pass-A	RTDB.Core.Resolve (resolve_serializable, Retained.expired_without_row): SubmitJudge steps, opening counter expiry, ordered receipt bytes and Stage/suffix image partition	inferred	active
 rust/crates/typed/src/filter.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active

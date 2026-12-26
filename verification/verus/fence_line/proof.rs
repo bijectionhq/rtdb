@@ -26,6 +26,12 @@ pub mod lawful_keys;
 pub mod lineage;
 #[path = "../../../rust/crates/typed/src/fence/issuer_order.rs"]
 mod issuer_order;
+#[path = "../../../rust/crates/typed/src/fence/mark.rs"]
+mod mark;
+#[path = "../../../rust/crates/typed/src/fence/spans.rs"]
+mod spans;
+#[path = "../../../rust/crates/typed/src/fence/reseal.rs"]
+mod reseal;
 
 mod laws;
 

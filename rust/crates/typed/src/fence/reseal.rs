@@ -467,6 +467,18 @@ mod tests {
 
     fn span(from: u32, to: u32) -> FenceSpan { FenceSpan { from: at(from), upper: FenceUpper::To(at(to)) } }
 
+    #[test]
+    fn joining_the_last_lineage_keeps_the_later_receipt_through_the_ledger_end() {
+        let last = FenceLineage { ledger: LEDGER, marker: u64::MAX, epoch: u32::MAX };
+        let before = FenceLineage { epoch: u32::MAX - 1, ..last };
+        let prefix = Seal { from: before, upper: FenceUpper::To(last), at: u64::MAX };
+        let tail = FenceSpan::lineage(last);
+        assert!(touches(prefix, tail));
+        let joined = resealed(&[prefix], tail, u64::MAX, true);
+        assert_eq!(joined, [Seal { from: before, upper: FenceUpper::IdEnd, at: u64::MAX }]);
+        assert_eq!(resealed(&joined, tail, 0, true), joined);
+    }
+
     /// Unrun.
     #[test]
     fn a_seal_changes_nothing_outside_its_span() {

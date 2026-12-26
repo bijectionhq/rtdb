@@ -8,6 +8,19 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::a_join_keeps_the_later_receipt": "verification/verus/fence_line/laws.rs",
+    "proof::mark::sealed_at": "rust/crates/typed/src/fence/mark.rs",
+    "proof::spans::sealed_runs": "rust/crates/typed/src/fence/spans.rs",
+    "proof::reseal::ranks_are_the_line": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::a_span_takes_ranks": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::one_state": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::a_join_takes_every_seal": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::reseals_one": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::below": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::touches": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::extend": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::go_on": "rust/crates/typed/src/fence/reseal.rs",
+    "proof::reseal::resealed": "rust/crates/typed/src/fence/reseal.rs",
     "proof::issuer_order::issuers_have_one_line": "rust/crates/typed/src/fence/issuer_order.rs",
     "proof::issuer_order::place": "rust/crates/typed/src/fence/issuer_order.rs",
     "proof::issuer_order::turned": "rust/crates/typed/src/fence/issuer_order.rs",
@@ -43,6 +56,31 @@
     "proof::laws::no_lineage_stands_before_the_first": "verification/verus/fence_line/laws.rs"
   },
   "controls": {
+    "equal_cuts_are_ordered": {
+      "defect": "Two equal lineage cuts compare as strictly increasing.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "matches!(one.cmp(&other), Ordering::Less)", "replace": "!matches!(one.cmp(&other), Ordering::Greater)"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "below", "category": "postcondition not satisfied"}]
+    },
+    "neighbour_on_the_right_is_missed": {
+      "defect": "A seal starting at the exclusive endpoint escapes coalescing.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "let apart = below(span.upper(), FenceUpper::To(seal.from))", "replace": "let apart = !below(FenceUpper::To(seal.from), span.upper())"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "touches", "category": "postcondition not satisfied"}]
+    },
+    "omit_an_unsealed_stretch": {
+      "defect": "An interval with no previous receipt fails to advance the cut.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "if !below(last, to) { return; }", "replace": "if old.is_none() || !below(last, to) { return; }"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "extend", "category": "postcondition not satisfied"}]
+    },
+    "lose_the_final_stretch": {
+      "defect": "The last interval after the span never reaches the requested endpoint.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "    extend(cuts, stretches, to, old, span);\n}", "replace": "}"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "go_on", "category": "postcondition not satisfied"}]
+    },
+    "discard_first_seal": {
+      "defect": "Installing a seal on an empty ledger drops the new receipt.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "    out\n}", "replace": "    if held.len() == 0 { Vec::new() } else { out }\n}"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/reseal.rs", "function": "resealed", "category": "postcondition not satisfied"}]
+    },
     "ignore_generation": {
       "defect": "An older generation in the current store is treated as current.",
       "mutate": [{"file": "rust/crates/typed/src/fence/issuer_order.rs", "find": "one.generation < other.generation {\n        Place::Older", "replace": "one.generation < other.generation {\n        Place::Same"}],

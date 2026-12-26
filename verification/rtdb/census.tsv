@@ -4343,9 +4343,9 @@ rust/crates/typed/src/fence/fence_step.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0
 rust/crates/typed/src/fence/issued.rs	rust/crates/typed	kernel	2	2	0	0	0	0	0	0	0	0	2	0	told
 rust/crates/typed/src/fence/issuer_order.rs	rust/crates/typed	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	fence_line
 rust/crates/typed/src/fence/lineage.rs	rust/crates/typed	kernel+test	18	13	0	0	0	0	0	0	4	1	13	0	fence_line
-rust/crates/typed/src/fence/mark.rs	rust/crates/typed	kernel	6	5	0	0	0	0	0	0	0	1	5	0	fence_mark
-rust/crates/typed/src/fence/reseal.rs	rust/crates/typed	kernel+test	10	0	0	0	0	5	0	0	5	0	0	0	-
-rust/crates/typed/src/fence/spans.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	fence_mark
+rust/crates/typed/src/fence/mark.rs	rust/crates/typed	kernel	6	5	0	0	0	0	0	0	0	1	5	0	fence_line;fence_mark
+rust/crates/typed/src/fence/reseal.rs	rust/crates/typed	kernel+test	11	5	0	0	0	0	0	0	6	0	5	0	fence_line
+rust/crates/typed/src/fence/spans.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	fence_line;fence_mark
 rust/crates/typed/src/fence/tests.rs	rust/crates/typed	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/typed/src/filter.rs	rust/crates/typed	kernel+test	119	0	0	9	0	0	0	79	23	8	0	0	-
 rust/crates/typed/src/filter/byte_match.rs	rust/crates/typed	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	filter_meaning
