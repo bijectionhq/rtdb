@@ -32719,6 +32719,9 @@
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::feed_event_position_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::history_floor_in_bounds": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::manifest_is_empty_state": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_add": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+        "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_excess": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::series_floor_matches_manifest": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::settled_edit_is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
         "rtdb_fold_persisted::persisted::timeseries_store::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -38337,6 +38340,24 @@
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
           "find": "        && erased_empty\n        && edit_times_empty\n}",
           "replace": "        && erased_empty\n}"
+        },
+        "w8_store_root_loses_manifest_header": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_charge",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "64usize.saturating_add(times.saturating_mul(64))",
+          "replace": "times.saturating_mul(64)"
+        },
+        "w8_store_root_drops_contribution": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_add",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "held.saturating_add(added)",
+          "replace": "held"
+        },
+        "w8_store_root_refuses_removals": {
+          "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::root_excess",
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "Some(bytes) if bytes > limit => Some(bytes),",
+          "replace": "None => Some(0), Some(bytes) if bytes > limit => Some(bytes),"
         },
         "w8_store_row_count_strict_u32": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::store_step::block_row_count_fits_u32",

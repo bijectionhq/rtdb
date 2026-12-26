@@ -2,6 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs"
+      ],
+      "require": {
+        "a block pays for both its base mask and every retraction delta": "let masks = std::iter::once\\(block\\.retractions\\.base\\(\\)\\)\\.chain\\(block\\.retractions\\.deltas\\(\\)\\.iter\\(\\)\\.map\\(\\|\\(_, mask\\)\\| mask\\)\\);\\s*let block = root_charge\\(RootPart::Block \\{ payload: block\\.bytes\\.len\\(\\) \\}\\);\\s*masks\\.map\\(\\|mask\\| root_charge\\(RootPart::Mask \\{ serialized: mask\\.serialized_size\\(\\) \\}\\)\\)\\.fold\\(block, root_add\\)",
+        "every edit carries its names and puts also carry the value label and units": "let named = \\[edit\\.table\\.schema\\.len\\(\\), edit\\.table\\.name\\.len\\(\\), edit\\.place\\.len\\(\\), edit\\.series_id\\.len\\(\\), edit\\.key_payload\\.len\\(\\), edit\\.label\\.len\\(\\)\\];\\s*let bytes = named\\.into_iter\\(\\)\\.fold\\(root_charge\\(RootPart::Edit\\), root_add\\);\\s*let Op::Put\\(sample\\) = &edit\\.op else \\{ return bytes \\};\\s*\\[&sample\\.value, &sample\\.label\\]\\.into_iter\\(\\)\\.chain\\(&sample\\.units\\)\\s*\\.map\\(\\|field\\| root_charge\\(RootPart::SampleField \\{ bytes: field\\.len\\(\\) \\}\\)\\)\\.fold\\(bytes, root_add\\)",
+        "the root counts registered and erased tables and every block of every series": "let names = \\|lengths: &\\[usize\\]\\| lengths\\.iter\\(\\)\\.copied\\(\\)\\.fold\\(root_charge\\(RootPart::NamedEntry\\), root_add\\);\\s*let tables = self\\.registered_tables\\.keys\\(\\)\\.chain\\(self\\.erased\\.keys\\(\\)\\)\\.map\\(\\|table\\| names\\(&\\[table\\.schema\\.len\\(\\), table\\.table\\.len\\(\\)\\]\\)\\);\\s*let series = self\\.series\\.iter\\(\\)\\.map\\(\\|\\(key, store\\)\\| \\{\\s*let entry = names\\(&\\[key\\.table\\.schema\\.len\\(\\), key\\.table\\.table\\.len\\(\\), key\\.place\\.len\\(\\), key\\.series_id\\.len\\(\\)\\]\\);\\s*store\\.blocks\\(\\)\\.iter\\(\\)\\.map\\(block_bytes\\)\\.fold\\(entry, root_add\\)\\s*\\}\\);",
+        "edit times and erase spans join the stored events and series in the measured root": "let edits = self\\.events\\.values\\(\\)\\.flatten\\(\\)\\.map\\(\\|\\(_, edit\\)\\| edit_bytes\\(edit\\)\\);\\s*let header = root_charge\\(RootPart::Manifest \\{ times: self\\.edit_times\\.len\\(\\) \\}\\);\\s*let marks = self\\.erased\\.values\\(\\)\\.map\\(\\|marks\\| root_charge\\(RootPart::EraseSpans \\{ count: marks\\.spans\\(\\)\\.len\\(\\) \\}\\)\\);\\s*tables\\.chain\\(series\\)\\.chain\\(edits\\)\\.chain\\(marks\\)\\.fold\\(header, root_add\\)",
+        "only a batch containing puts owes the root size check": "let tables = edits\\.iter\\(\\)\\.filter\\(\\|edit\\| matches!\\(edit\\.op, Op::Put\\(_\\)\\)\\)\\s*\\.map\\(\\|edit\\| format!\\(\"\\{\\}\\.\\{\\}\", edit\\.table\\.schema, edit\\.table\\.name\\)\\)\\.collect::<BTreeSet<_>>\\(\\);\\s*let measured = \\(!tables\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.root_bytes\\(\\)\\);\\s*let Some\\(bytes\\) = root_excess\\(measured, limit\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let tables = [^;]*;\\s*Err\\(Anomaly::from_code\\(crate::errors::INSTANT_SERIES_FULL,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/format/src/timeseries.rs"
       ],
       "require": {

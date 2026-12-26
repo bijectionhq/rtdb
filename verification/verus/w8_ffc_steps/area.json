@@ -6,6 +6,7 @@
     "rust/crates/format/src/batch_ipc.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
     "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
   ],
   "flags": [
@@ -77,6 +78,7 @@
     "proof::snapshot_step::staged_write_applies_to_section": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
     "proof::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::laws::root_admission": "verification/verus/w8_ffc_steps/laws.rs",
     "proof::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::block_row_count_fits_u32": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -87,6 +89,9 @@
     "proof::store_step::feed_event_position_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::history_floor_in_bounds": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::manifest_is_empty_state": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::root_add": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::root_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::root_excess": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::series_floor_matches_manifest": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::settled_edit_is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
     "proof::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
@@ -1351,6 +1356,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w8_store_root_loses_mask_header": {
+      "defect": "Retraction masks omit their individual headers.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","find":"32usize.saturating_add(serialized)","replace":"serialized"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","function":"root_charge","category":"postcondition not satisfied"}]
+    },
+    "w8_store_root_wraps": {
+      "defect": "A full root can become small again when a contribution overflows.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","find":"held.saturating_add(added)","replace":"held.wrapping_add(added)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","function":"root_add","category":"postcondition not satisfied"}]
+    },
+    "w8_store_root_refuses_equal_limit": {
+      "defect": "A put exactly at the limit is refused.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","find":"Some(bytes) if bytes > limit","replace":"Some(bytes) if bytes >= limit"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs","function":"root_excess","category":"postcondition not satisfied"}]
     },
     "w8_store_row_count_strict_u32": {
       "defect": "Rejects block with exactly u32::MAX rows.",

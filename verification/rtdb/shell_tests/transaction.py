@@ -117,6 +117,24 @@ class TransactionShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("series-slots", law, before, (after,))
 
+    def test_an_instant_series_put_pays_for_the_whole_root(self):
+        for law, original, mutant in (
+            ("a block pays for both its base mask and every retraction delta",
+             "block.retractions.deltas().iter()", "block.retractions.deltas().iter().skip(1)"),
+            ("every edit carries its names and puts also carry the value label and units",
+             ".chain(&sample.units)", ""),
+            ("the root counts registered and erased tables and every block of every series",
+             ".chain(self.erased.keys())", ""),
+            ("edit times and erase spans join the stored events and series in the measured root",
+             ".chain(marks)", ""),
+            ("only a batch containing puts owes the root size check",
+             "(!tables.is_empty()).then(|| self.root_bytes())", "Some(self.root_bytes())"),
+            ("only a batch containing puts owes the root size check",
+             "root_excess(measured, limit)", "root_excess(measured, usize::MAX)"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("series-slots", law, original, (mutant,))
+
     def test_the_sent_reply_names_the_cut_of_its_own_record(self):
         for law, before, after in (
             ("a recorded outcome takes its cut from the proved step", "let head = self.reply_cut(head)?;", ""),

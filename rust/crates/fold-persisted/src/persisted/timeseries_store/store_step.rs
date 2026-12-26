@@ -4,7 +4,7 @@
 //! extent checks, base-retraction floor rules, history floor bounds, manifest
 //! emptiness, transaction-version ordering, erase-mark/feed-event/edit-time
 //! decode monotonicity, delta cut stamp validation, table-name non-emptiness,
-//! and settled-block decode triggers.
+//! settled-block decode triggers, and instant-series root charges and admission.
 //!
 //! `verification/verus/w8_ffc_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
 
@@ -12,6 +12,64 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// One contribution to the conservative schema-page estimate.
+pub(super) enum RootPart {
+    Manifest { times: usize },
+    NamedEntry,
+    Block { payload: usize },
+    Mask { serialized: usize },
+    Edit,
+    SampleField { bytes: usize },
+    EraseSpans { count: usize },
+}
+
+/// Include the root header even when there are no edit times.
+/// A block and each of its masks carry separate headers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match part {
+        RootPart::Manifest { times } => out == if 64 + 64 * times > usize::MAX { usize::MAX as int } else { 64 + 64 * times },
+        RootPart::NamedEntry => out == 64,
+        RootPart::Block { payload } => out == if 256 + payload > usize::MAX { usize::MAX as int } else { 256 + payload },
+        RootPart::Mask { serialized } => out == if 32 + serialized > usize::MAX { usize::MAX as int } else { 32 + serialized },
+        RootPart::Edit => out == 192,
+        RootPart::SampleField { bytes } => out == if 16 + bytes > usize::MAX { usize::MAX as int } else { 16 + bytes },
+        RootPart::EraseSpans { count } => out == if 32 * count > usize::MAX { usize::MAX as int } else { 32 * count },
+    },
+))]
+pub(super) fn root_charge(part: RootPart) -> usize {
+    match part {
+        RootPart::Manifest { times } => 64usize.saturating_add(times.saturating_mul(64)),
+        RootPart::NamedEntry => 64,
+        RootPart::Block { payload } => 256usize.saturating_add(payload),
+        RootPart::Mask { serialized } => 32usize.saturating_add(serialized),
+        RootPart::Edit => 192,
+        RootPart::SampleField { bytes } => 16usize.saturating_add(bytes),
+        RootPart::EraseSpans { count } => count.saturating_mul(32),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if held + added > usize::MAX { usize::MAX as int } else { held + added },
+    out >= held, out >= added,
+))]
+pub(super) fn root_add(held: usize, added: usize) -> usize {
+    held.saturating_add(added)
+}
+
+/// No puts means no charge to check. A refusal reports the complete measured size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match measured {
+        None => out is None,
+        Some(bytes) => out == if bytes > limit { Some(bytes) } else { None },
+    },
+))]
+pub(super) fn root_excess(measured: Option<usize>, limit: usize) -> Option<usize> {
+    match measured {
+        Some(bytes) if bytes > limit => Some(bytes),
+        _ => None,
+    }
+}
 
 /// Whether a block's row count fits inside the wire `u32` slot index space.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

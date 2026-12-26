@@ -1909,7 +1909,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs	rust/cr
 rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs	rust/crates/fold-persisted	kernel+test	7	3	0	0	0	0	0	0	3	1	3	0	block_entry
 rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs	rust/crates/fold-persisted	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	owed_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/replay_model.rs	rust/crates/fold-persisted	test	15	0	0	0	0	0	0	0	15	0	0	0	-
-rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	rust/crates/fold-persisted	kernel+test	9	0	0	0	0	4	0	0	5	0	0	0	-
+rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	rust/crates/fold-persisted	kernel+test	10	0	0	0	0	0	0	4	6	0	0	0	-
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	rust/crates/fold-persisted	kernel+test	47	0	0	3	0	2	0	20	22	0	0	0	-
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs	rust/crates/fold-persisted	kernel+test	9	7	0	0	0	0	0	0	1	1	7	0	slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs	rust/crates/fold-persisted	kernel+test	16	14	0	0	0	0	0	0	2	0	14	0	w19_c11_steps
@@ -1918,7 +1918,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs	rust/c
 rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w22_c02_steps
 rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs	rust/crates/fold-persisted	kernel+test	17	13	0	0	0	0	0	0	3	1	13	0	owed_end;slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs	rust/crates/fold-persisted	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
-rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs	rust/crates/fold-persisted	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w8_ffc_steps
+rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs	rust/crates/fold-persisted	kernel	19	18	0	0	0	0	0	0	0	1	18	0	w8_ffc_steps
 rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs	rust/crates/fold-persisted	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	undone_versions
 rust/crates/fold-persisted/src/persisted/visible.rs	rust/crates/fold-persisted	kernel+test	36	0	0	10	0	3	1	8	14	0	0	0	-
 rust/crates/fold-persisted/src/persisted/visible/believed.rs	rust/crates/fold-persisted	kernel+test	44	0	0	6	0	0	0	22	16	0	0	0	-

@@ -12,6 +12,28 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Moving a mask or field header into a per-item charge cannot change the measured size.
+/// A saturated sum still refuses puts at every finite budget below the saturation point.
+fn root_admission(held: usize, payload: usize, limit: usize) {
+    let mask = store_step::root_charge(store_step::RootPart::Mask { serialized: payload });
+    let charge = store_step::root_add(held, mask);
+    let header = store_step::root_add(held, 32);
+    let separate = store_step::root_add(header, payload);
+    assert(charge == separate);
+    let field = store_step::root_charge(store_step::RootPart::SampleField { bytes: payload });
+    let sample = store_step::root_add(held, field);
+    let prefix = store_step::root_add(held, 16);
+    let original = store_step::root_add(prefix, payload);
+    assert(sample == original);
+    let measured = store_step::root_excess(Some(charge), limit);
+    assert(limit < usize::MAX ==> ((measured is Some) == (held + 32 + payload > limit)));
+    assert(measured matches Some(bytes) ==> bytes == charge);
+    let exact = store_step::root_excess(Some(charge), charge);
+    assert(exact is None);
+    let removal = store_step::root_excess(None, limit);
+    assert(removal is None);
+}
+
 /// Builder length and capacity steps reject negative widths, zero-length runs,
 /// and arithmetic overflow while keeping bitmap and dictionary accounting exact.
 fn builder_state_machine_invariants_hold(

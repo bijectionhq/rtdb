@@ -13757,6 +13757,10 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_manifest_cre
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_manifest_versions	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	verify_registered_block	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	versioned_at	shell	thin instant-series wrapper delegating pure monotonicity, floor, and decode-validation decisions to store_step/block_dates/block_entry/slot_end
+rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	block_bytes	shell	projects block payload and base and delta mask lengths into root_charge and sums them with root_add
+rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	edit_bytes	shell	projects the edit names and the fields present on a put into the corresponding root_charge and root_add steps
+rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	require_room	shell	collects put table names, measures only for a nonempty collection and maps root_excess to INSTANT_SERIES_FULL
+rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs	root_bytes	shell	enumerates the tables, series, edits, times and erase spans and combines their root_charge contributions with root_add
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	address	shell	gives back what `new`, `table_ref` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	append_run	shell	appends a nonempty run as a versioned block
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	capped_valid_time	shell	retains capped slots and passes their ends to the edit filter
