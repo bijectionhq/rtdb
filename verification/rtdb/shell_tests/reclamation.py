@@ -527,9 +527,10 @@ class ReclamationShellTests(ShellCase):
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
             ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
             ("if !deleted.is_empty() && rtdb_effects::act::stops() {\n                pending += 1;\n", "if !deleted.is_empty() && rtdb_effects::act::stops() {\n"),
-            ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
+            ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld(None) {"),
             ("                    if let Some(held) = family.takes_custody(reader, key).await? {",
              "                    if let Some(held) = Some(Rooted::assumed(key.clone())) {"),
+            ("if let Some(since) = since { unneeded = unneeded.earliest(since); }", ""),
             ("RootCustody::Held => continue,", "RootCustody::Held => {}"),
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (replacement,))
@@ -1791,6 +1792,23 @@ class ReclamationShellTests(ShellCase):
             "disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
             "Ok(admission) => return DisposalVerdict::RecordUnread(admission),",
             ("Ok(_) => return DisposalVerdict::Sweep,",),
+        )
+
+    def test_only_a_fork_that_wrote_nothing_is_disposed_as_unwritten(self):
+        judged = "only a born fork without a registered root at its inherited log position is disposed as unwritten"
+        for original, replacement in (
+            ("parent.source_through == ended.end().0", "parent.source_through <= ended.end().0"),
+            ("manifest.born_of.is_some_and(|parent| {", "manifest.born_of.is_none_or(|parent| {"),
+            ("RootBasis::Fork { .. },", "RootBasis::Genesis,"),
+            ("} if memo.is_empty()\n                )", "} if true\n                )"),
+            (".read_root_register(db.0)\n                    .await?\n                    .is_none()",
+             ".read_root_register(db.0).await?.is_some()"),
+        ):
+            self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
+        self.check_rejected_replacements(
+            "reclaim-wiring", "an unsealed ending must match the position stored in lineage",
+            "CheckedEnding::unsealed_fork(db, end, parent.source_through)",
+            ("CheckedEnding::unsealed_fork(db, end, end)",),
         )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
