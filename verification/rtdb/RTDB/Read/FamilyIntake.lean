@@ -2,6 +2,15 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+def retirementBase (dropped : Int) (hold : Option Int) : Int :=
+  max dropped (hold.getD dropped)
+
+/-- The legal erasure clock starts at the earliest instant satisfying both bounds. -/
+theorem erasure_starts_after_hold (dropped limit : Int) (hold : Option Int) :
+    retirementBase dropped hold ≤ limit ↔
+      dropped ≤ limit ∧ (∀ bound, hold = some bound → bound ≤ limit) := by
+  cases hold <;> simp [retirementBase, Int.max_le]
+
 def retainedHistory (owners : Nat) : Prop := 0 < owners
 
 def registeredRoot (parent : Option Bool) : Prop := parent = some false

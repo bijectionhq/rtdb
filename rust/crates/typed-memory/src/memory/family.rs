@@ -17,7 +17,7 @@ use rtdb_value::{
 };
 
 use super::{ForkShare, LocalClock, MemoryDatabase};
-use super::family_step::{self, HeadEdit, Resume, ScanStep};
+use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
 use stored::CursorHeader;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -268,19 +268,21 @@ impl Turn<'_> {
 
 /// A terminal hold uses the host's tier limit. A zero hold grants no right to fork.
 pub fn retain_until(now: Timestamp, duration: Duration, max_micros: u64) -> Result<Option<Timestamp>, Anomaly> {
-    if duration.is_zero() { return Ok(None); }
-    let micros = duration.as_micros();
-    if micros > u128::from(max_micros) { return Err(invalid("The terminal hold exceeds the tier cap")); }
-    i64::try_from(micros).ok().and_then(|delta| now.0.checked_add(delta))
-        .map(|until| Some(Timestamp(until))).ok_or_else(|| invalid("The terminal retention deadline is out of range"))
+    match family_step::terminal_hold(now.0, duration.as_nanos(), max_micros) {
+        TerminalHold::Absent => Ok(None),
+        TerminalHold::AboveTier => Err(invalid("The terminal hold exceeds the tier cap")),
+        TerminalHold::OutOfRange => Err(invalid("The terminal retention deadline is out of range")),
+        TerminalHold::Until(end) => Ok(Some(Timestamp(end))),
+    }
 }
 
 /// Drop is ordered after all prior entries. The unreadability obligation starts no earlier than the hold end.
 pub fn retirement(last: Timestamp, hold: Option<Timestamp>) -> Result<(Timestamp, Timestamp), Anomaly> {
-    let at = Timestamp(last.0.checked_add(1).ok_or_else(|| invalid("The drop time is out of range"))?);
-    let deadline = rtdb_history::erasure_time::legal_erase_by(hold.map_or(at, |until| until.max(at)))
+    let at = family_step::drop_tick(last.0).ok_or_else(|| invalid("The drop time is out of range"))?;
+    let start = family_step::retirement_base(at, hold.map(|until| until.0));
+    let deadline = rtdb_history::erasure_time::legal_erase_by(Timestamp(start))
         .ok_or_else(|| invalid("The drop deadline is out of range"))?;
-    Ok((at, deadline))
+    Ok((Timestamp(at), deadline))
 }
 
 pub struct KeptCopy {
@@ -470,6 +472,25 @@ impl Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_retention_preserves_submicrosecond_holds_and_checks_both_ranges() {
+        let last = Timestamp(i64::MAX);
+        assert_eq!(retain_until(last, Duration::ZERO, 0).unwrap(), None);
+        assert_eq!(retain_until(last, Duration::from_nanos(999), 0).unwrap(), Some(last));
+        assert_eq!(retain_until(Timestamp(-1), Duration::from_nanos(1999), 1).unwrap(), Some(Timestamp(0)));
+        assert!(retain_until(Timestamp(0), Duration::from_micros(2), 1).is_err());
+        assert!(retain_until(last, Duration::from_micros(1), 1).is_err());
+        assert!(retain_until(Timestamp(i64::MIN), Duration::from_micros(1_u64 << 63), u64::MAX).is_err());
+        assert!(retirement(last, None).is_err());
+        assert!(retirement(Timestamp(0), Some(last)).is_err());
+        for hold in [None, Some(Timestamp(0)), Some(Timestamp(1)), Some(Timestamp(2))] {
+            let (at, deadline) = retirement(Timestamp(0), hold).unwrap();
+            assert_eq!(at, Timestamp(1));
+            let start = hold.unwrap_or(at).max(at);
+            assert_eq!(Some(deadline), rtdb_history::erasure_time::legal_erase_by(start));
+        }
+    }
 
     #[test]
     fn reopened_heads_stay_in_their_birth_window_and_descendants_inherit_the_path() {

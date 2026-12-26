@@ -31142,6 +31142,8 @@ rust/crates/typed-memory/src/memory/family.rs	fresh	shell	Projects membership in
 rust/crates/typed-memory/src/memory/family.rs	next_turn	shell	Maps successor exhaustion to the intake diagnostic.
 rust/crates/typed-memory/src/memory/family.rs	observe	shell	Applies the edit selected by head_edit to the member tail and delegates floor trimming.
 rust/crates/typed-memory/src/memory/family.rs	read_body	shell	Restores the derived cursor header and forwards only the remaining bytes to the bounded member position decoder.
+rust/crates/typed-memory/src/memory/family.rs	retain_until	shell	Projects the duration in nanoseconds and maps terminal_hold to a timestamp or its precise tier or range refusal.
+rust/crates/typed-memory/src/memory/family.rs	retirement	shell	Forwards the checked drop_tick and retirement_base to legal_erase_by and maps exhausted clocks to their diagnostics.
 rust/crates/typed-memory/src/memory/family.rs	snapshot	shell	Serializes the intake, retired roots and ordered membership records.
 rust/crates/typed-memory/src/memory/family.rs	subjects	shell	Forwards the admission callback to visit and preserves its observed custody dependency on failure.
 rust/crates/typed-memory/src/memory/family.rs	trim	shell	Uses retired_head both to protect the tail and locate the retired prefix to drain.

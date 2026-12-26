@@ -101362,6 +101362,7 @@
         "rtdb_typed_memory::memory::family::transition::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::drop_tick": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -101371,6 +101372,7 @@
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -101378,6 +101380,7 @@
         "rtdb_typed_memory::memory::family_step::split_lineage": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::split_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::terminal_hold": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::before_drop_first_version": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::check_series_feed": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -101799,6 +101802,24 @@
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
           "find": "if !same_member { Control::Reject }",
           "replace": "if !same_member { Control::Observe }"
+        },
+        "family_drop_is_stationary": {
+          "function": "rtdb_typed_memory::memory::family_step::drop_tick",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(last + 1)",
+          "replace": "Some(last)"
+        },
+        "family_forgets_terminal_hold": {
+          "function": "rtdb_typed_memory::memory::family_step::retirement_base",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(until) => if until > dropped { until } else { dropped },",
+          "replace": "Some(_) => dropped,"
+        },
+        "family_rejects_exact_tier": {
+          "function": "rtdb_typed_memory::memory::family_step::terminal_hold",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if micros > cap as u128 {",
+          "replace": "if micros >= cap as u128 {"
         },
         "family_direct_child_has_other_source": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::born_at_source",

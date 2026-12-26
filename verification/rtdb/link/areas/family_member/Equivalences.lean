@@ -3,6 +3,17 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_retirement_base (dropped : Int) (hold : Option Int) :
+    retirement_base dropped hold = RTDB.Read.FamilyIntake.retirementBase dropped hold := by
+  cases hold with
+  | none => simp [retirement_base, RTDB.Read.FamilyIntake.retirementBase]
+  | some bound =>
+    simp only [retirement_base, RTDB.Read.FamilyIntake.retirementBase, Option.getD]
+    split <;> omega
+
+#print axioms link_retirement_base
+#print axioms RTDB.Read.FamilyIntake.erasure_starts_after_hold
+
 theorem link_scan_peers (members : Nat) :
     scan_peers members ↔ RTDB.Read.FamilyIntake.scanPeers members := by
   simp [scan_peers, RTDB.Read.FamilyIntake.scanPeers]

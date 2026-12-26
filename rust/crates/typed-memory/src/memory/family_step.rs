@@ -10,6 +10,52 @@ pub(super) fn successor(epoch: u64) -> Option<u64> {
     if epoch == u64::MAX { None } else { Some(epoch + 1) }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TerminalHold { Absent, AboveTier, OutOfRange, Until(i64) }
+
+/// A positive sub-microsecond hold has an endpoint at the current stamp.
+/// Only a zero duration omits the endpoint entirely.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Absent) == (nanos == 0),
+    (out is AboveTier) == (nanos / 1000 > cap),
+    (out is OutOfRange) == (nanos / 1000 <= cap && (
+        nanos / 1000 > i64::MAX || now as int + (nanos as int) / 1000 > i64::MAX)),
+    (out is Until) == (nanos > 0 && nanos / 1000 <= cap && nanos / 1000 <= i64::MAX
+        && now as int + (nanos as int) / 1000 <= i64::MAX),
+    out matches TerminalHold::Until(end) ==> end as int == now as int + (nanos as int) / 1000,
+))]
+pub(super) fn terminal_hold(now: i64, nanos: u128, cap: u64) -> TerminalHold {
+    if nanos == 0 { return TerminalHold::Absent; }
+    let micros = nanos / 1000;
+    if micros > cap as u128 { return TerminalHold::AboveTier; }
+    if micros > i64::MAX as u128 { return TerminalHold::OutOfRange; }
+    let delta = micros as i64;
+    if now > i64::MAX - delta { return TerminalHold::OutOfRange; }
+    TerminalHold::Until(now + delta)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == (last < i64::MAX),
+    out matches Some(dropped) ==> dropped as int == last as int + 1,
+))]
+pub(super) fn drop_tick(last: i64) -> Option<i64> {
+    if last == i64::MAX { None } else { Some(last + 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match hold {
+        None => dropped,
+        Some(bound) => if bound > dropped { bound } else { dropped },
+    }),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.retirementBase
+pub(super) fn retirement_base(dropped: i64, hold: Option<i64>) -> i64 {
+    match hold {
+        Some(until) => if until > dropped { until } else { dropped },
+        None => dropped,
+    }
+}
+
 /// Retirement reserves the identity even when no descendant remains.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (!live && !retired),

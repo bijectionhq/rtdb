@@ -1,5 +1,12 @@
 [
   {
+    "name": "erase_at_earlier_stamp",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "Some(bound) => if bound > dropped { bound } else { dropped }",
+    "replace": "Some(bound) => if bound < dropped { bound } else { dropped }",
+    "theorem": "link_retirement_base"
+  },
+  {
     "name": "skip_only_peer",
     "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "find": "out == (members > 1)",

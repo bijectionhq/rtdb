@@ -13,6 +13,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family_step::terminal_hold": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::drop_tick": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::retirement_base": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::held_retirement": "verification/verus/family_member/laws.rs",
     "proof::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -79,6 +83,26 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "round_submicrosecond_hold_to_absent": {
+      "defect": "A positive hold shorter than a microsecond loses its endpoint.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if nanos == 0 { return TerminalHold::Absent; }", "replace": "if nanos < 1000 { return TerminalHold::Absent; }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "terminal_hold", "category": "postcondition not satisfied"}]
+    },
+    "drop_at_previous_stamp": {
+      "defect": "Retirement shares the previous entry's timestamp.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(last + 1)", "replace": "Some(last)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "drop_tick", "category": "postcondition not satisfied"}]
+    },
+    "erase_before_hold": {
+      "defect": "A later hold fails to delay the legal erasure clock.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "Some(until) => if until > dropped { until } else { dropped },", "replace": "Some(_) => dropped,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "retirement_base", "category": "postcondition not satisfied"}]
+    },
+    "lose_hold_on_drop": {
+      "defect": "A granted terminal hold is omitted when computing the erasure base.",
+      "mutate": [{"file": "verification/verus/family_member/laws.rs", "find": "retirement_base(dropped, Some(until))", "replace": "retirement_base(dropped, None)"}],
+      "expect": [{"file": "verification/verus/family_member/laws.rs", "function": "held_retirement", "category": "assertion failed"}]
+    },
     "cursor_swaps_counts": {
       "defect": "The intake count is written in the active member field.",
       "mutate": [{

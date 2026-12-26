@@ -6,6 +6,18 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_poi
 
 verus! {
 
+/// Retirement itself advances one tick even if a later hold delays erasure.
+fn held_retirement(last: i64, nanos: u128, cap: u64) {
+    let hold = crate::family_step::terminal_hold(last, nanos, cap);
+    if let Some(dropped) = crate::family_step::drop_tick(last) {
+        if let crate::family_step::TerminalHold::Until(until) = hold {
+            let start = crate::family_step::retirement_base(dropped, Some(until));
+            assert(start > last && start >= until);
+            assert((start == dropped) == (nanos / 1000 <= 1));
+        }
+    }
+}
+
 /// An observation of a child cannot be followed by the birth of its ancestor.
 fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
     let birth = crate::family_step::birth_slot(born, epoch, true);
