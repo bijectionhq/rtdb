@@ -1,6 +1,7 @@
 {
   "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
   "caller_sources": [
+    "rust/crates/lang/src/context.rs",
     "rust/crates/session/src/statement_time.rs",
     "rust/crates/session/src/txn.rs",
     "rust/crates/session/src/settings.rs",
@@ -12,6 +13,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
+    "proof::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
+    "proof::statement_instant::StatementInstant::as_instant": "rust/crates/lang/src/context/statement_instant.rs",
+    "proof::statement_instant::StatementInstant::is_pinned": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::limit::report_timeout": "rust/crates/session/src/statement_time/limit.rs",
     "proof::carried::Tick::saturating_duration_since": "verification/verus/session_values/proof.rs",
     "proof::carried::Tick::checked_add": "verification/verus/session_values/proof.rs",
@@ -61,6 +66,71 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "statement_cut_loses_subsecond_order": {
+      "defect": "A later cut within the same second loses to the earlier wall clock.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "find": "wall.nanos() <= cut.nanos()",
+        "replace": "wall.nanos() >= cut.nanos()"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "function": "at_floor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "statement_observation_pins_clock": {
+      "defect": "An observation appears to be a session clock override.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "find": "Self { instant, pinned: false }",
+        "replace": "Self { instant, pinned: true }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "function": "at_floor",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "statement_forgets_pin": {
+      "defect": "A supplied clock is treated as an observation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "find": "Self { instant, pinned: true }",
+        "replace": "Self { instant, pinned: false }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "function": "pinned",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "statement_loses_seconds": {
+      "defect": "Reading the statement instant retains only the fractional second.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "find": "        self.instant\n",
+        "replace": "        self.instant.at_second(0)\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "function": "as_instant",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "statement_reverses_clock_source": {
+      "defect": "Only observed instants report that they are pinned.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "find": "        self.pinned\n",
+        "replace": "        !self.pinned\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/context/statement_instant.rs",
+        "function": "is_pinned",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "timeout_hides_unknown_write": {
       "defect": "A timeout replaces a cancellation whose earlier write outcome is unknown.",
       "mutate": [

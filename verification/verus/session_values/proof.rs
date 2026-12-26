@@ -19,6 +19,8 @@ pub mod position { pub use crate::key::TransactionKey; }
 #[path = "../../../rust/crates/value/src/instant_text/instant.rs"]
 mod instant;
 pub mod instant_text { pub use crate::instant::Instant; }
+#[path = "../../../rust/crates/lang/src/context/statement_instant.rs"]
+mod statement_instant;
 
 /// What the shipped values carry and no checked function inspects.
 mod carried {

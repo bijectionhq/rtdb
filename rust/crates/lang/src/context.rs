@@ -12,15 +12,9 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
-/// The single instant a statement sees, fixed at statement start (Pass G item 5, X1f/X1f').
-///
-/// - An observed instant is `max(wall, cut_floor)`, never below the system time of the cut read.
-/// - A pinned instant (`SET CLOCK_TIME`) is used verbatim and never floored (X1f').
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct StatementInstant {
-    instant: Instant,
-    pinned: bool,
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod statement_instant;
+pub use statement_instant::StatementInstant;
 
 impl StatementInstant {
     pub fn observed(wall: WallTime, cut_floor: Option<Timestamp>) -> Self {
@@ -28,24 +22,7 @@ impl StatementInstant {
     }
 
     pub fn observed_instant(wall: Instant, cut_floor: Option<Timestamp>) -> Self {
-        let instant = match cut_floor {
-            Some(cut) => wall.max(Instant::from(cut)),
-            None => wall,
-        };
-        Self { instant, pinned: false }
-    }
-
-    /// Builds a pinned statement instant (`SET CLOCK_TIME`), used as given and never floored.
-    pub const fn pinned(instant: Instant) -> Self {
-        Self { instant, pinned: true }
-    }
-
-    pub const fn as_instant(self) -> Instant {
-        self.instant
-    }
-
-    pub const fn is_pinned(self) -> bool {
-        self.pinned
+        Self::at_floor(wall, cut_floor.map(Instant::from))
     }
 }
 

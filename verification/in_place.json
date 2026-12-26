@@ -49656,6 +49656,10 @@
         "rtdb_lang::common_type::finer_unit": "rust/crates/lang/src/common_type.rs",
         "rtdb_lang::common_type::float": "rust/crates/lang/src/common_type.rs",
         "rtdb_lang::common_type::long": "rust/crates/lang/src/common_type.rs",
+        "rtdb_lang::context::statement_instant::StatementInstant::as_instant": "rust/crates/lang/src/context/statement_instant.rs",
+        "rtdb_lang::context::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
+        "rtdb_lang::context::statement_instant::StatementInstant::is_pinned": "rust/crates/lang/src/context/statement_instant.rs",
+        "rtdb_lang::context::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
         "rtdb_lang::common_type::mixed_signs": "rust/crates/lang/src/common_type.rs",
         "rtdb_lang::common_type::the_common_type_holds_both_integers": "rust/crates/lang/src/common_type.rs",
         "rtdb_lang::common_type::the_order_of_three_types_decides_nothing": "rust/crates/lang/src/common_type.rs",
@@ -50226,6 +50230,30 @@
           "file": "rust/crates/lang/src/date_shift.rs",
           "find": "(-1 - seconds, 999_999_999 - rest)",
           "replace": "(-1 - seconds, rest)"
+        },
+        "statement_clock_earlier_second": {
+          "function": "rtdb_lang::context::statement_instant::StatementInstant::at_floor",
+          "file": "rust/crates/lang/src/context/statement_instant.rs",
+          "find": "wall.seconds() < cut.seconds()",
+          "replace": "wall.seconds() > cut.seconds()"
+        },
+        "statement_clock_ignores_nanos": {
+          "function": "rtdb_lang::context::statement_instant::StatementInstant::at_floor",
+          "file": "rust/crates/lang/src/context/statement_instant.rs",
+          "find": "wall.seconds() == cut.seconds() && wall.nanos() <= cut.nanos()",
+          "replace": "wall.seconds() == cut.seconds()"
+        },
+        "statement_clock_loses_pin": {
+          "function": "rtdb_lang::context::statement_instant::StatementInstant::pinned",
+          "file": "rust/crates/lang/src/context/statement_instant.rs",
+          "find": "Self { instant, pinned: true }",
+          "replace": "Self { instant, pinned: false }"
+        },
+        "statement_clock_reverses_pin": {
+          "function": "rtdb_lang::context::statement_instant::StatementInstant::is_pinned",
+          "file": "rust/crates/lang/src/context/statement_instant.rs",
+          "find": "        self.pinned\n",
+          "replace": "        !self.pinned\n"
         },
         "date_shift_subtract_series_fraction": {
           "function": "rtdb_lang::date_shift::series_ticks",
