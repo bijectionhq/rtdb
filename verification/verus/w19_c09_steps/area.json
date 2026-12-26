@@ -34,8 +34,8 @@
     "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::failed_cell": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::join_key_step::reads_each_row": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::batch_join_step::failed_key": "rust/crates/query-operators/src/batch_join_step.rs",
+    "proof::batch_join_step::retry_key_rows": "rust/crates/query-operators/src/batch_join_step.rs",
     "proof::capture_step::is_stopped": "rust/crates/session/src/capture/capture_step.rs",
     "proof::capture_step::asks_anew": "rust/crates/session/src/capture/capture_step.rs",
     "proof::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -64,6 +64,159 @@
     "proof::laws::minutes_follow_the_time": "verification/verus/w19_c09_steps/laws.rs"
   },
   "controls": {
+    "join_layout_drops_second_input": {
+      "defect": "Count only the left schema or the previous hash pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "left.checked_add(right)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "sum_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_reserves_two_copies": {
+      "defect": "Charge for two copies of each schema instead of four.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "both.checked_mul(4)",
+          "replace": "both.checked_mul(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "layout_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_undercounts_condition": {
+      "defect": "Allocate room for only half of the copies of the join predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "condition.checked_mul(8)",
+          "replace": "condition.checked_mul(4)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "with_condition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_reserves_short_hashes": {
+      "defect": "Charge only two bytes per u32 hash.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "rows.checked_mul(4)",
+          "replace": "rows.checked_mul(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "hash_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_chooses_smaller_column": {
+      "defect": "Let a computed key collide with an existing column on the other side.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "Some(if a > b { a } else { b })",
+          "replace": "Some(if a < b { a } else { b })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "larger_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_reuses_projected_id": {
+      "defect": "Give two computed keys the same column identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "id.checked_add(1)",
+          "replace": "Some(id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "id_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_skips_first_column": {
+      "defect": "Start the empty layout at column one.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "None => Some(0),",
+          "replace": "None => Some(1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "first_free_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_mask_drops_key_dimension": {
+      "defect": "Allocate one failure bit per row regardless of the computed key count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "rows.checked_mul(keys)",
+          "replace": "Some(rows)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "failure_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "join_layout_empty_stride": {
+      "defect": "Give an empty key mask an invalid zero stride.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "find": "if keys == 0 { 1 } else { keys }",
+          "replace": "keys"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+          "function": "row_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c09_encode_continuation": {
       "defect": "Takes the sealed position of another cut.",
       "mutate": [

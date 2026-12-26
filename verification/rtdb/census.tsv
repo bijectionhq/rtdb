@@ -3109,7 +3109,7 @@ rust/crates/query-operators/src/apply/apply_step.rs	rust/crates/query-operators	
 rust/crates/query-operators/src/apply_contract.rs	rust/crates/query-operators	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/query-operators/src/batch_input.rs	rust/crates/query-operators	kernel	2	0	0	2	0	0	0	0	0	0	0	0	-
 rust/crates/query-operators/src/batch_join.rs	rust/crates/query-operators	kernel+test	113	0	0	10	0	0	0	96	3	4	0	0	-
-rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	kernel+test	20	17	0	0	0	0	0	0	1	2	17	0	w7_query_plan_steps
+rust/crates/query-operators/src/batch_join_step.rs	rust/crates/query-operators	kernel+test	20	17	0	0	0	0	0	0	1	2	17	0	w19_c09_steps;w7_query_plan_steps
 rust/crates/query-operators/src/batch_keys_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_query_plan_steps
 rust/crates/query-operators/src/batch_shape.rs	rust/crates/query-operators	kernel+test	23	14	0	0	0	0	0	0	7	2	14	0	batch_shape
 rust/crates/query-operators/src/batches.rs	rust/crates/query-operators	kernel	20	0	0	3	0	9	0	6	0	2	0	0	-
@@ -3145,8 +3145,9 @@ rust/crates/query-operators/src/hash_spill/hash_spill_step.rs	rust/crates/query-
 rust/crates/query-operators/src/hash_split.rs	rust/crates/query-operators	kernel+test	23	16	0	1	0	0	0	0	5	1	16	0	hash_split
 rust/crates/query-operators/src/join_filters.rs	rust/crates/query-operators	kernel+test	67	0	0	1	0	2	0	39	22	3	0	0	-
 rust/crates/query-operators/src/join_filters/join_filters_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w13_c07_steps
-rust/crates/query-operators/src/join_key.rs	rust/crates/query-operators	kernel+test	24	0	0	5	0	15	0	0	4	0	0	0	-
+rust/crates/query-operators/src/join_key.rs	rust/crates/query-operators	kernel+test	25	0	0	5	0	12	0	3	5	0	0	0	-
 rust/crates/query-operators/src/join_key/hash_tests.rs	rust/crates/query-operators	test	6	0	0	0	0	0	0	0	6	0	0	0	-
+rust/crates/query-operators/src/join_key/join_key_step.rs	rust/crates/query-operators	kernel+test	11	9	0	0	0	0	0	0	2	0	9	0	w19_c09_steps
 rust/crates/query-operators/src/join_sides.rs	rust/crates/query-operators	kernel+test	11	3	5	0	0	0	0	0	1	2	8	0	join_sides
 rust/crates/query-operators/src/join_spill.rs	rust/crates/query-operators	kernel	31	0	0	1	0	0	0	30	0	0	0	0	-
 rust/crates/query-operators/src/join_spill/join_spill_step.rs	rust/crates/query-operators	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w16_c07_steps

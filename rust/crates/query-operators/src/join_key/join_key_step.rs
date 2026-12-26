@@ -1,0 +1,148 @@
+//! Size and identifier decisions shared by planning and rebinding the two join inputs.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn layout(left: int, right: int, held: int) -> int {
+    (left + right) * 4 + held
+}
+
+pub(super) open spec fn highest(left: Option<u32>, right: Option<u32>) -> Option<u32> {
+    match (left, right) {
+        (None, _) => right,
+        (_, None) => left,
+        (Some(a), Some(b)) => if a >= b { left } else { right },
+    }
+}
+
+}
+
+/// The next page of hashes or a second schema must fit beside the first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> left + right <= usize::MAX,
+    out matches Some(total) ==> total == left + right,
+))]
+pub(super) fn sum_of(left: usize, right: usize) -> Option<usize> {
+    left.checked_add(right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> layout(left as int, right as int, held as int) <= usize::MAX,
+    out matches Some(bytes) ==> bytes == layout(left as int, right as int, held as int),
+))]
+pub(super) fn layout_bytes(left: usize, right: usize, held: usize) -> Option<usize> {
+    let both = match sum_of(left, right) { Some(bytes) => bytes, None => return None };
+    match both.checked_mul(4) {
+        Some(bytes) => sum_of(bytes, held),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> layout_bytes + condition * 8 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == layout_bytes + condition * 8,
+))]
+pub(super) fn with_condition(layout_bytes: usize, condition: usize) -> Option<usize> {
+    match condition.checked_mul(8) {
+        Some(bytes) => sum_of(layout_bytes, bytes),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> rows * 4 <= usize::MAX,
+    out matches Some(bytes) ==> bytes == rows * 4,
+))]
+pub(super) fn hash_bytes(rows: usize) -> Option<usize> {
+    rows.checked_mul(4)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == highest(left, right),
+    out is None <==> (left is None && right is None),
+    out matches Some(id) ==> (left matches Some(a) ==> id >= a) && (right matches Some(b) ==> id >= b),
+))]
+pub(super) fn larger_id(left: Option<u32>, right: Option<u32>) -> Option<u32> {
+    match (left, right) {
+        (Some(a), Some(b)) => Some(if a > b { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, other) => other,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> id == u32::MAX,
+    out matches Some(next) ==> next == id + 1,
+))]
+pub(super) fn id_after(id: u32) -> Option<u32> {
+    id.checked_add(1)
+}
+
+/// With no columns, start at zero. Exhaustion must never recycle a projected identifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (left == Some(u32::MAX) || right == Some(u32::MAX)),
+    out == Some(0u32) <==> (left is None && right is None),
+    out matches Some(next) ==> (highest(left, right) matches Some(id) ==> next == id + 1),
+    out matches Some(next) ==> (left matches Some(a) ==> next > a) && (right matches Some(b) ==> next > b),
+))]
+pub(super) fn first_free_id(left: Option<u32>, right: Option<u32>) -> Option<u32> {
+    match larger_id(left, right) {
+        Some(id) => id_after(id),
+        None => Some(0),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> rows * keys <= usize::MAX,
+    out matches Some(cells) ==> cells == rows * keys,
+))]
+pub(super) fn failure_cells(rows: usize, keys: usize) -> Option<usize> {
+    rows.checked_mul(keys)
+}
+
+/// chunks_exact requires a nonzero stride even when the mask is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out > 0,
+    keys > 0 ==> out == keys,
+    keys == 0 ==> out == 1,
+))]
+pub(super) fn row_cells(keys: usize) -> usize {
+    if keys == 0 { 1 } else { keys }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_highest_column_is_used_once() {
+        assert_eq!(first_free_id(None, None), Some(0));
+        assert_eq!(first_free_id(None, Some(0)), Some(1));
+        assert_eq!(first_free_id(Some(9), Some(9)), Some(10));
+        assert_eq!(first_free_id(Some(u32::MAX - 1), Some(7)), Some(u32::MAX));
+        assert_eq!(first_free_id(Some(7), Some(u32::MAX)), None);
+        assert_eq!(id_after(u32::MAX), None);
+    }
+
+    #[test]
+    fn each_reservation_checks_the_last_byte() {
+        let max = usize::MAX;
+        assert_eq!(layout_bytes(1, 2, max - 12), Some(max));
+        assert_eq!(layout_bytes(1, 2, max - 11), None);
+        assert_eq!(layout_bytes(max, 1, 0), None);
+        assert_eq!(with_condition(max - 8, 1), Some(max));
+        assert_eq!(with_condition(max - 7, 1), None);
+        assert_eq!(with_condition(0, max / 8 + 1), None);
+        assert_eq!(hash_bytes(max / 4 + 1), None);
+        assert_eq!(hash_bytes(1), Some(size_of::<u32>()));
+        assert_eq!(failure_cells(max, 0), Some(0));
+        assert_eq!(failure_cells(max, 2), None);
+        assert_eq!(row_cells(0), 1);
+        assert_eq!(row_cells(3), 3);
+    }
+}

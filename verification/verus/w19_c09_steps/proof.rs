@@ -4,6 +4,10 @@
 mod encode_step;
 #[path = "../../../rust/crates/cell-due/src/due_runner/firing/firing_step.rs"]
 mod firing_step;
+#[path = "../../../rust/crates/query-operators/src/join_key/join_key_step.rs"]
+mod join_key_step;
+#[path = "../../../rust/crates/query-operators/src/batch_join_step.rs"]
+mod batch_join_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"]
 mod parking_step;
 

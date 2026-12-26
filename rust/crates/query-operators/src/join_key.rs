@@ -16,6 +16,10 @@ use rtdb_value::{error::Anomaly, value::Value};
 use crate::join_storage::HashIndex;
 use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_key_step;
+use join_key_step::{larger_id, layout_bytes, sum_of};
+
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
 ) -> Result<u32> {
@@ -26,13 +30,13 @@ pub(crate) fn hash_join_row(
 pub(crate) fn index_rows(
     batches: &[ColumnBatch], rows: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
 ) -> Result<HashIndex> {
-    let _hashes = context.memory().reserve(rows.checked_mul(std::mem::size_of::<u32>()).ok_or_else(size_error)?)?;
+    let _hashes = context.memory().reserve(join_key_step::hash_bytes(rows).ok_or_else(size_error)?)?;
     let mut hashes = Vec::with_capacity(rows);
     for batch in batches {
         if batch.len == 0 { continue; }
         if !positions.is_empty() && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)? {
             let start = hashes.len();
-            hashes.resize(start.checked_add(batch.len).ok_or_else(size_error)?, 0);
+            hashes.resize(sum_of(start, batch.len).ok_or_else(size_error)?, 0);
             let page = hashes.get_mut(start..).ok_or_else(|| crate::broken("A build page has no hashes"))?;
             keys.hash_into(page, context, hashing)?;
         } else {
@@ -75,7 +79,7 @@ impl<'a> InputBuilder<'a> {
     fn project(&mut self, expression: &mut Expr, next_id: &mut Option<u32>) -> Result<()> {
         if matches!(expression, Expr::Column { .. }) { return Ok(()); }
         let id = next_id.ok_or_else(|| invalid(crate::errors::COLUMN_ID, "Join key column identifiers are exhausted"))?;
-        *next_id = id.checked_add(1);
+        *next_id = join_key_step::id_after(id);
         let field = Field { id: ColumnId(id), name: format!("?join-expr-{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: expression.data_type() };
         self.expressions.push(std::mem::replace(expression, field.expression()));
         self.fields.push(field);
@@ -86,13 +90,15 @@ impl<'a> InputBuilder<'a> {
 
 impl JoinLayout {
     pub fn new(left: &Relation, right: &Relation, condition: Option<&Expr>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bound = rtdb_plan::schema_allocation_bound(left.schema())?.checked_add(rtdb_plan::schema_allocation_bound(right.schema())?)
-            .and_then(|bytes| bytes.checked_mul(4)).and_then(|bytes| bytes.checked_add(4096))
-            .ok_or_else(size_error)?;
+        let bound = layout_bytes(
+            rtdb_plan::schema_allocation_bound(left.schema())?,
+            rtdb_plan::schema_allocation_bound(right.schema())?,
+            4096,
+        ).ok_or_else(size_error)?;
         let condition_bound = condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0);
-        let bound = condition_bound.checked_mul(8).and_then(|bytes| bound.checked_add(bytes)).ok_or_else(size_error)?;
+        let bound = join_key_step::with_condition(bound, condition_bound).ok_or_else(size_error)?;
         let reservation = memory.reserve(bound)?;
-        let mut next_id = maximum_id(left).max(maximum_id(right)).map_or(Some(0), |id| id.checked_add(1));
+        let mut next_id = join_key_step::first_free_id(maximum_id(left), maximum_id(right));
         let mut left = InputBuilder::new(left.schema());
         let mut right = InputBuilder::new(right.schema());
         let comparisons = condition.cloned().map(|condition| project_keys(condition, &mut left, &mut right, &mut next_id)).transpose()?.unwrap_or_default();
@@ -104,11 +110,22 @@ impl JoinLayout {
     }
     pub fn resolve_types(&mut self,left: &Schema,right: &Schema,execution: &ExpressionExecution) -> Result<()> {
         let scope = execution.scope()?;
-        let bound = rtdb_plan::schema_allocation_bound(left)?.checked_add(rtdb_plan::schema_allocation_bound(right)?).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
+        let bound = layout_bytes(
+            rtdb_plan::schema_allocation_bound(left)?,
+            rtdb_plan::schema_allocation_bound(right)?,
+            self._reservation.bytes(),
+        ).ok_or_else(size_error)?;
         scope.reserve(bound)?;
         self.left.resolve_types(left,execution,&scope)?;
         self.right.resolve_types(right,execution,&scope)?;
-        let bound = rtdb_plan::schema_allocation_bound(&self.left.original)?.checked_add(rtdb_plan::schema_allocation_bound(&self.right.original)?).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.left.schema).ok()?)).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.right.schema).ok()?)).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
+        let originals = sum_of(
+            rtdb_plan::schema_allocation_bound(&self.left.original)?,
+            rtdb_plan::schema_allocation_bound(&self.right.original)?,
+        ).ok_or_else(size_error)?;
+        let bound = rtdb_plan::schema_allocation_bound(&self.left.schema).ok()
+            .and_then(|bytes| sum_of(originals, bytes))
+            .and_then(|bytes| layout_bytes(bytes, rtdb_plan::schema_allocation_bound(&self.right.schema).ok()?, self._reservation.bytes()))
+            .ok_or_else(size_error)?;
         let reservation = execution.context.memory().reserve(bound)?;
         self.schema = self.left.schema.concat(&self.right.schema)?;
         self.theta_schema = self.schema.clone();
@@ -205,8 +222,8 @@ impl KeyedBatches {
         let mut first_failures = PaidVec::<Option<Anomaly>>::new(memory);
         first_failures.fill_to(batch.len, None)?;
         let mut failing = PaidVec::<bool>::new(memory);
-        failing.fill_to(batch.len.checked_mul(keys.len()).ok_or_else(size_error)?, false)?;
-        let row_width = keys.len().max(1);
+        failing.fill_to(join_key_step::failure_cells(batch.len, keys.len()).ok_or_else(size_error)?, false)?;
+        let row_width = join_key_step::row_cells(keys.len());
         for (index, key) in keys.iter().enumerate() {
             let scope = execution.scope()?;
             let mut values = PaidVec::with_capacity(memory, batch.len)?;
@@ -272,11 +289,11 @@ fn maximum_id(relation: &Relation) -> Option<u32> {
         | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. }
         | RelationNode::SortLimit { input, .. } | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
         | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => maximum_id(input),
-        RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => maximum_id(left).max(maximum_id(right)),
-        RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => maximum_id(input).max(maximum_id(dependent)),
-        RelationNode::Let { binding, body } => maximum_id(&binding.relation).max(maximum_id(body)),
+        RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => larger_id(maximum_id(left), maximum_id(right)),
+        RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => larger_id(maximum_id(input), maximum_id(dependent)),
+        RelationNode::Let { binding, body } => larger_id(maximum_id(&binding.relation), maximum_id(body)),
     };
-    here.max(children)
+    larger_id(here, children)
 }
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::JOIN_LAYOUT_SIZE, "Join key layout exceeds addressable memory") }
@@ -300,6 +317,22 @@ mod tests {
         let layout = JoinLayout::new(&left, &right, Some(&condition), &memory).unwrap();
         assert_eq!(layout.left.key_count(), 0);
         assert_eq!(layout.comparisons, vec![condition]);
+    }
+
+    #[test]
+    fn exhausted_identifiers_allow_direct_keys_but_refuse_a_projection() {
+        let left = input(u32::MAX);
+        let right = input(0);
+        let memory = MemoryBudget::new(1 << 24);
+        let first = left.schema().fields()[0].expression();
+        let other = right.schema().fields()[0].expression();
+        let direct = Expr::binary(BinaryOp::Eq, first.clone(), other.clone());
+        assert_eq!(JoinLayout::new(&left, &right, Some(&direct), &memory).unwrap().left.key_count(), 1);
+        let projected = Expr::Coalesce(vec![first, Expr::Literal(Value::I64(0))]);
+        let condition = Expr::binary(BinaryOp::Eq, projected, other);
+        let Err(error) = JoinLayout::new(&left, &right, Some(&condition), &memory) else { panic!() };
+        assert_eq!(error.code, crate::errors::COLUMN_ID);
+        assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
