@@ -19623,6 +19623,8 @@
         "rtdb_fold_persisted::meta::key_bounds::group_part": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::meta::key_bounds::lies_between": "rust/crates/fold-persisted/src/meta/key_bounds.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::event_position": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::batch_times::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::below": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::holds": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
         "rtdb_fold_persisted::persisted::first_ids::FirstIds::into_ids": "rust/crates/fold-persisted/src/persisted/first_ids.rs",

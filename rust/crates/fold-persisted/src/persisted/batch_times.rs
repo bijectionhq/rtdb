@@ -20,7 +20,7 @@ mod asked;
 pub fn batch_time_event(at: u64, batch: &crate::live::LiveBatch) -> Result<StoredEvent> {
     use rtdb_value::{ordered::StructFields, position::TxId, time::{EventPosition, Interval}};
 
-    let transaction = i64::try_from(at).map(TxId).map_err(|_| Anomaly::from_code(
+    let transaction = asked::event_position(at).map(TxId).ok_or_else(|| Anomaly::from_code(
         crate::errors::INVALID_FLUSH, "Batch position exceeds the event coordinate range",
     ))?;
     Ok(StoredEvent {
@@ -48,9 +48,9 @@ pub(super) async fn indexed_batch(
 ) -> Result<Option<(Version, Timestamp)>> {
     if version == Version(0) { return Ok(None); }
     let snapshot = head.snapshot();
+    let basis = snapshot.tx_basis().map(|basis| (basis.tx_id.0, basis.system_time.0));
     if snapshot.has_overlays() || snapshot.staged_batch(version.0).is_some()
-        || snapshot.system_time_cap() != snapshot.tx_basis().map(|basis| basis.system_time)
-        || snapshot.tx_basis().is_some_and(|basis| u64::try_from(basis.tx_id.0).is_ok_and(|at| at > head.cut().basis.position()))
+        || !asked::shares_stream(snapshot.system_time_cap().map(|time| time.0), basis, head.cut().basis.position())
         || snapshot.lineage_erasures().names_rows_of(&batches_table())
     {
         return recorded_batch(head, storage, version).await;

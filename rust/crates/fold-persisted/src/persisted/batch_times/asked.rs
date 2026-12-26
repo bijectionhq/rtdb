@@ -18,6 +18,33 @@ pub(super) fn asked(staged: bool, position: i64, time: i64, cap: Option<i64>, he
     Some(position as u64)
 }
 
+/// Only positions representable in a stored event can be written to the batch table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> at <= i64::MAX,
+    out matches Some(position) ==> position == at,
+))]
+pub(super) fn event_position(at: u64) -> Option<i64> {
+    if at > i64::MAX as u64 { None } else { Some(at as i64) }
+}
+
+/// The time and position bounds for sharing raw durable predecessors.
+/// A negative transaction id precedes every durable position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match basis {
+        None => cap is None,
+        Some(pair) => cap == Some(pair.1) && pair.0 <= through,
+    },
+))]
+pub(super) fn shares_stream(cap: Option<i64>, basis: Option<(i64, i64)>, through: u64) -> bool {
+    match (cap, basis) {
+        (None, None) => true,
+        (Some(time), Some((position, recorded))) => {
+            time == recorded && (position < 0 || position as u64 <= through)
+        }
+        _ => false,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -27,5 +54,24 @@ mod tests {
         assert_eq!((asked(false, 3, 7, Some(7), Some(3)), asked(false, 3, 7, None, None)), (Some(3), Some(3)));
         assert_eq!((asked(true, 3, 7, None, None), asked(false, -1, 7, None, None)), (None, None));
         assert_eq!((asked(false, 3, 8, Some(7), None), asked(false, 4, 7, None, Some(3))), (None, None));
+    }
+
+    #[test]
+    fn stored_positions_do_not_wrap_into_negative_transactions() {
+        assert_eq!(event_position(i64::MAX as u64), Some(i64::MAX));
+        assert_eq!(event_position(i64::MAX as u64 + 1), None);
+        assert_eq!(event_position(u64::MAX), None);
+    }
+
+    #[test]
+    fn shared_predecessors_require_the_same_time_cap_and_no_future_batch() {
+        assert!(shares_stream(None, None, 0));
+        assert!(!shares_stream(Some(0), None, 0));
+        assert!(!shares_stream(None, Some((0, 0)), 0));
+        assert!(!shares_stream(Some(1), Some((0, 0)), 0));
+        assert!(shares_stream(Some(1), Some((-1, 1)), 0));
+        assert!(shares_stream(Some(1), Some((2, 1)), 2));
+        assert!(!shares_stream(Some(1), Some((3, 1)), 2));
+        assert!(shares_stream(Some(1), Some((i64::MAX, 1)), u64::MAX));
     }
 }

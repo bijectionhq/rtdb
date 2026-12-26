@@ -7,7 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
+    "proof::asked::asked": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::event_position": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+    "proof::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
   },
   "controls": {
     "a_transaction_above_the_cap_is_recorded": {
@@ -40,6 +42,57 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
           "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_wraps_into_a_negative_transaction": {
+      "defect": "A batch after the largest event position is stored under a negative transaction id.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "at > i64::MAX as u64",
+          "replace": "at > u64::MAX - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "function": "event_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_future_batch_shares_predecessors": {
+      "defect": "The raw cache answers a snapshot whose newest transaction exceeds the head cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "position as u64 <= through",
+          "replace": "position as u64 >= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "function": "shares_stream",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_capped_stream_shares_predecessors": {
+      "defect": "A restricted view reads a raw predecessor outside its system time cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "find": "time == recorded &&",
+          "replace": "time <= recorded &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+          "function": "shares_stream",
           "category": "postcondition not satisfied"
         }
       ]
