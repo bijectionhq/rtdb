@@ -2,6 +2,7 @@
   "summary": "A decoded buffer has blocks enough and one keeper of its charge, a view lies in the bytes that its owner holds, and an owner that several columns share is counted once.",
   "caller_sources": [
     "rust/crates/columnar/src/funded.rs",
+    "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/ipc.rs",
     "rust/crates/columnar/src/memory.rs",
     "rust/crates/columnar/src/spans.rs"
@@ -16,6 +17,7 @@
     "proof::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
@@ -23,6 +25,23 @@
     "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
   },
   "controls": {
+    "compact_without_excess_backing": {
+      "defect": "Compacts a view that fits its allowance exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "visible < remaining - visible",
+          "replace": "visible <= remaining - visible"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "compact_backing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_charge_ignores_the_array": {
       "defect": "The charge is compared with itself and admits an undersized reservation.",
       "mutate": [

@@ -71,6 +71,15 @@ pub fn new_backing(capacity: usize, lent: bool) -> bool {
     capacity != 0 && !lent
 }
 
+/// Compact only when retaining the backing exceeds twice the visible bytes plus a page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (2 * visible + 4096 < backing)))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.excessBacking
+pub fn compact_backing(visible: usize, backing: usize) -> bool {
+    if backing <= 4096 { return false; }
+    let remaining = backing - 4096;
+    visible < remaining && visible < remaining - visible
+}
+
 /// Whether `owner` is not yet among those `seen`, so that its charge still counts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !seen@.contains(owner)))]
 pub fn is_new(seen: &[usize], owner: usize) -> bool {
@@ -155,6 +164,16 @@ pub fn span_charges(count: usize, vectors: usize, run_size: usize, slot_size: us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_only_beyond_the_exact_allowance() {
+        assert!(!compact_backing(0, 4096));
+        assert!(compact_backing(0, 4097));
+        assert!(!compact_backing(17, 4130));
+        assert!(compact_backing(17, 4131));
+        assert!(!compact_backing(usize::MAX, usize::MAX));
+        assert!(compact_backing((usize::MAX - 4097) / 2, usize::MAX));
+    }
 
     #[test]
     fn exact_reservations_cover_the_whole_column_and_lent_capacity_is_excluded() {

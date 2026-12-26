@@ -15335,6 +15335,7 @@
         "rtdb_columnar::cell_step::timestamp_payload_bytes": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::charge_step::aligned": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
@@ -15999,6 +16000,12 @@
           "file": "rust/crates/columnar/src/read_rules.rs",
           "find": "    width == 16 && nulls == 0",
           "replace": "    width == 16"
+        },
+        "compact_without_excess_backing": {
+          "function": "rtdb_columnar::charge_step::compact_backing",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "visible < remaining - visible",
+          "replace": "visible <= remaining - visible"
         },
         "null_runs_lose_their_source_slots": {
           "function": "rtdb_columnar::charge_step::span_charges",

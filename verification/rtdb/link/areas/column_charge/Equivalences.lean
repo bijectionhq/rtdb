@@ -34,6 +34,15 @@ theorem link_new_backing (capacity : Nat) (lent : Bool) :
   · have zero : capacity = 0 := by omega
     simp [new_backing, owes, zero]
 
+theorem link_compact_backing (visible backing : Nat) :
+    compact_backing visible backing ↔ excessBacking visible backing := by
+  unfold compact_backing excessBacking
+  constructor
+  · intro h
+    exact ⟨visible + visible + 4096, by omega, Nat.le_refl _⟩
+  · rintro ⟨i, hi, h⟩
+    omega
+
 theorem borrowed_slice_funded {bytes reserved start width : Nat}
     (paid : reservation_fits bytes reserved) (view : covers 0 bytes start width) :
     ∀ index < width, start + index < reserved :=
@@ -42,6 +51,7 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
 #print axioms link_covers
 #print axioms link_reservation_fits
 #print axioms link_new_backing
+#print axioms link_compact_backing
 #print axioms borrowed_slice_funded
 
 end RTDB.Link.column_charge

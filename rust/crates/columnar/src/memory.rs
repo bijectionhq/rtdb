@@ -28,7 +28,7 @@ pub(crate) fn cover_built(
         let base = buffer.data_ptr().as_ptr() as usize;
         if crate::charge_step::new_backing(buffer.capacity(), lent.contains(&base)) { new.insert(base, buffer.capacity()); }
     });
-    let descriptors = built.get_array_memory_size().saturating_sub(built.get_buffer_memory_size());
+    let descriptors = crate::funded_step::relayout_descriptors_bytes(built.get_array_memory_size(), built.get_buffer_memory_size());
     let bytes = new.into_values().fold(ByteSum::of(before).plus(descriptors), ByteSum::plus).bytes_or(crate::size_error)?;
     sole_charge(charge)?.cover(bytes)
 }
@@ -51,10 +51,13 @@ impl ChargedColumn {
 
     /// Carries an already funded column's buffer reservations into the consumer's working set.
     pub fn from_funded(column: crate::FundedColumn, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let charge = match column.owners() {
-            [] => None,
-            [owner] => Some(Arc::clone(owner.reservation())),
-            _ => Some(column.retain_backing(memory, 0)?),
+        use crate::funded_step::{SoleOwnerKind, sole_owner_kind};
+
+        let owners = column.owners();
+        let charge = match sole_owner_kind(owners.len()) {
+            SoleOwnerKind::Empty => None,
+            SoleOwnerKind::Sole => owners.first().map(|owner| Arc::clone(owner.reservation())),
+            SoleOwnerKind::Multiple => Some(column.retain_backing(memory, 0)?),
         };
         Ok(Self { array: Arc::clone(column.array()), charge })
     }

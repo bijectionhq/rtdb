@@ -6822,6 +6822,13 @@ rust/crates/columnar/src/kernel.rs	take_from_any_indices	shell	Arrow kernel disp
 rust/crates/columnar/src/kernel.rs	take_from_array	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	visit_take_indices	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
 rust/crates/columnar/src/kernel.rs	wrap_output_column	shell	Arrow kernel dispatch and reservation ownership around kernel_step bounds
+rust/crates/columnar/src/memory.rs	built	shell	reserves Arrow's reported size and transfers the reservation to the admitted transport
+rust/crates/columnar/src/memory.rs	cover_built	shell	collects allocation bases for new_backing and combines the descriptor and buffer charges through ByteSum
+rust/crates/columnar/src/memory.rs	from_funded	shell	retains the reservations selected by funded_step::sole_owner_kind
+rust/crates/columnar/src/memory.rs	slice	shell	check_slice admits the range before the Arrow slice shares its charge
+rust/crates/columnar/src/memory.rs	sole_charge	shell	maps failure of Arc::get_mut to the shared reservation anomaly
+rust/crates/columnar/src/memory.rs	validate	shell	dispatches the selection to check_slice or indices_fit and maps rejection to the row error
+rust/crates/columnar/src/memory.rs	with_reservation	shell	reservation_fits admits the reported size before transport takes custody
 rust/crates/columnar/src/parts.rs	bits	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	by_leg	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	bytes	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span

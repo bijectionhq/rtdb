@@ -18,6 +18,19 @@ The caller tests source membership at allocation granularity. -/
 def owes (capacity : Nat) (lent : Bool) : Prop :=
   ∃ index < capacity, lent = false
 
+/-- A retained view is too expensive when some pinned byte lies outside the allowance
+of two copies of the visible data and a page of overhead. -/
+def excessBacking (visible backing : Nat) : Prop :=
+  ∃ index < backing, visible + visible + 4096 ≤ index
+
+theorem retaining_fits_iff (visible backing : Nat) :
+    ¬ excessBacking visible backing ↔ funded backing (visible + visible + 4096) := by
+  constructor
+  · intro retained index inside
+    exact Nat.lt_of_not_ge (fun outside => retained ⟨index, inside, outside⟩)
+  · rintro paid ⟨index, inside, outside⟩
+    exact (Nat.not_lt_of_ge outside) (paid index inside)
+
 theorem nested_view {base size middle width start count : Nat}
     (outer : within base size middle width) (inner : within middle width start count) :
     within base size start count := by

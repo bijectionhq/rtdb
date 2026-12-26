@@ -915,7 +915,7 @@ rust/crates/columnar/src/cell.rs	rust/crates/columnar	kernel	46	0	0	0	0	0	0	46	0
 rust/crates/columnar/src/cell_ranges.rs	rust/crates/columnar	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	cell_ranges
 rust/crates/columnar/src/cell_step.rs	rust/crates/columnar	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w12_fcfvi_steps
 rust/crates/columnar/src/cells.rs	rust/crates/columnar	kernel	7	0	0	0	0	7	0	0	0	0	0	0	-
-rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	13	6	3	0	0	0	0	0	3	1	9	0	column_charge
+rust/crates/columnar/src/charge_step.rs	rust/crates/columnar	kernel+test	15	6	4	0	0	0	0	0	4	1	10	0	column_charge
 rust/crates/columnar/src/client_input.rs	rust/crates/columnar	kernel+test	12	0	0	1	0	7	0	0	4	0	0	0	-
 rust/crates/columnar/src/column_presence.rs	rust/crates/columnar	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	column_presence
 rust/crates/columnar/src/conform.rs	rust/crates/columnar	kernel	30	0	0	5	0	0	0	25	0	0	0	0	-
@@ -964,7 +964,7 @@ rust/crates/columnar/src/kernel.rs	rust/crates/columnar	kernel+test	39	0	0	1	0	0
 rust/crates/columnar/src/kernel/kernel_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c04_steps
 rust/crates/columnar/src/layout.rs	rust/crates/columnar	kernel	9	0	0	0	0	9	0	0	0	0	0	0	-
 rust/crates/columnar/src/lib.rs	rust/crates/columnar	kernel	7	0	0	0	0	6	1	0	0	0	0	0	-
-rust/crates/columnar/src/memory.rs	rust/crates/columnar	kernel+test	27	0	0	14	0	8	0	0	4	1	0	0	-
+rust/crates/columnar/src/memory.rs	rust/crates/columnar	kernel+test	27	0	0	14	0	0	0	8	4	1	0	0	-
 rust/crates/columnar/src/one_type.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	one_type
 rust/crates/columnar/src/page.rs	rust/crates/columnar	kernel+test	23	14	0	0	0	0	0	0	8	1	14	0	built_rows;column_page;under_null
 rust/crates/columnar/src/parts.rs	rust/crates/columnar	kernel	19	0	0	0	0	0	0	19	0	0	0	0	-

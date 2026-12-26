@@ -24,7 +24,7 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
                 if array.is_null(row) && flat_copy_bytes(field, array.as_ref(), row)? != 0 { return Ok(None); }
             }
         }
-        let descriptor = array.get_array_memory_size().saturating_sub(array.get_buffer_memory_size());
+        let descriptor = crate::funded_step::relayout_descriptors_bytes(array.get_array_memory_size(), array.get_buffer_memory_size());
         let logical = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
         metadata = metadata.checked_add(descriptor).and_then(|bytes| bytes.checked_add(logical)).ok_or_else(size_error)?;
     }
@@ -47,7 +47,7 @@ pub fn retain_scalar_span(batch: &ColumnBatch, rows: Range<usize>, positions: &[
     // A row can be small even when its view pins a large variable-width or shared page allocation.
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
-    let compact = backing > visible.saturating_mul(2).saturating_add(4096);
+    let compact = crate::charge_step::compact_backing(visible, backing);
     for ((&position, view), charge) in positions.iter().zip(views).zip(&mut appended) {
         let Some(Column::Arrow { array, field, logical }) = batch.columns.get(position) else { return Ok(None); };
         let array = if compact {

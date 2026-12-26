@@ -19,5 +19,12 @@
     "find": "out == (0 < capacity && !lent)",
     "replace": "out == (0 < capacity)",
     "theorem": "link_new_backing"
+  },
+  {
+    "name": "compact_at_exact_allowance",
+    "file": "rust/crates/columnar/src/charge_step.rs",
+    "find": "out == (2 * visible + 4096 < backing)",
+    "replace": "out == (2 * visible + 4096 <= backing)",
+    "theorem": "link_compact_backing"
   }
 ]

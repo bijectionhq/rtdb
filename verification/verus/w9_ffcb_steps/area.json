@@ -6,6 +6,8 @@
     "rust/crates/format/src/ipc/write.rs",
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/columnar/src/funded.rs",
+    "rust/crates/columnar/src/gather.rs",
+    "rust/crates/columnar/src/memory.rs",
     "rust/crates/blob/src/spaces.rs",
     "rust/crates/value/src/list_value.rs"
   ],
