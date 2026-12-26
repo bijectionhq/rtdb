@@ -3,7 +3,7 @@
 use vstd::prelude::*;
 
 use crate::ask_step::{may_ask, Asks, PoolOf};
-use crate::order_step::{admitted, needs, Looked, Needs, Seen};
+use crate::order_step::{admitted, needs, permits_cache, within_lifetime, Looked, Needs, Seen};
 
 verus! {
 
@@ -21,6 +21,13 @@ fn only_a_standing_sender_is_served(asks: Asks, starting: bool, from_control: bo
 fn a_kept_entry_admits_no_order(asks: Asks, starting: bool) {
     let needed = needs(asks, starting, true);
     assert(needed == Needs::Control(Seen::Kept) ==> asks is Read || asks is Roots);
+}
+
+fn cached_standing_only_serves_unexpired_reads(asks: Asks, starting: bool, elapsed: u128, left: u128) {
+    if let Needs::Control(seen) = needs(asks, starting, true) {
+        let reusable = permits_cache(seen) && within_lifetime(elapsed, left);
+        assert(reusable ==> elapsed < left && (asks is Read || asks is Roots));
+    }
 }
 
 /// PEER-ORDER-3: what the certificates let through to a node has a standing that serves it, so the two tables agree.

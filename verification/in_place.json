@@ -6530,6 +6530,9 @@
         "rtdb_cell::peer::node::node_step::age_millis": "rust/crates/cell/src/peer/node/node_step.rs",
         "rtdb_cell::peer::node::node_step::offered": "rust/crates/cell/src/peer/node/node_step.rs",
         "rtdb_cell::peer::open_step::may_open": "rust/crates/cell/src/peer/open_step.rs",
+        "rtdb_cell::peer::order_step::within_lifetime": "rust/crates/cell/src/peer/order_step.rs",
+        "rtdb_cell::peer::order_step::permits_cache": "rust/crates/cell/src/peer/order_step.rs",
+        "rtdb_cell::peer::order_step::remaining_millis": "rust/crates/cell/src/peer/order_step.rs",
         "rtdb_cell::peer::order_step::admitted": "rust/crates/cell/src/peer/order_step.rs",
         "rtdb_cell::peer::order_step::needs": "rust/crates/cell/src/peer/order_step.rs",
         "rtdb_cell::peer::peer_step::digit": "rust/crates/cell/src/peer/peer_step.rs",
@@ -6599,6 +6602,24 @@
         "rtdb_cell::lifecycle::region_recovery::history::born_step::matches_intent": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs"
       },
       "controls": {
+        "roster_keeps_exact_deadline": {
+          "function": "rtdb_cell::peer::order_step::within_lifetime",
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "    elapsed_ns < left_ns\n}",
+          "replace": "    elapsed_ns <= left_ns\n}"
+        },
+        "roster_reuses_for_orders": {
+          "function": "rtdb_cell::peer::order_step::permits_cache",
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Seen::Now => false,",
+          "replace": "Seen::Now => true,"
+        },
+        "roster_extends_clock_span": {
+          "function": "rtdb_cell::peer::order_step::remaining_millis",
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "{ i64::MAX as u64 } else { delta as u64 }",
+          "replace": "{ u64::MAX } else { delta as u64 }"
+        },
         "an_unread_ledger_bars_nobody": {
           "function": "rtdb_cell::lifecycle::drop_judge_step::is_of_ledger",
           "file": "rust/crates/cell/src/lifecycle/drop_judge_step.rs",

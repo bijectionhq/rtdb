@@ -810,7 +810,7 @@ rust/crates/cell/src/peer/ask_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	
 rust/crates/cell/src/peer/control_client.rs	rust/crates/cell	kernel	27	0	0	1	0	0	0	25	0	1	0	0	-
 rust/crates/cell/src/peer/control_client_step.rs	rust/crates/cell	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w17_c01_steps
 rust/crates/cell/src/peer/control_entries.rs	rust/crates/cell	kernel	4	0	0	0	0	3	0	1	0	0	0	0	-
-rust/crates/cell/src/peer/control_entries/tests.rs	rust/crates/cell	test	13	0	0	0	0	0	0	0	13	0	0	0	-
+rust/crates/cell/src/peer/control_entries/tests.rs	rust/crates/cell	test	14	0	0	0	0	0	0	0	14	0	0	0	-
 rust/crates/cell/src/peer/heard_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	control_heard
 rust/crates/cell/src/peer/idle_owner.rs	rust/crates/cell	kernel+test	18	0	0	1	0	11	5	0	1	0	0	0	-
 rust/crates/cell/src/peer/image_holders.rs	rust/crates/cell	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
@@ -819,7 +819,7 @@ rust/crates/cell/src/peer/mark_codec.rs	rust/crates/cell	kernel	4	0	0	0	0	3	0	1	
 rust/crates/cell/src/peer/node.rs	rust/crates/cell	kernel+test	32	0	0	9	0	4	0	15	4	0	0	0	-
 rust/crates/cell/src/peer/node/node_step.rs	rust/crates/cell	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w18_c06_steps
 rust/crates/cell/src/peer/open_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	peer_opening
-rust/crates/cell/src/peer/order_step.rs	rust/crates/cell	kernel	5	2	0	0	0	0	0	0	0	3	2	0	peer_order
+rust/crates/cell/src/peer/order_step.rs	rust/crates/cell	kernel	8	5	0	0	0	0	0	0	0	3	5	0	peer_order
 rust/crates/cell/src/peer/peer_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c09_steps
 rust/crates/cell/src/peer/pool_dues.rs	rust/crates/cell	kernel+test	11	0	0	1	0	7	0	1	2	0	0	0	-
 rust/crates/cell/src/peer/refusal_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	0	0	0	3	0	refusal_told

@@ -128,3 +128,28 @@ pub(super) fn admitted(needs: Needs, looked: Looked) -> bool {
         (_, Looked::Not | Looked::Unread) => false,
     }
 }
+
+/// Cap the monotonic lease at the signed wall-clock interval measured before the roster read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    expires <= now ==> out == 0,
+    expires > now && expires - now <= i64::MAX ==> out == expires - now,
+    expires - now > i64::MAX ==> out == i64::MAX,
+))]
+pub(super) fn remaining_millis(expires: i64, now: i64) -> u64 {
+    let delta = expires as i128 - now as i128;
+    if delta <= 0 { 0 } else if delta > i64::MAX as i128 { i64::MAX as u64 } else { delta as u64 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> seen is Kept))]
+pub(super) fn permits_cache(seen: Seen) -> bool {
+    match seen {
+        Seen::Now => false,
+        Seen::Kept => true,
+    }
+}
+
+/// Eviction and admission agree at the exact end of a cached entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> elapsed_ns < left_ns))]
+pub(super) fn within_lifetime(elapsed_ns: u128, left_ns: u128) -> bool {
+    elapsed_ns < left_ns
+}

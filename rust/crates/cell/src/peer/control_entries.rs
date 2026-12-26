@@ -14,6 +14,7 @@ use rtdb_store::register::{Cell, Millis, NodeId};
 use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) use super::order_step::Seen;
+use super::order_step::{permits_cache, remaining_millis, within_lifetime};
 
 /// One entry of the roster as a node read it.
 struct Entry {
@@ -54,16 +55,17 @@ impl ControlEntries {
             unseen("The Control roster cannot be read; retry")
         })?;
         let expires_at = lease.ok_or_else(|| unseen("The Control roster holds no live entry of the sender; retry once it is registered"))?;
-        let left = Duration::from_millis(u64::try_from(expires_at.saturating_sub(now)).unwrap_or(0));
+        let left = Duration::from_millis(remaining_millis(expires_at, now));
         let mut held = self.held.lock();
-        held.retain(|_, entry| entry.read.elapsed(&self.monotonic) < entry.left);
+        held.retain(|_, entry| within_lifetime(entry.read.elapsed(&self.monotonic).as_nanos(), entry.left.as_nanos()));
         held.insert(node, Entry { expires_at, read, left });
         Ok(())
     }
 
     fn holds(&self, node: &NodeId, peer: &Certified, seen: Seen) -> bool {
         self.held.lock().get(node).is_some_and(|entry| {
-            let within_read = seen == Seen::Kept && entry.read.elapsed(&self.monotonic) < entry.left;
+            let within_read = permits_cache(seen)
+                && within_lifetime(entry.read.elapsed(&self.monotonic).as_nanos(), entry.left.as_nanos());
             Membership::held_entry_admits(&self.cell, peer, entry.expires_at, wall_millis(self.wall.as_ref()), within_read)
         })
     }
