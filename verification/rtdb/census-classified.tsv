@@ -21555,27 +21555,21 @@ rust/crates/query-operators/src/runtime_schema.rs	check_operands	shell	operand_c
 rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	types each bound that a temporal filter states
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	names each input of a node, and refuses an absent one
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
-rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	types each argument; try_coalesce_type decides
 rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the verified schema_step decides; walks the relation with the parameters that each node binds
 rust/crates/query-operators/src/runtime_schema.rs	declare	shell	joins one more use into the declared type of a parameter
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	the declared type stands, else the type of the field in the mode
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares
 rust/crates/query-operators/src/runtime_schema.rs	declared_value_types	shell	keeps_declared of the verified schema_step decides; else the type of the value stands
 rust/crates/query-operators/src/runtime_schema.rs	derive	shell	Hands PhysicalNode::lower output to emit in execution mode
-rust/crates/query-operators/src/runtime_schema.rs	derive	shell	lowers the relation and emits it for execution
 rust/crates/query-operators/src/runtime_schema.rs	emit	shell	with_parameter of the verified schema_step counts the reservation; reserves once and emits the root
 rust/crates/query-operators/src/runtime_schema.rs	emitted_node	shell	node_shape of the verified schema_step decides; keeps the inputs of each shape
 rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	Grows the caller stack around expression_type_at
-rust/crates/query-operators/src/runtime_schema.rs	expression_type	shell	grows the stack and passes the expression to expression_type_at
 rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	Reserves the plan schema bound and retains the schema clone with that reservation
-rust/crates/query-operators/src/runtime_schema.rs	fixed	shell	reserves the bound of a schema and keeps it
 rust/crates/query-operators/src/runtime_schema.rs	literal_schema	shell	types each cell of a column; the declared field stands where the types are the planned ones
 rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	Grows the caller stack around relation_types_at
-rust/crates/query-operators/src/runtime_schema.rs	relation_types	shell	grows the stack and passes the node to relation_types_at
 rust/crates/query-operators/src/runtime_schema.rs	replacement_type	shell	source_rule of the verified schema_step decides; compiles a pattern that stands in the plan
 rust/crates/query-operators/src/runtime_schema.rs	runtime_scan_type	shell	scans_null of the verified schema_step decides
 rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	Projects the result type from both FunctionCatalog::select_scalar outcomes
-rust/crates/query-operators/src/runtime_schema.rs	scalar_result_type	shell	select_scalar of the catalog decides
 rust/crates/query-operators/src/runtime_schema.rs	scan_schema	shell	runtime_scan_type gives the type of each column; types the bounds and the predicates
 rust/crates/query-operators/src/runtime_schema.rs	unary_type	shell	unary_rule of the verified schema_step decides; one answer for each rule
 rust/crates/query-operators/src/scalar_key.rs	bind	shell	binds Arrow storage using scalar_key_step metadata and nullability checks
