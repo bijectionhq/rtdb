@@ -2566,6 +2566,12 @@ rust/crates/budget/src/memory.rs	try_reserve	shell	thin wrapper delegating pure 
 rust/crates/budget/src/memory.rs	turns	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 0 <= 8)
 rust/crates/budget/src/memory.rs	up_kind	shell	thin wrapper delegating pure decisions to verified memory_step and domain helpers (score 5 <= 8)
 rust/crates/budget/src/memory.rs	used_bytes	shell	one atomic load
+rust/crates/budget/src/memory/need.rs	end_of_read	shell	formats the ReadRefusal selected by read_refusal, attaching sizes only for Detailed
+rust/crates/budget/src/memory/need.rs	end_of_write	shell	ends_write selects whether to replace the error with a size-free refusal retaining prior use
+rust/crates/budget/src/memory/need.rs	out_of_reach	shell	adds both context fields when exceeds_ceiling says the request cannot fit
+rust/crates/budget/src/memory/need.rs	owner_need	shell	walks the chain and passes each exclusive scope's atomic count to need_at_level
+rust/crates/budget/src/memory/need.rs	refused	shell	forwards the reservation and reports the resulting demand on its anomaly
+rust/crates/budget/src/memory/need.rs	sizes	shell	reads two unsigned context fields as one pair
 rust/crates/budget/src/paid.rs	append	shell	pays for the entries by room_for, then copies them
 rust/crates/budget/src/paid.rs	contains	shell	forwards to the set
 rust/crates/budget/src/paid.rs	drain	shell	forwards to the vector

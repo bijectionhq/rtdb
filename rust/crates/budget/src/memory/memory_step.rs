@@ -3,7 +3,7 @@
 //! Covers child limit clamping, parent/overdraft/prepaid link classification,
 //! snapshot-budget eligibility, checked backing-slice byte arithmetic, refusal
 //! cause resolution, available-byte walking, peak-update gating, reservation
-//! absorption prechecks, and erase-page budget routing.
+//! absorption prechecks, erase-page budget routing and lasting refusal disclosure.
 //!
 //! `verification/verus/w11_cchb_steps` mounts this file and `rust/crates/budget` verifies it in place.
 
@@ -193,6 +193,87 @@ pub fn cause_for_denied(denied: DeniedKind, level_cause: CauseKind) -> CauseKind
         DeniedKind::Full => level_cause,
         DeniedKind::TooLarge => CauseKind::Full,
         DeniedKind::Lent => CauseKind::ReserveLent,
+    }
+}
+
+/// Demand attributable to one owner and the tightest limit seen so far.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Need {
+    pub needed: usize,
+    pub allowed: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn demand(held: usize, more: usize) -> usize {
+    if held + more <= usize::MAX { (held + more) as usize } else { usize::MAX }
+}
+}
+
+/// Only an ordinary full budget can establish that a read will never fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> cause is Full,
+    out matches Some(need) ==> need.needed == demand(held, more) && need.allowed == usize::MAX,
+))]
+pub fn initial_need(cause: CauseKind, held: usize, more: usize) -> Option<Need> {
+    match cause {
+        CauseKind::Full => Some(Need { needed: held.saturating_add(more), allowed: usize::MAX }),
+        CauseKind::EraseTooLong | CauseKind::PageTooLarge | CauseKind::ReserveLent | CauseKind::TooManyLevels => None,
+    }
+}
+
+/// Only an exclusive read scope can attribute its whole balance to this owner.
+/// A prepayment or overdraft makes the ordinary ceiling inconclusive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (kind is Prepaid || kind is Beyond),
+    out matches Some(next) ==> {
+        &&& next.allowed == if limit < prior.allowed { limit } else { prior.allowed }
+        &&& next.needed == match read {
+            Some(used) => if demand(used, more) > prior.needed { demand(used, more) } else { prior.needed },
+            None => prior.needed,
+        }
+    },
+))]
+pub fn need_at_level(prior: Need, kind: UpKind, limit: usize, read: Option<usize>, more: usize) -> Option<Need> {
+    match kind {
+        UpKind::Prepaid | UpKind::Beyond => return None,
+        UpKind::Under | UpKind::Root | UpKind::Shared | UpKind::TooDeep => {}
+    }
+    let mut needed = prior.needed;
+    if let Some(used) = read {
+        let total = used.saturating_add(more);
+        if total > needed { needed = total; }
+    }
+    Some(Need { needed, allowed: child_limit(prior.allowed, limit) })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> needed > allowed))]
+pub fn exceeds_ceiling(needed: u64, allowed: u64) -> bool { needed > allowed }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> unpublished && has_sizes))]
+pub fn ends_write(unpublished: bool, has_sizes: bool) -> bool { unpublished && has_sizes }
+
+/// A scoped read's lasting refusal carries no byte counts.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ReadRefusal {
+    Unchanged,
+    Scoped,
+    Detailed(u64, u64),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unchanged <==> !memory || sizes is None,
+    out is Scoped <==> memory && sizes is Some && !sees_every_row,
+    out is Detailed <==> memory && sizes is Some && sees_every_row,
+    out matches ReadRefusal::Detailed(needed, allowed) ==> sizes == Some((needed, allowed)),
+))]
+pub fn read_refusal(memory: bool, sizes: Option<(u64, u64)>, sees_every_row: bool) -> ReadRefusal {
+    if !memory { return ReadRefusal::Unchanged; }
+    match sizes {
+        Some((needed, allowed)) => {
+            if sees_every_row { ReadRefusal::Detailed(needed, allowed) } else { ReadRefusal::Scoped }
+        }
+        None => ReadRefusal::Unchanged,
     }
 }
 

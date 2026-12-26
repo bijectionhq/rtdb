@@ -2,6 +2,7 @@
   "summary": "Pure Verus state-machine decision steps carved from budget (memory), host (config), cell ({residency, lifecycle/seats, lifecycle/acts/terminal, lifecycle/seats/fork}), and cell-records ({standing, fences}).",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
+    "rust/crates/budget/src/memory/need.rs",
     "rust/crates/cell/src/residency.rs",
     "rust/crates/cell/src/lifecycle/seats.rs",
     "rust/crates/cell-records/src/fences.rs",
@@ -27,6 +28,11 @@
     "proof::memory_step::combined_backing_bytes": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::cause_for_level": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::cause_for_denied": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::memory_step::initial_need": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::memory_step::need_at_level": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::memory_step::exceeds_ceiling": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::memory_step::ends_write": "rust/crates/budget/src/memory/memory_step.rs",
+    "proof::memory_step::read_refusal": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::available_at_level": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::available_with_share": "rust/crates/budget/src/memory/memory_step.rs",
     "proof::memory_step::available_walk_next": "rust/crates/budget/src/memory/memory_step.rs",
@@ -145,6 +151,108 @@
     "proof::laws::fork_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs"
   },
   "controls": {
+    "a_read_forgets_its_initial_reservation": {
+      "defect": "The owner's charge excludes the bytes already held.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "needed: held.saturating_add(more)",
+          "replace": "needed: more"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "initial_need",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_forgets_other_reservations_in_its_scope": {
+      "defect": "The read counts one reservation even when it alone owns the full balance of a larger scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "if total > needed { needed = total; }",
+          "replace": "if total < needed { needed = total; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "need_at_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_prepaid_region_decides_the_permanent_ceiling": {
+      "defect": "A temporary prepaid grant is treated as the most the read can ever hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::Prepaid | UpKind::Beyond => return None,",
+          "replace": "UpKind::Prepaid => {}, UpKind::Beyond => return None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "need_at_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_request_at_the_limit_never_fits": {
+      "defect": "A reservation exactly at the ceiling gets a lasting refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "{ needed > allowed }",
+          "replace": "{ needed >= allowed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "exceeds_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "node_memory_ends_a_write": {
+      "defect": "A write is permanently refused for a limit other than unpublished bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "{ unpublished && has_sizes }",
+          "replace": "{ has_sizes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "ends_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scoped_reader_learns_hidden_sizes": {
+      "defect": "A reader who cannot see every row receives the exact byte counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "if sees_every_row { ReadRefusal::Detailed(needed, allowed) }",
+          "replace": "if true { ReadRefusal::Detailed(needed, allowed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "function": "read_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w11_mem_child_limit_ignores_parent": {
       "defect": "Returns requested limit even when exceeding parent_limit.",
       "mutate": [

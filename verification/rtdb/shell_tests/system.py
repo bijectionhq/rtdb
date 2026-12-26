@@ -50,6 +50,27 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements("budget-counters", law, original, (mutant,))
 
+    def test_owner_need_and_disclosure(self):
+        for law, original, mutant in (
+            ("a refusal reports the demand of its own reservation",
+             "self.owner_need(refusal, held)", "self.owner_need(refusal, 0)"),
+            ("the walk supplies only exclusive read balances at each level",
+             "current.state.one_read.then(|| current.used_bytes())", "Some(current.used_bytes())"),
+            ("the walk supplies only exclusive read balances at each level",
+             "current.limit, read, refusal.bytes", "current.limit, read, 0"),
+            ("the shortfall report adds both sizes only above the ceiling",
+             "!memory_step::exceeds_ceiling(needed, allowed)", "false"),
+            ("the two unsigned size fields are read together in demand order",
+             "size(NEEDED).zip(size(ALLOWED))", "size(ALLOWED).zip(size(NEEDED))"),
+            ("a write keeps its prior use status and publishes no sizes", "ended.in_place_of(&error)", "ended"),
+            ("only a detailed read refusal formats or attaches sizes",
+             "sizes(&error), sees_every_row)", "sizes(&error), true)"),
+            ("only a detailed read refusal formats or attaches sizes",
+             "ReadRefusal::Scoped => Anomaly::from_code(READ_OVER_MEMORY,",
+             "ReadRefusal::Scoped => Anomaly::from_code(MEMORY_BUDGET_EXCEEDED,"),
+        ):
+            self.check_rejected_replacements("budget-counters", law, original, (mutant,))
+
     def test_budget_counter_forwarding(self):
         for law, original, mutant in (
             ("raise propagates a failed exchange before updating the peak",

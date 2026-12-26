@@ -7,7 +7,7 @@
 
 use rtdb_value::error::{Anomaly, Overload};
 
-use super::{CauseKind, MemoryBudget, Refusal, levels::Up};
+use super::{MemoryBudget, Refusal, memory_step::{self, Need, ReadRefusal}};
 use crate::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
 
 const NEEDED: &str = "memory-needed";
@@ -16,33 +16,30 @@ const ALLOWED: &str = "memory-allowed";
 impl MemoryBudget {
     /// The refusal of `refusal.bytes` for a reservation that holds `held` already.
     pub(super) fn refused(&self, refusal: Refusal, held: usize) -> Anomaly {
-        let never = matches!(refusal.cause, CauseKind::Full).then(|| self.never_fits(held, refusal.bytes)).flatten();
+        let need = self.owner_need(refusal, held);
         let error = refusal.into_anomaly();
-        match never {
-            Some((needed, allowed)) => out_of_reach(error, needed as u64, allowed as u64),
+        match need {
+            Some(need) => out_of_reach(error, need.needed as u64, need.allowed as u64),
             None => error,
         }
     }
 
-    /// What one owner needs and the most that these budgets give, if that is less. The owner holds its own reservation and, below
-    /// the scope of a read, all that the scope holds. A region that was paid for in advance has the size its work asked for, and
-    /// an overdraft goes past the budgets above it, so neither says what there ever is.
-    fn never_fits(&self, held: usize, more: usize) -> Option<(usize, usize)> {
-        let (mut needed, mut allowed) = (held.saturating_add(more), usize::MAX);
+    /// What one owner needs and the most that these budgets give, where a fixed ceiling applies.
+    fn owner_need(&self, refusal: Refusal, held: usize) -> Option<Need> {
+        let mut need = memory_step::initial_need(refusal.cause, held, refusal.bytes)?;
         let mut budget = Some(self);
         while let Some(current) = budget {
-            if matches!(current.up, Up::Prepaid(..) | Up::Beyond(..)) { return None; }
-            if current.state.one_read { needed = needed.max(current.used_bytes().saturating_add(more)); }
-            allowed = allowed.min(current.limit);
+            let read = current.state.one_read.then(|| current.used_bytes());
+            need = memory_step::need_at_level(need, current.up_kind(), current.limit, read, refusal.bytes)?;
             budget = current.parent().map(|parent| &**parent);
         }
-        (needed > allowed).then_some((needed, allowed))
+        Some(need)
     }
 }
 
 /// `error` with what its owner alone needs and the most that there ever is, if the need is above it.
 pub fn out_of_reach(error: Anomaly, needed: u64, allowed: u64) -> Anomaly {
-    if needed <= allowed { return error; }
+    if !memory_step::exceeds_ceiling(needed, allowed) { return error; }
     error.with_context(NEEDED, needed.into()).with_context(ALLOWED, allowed.into())
 }
 
@@ -55,7 +52,7 @@ fn sizes(error: &Anomaly) -> Option<(u64, u64)> {
 /// `error` as the end of a decision: lasting, if the write alone holds more bytes than the limit of unpublished bytes. It names no
 /// size, because the bytes also count rows that the caller may not see.
 pub fn end_of_write(error: Anomaly) -> Anomaly {
-    if error.overload() != Some(Overload::UnpublishedBytes) || sizes(&error).is_none() { return error; }
+    if !memory_step::ends_write(error.overload() == Some(Overload::UnpublishedBytes), sizes(&error).is_some()) { return error; }
     let ended = Anomaly::from_code(READ_OVER_MEMORY,
         "This write reads and stores more bytes than this node lets one write hold, and a repeat does not help");
     ended.in_place_of(&error)
@@ -64,13 +61,15 @@ pub fn end_of_write(error: Anomaly) -> Anomaly {
 /// `error` as the end of a read: lasting, if the read needs more memory than its budget ever gives. The sizes also count rows
 /// that a scoped reader may not see, so only a reader who sees every row is told them.
 pub fn end_of_read(error: Anomaly, sees_every_row: bool) -> Anomaly {
-    let Some((needed, allowed)) = sizes(&error).filter(|_| error.code == MEMORY_BUDGET_EXCEEDED) else { return error };
-    if !sees_every_row {
-        return Anomaly::from_code(READ_OVER_MEMORY, "The read needs more memory than this node gives to one read. Ask for less at once, such as a smaller page");
+    match memory_step::read_refusal(error.code == MEMORY_BUDGET_EXCEEDED, sizes(&error), sees_every_row) {
+        ReadRefusal::Unchanged => error,
+        ReadRefusal::Scoped => Anomaly::from_code(READ_OVER_MEMORY,
+            "The read needs more memory than this node gives to one read. Ask for less at once, such as a smaller page"),
+        ReadRefusal::Detailed(needed, allowed) => Anomaly::from_code(READ_OVER_MEMORY,
+            format!("The read needs {needed} bytes of memory, and this node gives at most {allowed}"))
+            .with_context(NEEDED, needed.into())
+            .with_context(ALLOWED, allowed.into()),
     }
-    Anomaly::from_code(READ_OVER_MEMORY, format!("The read needs {needed} bytes of memory, and this node gives at most {allowed}"))
-        .with_context(NEEDED, needed.into())
-        .with_context(ALLOWED, allowed.into())
 }
 
 #[cfg(test)]
@@ -78,6 +77,28 @@ mod tests {
     use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
     use super::*;
+
+    #[test]
+    fn a_partial_size_or_another_kind_of_refusal_does_not_end_the_read() {
+        let partial = Anomaly::from_code(MEMORY_BUDGET_EXCEEDED, "full").with_context(NEEDED, 101u64.into());
+        let write = out_of_reach(Anomaly::overloaded(Overload::UnpublishedBytes, "full"), 101, 100);
+        for error in [partial, write] {
+            assert_eq!(end_of_read(error.clone(), true), error);
+            assert_eq!(end_of_read(error.clone(), false), error);
+        }
+    }
+
+    #[test]
+    fn a_scoped_read_hides_even_a_saturated_need_at_its_own_limit() {
+        let read = MemoryBudget::new(200).scope_of_read(100);
+        let held = read.reserve(2).unwrap();
+        let refused = read.scope().reserve(usize::MAX - 1).unwrap_err();
+        assert_eq!(sizes(&end_of_read(refused.clone(), true)), Some((usize::MAX as u64, 100)));
+        let scoped = end_of_read(refused, false);
+        assert_eq!(scoped.code, READ_OVER_MEMORY);
+        assert!(scoped.context.is_empty());
+        drop(held);
+    }
 
     #[test]
     fn only_what_never_fits_lasts_and_every_refusal_stays_a_full_budget_inside_a_read() {

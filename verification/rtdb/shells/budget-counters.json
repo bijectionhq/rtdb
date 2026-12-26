@@ -27,6 +27,17 @@
       }
     },
     {
+      "paths": ["rust/crates/budget/src/memory/need.rs"],
+      "require": {
+        "a refusal reports the demand of its own reservation": "fn refused\\([^{}]+\\{\\s*let need = self\\.owner_need\\(refusal, held\\);\\s*let error = refusal\\.into_anomaly\\(\\);\\s*match need \\{\\s*Some\\(need\\) => out_of_reach\\(error, need\\.needed as u64, need\\.allowed as u64\\),\\s*None => error,\\s*\\}\\s*\\}",
+        "the walk supplies only exclusive read balances at each level": "fn owner_need\\([^{}]+\\{\\s*let mut need = memory_step::initial_need\\(refusal\\.cause, held, refusal\\.bytes\\)\\?;\\s*let mut budget = Some\\(self\\);\\s*while let Some\\(current\\) = budget \\{\\s*let read = current\\.state\\.one_read\\.then\\(\\|\\| current\\.used_bytes\\(\\)\\);\\s*need = memory_step::need_at_level\\(need, current\\.up_kind\\(\\), current\\.limit, read, refusal\\.bytes\\)\\?;\\s*budget = current\\.parent\\(\\)\\.map\\(\\|parent\\| &\\*\\*parent\\);\\s*\\}\\s*Some\\(need\\)\\s*\\}",
+        "the shortfall report adds both sizes only above the ceiling": "fn out_of_reach\\([^{}]+\\{\\s*if !memory_step::exceeds_ceiling\\(needed, allowed\\) \\{ return error; \\}\\s*error\\.with_context\\(NEEDED, needed\\.into\\(\\)\\)\\.with_context\\(ALLOWED, allowed\\.into\\(\\)\\)\\s*\\}",
+        "the two unsigned size fields are read together in demand order": "fn sizes\\([^{}]+\\{\\s*let size = \\|name\\| error\\.context\\.get\\(name\\)\\.and_then\\(\\|bytes\\| bytes\\.as_u64\\(\\)\\);\\s*size\\(NEEDED\\)\\.zip\\(size\\(ALLOWED\\)\\)\\s*\\}",
+        "a write keeps its prior use status and publishes no sizes": "fn end_of_write\\([^{}]+\\{\\s*if !memory_step::ends_write\\(error\\.overload\\(\\) == Some\\(Overload::UnpublishedBytes\\), sizes\\(&error\\)\\.is_some\\(\\)\\) \\{ return error; \\}\\s*let ended = Anomaly::from_code\\(READ_OVER_MEMORY,\\s*\"[^\"{}]*\"\\);\\s*ended\\.in_place_of\\(&error\\)\\s*\\}",
+        "only a detailed read refusal formats or attaches sizes": "fn end_of_read\\([^{}]+\\{\\s*match memory_step::read_refusal\\(error\\.code == MEMORY_BUDGET_EXCEEDED, sizes\\(&error\\), sees_every_row\\) \\{\\s*ReadRefusal::Unchanged => error,\\s*ReadRefusal::Scoped => Anomaly::from_code\\(READ_OVER_MEMORY,\\s*\"[^\"{}]*\"\\),\\s*ReadRefusal::Detailed\\(needed, allowed\\) => Anomaly::from_code\\(READ_OVER_MEMORY,\\s*format!\\(\"The read needs \\{needed\\} bytes of memory, and this node gives at most \\{allowed\\}\"\\)\\)\\s*\\.with_context\\(NEEDED, needed\\.into\\(\\)\\)\\s*\\.with_context\\(ALLOWED, allowed\\.into\\(\\)\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/fair/tenant.rs"],
       "require": {
         "admission passes the database and root counts under the pool lock": "fn admit\\(&self, bytes: usize\\) -> bool \\{\\s*let root = &self\\.pool\\.root;\\s*let mut shares = self\\.pool\\.shares\\(\\);\\s*share_step::grant\\(&mut shares, self\\.database, bytes, root\\.limit_bytes\\(\\), root\\.used_bytes\\(\\)\\)\\s*\\}",

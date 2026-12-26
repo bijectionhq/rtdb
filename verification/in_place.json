@@ -5831,8 +5831,13 @@
         "rtdb_budget::memory::memory_step::cause_for_level": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::child_limit": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::combined_backing_bytes": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::memory_step::ends_write": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::memory_step::exceeds_ceiling": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::memory_step::initial_need": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::memory_step::need_at_level": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::pages_of_erase_action": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::peak_should_update": "rust/crates/budget/src/memory/memory_step.rs",
+        "rtdb_budget::memory::memory_step::read_refusal": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::snapshot_root_eligible": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::snapshot_step_valid": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::up_has_parent": "rust/crates/budget/src/memory/memory_step.rs",
@@ -5974,6 +5979,36 @@
           "file": "rust/crates/budget/src/fair_share.rs",
           "find": "    owed\n}\n",
           "replace": "    0\n}\n"
+        },
+        "a_read_forgets_its_initial_reservation": {
+          "function": "rtdb_budget::memory::memory_step::initial_need",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "needed: held.saturating_add(more)",
+          "replace": "needed: more"
+        },
+        "a_read_forgets_other_reservations_in_its_scope": {
+          "function": "rtdb_budget::memory::memory_step::need_at_level",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "if total > needed { needed = total; }",
+          "replace": "if total < needed { needed = total; }"
+        },
+        "a_request_at_the_limit_never_fits": {
+          "function": "rtdb_budget::memory::memory_step::exceeds_ceiling",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "{ needed > allowed }",
+          "replace": "{ needed >= allowed }"
+        },
+        "node_memory_ends_a_write": {
+          "function": "rtdb_budget::memory::memory_step::ends_write",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "{ unpublished && has_sizes }",
+          "replace": "{ has_sizes }"
+        },
+        "a_scoped_reader_learns_hidden_sizes": {
+          "function": "rtdb_budget::memory::memory_step::read_refusal",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "if sees_every_row { ReadRefusal::Detailed(needed, allowed) }",
+          "replace": "if true { ReadRefusal::Detailed(needed, allowed) }"
         },
         "w11_mem_absorb_allows_backing": {
           "function": "rtdb_budget::memory::memory_step::absorb_precheck",
