@@ -1,5 +1,19 @@
 [
   {
+    "name": "same_tick_arrival_retries",
+    "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "find": "-> bool { asked <= finished }",
+    "replace": "-> bool { asked < finished }",
+    "theorem": "link_covers_arrival"
+  },
+  {
+    "name": "open_at_exact_half_term",
+    "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "find": "-> bool { now + half < until }",
+    "replace": "-> bool { now + half <= until }",
+    "theorem": "link_has_margin"
+  },
+  {
     "name": "ignore_an_earlier_opener",
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { opener < own }",

@@ -11,6 +11,12 @@ def Lease.holds (lease : Lease) (lKey now : Nat) : Prop := now < lease.started +
 
 def openerLimits (own opener : Nat) : Prop := opener < own
 
+/-- All arrivals through the tick of a failed renewal share the failure. -/
+def coversArrival (asked finished : Nat) : Prop := ¬ finished < asked
+
+/-- Enough time remains to open another leased key. -/
+def hasMargin (now until half : Nat) : Prop := now < until ∧ half < until - now
+
 instance (lease : Lease) (lKey now : Nat) : Decidable (lease.holds lKey now) := by
   unfold Lease.holds
   infer_instance

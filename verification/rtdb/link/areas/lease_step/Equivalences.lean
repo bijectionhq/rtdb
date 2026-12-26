@@ -10,6 +10,16 @@ namespace RTDB.Link.lease_step
 
 open RTDB.Erase
 
+theorem link_covers_arrival (asked finished : Nat) :
+    covers_arrival asked finished ↔ KeyringLease.coversArrival asked finished := by
+  unfold covers_arrival KeyringLease.coversArrival
+  omega
+
+theorem link_has_margin (now until half : Nat) :
+    has_margin now until half ↔ KeyringLease.hasMargin now until half := by
+  unfold has_margin KeyringLease.hasMargin
+  omega
+
 theorem link_opener_limits (own opener : Nat) :
     opener_limits own opener ↔ KeyringLease.openerLimits own opener := by
   simp only [opener_limits, KeyringLease.openerLimits]
@@ -31,6 +41,18 @@ theorem link_running_copy (now limit : Nat) (kind : SegmentKeyCopies.Kind) (runs
   simp only [SegmentKeyCopies.Copy.Usable]
   omega
 
+open scoped Classical in
+theorem link_parent_revocation_bound (own term revoked started observed now : Nat)
+    (lease : KeyringLease.Lease)
+    (opened : KeyringLease.readHome revoked started observed = some lease)
+    (useNow : running now (if opener_limits own (lease.started + term) then lease.started + term else own)) :
+    now < revoked + term := by
+  have parent := ((link_joint_use own (lease.started + term) now).mp useNow).2
+  exact KeyringLease.read_before_revocation_bounds_each_chunk opened ((link_running lease term now).mp parent)
+
+#print axioms link_covers_arrival
+#print axioms link_has_margin
+#print axioms link_parent_revocation_bound
 #print axioms link_running
 #print axioms link_opener_limits
 #print axioms link_joint_use

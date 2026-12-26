@@ -19,6 +19,12 @@ verus! {
 // lean-link: lease_step = RTDB.Erase.KeyringLease.openerLimits
 pub(super) open spec fn opener_limits(own: nat, opener: nat) -> bool { opener < own }
 
+// lean-link: lease_step = RTDB.Erase.KeyringLease.coversArrival
+pub(super) open spec fn covers_arrival(asked: nat, finished: nat) -> bool { asked <= finished }
+
+// lean-link: lease_step = RTDB.Erase.KeyringLease.hasMargin
+pub(super) open spec fn has_margin(now: nat, until: nat, half: nat) -> bool { now + half < until }
+
 /// A lease that ends at `until` runs at `now`.
 // lean-link: lease_step = RTDB.Erase.KeyringLease.Lease.holds
 pub(super) open spec fn running(now: nat, until: nat) -> bool { now < until }
@@ -43,12 +49,16 @@ pub(super) fn ends_by<T>(own: u128, opener: u128, lease: T, parent: T) -> T {
 /// Whether a lease that ends at `until` leaves enough time to open a key that is leased itself: more than half a term. A
 /// shorter one is renewed first.
 #[inline]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (running(now as nat, until as nat) && until - now > term / 2)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (running(now as nat, until as nat) && until - now > term / 2),
+    out == has_margin(now as nat, until as nat, (term / 2) as nat),
+))]
 pub(super) fn opens_another(now: u128, until: u128, term: u128) -> bool { now < until && until - now > term / 2 }
 
 /// A failed renewal covers callers already waiting at the gate, including arrivals on the same tick.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> match last { Some(at) => covers_arrival(asked as nat, at as nat), None => false },
     out <==> match last { Some(at) => !running(at as nat, asked as nat), None => false },
 ))]
 pub(super) fn shares_attempt(asked: u128, last: Option<u128>) -> bool {
