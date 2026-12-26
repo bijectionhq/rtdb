@@ -88,6 +88,17 @@ theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
     · simp [window, systemWindowCap, capSystem, point, RTDB.Core.Span.nonempty,
         nonempty, future, tight, Int.min_eq_right bounded, Int.min_eq_right (Int.not_lt.mp tight)]
 
+theorem link_window_start (cut lo hi : Int) (addressable : cut < tMax) :
+    window_start cut lo hi = (capSystem cut ⟨lo, hi⟩).lo := by
+  have lower (a b : Int) : (if a < b then a else b) = min a b := by
+    by_cases earlier : a < b
+    · rw [ite_eq_left earlier, Int.min_eq_left (Int.le_of_lt earlier)]
+    · rw [ite_eq_right earlier, Int.min_eq_right (Int.not_lt.mp earlier)]
+  unfold window_start
+  rw [link_window cut lo hi addressable]
+  by_cases nonempty : lo < hi <;> by_cases future : cut < lo <;>
+    simp [systemWindowCap, capSystem, point, RTDB.Core.Span.nonempty, nonempty, future, lower]
+
 open RTDB.Repr.Temporal (clipUncovered joinConnected)
 
 theorem link_point_cell_clip (point cellLo cellHi spanLo spanHi : Int) :

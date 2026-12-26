@@ -21,6 +21,13 @@
     "replace": "ordinal <= previous_ordinal)"
   },
   {
+    "name": "collapse_visible_window_to_its_end",
+    "theorem": "link_window_start",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "else if lo < upper { lo } else { upper }",
+    "replace": "else { upper }"
+  },
+  {
     "name": "bypass_future_clamp",
     "theorem": "link_window",
     "file": "verification/verus/temporal/link_projection.rs",

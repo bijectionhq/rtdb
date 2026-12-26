@@ -62,6 +62,7 @@ pub(crate) fn between(from: i64, to: i64) -> (i64, i64) {
         lo < hi && cut < lo ==> out == (cut, cutoff),
         lo == hi ==> out.0 == out.1,
         !(lo < hi && cut < lo) ==> out.1 == if cutoff < hi { cutoff } else { hi },
+        !(lo < hi && cut < lo) ==> out.0 == if lo < out.1 { lo } else { out.1 },
 ))]
 pub(crate) fn cap_system(cut: i64, cutoff: i64, lo: i64, hi: i64) -> (i64, i64) {
     if lo < hi && cut < lo {

@@ -345,6 +345,23 @@
         }
       ]
     },
+    "empty_the_visible_window": {
+      "defect": "The system-time clamp keeps the right endpoint but drops every visible instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "find": "(if lo < upper { lo } else { upper }, upper)",
+          "replace": "(upper, upper)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/basis_step.rs",
+          "function": "cap_system",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "drop_the_cut_clamp": {
       "mutate": [
         {

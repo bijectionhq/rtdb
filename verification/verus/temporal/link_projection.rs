@@ -39,6 +39,13 @@ pub open spec fn window(cut: int, lo: int, hi: int) -> int {
     else if cut + 1 < hi { cut + 1 } else { hi }
 }
 
+// lean-link: temporal = RTDB.Core.Temporal.capSystem
+pub open spec fn window_start(cut: int, lo: int, hi: int) -> int {
+    let upper = window(cut, lo, hi);
+    if lo < hi && cut < lo { cut }
+    else if lo < upper { lo } else { upper }
+}
+
 // lean-link: temporal = RTDB.Core.Temporal.EventAdmission.admitGenesis
 pub open spec fn genesis_admits(time: int, erase: bool, observed: bool, head: int) -> bool {
     erase && observed && time <= head
@@ -84,6 +91,7 @@ pub fn window_cap_projects_to_the_link(cut: i64, cutoff: i64, lo: i64, hi: i64)
 {
     let observed = basis::cap_system(cut, cutoff, lo, hi);
     assert(observed.1 as int == window(cut as int, lo as int, hi as int));
+    assert(observed.0 as int == window_start(cut as int, lo as int, hi as int));
 }
 
 // lean-link: temporal = RTDB.Repr.Temporal.clipUncovered
