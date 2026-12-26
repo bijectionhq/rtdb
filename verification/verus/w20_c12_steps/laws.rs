@@ -62,9 +62,16 @@ proof fn one_current_epoch_per_constraint(current: Option<u64>, first: u64, seco
 {
 }
 
+fn a_prior_drop_or_either_changed_index_requires_measurement(dropped: bool, ordered: bool, ranked: bool) {
+    let same = tally::indexes_unchanged(dropped, ordered, ranked);
+    let unchanged = || -> (r: bool) ensures r == same { same };
+    let work = tally::index_action(true, false, unchanged);
+    assert((work is Measure) <==> (dropped || !ordered || !ranked));
+}
+
 proof fn reintroduced_tables_recount(indexes: bool, ranked: bool, rules: usize)
     requires rules > 0,
-    ensures tally::rebuild(rules, false), !tally::same_indexes(true, indexes, ranked),
+    ensures tally::count_declared_spec(rules, false), !tally::indexes_unchanged_spec(true, indexes, ranked),
 {
 }
 

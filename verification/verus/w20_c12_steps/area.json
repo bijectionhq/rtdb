@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::tally_step::index_action": "rust/crates/tx/src/transact/candidate/tally_step.rs",
+    "proof::laws::a_prior_drop_or_either_changed_index_requires_measurement": "verification/verus/w20_c12_steps/laws.rs",
     "proof::tally_step::counted": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::counting": "rust/crates/tx/src/transact/candidate/tally_step.rs",
     "proof::tally_step::prepare_merge": "rust/crates/tx/src/transact/candidate/tally_step.rs",
@@ -93,6 +95,21 @@
     "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
   },
   "controls": {
+    "clear_excluded_indexes": {
+      "defect": "An excluded table loses its pending census rows.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"if !included { return IndexAction::Ignore; }","replace":"if !included { return IndexAction::Clear; }"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"index_action","category":"postcondition not satisfied"}]
+    },
+    "measure_dropped_indexes": {
+      "defect": "A dropped table takes the history scan path.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"if dropped { return IndexAction::Clear; }","replace":"if dropped { return IndexAction::Measure; }"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"index_action","category":"postcondition not satisfied"}]
+    },
+    "clear_changed_indexes": {
+      "defect": "A live index change incorrectly clears pending measurements.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"else { IndexAction::Measure }","replace":"else { IndexAction::Clear }"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","function":"index_action","category":"postcondition not satisfied"}]
+    },
     "unplaced_counts_as_a_group": {
       "defect": "The unplaced sentinel is subject to the capacity limit like a named group.",
       "mutate": [{"file":"rust/crates/tx/src/transact/candidate/tally_step.rs","find":"!unplaced && current_epoch(current, epoch)","replace":"current_epoch(current, epoch)"}],

@@ -170,23 +170,17 @@ impl Candidate<'_> {
     /// Recomputes census secondary-index bytes for surviving pre-existing rows of `table`
     /// when a declaration adds or drops an ordered or ranked secondary index.
     pub(super) fn recount_declared_indexes(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
-        if !rtdb_fold_persisted::census::includes(table) {
-            return Ok(());
-        }
-        if definition.dropped {
-            self.census_indexes.remove(table);
-            return Ok(());
-        }
-        let initial = self.view.meta().table(table);
-        let unchanged = match initial {
-            Some(prior) => step::indexes_unchanged(prior.dropped, prior.indexes == definition.indexes, prior.side_indexes == definition.side_indexes),
-            None => step::indexes_unchanged(false, definition.indexes.is_empty(), definition.side_indexes.is_empty()),
+        let action = step::index_action(rtdb_fold_persisted::census::includes(table), definition.dropped, || {
+            match self.view.meta().table(table) {
+                Some(prior) => step::indexes_unchanged(prior.dropped, prior.indexes == definition.indexes, prior.side_indexes == definition.side_indexes),
+                None => step::indexes_unchanged(false, definition.indexes.is_empty(), definition.side_indexes.is_empty()),
+            }
+        });
+        let rows = match action {
+            step::IndexAction::Ignore => return Ok(()),
+            step::IndexAction::Clear => Vec::new(),
+            step::IndexAction::Measure => self.index_rows(table, definition)?,
         };
-        if unchanged {
-            self.census_indexes.remove(table);
-            return Ok(());
-        }
-        let rows = self.index_rows(table, definition)?;
         if rows.is_empty() {
             self.census_indexes.remove(table);
         } else {
@@ -314,6 +308,17 @@ mod tests {
 
     fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
         GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    #[test]
+    fn only_a_live_change_needs_a_row_walk() {
+        use step::{IndexAction, index_action, indexes_unchanged};
+        assert_eq!(index_action(false, true, || unreachable!()), IndexAction::Ignore);
+        assert_eq!(index_action(true, true, || unreachable!()), IndexAction::Clear);
+        assert_eq!(index_action(true, false, || indexes_unchanged(false, true, true)), IndexAction::Clear);
+        for (prior_drop, ordered, ranked) in [(true, true, true), (false, true, false), (false, false, true)] {
+            assert_eq!(index_action(true, false, || indexes_unchanged(prior_drop, ordered, ranked)), IndexAction::Measure);
+        }
     }
 
     #[test]

@@ -211,6 +211,20 @@ theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat)
 #print axioms link_probe_allowed_spec
 #print axioms link_active
 #print axioms link_counted_spec
+
+theorem link_count_declared_spec (count : Nat) (dropped : Bool) :
+    count_declared_spec count dropped ↔ Predecessor.rebuildGroups count dropped := by
+  cases dropped <;> simp [count_declared_spec, Predecessor.rebuildGroups, Nat.pos_iff_ne_zero]
+
+theorem link_indexes_unchanged_spec (dropped ordered ranked : Bool) :
+    indexes_unchanged_spec dropped ordered ranked ↔ Predecessor.reuseIndexes dropped ordered ranked := by
+  cases dropped <;> cases ordered <;> cases ranked <;>
+    simp [indexes_unchanged_spec, Predecessor.reuseIndexes]
+
+#print axioms link_count_declared_spec
+#print axioms link_indexes_unchanged_spec
+#print axioms Predecessor.a_drop_invalidates_both_kinds_of_reuse
+#print axioms Predecessor.any_index_change_invalidates_reuse
 #print axioms link_same_round_spec
 #print axioms link_copied_spec
 #print axioms link_binding_clock_spec

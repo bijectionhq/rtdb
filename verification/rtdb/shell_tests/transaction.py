@@ -6591,6 +6591,16 @@ class TransactionShellTests(ShellCase):
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (
+            ("only surviving declared epochs rebuild their groups",
+             "step::count_declared(declared.len(), definition.dropped)", "step::count_declared(declared.len(), false)"),
+            ("the prior index definitions and both drop flags select the exact census action",
+             "prior.side_indexes == definition.side_indexes", "true"),
+            ("the prior index definitions and both drop flags select the exact census action",
+             "step::IndexAction::Measure => self.index_rows(table, definition)?,", "step::IndexAction::Measure => Vec::new(),"),
+            ("a visible index segment requires the current generation and measured cells",
+             "let Some(cells) = &version.cells else { return Err(crate::errors::invalid_record()) };", "let Some(cells) = &version.cells else { continue; };"),
+            ("a visible index segment requires the current generation and measured cells",
+             "size.index_bytes", "0"),
             ("a live position comes from the signed transaction version",
              "key.version().map(|version| version.0)", "Some(key.tx_id.0 as u64)"),
             ("a live layout checks both field counts before pairing names and nested types",

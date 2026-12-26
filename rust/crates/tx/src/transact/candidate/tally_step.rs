@@ -16,11 +16,35 @@ pub open spec fn counted_spec(unplaced: bool, current: Option<u64>, epoch: u64) 
     !unplaced && current == Some(epoch)
 }
 
-pub open spec fn rebuild(count: usize, dropped: bool) -> bool { count > 0 && !dropped }
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.rebuildGroups
+pub open spec fn count_declared_spec(count: usize, dropped: bool) -> bool { count > 0 && !dropped }
 
-pub open spec fn same_indexes(dropped: bool, ordered: bool, ranked: bool) -> bool {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.reuseIndexes
+pub open spec fn indexes_unchanged_spec(dropped: bool, ordered: bool, ranked: bool) -> bool {
     !dropped && ordered && ranked
 }
+}
+
+/// Only a change to an included live table can require scanning its history.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IndexAction {
+    Ignore,
+    Clear,
+    Measure,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires (included && !dropped) ==> call_requires(unchanged, ()),
+    ensures
+        (out is Ignore) <==> !included,
+        out is Clear ==> included && (dropped || call_ensures(unchanged, (), true)),
+        out is Measure ==> included && !dropped && call_ensures(unchanged, (), false),
+))]
+pub(crate) fn index_action<U: FnOnce() -> bool>(included: bool, dropped: bool, unchanged: U) -> IndexAction {
+    if !included { return IndexAction::Ignore; }
+    if dropped { return IndexAction::Clear; }
+    if unchanged() { IndexAction::Clear } else { IndexAction::Measure }
 }
 
 /// An increase needs a known count before the declared limit can be checked.
@@ -93,7 +117,7 @@ pub(crate) fn moves_count(delta: i64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == rebuild(count, dropped),
+    ensures out == count_declared_spec(count, dropped),
 ))]
 pub(crate) fn count_declared(count: usize, dropped: bool) -> bool {
     count != 0 && !dropped
@@ -107,7 +131,7 @@ pub(crate) fn current_epoch(current: Option<u64>, epoch: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == same_indexes(dropped, ordered, ranked),
+    ensures out == indexes_unchanged_spec(dropped, ordered, ranked),
 ))]
 pub(crate) fn indexes_unchanged(dropped: bool, ordered: bool, ranked: bool) -> bool {
     ordered && ranked && !dropped

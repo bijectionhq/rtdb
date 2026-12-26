@@ -307,4 +307,18 @@ theorem a_family_selection_is_unique (own prior : Option Bool) (absent here : Bo
   rcases own with _ | (_ | _) <;> rcases prior with _ | (_ | _) <;>
     cases absent <;> cases here <;> simp [copyAction] at selected ⊢
 
+def rebuildGroups (count : Nat) (dropped : Bool) : Prop :=
+  dropped = false ∧ count ≠ 0
+
+def reuseIndexes (dropped ordered ranked : Bool) : Prop :=
+  dropped = false ∧ ordered = true ∧ ranked = true
+
+theorem a_drop_invalidates_both_kinds_of_reuse (count : Nat) (ordered ranked : Bool) :
+    ¬ rebuildGroups count true ∧ ¬ reuseIndexes true ordered ranked := by
+  simp [rebuildGroups, reuseIndexes]
+
+theorem any_index_change_invalidates_reuse (dropped ordered ranked : Bool)
+    (changed : ordered = false ∨ ranked = false) : ¬ reuseIndexes dropped ordered ranked := by
+  rcases changed with h | h <;> simp [reuseIndexes, h]
+
 end RTDB.Transaction.Predecessor
