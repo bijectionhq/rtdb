@@ -394,6 +394,7 @@
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::envelope": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::required": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+        "rtdb_adapter_api::typed::owner_counter::owner_counter_step::read_header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::retry_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::settle": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::wait": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
@@ -2303,6 +2304,12 @@
           "file": "rust/crates/adapter-api/src/evidence/edep/edep_opening_step.rs",
           "find": "(Some(_), Some(_)) => Err(MisplacedCertificate),",
           "replace": "(Some(certificate), Some(_)) => Ok(Some(certificate)),"
+        },
+        "counter_defaults_the_serving_owner": {
+          "function": "rtdb_adapter_api::typed::owner_counter::owner_counter_step::read_header",
+          "file": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+          "find": "let serving = required(owner)?;",
+          "replace": "let serving = match owner { Some(id) => id, None => 0 };"
         },
         "w20_edep_default_owner": {
           "function": "rtdb_adapter_api::evidence::edep::edep_opening_step::named_owner",

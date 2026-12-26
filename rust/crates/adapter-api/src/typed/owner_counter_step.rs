@@ -55,6 +55,16 @@ pub(crate) fn header(revision: u64, owner: u32) -> (u64, Option<u32>) {
     (revision, Some(owner))
 }
 
+/// The current serving owner may differ from the address's owner. Only the explicit field names it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Err) <==> owner is None,
+    out matches Ok(pair) ==> pair.0 == revision && Some(pair.1) == owner,
+))]
+pub(crate) fn read_header(revision: u64, owner: Option<u32>) -> Result<(u64, u32), ()> {
+    let serving = required(owner)?;
+    Ok((revision, serving))
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == encoded(address, outcome),
 ))]

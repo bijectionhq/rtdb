@@ -3,7 +3,7 @@ use rtdb_typed::owner_counter::{Add, Address, Key, Outcome, Settlement};
 use rtdb_value::coord::Version;
 use tonic::Status;
 
-use crate::{status::field_refused, told::field::{Lack, Refused, present}};
+use crate::{status::field_refused, told::field::{Lack, Refused}};
 use super::{invalid_request_status, proto};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -97,15 +97,49 @@ pub fn settlement_from_wire(wire: &proto::OwnerCounterSettlement) -> Result<Sett
         Wire::Retry(retry) => Outcome::Retry { delay_micros: retry.delay_micros, attempt: retry.attempt },
         Wire::Park(cause) => Outcome::Park { cause: cause.clone() },
     };
-    let settlement = Settlement {
-        address,
-        revision: Version(wire.revision),
-        serving_owner: present("owner_counter.serving_owner", wire.serving_owner).map_err(field_refused)?,
-        outcome,
-    };
+    let (revision, serving_owner) = step::read_header(wire.revision, wire.serving_owner).map_err(|()| {
+        field_refused(Refused { field: "owner_counter.serving_owner", lack: Lack::Missing })
+    })?;
+    let settlement = Settlement { address, revision: Version(revision), serving_owner, outcome };
     step::settle(settlement.valid(), settlement.waits_within_bound()).map_err(|problem| match problem {
         step::Problem::Invalid => invalid_request_status("Invalid counter settlement"),
         step::Problem::TooLate => invalid_request_status("An owner counter is tried again within one hour"),
     })?;
     Ok(settlement)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use prost::Message;
+    use rtdb_typed::{fence::FenceActor, owner_counter::{MAX_RETRY_DELAY_MICROS, Tenure}};
+    use rtdb_value::coord::DatabaseId;
+
+    #[test]
+    fn counter_settlements_preserve_both_owners_and_every_outcome() {
+        for outcome in [
+            Outcome::Retire,
+            Outcome::Retry { delay_micros: MAX_RETRY_DELAY_MICROS, attempt: u32::MAX },
+            Outcome::Park { cause: "held".into() },
+        ] {
+            let settlement = Settlement {
+                address: Address {
+                    tenure: Tenure { database: DatabaseId([3; 16]), owner: 11, epoch: 5 },
+                    actor: FenceActor::new([7; 32]),
+                    key: Key { window_end_micros: 1, scope: vec![0, 255] },
+                },
+                serving_owner: 0,
+                revision: Version(u64::MAX),
+                outcome,
+            };
+            let encoded = settlement_to_wire(&settlement).encode_to_vec();
+            let mut wire = proto::OwnerCounterSettlement::decode(encoded.as_slice()).unwrap();
+            assert_eq!(settlement_from_wire(&wire).unwrap(), settlement);
+            assert_eq!(wire.serving_owner.take(), Some(0));
+            assert!(settlement_from_wire(&wire).is_err());
+            wire.serving_owner = Some(0);
+            wire.address.as_mut().unwrap().owner = None;
+            assert!(settlement_from_wire(&wire).is_err());
+        }
+    }
 }

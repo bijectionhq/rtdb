@@ -20435,7 +20435,7 @@ verification/verus/zone_way_out/laws.rs	zone_way_out	verus	keep	r-w4-query	ZONE-
 verification/verus/zone_way_out/proof.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 rust/crates/adapter-api/src/typed/owner_counter.rs	w24_c13_steps	verus	keep	r-w1-core	W24-C13: Compaction cohorts, clock offsets, companion writes, scoped cuts, database attachments and owner counters. (w24_c13_steps)	inferred	active
-rust/crates/adapter-api/src/typed/owner_counter_step.rs	w24_c13_steps	verus	keep	r-w1-core	W24-C13: Compaction cohorts, clock offsets, companion writes, scoped cuts, database attachments and owner counters. (w24_c13_steps)	design	active
+rust/crates/adapter-api/src/typed/owner_counter_step.rs	w24_c13_steps	verus	keep	r-w11-adapter	M59 owner counter retry envelope, explicit serving owner and revision readback, typed settlement refusal priority (w24_c13_steps)	design	active
 rust/crates/adapter-api/src/typed/publication/contribution.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	inferred	active
 rust/crates/adapter-api/src/typed/publication/contribution_step.rs	w24_c10_steps	verus	keep	r-w1-core	W24-C10: Pure steps for gossip answers, publication contributions, derived tags, definition histories and family reads. (w24_c10_steps)	design	active
 rust/crates/adapter-api/src/typed/submit_refusal.rs	w24_c09_steps	verus	keep	r-w1-core	W24-C09: Pure decisions for dispatch budgets, submit refusals, store admission, column backfills and the bounds of read pages. (w24_c09_steps)	inferred	active

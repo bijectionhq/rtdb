@@ -5,6 +5,29 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59 for the required envelope, retry payload and serving header, after address validation.
+fn counter_retry_round_trip(address: u64, revision: u64, serving: u32, delay: u64, attempt: u32) {
+    let retry = owner_counter_step::retry_fields(delay, attempt);
+    let (wire_address, wire_retry) = owner_counter_step::envelope(address, retry);
+    let (wire_revision, wire_owner) = owner_counter_step::header(revision, serving);
+    let decoded_address = owner_counter_step::required(wire_address);
+    let decoded_retry = owner_counter_step::required(wire_retry);
+    let decoded_header = owner_counter_step::read_header(wire_revision, wire_owner);
+    assert(decoded_address == Ok(address));
+    assert(decoded_retry == Ok((delay, attempt)));
+    assert(decoded_header == Ok((revision, serving)));
+}
+
+fn counter_header_readback(revision: u64, owner: Option<u32>) {
+    match owner_counter_step::read_header(revision, owner) {
+        Ok((version, serving)) => {
+            let written = owner_counter_step::header(version, serving);
+            assert(written == (revision, owner));
+        },
+        Err(()) => assert(owner is None),
+    }
+}
+
 proof fn erase_suppresses_every_later_fragment(erased: bool, whole: bool, count: u64)
     ensures resolution_step::evidence(resolution_step::latched(erased, true), whole, count)
         == (true, false, 0u64),

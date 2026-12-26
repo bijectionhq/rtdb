@@ -59,6 +59,9 @@
     "proof::owner_counter_step::checked_addition": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
     "proof::owner_counter_step::retry_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
     "proof::owner_counter_step::header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::owner_counter_step::read_header": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
+    "proof::laws::counter_retry_round_trip": "verification/verus/w24_c13_steps/laws.rs",
+    "proof::laws::counter_header_readback": "verification/verus/w24_c13_steps/laws.rs",
     "proof::owner_counter_step::envelope": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
     "proof::owner_counter_step::required": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
     "proof::owner_counter_step::wait": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
@@ -72,6 +75,16 @@
     "proof::laws::malformed_settlements_take_precedence_over_the_retry_bound": "verification/verus/w24_c13_steps/laws.rs"
   },
   "controls": {
+    "counter_defaults_the_serving_owner": {
+      "defect": "An absent serving owner is accepted as owner zero.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/owner_counter_step.rs","find":"let serving = required(owner)?;","replace":"let serving = match owner { Some(id) => id, None => 0 };"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/owner_counter_step.rs","function":"read_header","category":"postcondition not satisfied"}]
+    },
+    "counter_attempt_replaces_owner": {
+      "defect": "The retry count displaces the serving owner in the settlement header.",
+      "mutate": [{"file":"verification/verus/w24_c13_steps/laws.rs","find":"owner_counter_step::header(revision, serving)","replace":"owner_counter_step::header(revision, attempt)"}],
+      "expect": [{"file":"verification/verus/w24_c13_steps/laws.rs","function":"counter_retry_round_trip","category":"assertion failed"}]
+    },
     "w24_c13_resolution_fresh": {
       "defect": "Starts a new entity behind an erase.",
       "mutate": [
