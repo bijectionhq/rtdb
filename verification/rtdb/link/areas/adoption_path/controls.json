@@ -1,0 +1,44 @@
+[
+  {
+    "name": "a_different_ancestor_clears_the_requirement",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "if required == Some(node) { None }",
+    "replace": "if required != Some(node) { None }",
+    "theorem": "link_pending"
+  },
+  {
+    "name": "a_pending_ancestor_does_not_read_the_child_index",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "required != None",
+    "replace": "required == None",
+    "theorem": "link_needs_child_spec"
+  },
+  {
+    "name": "absent_child_evidence_counts_as_indexed",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "required is None || child == Some(true)",
+    "replace": "required is None || child != Some(false)",
+    "theorem": "link_admitted"
+  },
+  {
+    "name": "the_larger_cut_escapes_the_inherited_prefix",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "if inherited < bound { inherited }",
+    "replace": "if inherited > bound { inherited }",
+    "theorem": "link_project"
+  },
+  {
+    "name": "an_accepted_edge_forgets_the_unreached_ancestor",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "Some((pending(required, parent), project(bound, inherited)))",
+    "replace": "Some((None, project(bound, inherited)))",
+    "theorem": "link_advance_spec"
+  },
+  {
+    "name": "the_end_of_a_short_lineage_returns_a_path",
+    "file": "rust/crates/writer/src/pipeline/erasure/adoption_step.rs",
+    "find": "if required == None { Some(path) } else { None }",
+    "replace": "Some(path)",
+    "theorem": "link_finish_spec"
+  }
+]

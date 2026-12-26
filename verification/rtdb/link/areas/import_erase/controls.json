@@ -1,0 +1,51 @@
+[
+  {
+    "name": "an_independent_erase_counts_as_inherited",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "resolves > 0 || continuation",
+    "replace": "resolves >= 0 || continuation",
+    "theorem": "link_inherited"
+  },
+  {
+    "name": "a_whole_row_erase_searches_for_an_empty_cover",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "own && units > 0",
+    "replace": "own",
+    "theorem": "link_search_spec"
+  },
+  {
+    "name": "a_foreign_closure_has_the_same_issuer",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "issuer_spec(source: u128, issued_by: u128) -> bool { issued_by == source }",
+    "replace": "issuer_spec(source: u128, issued_by: u128) -> bool { true }",
+    "theorem": "link_issuer_spec"
+  },
+  {
+    "name": "a_later_position_discharges_the_erase",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "position_spec(erase: u64, position: u64) -> bool { position == erase }",
+    "replace": "position_spec(erase: u64, position: u64) -> bool { position >= erase }",
+    "theorem": "link_position_spec"
+  },
+  {
+    "name": "issuer_or_position_alone_suffices",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "identifies(source: bool, position: bool) -> bool { source && position }",
+    "replace": "identifies(source: bool, position: bool) -> bool { source || position }",
+    "theorem": "link_identifies"
+  },
+  {
+    "name": "a_missing_first_unit_counts_as_covered",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "missing == None",
+    "replace": "missing == None || missing == Some(0)",
+    "theorem": "link_complete_spec"
+  },
+  {
+    "name": "an_independent_erase_needs_no_closure",
+    "file": "rust/crates/writer/src/pipeline/fork/import_step.rs",
+    "find": "!own || found",
+    "replace": "own || found",
+    "theorem": "link_admitted"
+  }
+]

@@ -8,16 +8,38 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.remaining
 pub open spec fn pending(required: Option<u128>, node: u128) -> Option<u128> {
     if required == Some(node) { None } else { required }
 }
 
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.needsChild
+pub open spec fn needs_child_spec(required: Option<u128>) -> bool {
+    required != None
+}
+
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.edge
 pub open spec fn admitted(required: Option<u128>, child: Option<bool>) -> bool {
     required is None || child == Some(true)
 }
 
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.cut
 pub open spec fn project(bound: u64, inherited: u64) -> u64 {
     if inherited < bound { inherited } else { bound }
+}
+
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.advance
+pub open spec fn advance_spec(
+    required: Option<u128>, child: Option<bool>, parent: u128, bound: u64, inherited: u64,
+) -> Option<(Option<u128>, u64)> {
+    if admitted(required, child) {
+        Some((pending(required, parent), project(bound, inherited)))
+    } else { None }
+}
+
+// lean-link: adoption_path = RTDB.Writer.AdoptionPath.finish
+pub open spec fn finish_spec<T>(required: Option<u128>, path: T) -> Option<T> {
+    if required == None { Some(path) } else { None }
 }
 }
 
@@ -36,7 +58,7 @@ pub(crate) fn start_path(required: Option<u128>, database: u128) -> Option<u128>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (required is Some),
+    ensures out == needs_child_spec(required),
 ))]
 pub(crate) fn needs_child(required: Option<u128>) -> bool {
     required.is_some()
@@ -64,9 +86,7 @@ pub(crate) fn project_cut(bound: u64, inherited: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if admitted(required, child) {
-        Some((pending(required, parent), project(bound, inherited)))
-    } else { None },
+    ensures out == advance_spec(required, child, parent, bound, inherited),
 ))]
 pub(crate) fn parent_step(required: Option<u128>, child: Option<bool>, parent: u128, bound: u64, inherited: u64) -> Option<(Option<u128>, u64)> {
     if accepts_edge(required, child) {
@@ -77,7 +97,7 @@ pub(crate) fn parent_step(required: Option<u128>, child: Option<bool>, parent: u
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if required is None { Some(path) } else { None },
+    ensures out == finish_spec(required, path),
 ))]
 pub(crate) fn finish_path<T>(required: Option<u128>, path: T) -> Option<T> {
     if required.is_none() { Some(path) } else { None }

@@ -11,13 +11,28 @@ pub(crate) enum Obligation { Inherited, Own }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: import_erase = RTDB.Writer.ImportErase.inherited
 pub open spec fn inherited(resolves: usize, continuation: bool) -> bool {
     resolves > 0 || continuation
 }
 
+// lean-link: import_erase = RTDB.Writer.ImportErase.search
+pub open spec fn search_spec(own: bool, units: usize) -> bool { own && units > 0 }
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.accept
 pub open spec fn admitted(own: bool, found: bool) -> bool { !own || found }
 
+// lean-link: import_erase = RTDB.Writer.ImportErase.sameIssuer
+pub open spec fn issuer_spec(source: u128, issued_by: u128) -> bool { issued_by == source }
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.samePosition
+pub open spec fn position_spec(erase: u64, position: u64) -> bool { position == erase }
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.identifies
 pub open spec fn identifies(source: bool, position: bool) -> bool { source && position }
+
+// lean-link: import_erase = RTDB.Writer.ImportErase.complete
+pub open spec fn complete_spec(missing: Option<usize>) -> bool { missing == None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -38,21 +53,21 @@ pub(crate) fn obligation(resolves: usize, continuation: bool) -> Obligation {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == ((need is Own) && units > 0),
+    ensures out == search_spec(need is Own, units),
 ))]
 pub(crate) fn search(need: Obligation, units: usize) -> bool {
     matches!(need, Obligation::Own) && units != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (issued_by == source),
+    ensures out == issuer_spec(source, issued_by),
 ))]
 pub(crate) fn issuer(source: u128, issued_by: u128) -> bool {
     issued_by == source
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (position == erase),
+    ensures out == position_spec(erase, position),
 ))]
 pub(crate) fn at_erase(erase: u64, position: u64) -> bool {
     position == erase
@@ -66,7 +81,7 @@ pub(crate) fn candidate(source: bool, position: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (missing is None),
+    ensures out == complete_spec(missing),
 ))]
 pub(crate) fn complete(missing: Option<usize>) -> bool {
     missing.is_none()

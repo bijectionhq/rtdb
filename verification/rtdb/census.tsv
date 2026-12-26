@@ -5318,7 +5318,7 @@ rust/crates/writer/src/pipeline/cut_evidence/puncture_run.rs	rust/crates/writer	
 rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs	rust/crates/writer	kernel	8	4	0	0	0	0	0	0	0	4	3	0	shown_run
 rust/crates/writer/src/pipeline/erasure.rs	rust/crates/writer	kernel	110	0	0	4	0	0	0	106	0	0	0	0	-
 rust/crates/writer/src/pipeline/erasure/adoption.rs	rust/crates/writer	kernel+test	17	0	0	3	0	2	0	2	9	1	0	0	-
-rust/crates/writer/src/pipeline/erasure/adoption_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c17_steps
+rust/crates/writer/src/pipeline/erasure/adoption_step.rs	rust/crates/writer	kernel	8	1	7	0	0	0	0	0	0	0	8	0	w25_c17_steps
 rust/crates/writer/src/pipeline/erasure/cover_step.rs	rust/crates/writer	kernel	6	4	0	0	0	0	0	0	0	2	4	0	cover_step
 rust/crates/writer/src/pipeline/erasure/erasure_step.rs	rust/crates/writer	kernel+test	27	22	0	0	0	0	0	0	2	3	22	0	coord_engine_steps
 rust/crates/writer/src/pipeline/erasure/finish_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	erase_due
@@ -5364,7 +5364,7 @@ rust/crates/writer/src/pipeline/fork/census.rs	rust/crates/writer	kernel	3	0	0	0
 rust/crates/writer/src/pipeline/fork/fork_step.rs	rust/crates/writer	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w14_c03_steps
 rust/crates/writer/src/pipeline/fork/import.rs	rust/crates/writer	kernel	5	0	0	0	0	1	0	4	0	0	0	0	-
 rust/crates/writer/src/pipeline/fork/import/tests.rs	rust/crates/writer	test	71	0	0	0	0	0	0	0	71	0	0	0	-
-rust/crates/writer/src/pipeline/fork/import_step.rs	rust/crates/writer	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c19_steps
+rust/crates/writer/src/pipeline/fork/import_step.rs	rust/crates/writer	kernel	9	1	7	0	0	0	0	0	0	1	8	0	w25_c19_steps
 rust/crates/writer/src/pipeline/fork/owed_step.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	birth_debt
 rust/crates/writer/src/pipeline/fork/projection.rs	rust/crates/writer	kernel	5	0	0	1	0	3	0	0	0	1	0	0	-
 rust/crates/writer/src/pipeline/fork/sealed_step.rs	rust/crates/writer	kernel	4	3	0	0	0	0	0	0	0	1	3	0	sealed_boundary
