@@ -44,8 +44,10 @@
         "rust/crates/query-operators/src/join_filters.rs"
       ],
       "require": {
-        "a join key filter excludes only pages its Bloom covers": "if\\ !column\\.holds_only\\(\"bytes\"\\)\\ \\{\\ continue;\\ \\}",
-        "a join on a URI builds no Bloom filter": "let\\ blooms\\ =\\ blooms\\.filter\\(\\|_\\|\\ !\\(holds_uri\\(\\&expression\\.data_type\\(\\)\\)\\ \\&\\&\\ holds_uri\\(\\&field\\.data_type\\)\\)\\);"
+        "unsummarized pages always survive join pruning": "let Some\\(schema\\) = join_filters_step::summarized_fields\\(columns\\.is_empty\\(\\), schema\\) else \\{ return Ok\\(true\\); \\};",
+        "resolved system columns bypass stored join statistics": "let resolve = rtdb_format::SystemColumn::from_name\\(&field\\.name\\)\\.is_some_and\\(rtdb_format::SystemColumn::requires_resolution\\);\\s*if !join_filters_step::page_eligible\\(bloom\\.seed == seed, resolve\\) \\{ continue; \\}",
+        "a join key filter excludes only pages its Bloom covers": "if !join_filters_step::page_eligible\\(bloom\\.seed == seed, resolve\\) \\{ continue; \\}\\s*let column = columns\\.root_column\\(&field\\.name\\)\\.map\\(\\|column\\| \\(column\\.holds_only\\(\"bytes\"\\), column\\.bloom\\(\\)\\)\\);\\s*let bytes = match join_filters_step::page_probe\\(column\\) \\{\\s*PageProbe::Absent => return Ok\\(false\\),\\s*PageProbe::Unconstrained => continue,\\s*PageProbe::Compare\\(bytes\\) => bytes,",
+        "a join on a URI builds no Bloom filter": "let blooms = blooms\\.filter\\(\\|_\\| join_filters_step::bloom_compatible\\(\\s*holds_uri\\(&expression\\.data_type\\(\\)\\), holds_uri\\(&field\\.data_type\\),\\s*\\)\\);\\s*let iids = [^;]+;\\s*let plan = join_filters_step::filter_plan\\(\\s*blooms, iids\\.is_some\\(\\),"
       }
     },
     {
