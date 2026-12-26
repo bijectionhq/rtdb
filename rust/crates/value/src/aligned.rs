@@ -11,7 +11,7 @@ mod aligned_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
 pub use layout::FrameError;
-use layout::{ENTRY, HEADER, aligned, offsets, payload};
+use layout::{ENTRY, HEADER, aligned, payload};
 
 const MAGIC: &[u8; 8] = b"RTDBAF01";
 
@@ -55,18 +55,8 @@ impl<'a> AlignedFrameRef<'a> {
     }
 
     pub fn row(self, index: usize) -> Option<AlignedRowView<'a>> {
-        if !aligned_step::has_entry(index, self.count) {
-            return None;
-        }
-        let (at, end) = aligned_step::entry_span(index, HEADER, ENTRY)?;
-        let [key, k, v, l] = offsets(self.bytes.get(at..end)?).ok()?;
-        let e = aligned(l)?;
-        Some(AlignedRowView {
-            key: self.bytes.get(key..k)?,
-            value: self.bytes.get(aligned(k)?..v)?,
-            label: self.bytes.get(aligned(v)?..l)?,
-            epoch: self.bytes.get(e..layout::epoch_end(e, self.bytes.len())?)?.try_into().ok()?,
-        })
+        let [key, value, label, epoch] = layout::borrow_row(self.bytes, self.count, index)?;
+        Some(AlignedRowView { key, value, label, epoch: epoch.try_into().ok()? })
     }
 
     #[allow(clippy::expect_used, reason = "`parse` and `try_build` checked every entry of the directory.")]
@@ -178,8 +168,8 @@ mod tests {
     #[test]
     fn offsets_at_host_and_wire_limits() {
         let entry = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-        assert_eq!(offsets(&entry), Ok([0x03020100, 0x07060504, 0x0b0a0908, 0x0f0e0d0c]));
-        assert_eq!(offsets(&entry[..15]), Err(FrameError::Bounds));
+        assert_eq!(layout::offsets(&entry), Ok([0x03020100, 0x07060504, 0x0b0a0908, 0x0f0e0d0c]));
+        assert_eq!(layout::offsets(&entry[..15]), Err(FrameError::Bounds));
         assert_eq!(layout::word(&entry, usize::MAX), Err(FrameError::Bounds));
         assert_eq!(layout::header_count(&[], 1, false), Err(FrameError::Alignment));
         assert_eq!(layout::header_count(&[], 0, false), Err(FrameError::Bounds));
@@ -322,6 +312,10 @@ mod tests {
         let frame = builder.build([sample(0), sample(1)].into_iter()).unwrap();
         let bytes = frame.as_bytes();
         let mut block = Block([0; 136]);
+        assert!(layout::borrow_row(bytes, 2, usize::MAX).is_none());
+        assert!(layout::borrow_row(&bytes[..127], 2, 1).is_none());
+        assert!(layout::borrow_row(&bytes[..47], 2, 1).is_none());
+        assert_eq!(layout::borrow_row(bytes, 2, 1).unwrap()[3], &1u64.to_le_bytes());
         assert_eq!(layout::check_directory(&block.0[..16], 0), Ok(()));
         assert_eq!(layout::check_directory(&block.0[..17], 0), Err(FrameError::Bounds));
         assert_eq!(layout::check_directory(&block.0, usize::MAX), Err(FrameError::Bounds));

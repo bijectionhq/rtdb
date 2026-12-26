@@ -124,6 +124,43 @@ proof fn first_failure(bytes: Seq<u8>, count: usize, rows: int, error: FrameErro
         first_failure(bytes, count, rows + 1, error);
     }
 }
+
+/// A successful prefix gives a random-access reader all four slice bounds.
+proof fn accepted_row(bytes: Seq<u8>, count: usize, index: usize)
+    requires directory_prefix(bytes, count, count as int) is Ok, index < count, bytes.len() <= usize::MAX,
+    ensures
+        16 + 16 * count <= bytes.len(),
+        ({
+            let at = 16 + 16 * index;
+            let ends = wire_offsets(bytes.subrange(at, at + 16));
+            &&& ends@[0] <= ends@[1]
+            &&& ends@[1] + 7 <= usize::MAX
+            &&& ends@[2] + 7 <= usize::MAX
+            &&& ends@[3] + 7 <= usize::MAX
+            &&& aligned_spec(ends@[1] as nat) <= ends@[2]
+            &&& aligned_spec(ends@[2] as nat) <= ends@[3]
+            &&& aligned_spec(ends@[3] as nat) + 8 <= bytes.len()
+        }),
+{
+    assert(16 + 16 * count <= bytes.len() && 16 + 16 * count <= u32::MAX);
+    if let Err(error) = directory_prefix(bytes, count, index + 1) {
+        first_failure(bytes, count, index + 1, error);
+    }
+    let at = 16 + 16 * index;
+    let ends = wire_offsets(bytes.subrange(at, at + 16));
+    assert(directory_prefix(bytes, count, index + 1) is Ok);
+    match directory_prefix(bytes, count, index as int) {
+        Err(_) => assert(false),
+        Ok(cursor) => {
+            assert(entry_result(bytes, cursor, ends) is Ok);
+            assert(field_result(bytes, cursor, ends@[1]) is Ok);
+            let value = (aligned_spec(ends@[1] as nat)) as usize;
+            assert(field_result(bytes, value, ends@[2]) is Ok);
+            let label = (aligned_spec(ends@[2] as nat)) as usize;
+            assert(field_result(bytes, label, ends@[3]) is Ok);
+        },
+    }
+}
 }
 
 #[allow(clippy::indexing_slicing, reason = "The remaining length covers all four bytes.")]
@@ -294,6 +331,56 @@ pub(super) fn check_directory(bytes: &[u8], count: usize) -> Result<(), FrameErr
     }
     if !aligned_step::consumed(cursor, bytes.len()) { return Err(FrameError::Bounds); }
     Ok(())
+}
+
+/// The ends on the wire exclude padding, even when a field itself ends in zero.
+#[allow(clippy::indexing_slicing, reason = "The ordered field ends and complete epoch bound all four slices.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    directory_prefix(bytes@, count, count as int) is Ok ==> (out is Some <==> index < count),
+    out matches Some(row) ==> {
+        let at = 16 + 16 * index;
+        let ends = wire_offsets(bytes@.subrange(at, at + 16));
+        let value = aligned_spec(ends@[1] as nat) as int;
+        let label = aligned_spec(ends@[2] as nat) as int;
+        let epoch = aligned_spec(ends@[3] as nat) as int;
+        &&& index < count
+        &&& at + 16 <= bytes@.len()
+        &&& row@[0]@ == bytes@.subrange(ends@[0] as int, ends@[1] as int)
+        &&& row@[1]@ == bytes@.subrange(value, ends@[2] as int)
+        &&& row@[2]@ == bytes@.subrange(label, ends@[3] as int)
+        &&& row@[3]@ == bytes@.subrange(epoch, epoch + 8)
+        &&& row@[3]@.len() == 8
+    },
+))]
+pub(super) fn borrow_row(bytes: &[u8], count: usize, index: usize) -> Option<[&[u8]; 4]> {
+    if !aligned_step::has_entry(index, count) { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if directory_prefix(bytes@, count, count as int) is Ok { accepted_row(bytes@, count, index); }
+    }
+    let (at, end) = aligned_step::entry_span(index, HEADER, ENTRY)?;
+    if end > bytes.len() { return None; }
+    let entry = &bytes[at..end];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(entry@ =~= bytes@.subrange(at as int, end as int)); }
+    let ends = match offsets(entry) { Ok(ends) => ends, Err(_) => return None };
+    let value = aligned(ends[1])?;
+    let label = aligned(ends[2])?;
+    let epoch = aligned(ends[3])?;
+    let stop = epoch_end(epoch, bytes.len())?;
+    if ends[0] > ends[1] || value > ends[2] || label > ends[3] { return None; }
+    let key_bytes = &bytes[ends[0]..ends[1]];
+    let value_bytes = &bytes[value..ends[2]];
+    let label_bytes = &bytes[label..ends[3]];
+    let epoch_bytes = &bytes[epoch..stop];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(key_bytes@ =~= bytes@.subrange(ends@[0] as int, ends@[1] as int));
+        assert(value_bytes@ =~= bytes@.subrange(value as int, ends@[2] as int));
+        assert(label_bytes@ =~= bytes@.subrange(label as int, ends@[3] as int));
+        assert(epoch_bytes@ =~= bytes@.subrange(epoch as int, epoch + 8));
+    }
+    Some([key_bytes, value_bytes, label_bytes, epoch_bytes])
 }
 
 /// Alignment slack consumes allocation space but is outside the wire frame.

@@ -14,6 +14,8 @@
     "proof::layout::header_count": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::first_failure": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::check_directory": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::accepted_row": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::borrow_row": "rust/crates/value/src/aligned/layout.rs",
     "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
     "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
@@ -25,6 +27,16 @@
     "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
   },
   "controls": {
+    "a_borrow_exchanges_value_and_label": {
+      "defect": "The reader lends the label as the value and the value as the label.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "Some([key_bytes, value_bytes, label_bytes, epoch_bytes])", "replace": "Some([key_bytes, label_bytes, value_bytes, epoch_bytes])"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
+    },
+    "a_complete_last_epoch_is_refused": {
+      "defect": "A checked row becomes unavailable when its epoch ends exactly at the frame boundary.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "let stop = epoch_end(epoch, bytes.len())?;", "replace": "let stop = epoch_end(epoch, bytes.len())?;\n    if stop == bytes.len() { return None; }"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
+    },
     "a_later_entry_reuses_the_previous_start": {
       "defect": "The reader ignores the end of the row it just accepted.",
       "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "Ok(end) => end,", "replace": "Ok(_end) => cursor,"}],
