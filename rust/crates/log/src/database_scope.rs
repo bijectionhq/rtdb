@@ -29,6 +29,8 @@ pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
 mod dead_keys;
+mod destruction_family;
+pub use destruction_family::keeper_destruction_family;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod head_acts;
@@ -52,7 +54,7 @@ mod release_step;
 mod walk_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod whole_chain;
-pub use keeper_release::{MemberReleased, SegmentKeepers};
+pub use keeper_release::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT, MemberReleased, RecordedStoreDestruction, SegmentKeepers};
 pub(crate) use keeper_release_step::refuting_keeper;
 use keeper_release::OwnKeepers;
 pub use rtdb_log_release::HistoryGivenUp;

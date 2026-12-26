@@ -54,7 +54,7 @@ impl RecordedStores {
 impl rtdb_log::unread::DestroyedStores for RecordedStores {
     fn statement<'a>(&'a self, member: &'a logkeeper_contract::Member) -> logkeeper_contract::BoxFuture<'a, Result<Option<String>>> {
         Box::pin(async move {
-            Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.statement))
+            Ok(self.records.destroyed_keeper_store(&self.cell, member).await?.map(|record| record.into_statement()))
         })
     }
 

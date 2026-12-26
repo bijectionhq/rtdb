@@ -12,7 +12,7 @@ use vstd::prelude::*;
 use rtdb_store::register::creates_only;
 use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
 
-use super::OWNER;
+use super::{OWNER, keeper_destruction_family};
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
 /// pool nodes (`cell-create` or `pool-create`).
@@ -382,7 +382,7 @@ impl ControlFamily {
             Self::RegionImport => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "region-import", 2),
             Self::StoreAdmission => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "store-admission", 1),
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
-            Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
+            Self::DestroyedKeeperStore => keeper_destruction_family(),
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
             Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),

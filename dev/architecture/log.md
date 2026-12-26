@@ -191,6 +191,12 @@ After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
+Before the final inventory after a move or End, the scoped register advances its departure counter so that a late roster write with the old tag fails.
+The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
+The constructor stays in `rtdb-log-release`, alongside the archive and disposal statements.
+The register removes a batch of accepted entries in one tagged write, comparing the database, pool, segment, genesis issue time and ordered membership on every attempt.
+An already removed entry needs no further change.
+A mismatch discards the entire draft, and an interrupted handover leaves the installation available for retry.
 The passive scoped register binds once to the tier client and keeps its served database as the source of cell and pool.
 The host checks that client and certificate node before sharing its address with the routed revocation ledger.
 The served exception compares full placement, including the pool name omitted from a head key.
@@ -789,6 +795,9 @@ The covered drop retires only the key.
 RTDB checks the database, pool and requested membership.
 Logkeeper alone checks both key tombstones for release admission and reports each member's outcome over the drop, any required fence and the retried drop.
 An unadmitted request supplies no evidence and leaves the ledger unchanged.
+For a physical release, `ControlRecords::destroyed_keeper_store` passes only a `RecordedStoreDestruction` through the ledger.
+Its constructor takes a register observation, checks the full key and family against the cell and the stored identifiers, and requires a nonblank audit statement within the operator's byte limit.
+`DatabaseLog::release_members` matches it to its own cell and the requested keeper and store incarnation.
 Regional reconciliation still resolves uncertain key retirement for the journal.
 A final signed release clears the debt.
 Otherwise, an answer anywhere in that exchange blocks an operator override unless Logkeeper can attribute every reply to a replacement store.

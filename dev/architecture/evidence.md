@@ -138,6 +138,7 @@ The value names the database, the object and the time to which the store was loo
 | Type | Made by | Kind | Taken by |
 | --- | --- | --- | --- |
 | `rtdb_reclaim::Unneeded` | `Unneeded::decide`, called by the decisions of `rtdb_reclaim::removal` only | permanent once the name is closed, not copied | `RetirementProbe::close_after` or `close_ended`, which close the name, or `Unneeded::abandoned` |
+| `database_scope::RecordedStoreDestruction` | `RecordedStoreDestruction::observed` from one typed read of the operator's create-only register | permanent statement for one cell, keeper and store incarnation | `DatabaseLog::release_members` for a store silent throughout the admitted attempt |
 | `rtdb_reclaim::CondemnedSeries` | `CondemnedSeries::decide`, called by `disposal_verdict` only | permanent: the database is gone, not copied | `DatabaseKeys::destroy_series` |
 | `rtdb_reclaim::CondemnedFamily` | `CondemnedFamily::decide`, from a list of members read after the last import ended | permanent for an ended family, not copied | `KeyHomeLineageSecrets::destroy_last_member` |
 | `keyrings::CondemnedRing` | `RingInventory::condemn`, which asks `rtdb_reclaim::RingEnded::decide` | one keyring at the revision that was read, not copied | `CondemnedRing::retire`, which writes only over that revision |

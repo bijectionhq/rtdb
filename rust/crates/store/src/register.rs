@@ -357,6 +357,9 @@ pub struct Observed<T> {
 }
 
 impl<T> Observed<T> {
+    /// The exact key and family used to decode this read.
+    pub fn key(&self) -> &RegisterKey { &self.key }
+
     /// The value the register held, or `None` where it held none.
     pub fn value(&self) -> Option<&T> { self.held.as_ref().map(|held| &held.value) }
 

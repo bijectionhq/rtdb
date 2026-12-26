@@ -32,7 +32,7 @@ async fn release_pass(job: &EndedNodes) -> usize {
     let releases = rtdb_cell::keeper_releases::KeeperReleases::new(
         job.cell.clone(), job.pool.clone(), job.own_log.clone(), job.store.clone(), job.records.clone(),
     );
-    releases.pass(None).await.unwrap().owed
+    releases.pass(None).await.unwrap().visited
 }
 
 fn units() -> Arc<UnitStore> {

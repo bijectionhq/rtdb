@@ -1,19 +1,20 @@
 //! The keeper journal owns each genesis member's settlement, even after the last answer.
 //! The keeper-release directory indexes outstanding rows by database, segment and pool.
-//! Registration writes the journal before the index and both before handing over the installation or retiring the key.
+//! Keeper-work routes retries by pool. Registration writes the journal and both indexes
+//! before handing over the installation or requesting key retirement.
 //! Settlement writes the final state before removing the index. A delayed handover can restore a name but never a debt.
 //! Disposal and ended-node cleanup sweep the journal after closing keeper registration permanently.
 
-use std::{collections::BTreeMap, convert::Infallible, time::Duration};
+use std::{convert::Infallible, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{
     CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
 };
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, ListContinuation, ReplaceOutcome, Tag, key::ObjectKey};
 use rtdb_effects::plan::drive;
-use rtdb_log::{DatabaseLog, database_scope::{MemberReleased, SegmentKeepers}};
-use rtdb_unit_store::collection_kind::CollectionKind;
+use rtdb_log::{DatabaseLog, KeeperJournaled, database_scope::{MemberReleased, RecordedStoreDestruction, SegmentKeepers}};
+use rtdb_unit_store::collection_kind::{CollectionKind, KeeperWork};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -56,6 +57,23 @@ pub const KEEPER_RELEASES_PER_PASS: usize = 256;
 pub const KEEPER_RELEASES_AT_ONCE: usize = 16;
 
 const KEEPER_JOURNALS_PER_PASS: usize = 16;
+
+/// The two lists have independent owners and independent cleanup positions.
+#[derive(Clone, Copy, Debug)]
+pub enum KeeperIndex { Database, Pool }
+
+fn work_key(database: Uuid, key: &ObjectKey) -> Result<ObjectKey> {
+    let (segment, pool) = release_of(key, database)?;
+    Ok(KeeperWork::key(&pool, database, segment)?)
+}
+
+fn work_index(key: &ObjectKey) -> Option<(&str, Uuid, ObjectKey)> {
+    let (owner, database, segment) = KeeperWork::read(key)?;
+    let pool = PoolName::new(owner)?.as_str().to_owned();
+    if pool != owner { return None; }
+    let index = CollectionKey::KeeperRelease { database, segment, pool }.encode().ok()?;
+    Some((owner, database, index))
+}
 
 /// Passes to visit a fixed backlog once at full capacity. A visit can leave every duty open.
 /// Only evidence for each store can settle a row. Checkpoint completion has no time bound here.
@@ -196,9 +214,14 @@ fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<Member
 }
 
 impl CollectionRecords<'_> {
-    /// The installation remains the retry source until both writes finish. A second handover can only
-    /// index the original journal entry. Even an empty segment retains its final answers through readmission.
+    /// Registration alone never forgets the installation. A late retry after sealing has no work.
     pub(super) async fn owe_keeper_release(&self, kept: SegmentKeepers) -> Result<()> {
+        self.journal_keeper_release(kept).await.map(|_| ())
+    }
+
+    /// Only a durable create or a matching journal entry can take over an installation.
+    /// A sealed register without a row supplies no receipt. A retry preserves every final answer.
+    async fn journal_keeper_release(&self, kept: SegmentKeepers) -> Result<Option<KeeperJournaled<SegmentKeepers>>> {
         let database = Uuid::from_u128(kept.db.db.0);
         let owed = KeeperRelease::owed(kept)?;
         let key = owed.key().encode()?;
@@ -211,21 +234,21 @@ impl CollectionRecords<'_> {
             match owed_step::held_of(current.as_ref().map(|row| row.kept.names_the_same(&owed.kept))) {
                 Held::Same => {
                     if current.is_some_and(|row| row.settled()) {
-                        return delete_missing_ok(self.store, &key).await;
+                        self.remove_keeper_indexes(database, &key).await?;
+                        return Ok(Some(rtdb_log_release::keeper_journaled(owed.kept)));
                     }
                     break;
                 }
                 Held::Other => return Err(malformed_release()),
                 Held::Nothing => {}
             }
-            if self.register_keeper_journal(database).await? == Registration::Sealed { return Ok(()); }
+            if self.register_keeper_journal(database).await? == Registration::Sealed { return Ok(None); }
             if matches!(self.store.create(&journal, owed.encode()?).await?, CreateOutcome::Created(_)) { break; }
         }
         // The name alone routes work. A concurrent settlement or disposal may have removed it
         // since our read. The same check repairs an interrupted index write on the next pass.
-        let _ = self.store.create(&key, Bytes::new()).await?;
-        let _ = self.keeper_release(database, &key).await?;
-        Ok(())
+        self.index_keeper_release(database, &key).await?;
+        Ok(Some(rtdb_log_release::keeper_journaled(owed.kept)))
     }
 
     /// An absent register is not permission to act. A delayed create can lose to a permanent seal.
@@ -271,16 +294,19 @@ impl CollectionRecords<'_> {
     /// Record the segment before forgetting its installation. A crash can leave both records.
     /// The retry reads the same journal and preserves the answers it already has.
     pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<()> {
-        let segment = kept.segment;
-        self.owe_keeper_release(kept).await?;
-        log.hand_over_installed(Some(segment), |kept| self.owe_keeper_release(kept)).await
+        let receipt = self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?;
+        log.hand_over_installed(&[receipt]).await.map_err(rtdb_log::log_error)
     }
 
     /// Does the same for every segment that `log` still records, before a sweep deletes keys that a listing found. Such a
     /// listing names no keeper. For an ended log nothing can be installed later, so the ledger then names every segment
     /// that ever held a record.
     pub(super) async fn take_over_installed(&self, log: &DatabaseLog) -> Result<()> {
-        log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await
+        let mut receipts = Vec::new();
+        for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {
+            receipts.push(self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?);
+        }
+        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)
     }
 
     /// Node logs have no database disposal. Their owner keeps the node record until the pool's
@@ -309,7 +335,10 @@ impl CollectionRecords<'_> {
 
     /// Hand over the exact entry after a regional receipt, including a receipt recovered on retry.
     pub(super) async fn take_over_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
-        log.hand_over_installed(Some(segment), |kept| self.owe_keeper_release(kept)).await
+        for kept in log.installed_for_handover(Some(segment)).await.map_err(rtdb_log::log_error)? {
+            self.take_over_segment(log, kept).await?;
+        }
+        Ok(())
     }
 
     /// Whether a row of `database` names a segment outside `journal`.
@@ -343,25 +372,61 @@ impl CollectionRecords<'_> {
         Ok(false)
     }
 
+    /// Once the parked tip's key is gone, its envelope can no longer bound an orphan
+    /// walk. Supply the complete local prefix only when the exact terminal extent and
+    /// all predecessor links (including empty ones) have durable retirement receipts.
+    async fn retired_parked_prefix(&self, log: &DatabaseLog) -> Result<Option<rtdb_log_release::RetiredParkedPrefix>> {
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&head.value).map_err(rtdb_log::log_error)?;
+        let logkeeper_contract::Head::Cold(image) = &head.value else { return Ok(None) };
+        let logkeeper_contract::RootBasis::Checkpoint(checkpoint) = &image.basis else { return Ok(None) };
+        if !checkpoint.db.same_database(&log.db) { return Ok(None); }
+        let tip = checkpoint.genesis();
+        if !log.segment_key_state(&tip.db, tip.id()).await.is_tombstoned() { return Ok(None); }
+        let rows = self.segment_retirements(log.database()).await?;
+        let complete = super::journal_tiles_predecessor_prefix(
+            &rows, Uuid::from_u128(tip.id().0), tip.base.0, checkpoint.through.0,
+        );
+        Ok(complete.then(|| rtdb_log_release::retired_parked_prefix(checkpoint.as_ref().clone())))
+    }
+
     /// Called only after the public chain has left this pool. A failed head swap or an abandoned
     /// restore can leave an installation outside that chain. Logkeeper can independently retire its
     /// orphan key. Hand the roster to the journal before forgetting it, then check the work index last.
     pub async fn pool_releases_complete(&self, log: &DatabaseLog) -> Result<bool> {
         let pool = log.scope().pool;
-        // Avoid writing a new departure fence on every retry while the worker still has work.
-        if self.pool_owes_keeper_releases(log.database(), pool.name.as_str()).await? { return Ok(false); }
-        let mut waiting = false;
-        for entry in log.departing_keepers().await.map_err(rtdb_log::log_error)? {
-            match log.confirm_tombstoned_segment_drop(entry.segment).await {
-                Ok(Some(_)) => self.take_over_listed(log, entry.segment).await?,
+        // A pending index blocks departure but cannot block discovery of other orphans.
+        // Only a subsequent fenced census can release the hold.
+        let pending = self.pool_owes_keeper_releases(log.database(), pool.name.as_str()).await?;
+        let entries = log.departing_keepers(pending).await.map_err(rtdb_log::log_error)?;
+        let mut waiting = pending;
+        let mut receipts = Vec::new();
+        let retired_prefix = if entries.is_empty() { None } else { self.retired_parked_prefix(log).await? };
+        for entry in entries {
+            // Count accepted rows, so an unconfirmed key cannot strand a later entry.
+            if receipts.len() == KEEPER_RELEASES_PER_PASS {
+                waiting = true;
+                break;
+            }
+            let segment = entry.segment;
+            // The public chain has left the pool. Register even a still-live
+            // candidate before an admitted drop can leave an unknown outcome.
+            let receipt = match self.journal_keeper_release(entry).await {
+                Ok(Some(receipt)) => log.retire_departing_orphan(&receipt, retired_prefix.as_ref()).await
+                    .map(|confirmation| confirmation.map(|_| receipt)),
+                other => other,
+            };
+            match receipt {
+                Ok(Some(receipt)) => receipts.push(receipt),
                 Ok(None) => waiting = true,
                 Err(error) => {
-                    tracing::warn!(database = %log.database(), segment = ?entry.segment, code = %error.code,
-                        "Could not confirm retirement of a departing pool's segment");
+                    tracing::warn!(database = %log.database(), ?segment, code = %error.code,
+                        "Could not retire a departing pool's segment or register its keeper release");
                     waiting = true;
                 }
             }
         }
+        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
         Ok(!waiting && !self.pool_owes_keeper_releases(log.database(), pool.name.as_str()).await?)
     }
 
@@ -411,42 +476,81 @@ impl CollectionRecords<'_> {
         Ok(page.next)
     }
 
-    /// Count valid pending names for `pool` and take one pass in key order, wrapping after the last name.
-    /// The cursor is the last attempted name, even if it has since been deleted.
-    /// Disposal and hold release use their own strict database listings, never this selection.
+    /// One provider page from this pool only. A continuation is opaque and can name
+    /// a non-final page even when every name on the page is malformed.
     pub async fn keeper_release_window(
-        &self, pool: &str, after: Option<&ObjectKey>,
-    ) -> Result<(usize, Vec<(Uuid, ObjectKey)>)> {
-        let directory = CollectionKind::KeeperRelease.directory()?;
-        let mut walk = rtdb_blob::ListingWalk::begin();
-        let mut window = BTreeMap::new();
-        let mut owed = 0;
-        while let Some(continuation) = walk.asks() {
-            let page = self.store.list_page(&directory, continuation, KEEPER_RELEASES_PER_PASS).await?;
-            walk.advance(page.next, Some(&directory))?;
-            for object in page.entries {
-                let key = object.key;
-                let Some((_, database, _)) = CollectionKind::read(&key) else {
-                    tracing::error!(target: "rtdb::incident", %key, "A keeper release names no database. Its duty remains outstanding");
-                    continue;
-                };
-                match release_of(&key, database) {
-                    Ok((_, owner)) if owner == pool => {
-                        owed += 1;
-                        // Pages are unordered. Names through the cursor sort after every name beyond it.
-                        let wrapped = after.is_some_and(|last| &key <= last);
-                        window.insert((wrapped, key), database);
-                        if window.len() > KEEPER_RELEASES_PER_PASS { window.pop_last(); }
-                    }
-                    Ok(_) => {}
-                    Err(error) => tracing::error!(
-                        target: "rtdb::incident", %database, %key, code = %error.code,
-                        "A keeper release has an invalid key. Its duty remains outstanding"
-                    ),
-                }
+        &self, pool: &str, after: Option<&ListContinuation>,
+    ) -> Result<(Option<ListContinuation>, Vec<(Uuid, ObjectKey)>)> {
+        let directory = KeeperWork::pool(pool)?;
+        let mut walk = rtdb_blob::ListingWalk::resume(after.cloned()).map_err(|_| bad_key(&directory, "empty work continuation"))?;
+        let page = self.store.list_page(&directory, after, KEEPER_RELEASES_PER_PASS).await?;
+        walk.advance(page.next.clone(), Some(&directory))?;
+        let mut selected = Vec::with_capacity(page.entries.len());
+        for entry in page.entries {
+            match work_index(&entry.key) {
+                Some((owner, database, key)) if owner == pool => selected.push((database, key)),
+                _ => tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper work name left in place"),
             }
         }
-        Ok((owed, window.into_iter().map(|((_, key), database)| (database, key)).collect()))
+        Ok((page.next, selected))
+    }
+
+    /// The database index guards disposal. The pool index only schedules work.
+    async fn index_keeper_release(&self, database: Uuid, key: &ObjectKey) -> Result<()> {
+        let work = work_key(database, key)?;
+        let _ = self.store.create(key, Bytes::new()).await?;
+        let _ = self.store.create(&work, Bytes::new()).await?;
+        self.keeper_release(database, key).await?;
+        Ok(())
+    }
+
+    async fn remove_keeper_indexes(&self, database: Uuid, key: &ObjectKey) -> Result<()> {
+        delete_missing_ok(self.store, &work_key(database, key)?).await?;
+        delete_missing_ok(self.store, key).await
+    }
+
+    /// Each directory has its own continuation. Any node can clear a paid or sealed
+    /// row without asking a keeper, including when its old pool has no nodes left.
+    pub async fn sweep_keeper_indexes(
+        &self, index: KeeperIndex, after: Option<&ListContinuation>,
+    ) -> Result<Option<ListContinuation>> {
+        let directory = match index {
+            KeeperIndex::Database => CollectionKind::KeeperRelease.directory()?,
+            KeeperIndex::Pool => KeeperWork::directory()?,
+        };
+        let mut walk = rtdb_blob::ListingWalk::resume(after.cloned()).map_err(|_| bad_key(&directory, "empty index continuation"))?;
+        let page = self.store.list_page(&directory, after, KEEPER_JOURNALS_PER_PASS).await?;
+        walk.advance(page.next.clone(), Some(&directory))?;
+        for entry in page.entries {
+            let item = match index {
+                KeeperIndex::Pool => work_index(&entry.key).map(|(_, database, key)| (database, key)),
+                KeeperIndex::Database => CollectionKind::read(&entry.key).and_then(|(_, database, _)| {
+                    release_of(&entry.key, database).ok().map(|_| (database, entry.key.clone()))
+                }),
+            };
+            let Some((database, key)) = item else {
+                tracing::error!(target: "rtdb::incident", key = %entry.key, "Invalid keeper index left in place");
+                continue;
+            };
+            if let Err(error) = self.reconcile_keeper_index(index, database, &key).await {
+                tracing::warn!(%database, code = %error.code, "Could not reconcile a keeper index");
+            }
+        }
+        Ok(page.next)
+    }
+
+    async fn reconcile_keeper_index(&self, index: KeeperIndex, database: Uuid, key: &ObjectKey) -> Result<()> {
+        if self.keeper_release(database, key).await?.is_none() { return Ok(()); }
+        // A crash between the two creates leaves the database index alone. Recheck
+        // after repairing its routing name in case another worker settled the row.
+        if matches!(index, KeeperIndex::Database) {
+            let work = work_key(database, key)?;
+            if self.store.get_tagged(&work).await?.is_none() {
+                let _ = self.store.create(&work, Bytes::new()).await?;
+                self.keeper_release(database, key).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Read the journal after the index. A stale name can survive a crash between the final
@@ -455,14 +559,14 @@ impl CollectionRecords<'_> {
         let journal = journal_key(database, key)?;
         let stored = self.store.get_tagged(&journal).await?;
         if self.releases_sealed(database).await? {
-            delete_missing_ok(self.store, key).await?;
+            self.remove_keeper_indexes(database, key).await?;
             if stored.is_some() { delete_missing_ok(self.store, &journal).await?; }
             return Ok(None);
         }
         let (bytes, _) = stored.ok_or_else(malformed_release)?;
         let row = KeeperRelease::decode(key, database, &bytes)?;
         if !row.settled() { return Ok(Some(row)); }
-        delete_missing_ok(self.store, key).await?;
+        self.remove_keeper_indexes(database, key).await?;
         Ok(None)
     }
 
@@ -478,10 +582,10 @@ impl CollectionRecords<'_> {
     }
 
     /// One attempt to free the segment of `row` on every member that owes it, by a node of its own pool. `true` once the
-    /// index is gone. `destroyed` holds the members whose stores an operator recorded as destroyed. One of them that still
+    /// index is gone. `destroyed` holds the operator's durable records for the exact stores. A member that still
     /// answers owes until it signs. While the key is not tombstoned in both regions nothing is sent and nothing settles.
     pub async fn settle_keeper_release(
-        &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[Member],
+        &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[RecordedStoreDestruction],
     ) -> Result<bool> {
         let Some(released) = log.release_members(&row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)? else {
             return Ok(false);
@@ -525,7 +629,7 @@ impl CollectionRecords<'_> {
                 let journal = journal_key(database, key)?;
                 let saved = self.store.replace(&journal, &tag, paid.encode()?).await?;
                 let settled = matches!(saved, ReplaceOutcome::Replaced(_));
-                if settled { delete_missing_ok(self.store, key).await?; }
+                if settled { self.remove_keeper_indexes(database, key).await?; }
                 Told::Written(settled)
             }
             Act::Store((next, tag)) => {
@@ -542,13 +646,16 @@ impl CollectionRecords<'_> {
         use release_row_run::Told;
         let journal = journal_key(database, key)?;
         let Some((bytes, tag)) = self.store.get_tagged(&journal).await? else {
-            if self.releases_sealed(database).await? { return Ok(Told::Gone); }
+            if self.releases_sealed(database).await? {
+                self.remove_keeper_indexes(database, key).await?;
+                return Ok(Told::Gone);
+            }
             return Err(malformed_release());
         };
         let mut current = KeeperRelease::decode(key, database, &bytes)?;
         if current.kept != asked.kept { return Ok(Told::Other); }
         if current.settled() {
-            delete_missing_ok(self.store, key).await?;
+            self.remove_keeper_indexes(database, key).await?;
             return Ok(Told::Gone);
         }
         let (members, next) = settle_row(&current.members, evidence);
@@ -652,7 +759,12 @@ mod tests {
         // A crash before publishing the work index leaves the original installation to retry.
         ledger.register_keeper_journal(database).await.unwrap();
         store.create(&journal, first.encode().unwrap()).await.unwrap();
-        ledger.owe_keeper_release(kept.clone()).await.unwrap();
+        let receipt = ledger.journal_keeper_release(kept.clone()).await.unwrap().unwrap();
+        assert_eq!(receipt.roster(), &kept);
+        let work = work_key(database, &key).unwrap();
+        store.delete(&work).await.unwrap();
+        ledger.sweep_keeper_indexes(KeeperIndex::Database, None).await.unwrap();
+        assert!(store.get_tagged(&work).await.unwrap().is_some());
         assert!(ledger.pool_owes_keeper_releases(database, "p").await.unwrap());
         let partial = ledger.settle_row_once(database, &key, &first, &[Answered, Silent, StoreDestroyed]).await.unwrap();
         assert_eq!(partial, Some(false));
@@ -662,9 +774,11 @@ mod tests {
 
         let cleared = ledger.settle_row_once(database, &key, &row, &[Silent, Answered, Silent]).await.unwrap();
         assert_eq!(cleared, Some(true));
+        assert!(store.get_tagged(&work).await.unwrap().is_none());
         assert!(!ledger.owes_keeper_releases(database).await.unwrap());
         let reopened = CollectionRecords::new(&store);
-        reopened.owe_keeper_release(kept.clone()).await.unwrap();
+        let paid_receipt = reopened.journal_keeper_release(kept.clone()).await.unwrap().unwrap();
+        assert_eq!(paid_receipt.roster(), &kept);
         assert!(!reopened.owes_keeper_releases(database).await.unwrap());
         let wrong = SegmentKeepers { issued_by_ms: 4, ..kept.clone() };
         assert!(reopened.owe_keeper_release(wrong).await.is_err());
@@ -681,6 +795,7 @@ mod tests {
         assert!(reopened.drops_completed(database, true).await.unwrap().is_some());
         assert!(store.get_tagged(&key).await.unwrap().is_none());
         reopened.sweep_keeper_journal(database).await.unwrap();
+        assert!(reopened.journal_keeper_release(kept.clone()).await.unwrap().is_none());
         reopened.owe_keeper_release(kept).await.unwrap();
         assert!(store.get_tagged(&journal).await.unwrap().is_none());
         assert!(!reopened.owes_keeper_releases(database).await.unwrap());
@@ -711,12 +826,19 @@ mod tests {
         assert!(store.get_tagged(&journal(ended, 1)).await.unwrap().is_none());
         assert!(store.get_tagged(&journal(ended, 2)).await.unwrap().is_none());
         assert!(store.get_tagged(&index).await.unwrap().is_some());
+        // A stopped registration may leave either index after the last pool node exits.
+        ledger.sweep_keeper_indexes(KeeperIndex::Database, None).await.unwrap();
+        assert!(store.get_tagged(&index).await.unwrap().is_none());
+        let work = work_key(ended, &index).unwrap();
+        store.create(&work, Bytes::new()).await.unwrap();
+        ledger.sweep_keeper_indexes(KeeperIndex::Pool, None).await.unwrap();
+        assert!(store.get_tagged(&work).await.unwrap().is_none());
         assert!(store.get_tagged(&journal(unreadable, 1)).await.unwrap().is_some());
         assert!(store.get_tagged(&journal(live, 0)).await.unwrap().is_some());
     }
 
     #[tokio::test]
-    async fn release_passes_resume_by_name_across_insertions_and_deletions() {
+    async fn one_pool_page_resumes_across_insertions_and_deletions() {
         let store = rtdb_unit_store::memory::units();
         let ledger = CollectionRecords::new(&store);
         let database = Uuid::from_u128(7);
@@ -727,24 +849,20 @@ mod tests {
             }.encode().unwrap();
             (database, key)
         }).collect();
-        for (_, key) in &rows[1..] {
-            store.create(key, Bytes::new()).await.unwrap();
+        let work = |id: usize| work_key(database, &rows[id].1).unwrap();
+        for id in 1..rows.len() {
+            store.create(&work(id), Bytes::new()).await.unwrap();
         }
-        let (owed, first) = ledger.keeper_release_window("pool", None).await.unwrap();
-        assert_eq!(owed, capacity + 1);
+        let (after, first) = ledger.keeper_release_window("pool", None).await.unwrap();
         assert_eq!(first, rows[1..=capacity]);
-
-        store.create(&rows[0].1, Bytes::new()).await.unwrap();
-        let (owed, second) = ledger.keeper_release_window("pool", Some(&first.last().unwrap().1)).await.unwrap();
-        assert_eq!(owed, capacity + 2);
-        assert_eq!(second, [&rows[capacity + 1..], &rows[..capacity - 1]].concat());
-
-        let last = &second.last().unwrap().1;
-        store.delete(&rows[0].1).await.unwrap();
-        store.delete(last).await.unwrap();
-        let (owed, third) = ledger.keeper_release_window("pool", Some(last)).await.unwrap();
-        assert_eq!(owed, capacity);
-        assert_eq!(third, [&rows[capacity - 1..], &rows[1..capacity - 2]].concat());
+        store.create(&work(0), Bytes::new()).await.unwrap();
+        store.delete(&work(capacity)).await.unwrap();
+        let (end, second) = ledger.keeper_release_window("pool", Some(&after.unwrap())).await.unwrap();
+        assert!(end.is_none());
+        assert_eq!(second, rows[capacity + 1..]);
+        let (again, third) = ledger.keeper_release_window("pool", None).await.unwrap();
+        assert!(again.is_some());
+        assert_eq!(third, rows[..capacity]);
     }
 
     #[tokio::test]
@@ -761,9 +879,14 @@ mod tests {
         for name in [invalid, unnamed.clone(), key("pool"), key("other")] {
             store.create(&name, Bytes::from_static(b"unread")).await.unwrap();
         }
-        assert_eq!(ledger.keeper_release_window("pool", None).await.unwrap(), (1, vec![(database, key("pool"))]));
-        assert_eq!(ledger.keeper_release_window("other", None).await.unwrap(), (1, vec![(database, key("other"))]));
-        assert_eq!(ledger.keeper_release_window("absent", None).await.unwrap(), (0, vec![]));
+        let bad_work = ObjectKey::new("collection/keeper-work/pool/broken").unwrap();
+        for name in [bad_work.clone(), work_key(database, &key("pool")).unwrap(), work_key(database, &key("other")).unwrap()] {
+            store.create(&name, Bytes::new()).await.unwrap();
+        }
+        assert_eq!(ledger.keeper_release_window("pool", None).await.unwrap(), (None, vec![(database, key("pool"))]));
+        assert_eq!(ledger.keeper_release_window("other", None).await.unwrap(), (None, vec![(database, key("other"))]));
+        assert_eq!(ledger.keeper_release_window("absent", None).await.unwrap(), (None, vec![]));
+        assert!(store.get_tagged(&bad_work).await.unwrap().is_some());
         assert!(ledger.drops_completed(damaged, true).await.unwrap().is_none());
         assert!(ledger.pool_owes_keeper_releases(damaged, "pool").await.is_err());
         assert!(store.get_tagged(&unnamed).await.unwrap().is_some());

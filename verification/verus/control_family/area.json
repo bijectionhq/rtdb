@@ -21,6 +21,7 @@
     "proof::family::RegisterFamily::owner": "rust/crates/store/src/register/family.rs",
     "proof::family::RegisterFamily::family": "rust/crates/store/src/register/family.rs",
     "proof::family::RegisterFamily::format": "rust/crates/store/src/register/family.rs",
+    "proof::destruction_family::keeper_destruction_family": "rust/crates/log/src/database_scope/destruction_family.rs",
     "proof::control_family::ControlFamily::create_only": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::control_family::ControlFamily::declaration": "rust/crates/cell-records/src/records/control_family.rs",
     "proof::laws::two_families_have_two_names": "verification/verus/control_family/laws.rs",

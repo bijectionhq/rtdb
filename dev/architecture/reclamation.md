@@ -170,23 +170,24 @@ Root collection grants keys through the ranking of the [root retention model](..
   Logkeeper admits that pool only once both key buckets show retirement.
   A keeper releases them only after it reads in both key buckets that the segment's key is retired.
   Logkeeper runs one exchange per requested member and reports the entire attempt.
-  RTDB writes the genesis stores and their answers to `keeper-journal` and lists pending work through `keeper-release`.
+  RTDB writes the genesis stores and their answers to `keeper-journal`, then indexes unpaid rows by database in `keeper-release` and by pool in `keeper-work`.
   A tagged journal write records final settlement before the pending name is deleted.
   A stale handover can restore a pending name, which a later pass removes without asking for the same answers.
   Once every obligation settles, disposal seals the per-log `keeper-registration` register before sweeping the journal.
   Ended nodes' served and probe logs close registration the same way before the node is forgotten.
-  A separate cursor visits one page of journals per pass to remove late writes after the seal.
+  Any pool can remove late writes after the seal and stale indexes after settlement without contacting a keeper.
+  Each of the two indexes and the journal gets an independent cleanup job visiting up to 16 names per pass.
+  The database scan also repairs a missing pool entry and rechecks the journal after the create.
   Invalid pending names remain visible to the strict disposal and pool hold paths while the retry scan skips them.
-  The pool worker visits pending objects in sorted name order.
-  It resumes strictly after the last name attempted and wraps to the first name at the end.
-  Adding or removing earlier names leaves its position unchanged.
-  The worker reads unordered pages and retains at most one window of names while counting the backlog.
+  Each pool worker requests one provider page under its own pool name, at most 256 entries with up to 16 attempts in flight.
+  It follows the opaque continuation even on pages with no valid names and starts again after the last page.
   After the old pool retires, disposal can remove a restored index for a settled journal entry without a keeper call.
   A departing pool advances the installation counter before its last roster read.
   Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
-  For an orphan retired independently by Logkeeper, the old pool confirms both tombstones and hands the roster to the journal.
-  The release cursor advances even if reading the pool holds fails.
-  The worker reports how many full-capacity passes would visit the remaining rows once.
+  The old pool journals each candidate before requesting parked orphan retirement and hands over confirmed rosters in a single tagged update per batch.
+  Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone, RTDB can supply the exact settled prefix from the retirement journal.
+  Logkeeper checks the checkpoint and its regional retirement independently. A missing link or undecided version keeps the installation pending.
+  The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
   Logkeeper reports whether that store signed a final release, answered without settling, or stayed silent throughout the attempt.
   RTDB accepts an operator's destruction record only for that exact store when it stayed silent or only an authenticated replacement answered.
@@ -197,7 +198,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
   After a move, every entry naming the old pool keeps that pool open.
   A failed head swap can leave such an entry for a segment that never joined the public chain.
-  RTDB records the release in the journal and pending index before removing the installation entry.
+  RTDB retains the installation until the journal accepts the exact roster and both regions confirm retirement.
   Hold cleanup checks the live chain, then `installed-keepers`, then `keeper-release`.
   This order catches a duty handed over during cleanup.
   A read error at any step keeps the hold.

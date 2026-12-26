@@ -12741,7 +12741,7 @@
         "rtdb_cell::keeper_releases::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::inspect_ledger": "rust/crates/cell/src/keeper_releases_step.rs",
-        "rtdb_cell::keeper_releases::keeper_releases_step::last_attempted": "rust/crates/cell/src/keeper_releases_step.rs",
+        "rtdb_cell::keeper_releases::keeper_releases_step::cycle_total": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::keeper_releases::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::settles_first": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
@@ -17433,11 +17433,11 @@
           "find": "matches!(live, Some(false))",
           "replace": "matches!(live, Some(true))"
         },
-        "w22_c17_keeper_releases_last_attempted": {
-          "function": "rtdb_cell::keeper_releases::keeper_releases_step::last_attempted",
+        "w22_c17_keeper_releases_cycle_total": {
+          "function": "rtdb_cell::keeper_releases::keeper_releases_step::cycle_total",
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "Some(&rows[rows.len() - 1].1)",
-          "replace": "Some(&rows[0].1)"
+          "find": "else { prior + page }",
+          "replace": "else { page }"
         },
         "w22_c17_keeper_releases_outstanding": {
           "function": "rtdb_cell::keeper_releases::keeper_releases_step::outstanding",
@@ -71854,6 +71854,9 @@
       }
     },
     "rust/crates/log": {
+      "areas_only": [
+        "rust/crates/log/src/database_scope/destruction_family.rs"
+      ],
       "in_part": [
         "rust/crates/log/src/staged.rs"
       ],
@@ -71935,11 +71938,13 @@
         "rtdb_log::database_scope::history_step::read_refused": "rust/crates/log/src/database_scope/history_step.rs",
         "rtdb_log::database_scope::keeper_release_step::checkpoint_route": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::complete_round": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::destruction_covers": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::in_scope": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::issued_ms": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::local_head": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::opened": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::owns": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+        "rtdb_log::database_scope::keeper_release_step::recorded_destruction": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::recorded_release": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::refuting_keeper": "rust/crates/log/src/database_scope/keeper_release_step.rs",
         "rtdb_log::database_scope::keeper_release_step::request_member": "rust/crates/log/src/database_scope/keeper_release_step.rs",
@@ -73037,6 +73042,30 @@
           "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
           "find": "    duty_here && members",
           "replace": "    members"
+        },
+        "keeper_release_accepts_a_record_for_another_cell": {
+          "function": "rtdb_log::database_scope::keeper_release_step::destruction_covers",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "same_cell && keeper == named_keeper && store == named_store",
+          "replace": "keeper == named_keeper && store == named_store"
+        },
+        "keeper_release_accepts_a_record_for_another_store": {
+          "function": "rtdb_log::database_scope::keeper_release_step::destruction_covers",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "same_cell && keeper == named_keeper && store == named_store",
+          "replace": "same_cell && keeper == named_keeper"
+        },
+        "keeper_release_accepts_a_record_under_another_key": {
+          "function": "rtdb_log::database_scope::keeper_release_step::recorded_destruction",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "if same_key && trimmed != 0 && bytes <= limit",
+          "replace": "if trimmed != 0 && bytes <= limit"
+        },
+        "keeper_release_accepts_a_blank_statement": {
+          "function": "rtdb_log::database_scope::keeper_release_step::recorded_destruction",
+          "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
+          "find": "if same_key && trimmed != 0 && bytes <= limit",
+          "replace": "if same_key && bytes <= limit"
         },
         "keeper_release_accepts_silence_without_a_record": {
           "function": "rtdb_log::database_scope::keeper_release_step::recorded_release",

@@ -92,7 +92,13 @@ pub use trim_basis::TrimBasis;
 ///     rtdb_log::TrimCut::held(checkpoint, logkeeper_contract::Lsn(1))
 /// }
 /// ```
-pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, TrimCut};
+///
+/// ```compile_fail,E0423
+/// fn forge(roster: rtdb_log::database_scope::SegmentKeepers) {
+///     let _ = rtdb_log::KeeperJournaled(roster);
+/// }
+/// ```
+pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, KeeperJournaled, RetiredParkedPrefix, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,

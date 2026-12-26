@@ -120,23 +120,18 @@ proof fn a_capital_letter_is_never_canonical(c: u8, other: u8)
 {
 }
 
-fn changed_prefixes_preserve_the_release_cursor<D, K>(before: &[(D, K)], after: &[(D, K)])
-    requires before@.len() > 0, after@.len() > 0, before@.last().1 == after@.last().1,
-{
-    let first = keeper_releases_step::last_attempted(before);
-    let second = keeper_releases_step::last_attempted(after);
-    assert(first is Some && first == second);
+fn a_short_page_preserves_the_release_total(prior: usize) {
+    let count = keeper_releases_step::cycle_total(prior, 0);
+    assert(count == prior);
 }
 
-fn a_failed_last_release_advances_without_credit<D, K>(rows: &[(D, K)], settled: usize)
-    requires settled < rows@.len(),
+fn a_failed_release_adds_no_credit(rows: usize, settled: usize)
+    requires settled < rows,
 {
-    let cursor = keeper_releases_step::last_attempted(rows);
     let credit = keeper_releases_step::credit(None);
     let total = keeper_releases_step::accumulate(settled, credit);
-    let owed = keeper_releases_step::outstanding(rows.len(), total);
-    assert(cursor matches Some(key) && *key == rows@.last().1);
-    assert(owed matches Some(n) && n == rows@.len() - settled);
+    let owed = keeper_releases_step::outstanding(rows, total);
+    assert(owed matches Some(n) && n == rows - settled);
 }
 
 proof fn a_drop_incident_is_specific_to_its_end(end: u64, other: u64)

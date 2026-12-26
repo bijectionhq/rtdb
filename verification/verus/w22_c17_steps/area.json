@@ -35,7 +35,7 @@
     "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
     "proof::laws::purge_requires_the_signed_home": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::changed_content_precedes_key_home": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::keeper_releases_step::last_attempted": "rust/crates/cell/src/keeper_releases_step.rs",
+    "proof::keeper_releases_step::cycle_total": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::credit": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::accumulate": "rust/crates/cell/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::outstanding": "rust/crates/cell/src/keeper_releases_step.rs",
@@ -82,8 +82,8 @@
     "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::either_invalid_digit_rejects_a_timer_byte": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_capital_letter_is_never_canonical": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::changed_prefixes_preserve_the_release_cursor": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::a_failed_last_release_advances_without_credit": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::a_short_page_preserves_the_release_total": "verification/verus/w22_c17_steps/laws.rs",
+    "proof::laws::a_failed_release_adds_no_credit": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_drop_incident_is_specific_to_its_end": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_tombstone_controls_the_incident": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
@@ -313,19 +313,19 @@
         }
       ]
     },
-    "w22_c17_keeper_releases_last_attempted": {
-      "defect": "Resumes after the first attempted name instead of the last.",
+    "w22_c17_keeper_releases_cycle_total": {
+      "defect": "Discards earlier pages from the traversal total.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "find": "Some(&rows[rows.len() - 1].1)",
-          "replace": "Some(&rows[0].1)"
+          "find": "else { prior + page }",
+          "replace": "else { page }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/cell/src/keeper_releases_step.rs",
-          "function": "last_attempted",
+          "function": "cycle_total",
           "category": "postcondition not satisfied"
         }
       ]

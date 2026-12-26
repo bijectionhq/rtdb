@@ -2,6 +2,7 @@
 
 use super::*;
 use logkeeper_contract::Member as KeeperMember;
+use rtdb_log::database_scope::RecordedStoreDestruction;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod release_step;
@@ -28,21 +29,6 @@ pub struct HeldPoolSegments {
 impl HeldPoolSegments {
     pub fn database(&self) -> Db { self.database }
 }
-
-/// An operator's statement that one keeper's store no longer exists (`ControlFamily::DestroyedKeeperStore`). It stands in
-/// for the keeper's own answer, for that exact store and no later one of the same keeper. A disposal that rests on it copies
-/// the statement into its incident.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DestroyedKeeperStore {
-    pub keeper: Uuid,
-    pub store: Uuid,
-    /// How the operator knows, for the audit.
-    pub statement: String,
-}
-
-/// The longest statement an operator can record.
-pub const MAX_DESTROYED_STORE_STATEMENT: usize = 1024;
 
 impl ControlRecords {
     fn pool_segment_holds(&self) -> RemovableRegister<PoolSegmentHold> {
@@ -104,10 +90,6 @@ impl ControlRecords {
         self.store.family(ControlFamily::DestroyedKeeperStore.declaration())
     }
 
-    fn destroyed_keeper_store_key(&self, cell: &Cell, keeper: Uuid, store: Uuid) -> Result<RegisterKey> {
-        ControlFamily::DestroyedKeeperStore.key(cell.as_str(), &[&keeper.simple().to_string(), &store.simple().to_string()])
-    }
-
     /// Records an operator's statement for good. The first statement for a store stands.
     pub async fn record_destroyed_keeper_store(&self, cell: &Cell, destroyed: &DestroyedKeeperStore) -> Result<()> {
         if !records_step::statement_allowed(
@@ -116,25 +98,20 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::DESTROYED_STORE_STATEMENT, format!(
                 "The statement must say how the store is known to be destroyed, in at most {MAX_DESTROYED_STORE_STATEMENT} bytes")));
         }
-        let key = self.destroyed_keeper_store_key(cell, destroyed.keeper, destroyed.store)?;
+        let key = DestroyedKeeperStore::key(cell, destroyed.keeper, destroyed.store)?;
         let _ = self.destroyed_keeper_stores().create(&key, destroyed).await?;
         Ok(())
     }
 
-    /// Whether an operator recorded that the exact store of `member` is destroyed.
-    pub async fn keeper_store_destroyed(&self, cell: &Cell, member: &KeeperMember) -> Result<bool> {
-        Ok(self.destroyed_keeper_store(cell, member).await?.is_some())
-    }
-
     /// The operator's record that the exact store of `member` is destroyed.
-    pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<DestroyedKeeperStore>> {
+    pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<RecordedStoreDestruction>> {
         let (keeper, store) = (Uuid::from_u128(member.keeper.0), Uuid::from_u128(member.store.0));
-        let record = self.destroyed_keeper_stores().read(&self.destroyed_keeper_store_key(cell, keeper, store)?).await?;
-        let statement = record.map(|record| record.value);
-        let covers = statement.as_ref().is_some_and(|statement| records_step::destroyed_store_matches(
-            keeper.as_u128(), store.as_u128(), statement.keeper.as_u128(), statement.store.as_u128(),
+        let key = DestroyedKeeperStore::key(cell, keeper, store)?;
+        let read = self.destroyed_keeper_stores().observe(&key).await?;
+        let covers = read.value().is_some_and(|record| records_step::destroyed_store_matches(
+            keeper.as_u128(), store.as_u128(), record.keeper.as_u128(), record.store.as_u128(),
         ));
-        Ok(release_step::covering_statement(statement, covers))
+        Ok(release_step::covering_statement(RecordedStoreDestruction::observed(cell, read)?, covers))
     }
 }
 
@@ -205,7 +182,9 @@ mod tests {
             crate::errors::DESTROYED_STORE_STATEMENT);
         destroyed.statement = "The volume was deleted.".to_owned();
         records.record_destroyed_keeper_store(&cell, &destroyed).await.unwrap();
-        assert!(records.keeper_store_destroyed(&cell, &member(1)).await.unwrap());
-        assert!(!records.keeper_store_destroyed(&cell, &member(2)).await.unwrap());
+        let statement = records.destroyed_keeper_store(&cell, &member(1)).await.unwrap().unwrap();
+        assert_eq!(statement.into_statement(), destroyed.statement);
+        assert!(records.destroyed_keeper_store(&cell, &member(2)).await.unwrap().is_none());
+        assert!(records.destroyed_keeper_store(&Cell::new("other"), &member(1)).await.unwrap().is_none());
     }
 }

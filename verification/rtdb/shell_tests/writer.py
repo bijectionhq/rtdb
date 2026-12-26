@@ -2806,8 +2806,10 @@ class WriterShellTests(ShellCase):
             ("a lost log settles from its journal only without a segment outside it",
              "journal_settles_log(tiled.is_some(), recorded, outside)", "journal_settles_log(tiled.is_some(), false, outside)"),
             ("only a stored row takes over a recorded segment",
-             "log.hand_over_installed(None, |kept| self.owe_keeper_release(kept)).await",
-             "log.hand_over_installed(None, |_| std::future::ready(Ok(()))).await"),
+             "for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {",
+             "for kept in log.installed_keepers().await.map_err(rtdb_log::log_error)? {"),
+            ("only a stored row takes over a recorded segment",
+             "receipts.push(self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?);", ""),
             ("a listed key of a live log is owed to its keepers before it goes",
              "ledger.owe_listed(log, id).await?;", ""),
         ):

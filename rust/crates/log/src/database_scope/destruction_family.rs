@@ -1,0 +1,21 @@
+//! The one register declaration used by both the operator and the release reader.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use vstd::prelude::*;
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use super::OWNER;
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+const OWNER: rtdb_store::register::Owner = rtdb_store::register_owner!(persisted "rtdb-cell");
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    out.class() is CellAdmin, out.discipline() is CreateOnly, out.holder() == OWNER,
+    out.name() == "destroyed-keeper-store"@, out.version() == 1,
+))]
+pub const fn keeper_destruction_family() -> RegisterFamily {
+    RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1)
+}

@@ -2666,14 +2666,16 @@ impl Objects for CutBeforeWrite {
 
 /// The segments that `log` hands to a ledger that stores every row.
 async fn handed_over(log: &crate::DatabaseLog) -> BTreeSet<u128> {
-    let rows = std::sync::Mutex::new(BTreeSet::new());
-    log.hand_over_installed(None, |kept| {
+    let mut rows = BTreeSet::new();
+    let mut receipts = Vec::new();
+    for kept in log.installed_for_handover(None).await.unwrap() {
         assert!(!kept.members.is_empty(), "a row names whom to ask");
-        rows.lock().unwrap().insert(kept.segment.0);
-        std::future::ready(Ok(()))
-    }).await.unwrap();
+        rows.insert(kept.segment.0);
+        receipts.push(rtdb_log_release::keeper_journaled(kept));
+    }
+    log.hand_over_installed(&receipts).await.unwrap();
     assert!(log.installed_keepers().await.unwrap().is_empty(), "a stored row takes over its entry");
-    rows.into_inner().unwrap()
+    rows
 }
 
 /// A process that ends between the record of a segment's keepers and the head swap leaves the head as it was and a
@@ -2692,8 +2694,9 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
         Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
         crate::keeper::node_ports(&rtdb_effects::system::effects()),
     ).unwrap();
+    let port = keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone());
     let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
-        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(71));
+        .with_scoped_heads(tier.scoped_heads()).with_own_keepers(port).database(uuid::Uuid::from_u128(71));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
 
     *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
@@ -2702,6 +2705,13 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
     let recorded = log.installed_keepers().await.unwrap();
     assert!(!recorded.is_empty(), "the record came first");
     *store.armed.lock().unwrap() = None;
+
+    // A public advance closes the failed swap even without installing a Hot successor.
+    let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
+    assert!(log.retire_departing_orphan(&receipt, None).await.unwrap().is_none());
+    let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
+    assert!(log.retire_departing_orphan(&receipt, None).await.unwrap().is_some());
+    assert_eq!(log.installed_keepers().await.unwrap(), recorded, "retiring a key cannot forget a roster");
 
     let Sealed::Hot { head, .. } = log.seal_hot_decided(&cold).await.unwrap() else { panic!("a hot seal") };
     let installed = head.value.segment().unwrap().id.0;

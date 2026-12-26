@@ -74,6 +74,22 @@ pub(super) fn complete_round(requested: usize, received: usize, in_order: bool) 
     in_order && received == requested
 }
 
+/// The canonical key is built from the cell and both identifiers in the observed payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_key && trimmed > 0 && bytes <= limit { Some(record) } else { None },
+))]
+pub(super) fn recorded_destruction<T>(record: T, same_key: bool, trimmed: usize, bytes: usize, limit: usize) -> Option<T> {
+    if same_key && trimmed != 0 && bytes <= limit { Some(record) } else { None }
+}
+
+/// A keeper can replace its disk, and cells can reuse the same identifiers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_cell && named_keeper == keeper && named_store == store,
+))]
+pub(super) fn destruction_covers(same_cell: bool, named_keeper: u128, named_store: u128, keeper: u128, store: u128) -> bool {
+    same_cell && keeper == named_keeper && store == named_store
+}
+
 /// No outstanding duty means the member signed for itself.
 /// Only silence and a record of the exact store together authorize release on the operator's word.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

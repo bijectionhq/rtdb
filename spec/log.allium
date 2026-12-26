@@ -408,6 +408,14 @@
 -- An attempt to install a hot segment reads the roster tag before comparing the head tag, and repeats both reads on a conflict.
 -- After a move or End, incrementing the departure counter orders the final roster inventory after any earlier successful registration.
 -- A delayed write with the old roster tag loses even if every roster has since been removed.
+-- Only a receipt from the keeper journal authorizes removal of an installed roster.
+-- The receipt binds the database, pool, segment, issue time and ordered membership including every store incarnation.
+-- A tagged update removes a batch of accepted rosters together, comparing every remaining entry again after a conflict.
+-- A mismatch leaves the batch unpublished. A receipt for an already removed entry has no further effect.
+-- A parked orphan request carries a journal receipt and targets a segment of the departing pool.
+-- Logkeeper reads the public Cold head and admits only a decided losing key outside the protected chain.
+-- RTDB can attest a gap-free settled prefix through the exact local checkpoint when its envelope is gone.
+-- Logkeeper checks that checkpoint against the public head and independently requires its full regional tombstone.
 -- The tag of a control record names its kind.
 -- Both layouts encode the collection section in zero, eight or twenty-four bytes, all words big-endian.
 -- Without a pending claim only a nonzero collected position is written.
@@ -739,6 +747,8 @@ entity LogTier {
 -- Only a final signed answer from the original store releases a duty by itself.
 -- Logkeeper reports the outcome for each requested member across the entire drop and any intervening fence.
 -- RTDB can apply an operator's destruction record only when the original store stayed silent throughout, including when only a verified replacement answered.
+-- The record must come from the create-only register of the log's own cell for the requested keeper and store incarnation.
+-- A proposed statement or a list of members alone supplies no evidence.
 -- A later timeout cannot undo a refusal, an incomplete reply or a signed absence that is still too early to settle.
 -- A held terminal Drop requires a matching quorum at the precise batch chain and position in the current Hot genesis.
 -- The terminal head, recovery request and selected control must agree on the complete held batch, including absence.

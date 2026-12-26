@@ -97,7 +97,9 @@ mod keeper_release;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_page;
 use key_page::{Disorder, KeyPage};
-pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
+pub use keeper_release::{HeldPoolSegments, PoolSegmentHold};
+use rtdb_log::database_scope::keeper_destruction_family;
+pub use rtdb_log::database_scope::{DestroyedKeeperStore, MAX_DESTROYED_STORE_STATEMENT};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exit_limit;
 mod loss;

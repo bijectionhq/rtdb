@@ -4,7 +4,7 @@
       "paths": ["rust/crates/reclaim-ledger/src/collection/keeper_release.rs"],
       "require": {
         "discovery records the installed keepers for exactly the listed segment": "pub async fn owe_listed\\(&self, log: &DatabaseLog, segment: SegmentId\\) -> Result<\\(\\)> \\{\\s*if let Some\\(kept\\) = log\\.installed_keepers\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\s*\\.into_iter\\(\\)\\.find\\(\\|kept\\| kept\\.segment == segment\\)\\s*\\{\\s*self\\.owe_keeper_release\\(kept\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}",
-        "handover retains the keeper obligation for the exact segment": "async fn take_over_listed\\(&self, log: &DatabaseLog, segment: SegmentId\\) -> Result<\\(\\)> \\{\\s*log\\.hand_over_installed\\(Some\\(segment\\), \\|kept\\| self\\.owe_keeper_release\\(kept\\)\\)\\.await\\s*\\}"
+        "handover retains the keeper obligation for the exact segment": "async fn take_over_listed\\(&self, log: &DatabaseLog, segment: SegmentId\\) -> Result<\\(\\)> \\{\\s*for kept in log\\.installed_for_handover\\(Some\\(segment\\)\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\? \\{\\s*self\\.take_over_segment\\(log, kept\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {

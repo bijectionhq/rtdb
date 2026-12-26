@@ -7,13 +7,13 @@
 //! Only `hand_over_installed` removes an entry, once the collection ledger holds its keeper release row.
 //! A swap that lost leaves an entry whose keepers are asked like any other and answer that they store nothing.
 
-use std::{collections::BTreeMap, future::Future};
+use std::collections::BTreeMap;
 
 use logkeeper_contract::{KeeperId, Member, PoolName, SegmentGenesis, StoreIncarnation, Zone};
 
 use super::*;
 use super::annex_records::{read_tagged_json, tagged_json};
-use crate::database_scope::SegmentKeepers;
+use crate::{KeeperJournaled, database_scope::SegmentKeepers};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keepers_step;
@@ -118,29 +118,20 @@ impl InstalledKeepers {
         Ok(true)
     }
 
-    fn forget(&mut self, HandedOver(segments): &HandedOver) -> bool {
+    /// Validate against this attempt's register image. An error discards the entire
+    /// draft. A concurrent handover can already have removed the same entry.
+    fn forget(&mut self, db: &DbRef, receipts: &[KeeperJournaled<SegmentKeepers>]) -> Result<bool, RegisterError> {
         let before = self.segments.len();
-        for segment in segments {
-            self.segments.remove(&Uuid::from_u128(segment.0));
+        for receipt in receipts {
+            let kept = receipt.roster();
+            if !kept.db.same_database(db) { return Err(malformed()); }
+            let id = Uuid::from_u128(kept.segment.0);
+            if let Some(entry) = self.segments.remove(&id) {
+                let installed = entry.keepers(db, id).ok_or_else(malformed)?;
+                if !installed.names_the_same(kept) { return Err(malformed()); }
+            }
         }
-        keepers_step::let_go(before, self.segments.len())
-    }
-}
-
-/// Segments whose keepers another record now owes. Only [`HandedOver::owe`] adds one, after that record is stored, and an entry
-/// is forgotten for no other reason.
-#[derive(Default)]
-struct HandedOver(Vec<SegmentId>);
-
-impl HandedOver {
-    async fn owe<F>(&mut self, kept: SegmentKeepers, owe: impl FnOnce(SegmentKeepers) -> F) -> rtdb_value::error::Result<()>
-    where
-        F: Future<Output = rtdb_value::error::Result<()>>,
-    {
-        let segment = kept.segment;
-        owe(kept).await?;
-        self.0.push(segment);
-        Ok(())
+        Ok(keepers_step::let_go(before, self.segments.len()))
     }
 }
 
@@ -268,28 +259,25 @@ impl ScopedHeadRegisters {
             .map(|(segment, entry)| entry.keepers(db, segment).ok_or(Refusal::Corrupted)).collect()
     }
 
-    /// Gives `owe` each entry, of `only` when it names a segment, and forgets those entries once every call succeeded. No
-    /// other path removes an entry. A crash in between leaves both, which only asks the keepers again.
-    pub(crate) async fn hand_over_installed<F>(
-        &self, db: &DbRef, only: Option<SegmentId>, owe: impl Fn(SegmentKeepers) -> F,
-    ) -> rtdb_value::error::Result<()>
-    where
-        F: Future<Output = rtdb_value::error::Result<()>>,
-    {
-        let mut owed = HandedOver::default();
-        for kept in self.installed_keepers(db).await.map_err(crate::log_error)? {
-            if !draft_step::hand_over(only.map(|id| id.0), kept.segment.0) { continue; }
-            owed.owe(kept, &owe).await?;
-        }
-        if keepers_step::keeps_all(owed.0.len()) { return Ok(()); }
-        self.update_installed_keepers(db, |installed| Ok(installed.forget(&owed))).await
-            .map_err(|error| crate::log_error(read_error(error)))
+    /// The full census follows the departure fence. An individual key only needs its own entry.
+    pub(crate) async fn installed_for_handover(&self, db: &DbRef, only: Option<SegmentId>) -> ReadResult<Vec<SegmentKeepers>> {
+        if only.is_none() { self.fence_installations(db).await?; }
+        let mut installed = self.installed_keepers(db).await?;
+        installed.retain(|entry| draft_step::hand_over(only.map(|id| id.0), entry.segment.0));
+        Ok(installed)
+    }
+
+    /// Remove all accepted entries in one tagged update, rechecking each roster on conflict.
+    pub(crate) async fn hand_over_installed(&self, db: &DbRef, receipts: &[KeeperJournaled<SegmentKeepers>]) -> ReadResult<()> {
+        if keepers_step::keeps_all(receipts.len()) { return Ok(()); }
+        self.update_installed_keepers(db, |installed| installed.forget(db, receipts)).await.map_err(read_error)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_log_release::keeper_journaled;
 
     fn segment(pool: &str, store: u128) -> InstalledSegment {
         InstalledSegment::Roster(InstalledRoster {
@@ -314,13 +302,13 @@ mod tests {
         let key = installed_keepers_key(&db);
         let (mut delayed, tag) = ScopedHeadRegisters::decode_installed(registers.installed_object(&db).await.unwrap()).unwrap();
         delayed.segments.insert(Uuid::from_u128(7), segment("p1", 7));
-        registers.fence_installations(&db).await.unwrap();
+        assert!(registers.installed_for_handover(&db, None).await.unwrap().is_empty());
         assert!(!registers.save_installed(&key, &delayed, tag).await.unwrap());
         assert!(registers.installed_keepers(&db).await.unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn an_entry_names_its_own_pool_and_goes_only_by_name() {
+    async fn a_receipt_must_match_the_entire_installed_roster() {
         let registers = ScopedHeadRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
         let db = db();
         assert!(registers.installed_keepers(&db).await.is_err(), "an object that is gone is not an empty set");
@@ -338,13 +326,55 @@ mod tests {
         let left = async || {
             registers.installed_keepers(&db).await.unwrap().iter().map(|kept| kept.segment.0).collect::<Vec<_>>()
         };
-        let refuse = |_| std::future::ready(Err(crate::log_error(Refusal::Busy)));
-        assert!(registers.hand_over_installed(&db, None, refuse).await.is_err());
+        registers.hand_over_installed(&db, &[]).await.unwrap();
         assert_eq!(left().await, [7, 8], "nobody took them over");
-        registers.hand_over_installed(&db, Some(SegmentId(99)), |_| std::future::ready(Ok(()))).await.unwrap();
+        assert!(registers.installed_for_handover(&db, Some(SegmentId(99))).await.unwrap().is_empty());
+        let mut wrong = held[1].clone();
+        wrong.issued_by_ms += 1;
+        let batch = [keeper_journaled(held[0].clone()), keeper_journaled(wrong)];
+        assert!(registers.hand_over_installed(&db, &batch).await.is_err());
+        assert_eq!(left().await, [7, 8], "one mismatch leaves the entire draft unpublished");
+        let mut wrong = held[0].clone();
+        wrong.db.pool = moved.pool.clone();
+        assert!(registers.hand_over_installed(&db, &[keeper_journaled(wrong)]).await.is_err());
+        let mut wrong = held[0].clone();
+        wrong.db.db = logkeeper_contract::DbId(2);
+        assert!(registers.hand_over_installed(&db, &[keeper_journaled(wrong)]).await.is_err());
+        let mut wrong = held[0].clone();
+        wrong.members[0].store = StoreIncarnation(11);
+        assert!(registers.hand_over_installed(&db, &[keeper_journaled(wrong)]).await.is_err());
         assert_eq!(left().await, [7, 8]);
-        registers.hand_over_installed(&db, Some(SegmentId(7)), |_| std::future::ready(Ok(()))).await.unwrap();
+        let one = registers.installed_for_handover(&db, Some(SegmentId(7))).await.unwrap();
+        assert_eq!(one, held[..1]);
+        registers.hand_over_installed(&db, &[keeper_journaled(one[0].clone())]).await.unwrap();
         assert_eq!(left().await, [8]);
+        let both: Vec<_> = held.into_iter().map(keeper_journaled).collect();
+        registers.hand_over_installed(&db, &both).await.unwrap();
+        assert!(left().await.is_empty(), "a concurrent removal is already complete");
+    }
+
+    #[tokio::test]
+    async fn a_batch_removes_only_the_selected_rosters_in_one_tagged_update() {
+        let counted = logkeeper_testkit::CountingRegisters::new(Arc::new(logkeeper::MemoryRegisters::new()));
+        let registers = ScopedHeadRegisters::new(counted.clone());
+        let db = db();
+        registers.provision_installed_keepers(&db).await.unwrap();
+        registers.update_installed_keepers(&db, |held| {
+            for id in 1..=64 {
+                held.segments.insert(Uuid::from_u128(id), segment(if id == 17 { "p2" } else { "p1" }, id));
+            }
+            Ok(true)
+        }).await.unwrap();
+        let batch: Vec<_> = registers.installed_keepers(&db).await.unwrap().into_iter()
+            .filter(|entry| entry.db.pool == db.pool).map(keeper_journaled).collect();
+        counted.counts.take();
+        registers.hand_over_installed(&db, &batch).await.unwrap();
+        let cost = counted.counts.take();
+        assert_eq!(cost["get"], 1);
+        assert_eq!(cost.values().sum::<usize>(), 2, "one read and one tagged write");
+        let left = registers.installed_keepers(&db).await.unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].segment, SegmentId(17));
     }
 
     #[tokio::test]
@@ -370,7 +400,8 @@ mod tests {
             }
         }
         assert_eq!(InstalledSegment::open(&one.bytes(), db, two.id()), Err(Refusal::Corrupted));
-        registers.hand_over_installed(db, Some(one.id()), |_| std::future::ready(Ok(()))).await.unwrap();
+        let mut installed = registers.installed_for_handover(db, Some(one.id())).await.unwrap();
+        registers.hand_over_installed(db, &[keeper_journaled(installed.pop().unwrap())]).await.unwrap();
         assert_eq!(registers.empty_genesis(db, one.id()).await.unwrap(), None);
         assert_eq!(registers.keep_empty_predecessor(&hot, &next).await, Err(RegisterError::Lost));
         assert_eq!(registers.empty_genesis(db, two.id()).await.unwrap(), Some(two));

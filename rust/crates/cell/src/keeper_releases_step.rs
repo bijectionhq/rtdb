@@ -13,15 +13,13 @@ pub(crate) open spec fn remaining(rows: int, settled: int) -> int {
 }
 }
 
-/// Resume after the last selection even when the row disappears before the next listing.
+/// Pages can be short and repeat names during a traversal. This diagnostic
+/// counts unsuccessful attempts, saturating even on a changing listing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures match out {
-        None => rows@.len() == 0,
-        Some(key) => rows@.len() > 0 && *key == rows@.last().1,
-    },
+    ensures out == if prior + page <= usize::MAX { prior + page } else { usize::MAX },
 ))]
-pub(super) fn last_attempted<D, K>(rows: &[(D, K)]) -> Option<&K> {
-    if rows.is_empty() { None } else { Some(&rows[rows.len() - 1].1) }
+pub(super) fn cycle_total(prior: usize, page: usize) -> usize {
+    if page > usize::MAX - prior { usize::MAX } else { prior + page }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

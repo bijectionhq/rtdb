@@ -59,6 +59,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/segment-drop-cursor` | deleted | Place of the pass over the segment journal | One per database | At disposal |
 | `collection/keeper-release` | deleted | Index of outstanding keeper work | Dropped segment, and publication given up | `settle_keeper_release` for a segment. Staging that was given up waits for the history floor, see above. |
 | `collection/keeper-journal` | deleted | Genesis stores and their settlement | One per registered segment, including settled segments | Disposal or ended-node cleanup after sealing the log. A bounded pass removes late writes. |
+| `collection/keeper-work` | deleted | Pool directory for keeper retries | One name per pending segment | Settlement removes it before the database index. A bounded scan in any pool removes late names after payment or sealing. |
 | `collection/keeper-registration` | stays | Whether the keeper journal accepts duties | One per log | Closure survives journal cleanup and refuses delayed registrations. |
 | `collection/staged-payload` | deleted | Key custody of a staged page | Staged page | `retire_staged_payload`, at the start of a writer and around each publication |
 | `collection/segment-demand` | deleted | Hint that segment work is owed | One per database | `segment_collection_due`, once no segment is pending |

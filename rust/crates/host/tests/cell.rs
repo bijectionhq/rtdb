@@ -1555,12 +1555,12 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     // The missed keeper is still owed, however often it is asked in vain, and its bytes go once it answers.
     let releases = node.keeper_releases();
     let pass = releases.pass(None).await.unwrap();
-    assert_eq!((pass.owed, pass.settled), (1, 0), "a keeper that missed the drop keeps the row");
+    assert_eq!((pass.visited, pass.settled), (1, 0), "a keeper that missed the drop keeps the row");
     assert!(holds(&cell, kept, segment).await);
     cell.deliver_keeper_drops();
     settle_one(&releases).await;
     assert!(!holds(&cell, kept, segment).await, "the keeper freed the segment");
-    assert_eq!(releases.pass(pass.after.as_ref()).await.unwrap().owed, 0);
+    assert_eq!(releases.pass(pass.after.as_ref()).await.unwrap().visited, 0);
     assert_eq!(written(&node, db).await, docs(&[(1, "plaintext-one"), (2, "plaintext-two")]), "every row reads from the checkpoint");
     node.kill().await;
 }
@@ -1656,7 +1656,7 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let (records, old) = (first.registers().control_records(), first.pool());
     assert!(records.pool_holds_segments(&old).await.unwrap());
     let elsewhere = second.keeper_releases();
-    assert_eq!(elsewhere.pass(None).await.unwrap().owed, 0, "the new pool never answers for the old pool's keepers");
+    assert_eq!(elsewhere.pass(None).await.unwrap().visited, 0, "the new pool never answers for the old pool's keepers");
     let releases = first.keeper_releases();
     releases.release_holds().await.unwrap();
     assert!(records.pool_holds_segments(&old).await.unwrap(), "a row still names the old pool");

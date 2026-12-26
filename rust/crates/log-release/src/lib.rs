@@ -1,5 +1,7 @@
 //! What the ledger tells the log about records it may destroy: a cut that the root register selects ([`TrimCut`]), a history
-//! that the archive accounts for ([`AccountedHistory`]) and an ending that disposal recorded ([`HistoryGivenUp`]).
+//! that the archive accounts for ([`AccountedHistory`]), an ending that disposal recorded ([`HistoryGivenUp`]),
+//! a checkpoint prefix whose keys were retired ([`RetiredParkedPrefix`]) and an installation that the keeper
+//! journal accepted ([`KeeperJournaled`]).
 //!
 //! The log takes these values and cannot check them, since it sees neither the register, the archive nor the disposal
 //! records. So what makes one is a free function of this crate and never a method of the type. `rtdb-log` re-exports the
@@ -21,3 +23,29 @@ pub mod trim_cut;
 pub use account::AccountedHistory;
 pub use ending::HistoryGivenUp;
 pub use trim_cut::TrimCut;
+
+/// The retirement journal accounts for every predecessor through this exact local checkpoint.
+/// Only the ledger supplies the premise. Logkeeper checks the public image and both tombstones.
+#[derive(Debug)]
+pub struct RetiredParkedPrefix(logkeeper_contract::Checkpoint);
+
+pub fn retired_parked_prefix(checkpoint: logkeeper_contract::Checkpoint) -> RetiredParkedPrefix {
+    RetiredParkedPrefix(checkpoint)
+}
+
+impl RetiredParkedPrefix {
+    pub fn checkpoint(&self) -> &logkeeper_contract::Checkpoint { &self.0 }
+}
+
+/// The immutable roster accepted by the keeper journal. The log supplies its own
+/// `SegmentKeepers` type so that this crate need not depend on the log.
+#[derive(Debug)]
+pub struct KeeperJournaled<T>(T);
+
+/// Only the ledger calls this, after creating or matching the exact durable row
+/// and publishing the work indexes for any remaining debt.
+pub fn keeper_journaled<T>(roster: T) -> KeeperJournaled<T> { KeeperJournaled(roster) }
+
+impl<T> KeeperJournaled<T> {
+    pub fn roster(&self) -> &T { &self.0 }
+}

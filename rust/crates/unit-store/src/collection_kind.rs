@@ -94,6 +94,33 @@ collection_kinds! {
 
 const ROOT: &str = "collection";
 
+/// Secondary scheduling names belong to a pool. Only the database index and its journal
+/// decide what is owed. A sealed database permits any worker to remove either index.
+pub struct KeeperWork;
+
+impl KeeperWork {
+    const PREFIX: &'static str = "collection/keeper-work";
+
+    pub fn directory() -> Result<ObjectKey> { ObjectKey::new(Self::PREFIX) }
+
+    pub fn pool(name: &str) -> Result<ObjectKey> {
+        if name.is_empty() || name.contains('/') { return Err(Error::InvalidKey(name.to_owned())); }
+        ObjectKey::new(format!("{}/{name}", Self::PREFIX))
+    }
+
+    pub fn key(pool: &str, database: Uuid, segment: Uuid) -> Result<ObjectKey> {
+        ObjectKey::new(format!("{}/{}/{}", Self::pool(pool)?, database.simple(), segment.simple()))
+    }
+
+    pub fn read(key: &ObjectKey) -> Option<(&str, Uuid, Uuid)> {
+        let name = key.as_str().strip_prefix(Self::PREFIX)?.strip_prefix('/')?;
+        let (pool, ids) = name.split_once('/')?;
+        let (database, segment) = ids.split_once('/')?;
+        if pool.is_empty() { return None; }
+        Some((pool, parse_simple_uuid(database)?, parse_simple_uuid(segment)?))
+    }
+}
+
 impl CollectionKind {
     /// The directory of the records of every database. Only a pass over all databases lists it.
     pub fn directory(self) -> Result<ObjectKey> { ObjectKey::new(format!("{ROOT}/{}", self.name())) }
@@ -126,6 +153,7 @@ impl CollectionKind {
 /// be deleted at all. Why this one goes now is for its owner to decide.
 pub(crate) fn require_removable(family: KeyFamily, key: &ObjectKey) -> Result<()> {
     if family != KeyFamily::CollectionOfNames { return Ok(()); }
+    if KeeperWork::read(key).is_some() { return Ok(()); }
     match CollectionKind::read(key).map(|(kind, ..)| kind.on_disposal()) {
         Some(Swept | Settled { .. }) => Ok(()),
         Some(Kept { because }) => Err(Error::Unsupported(format!("The record {key} is never deleted: {because}"))),
@@ -159,6 +187,18 @@ mod tests {
             format!("collection/roots/{OWN}"), "collection/roots".into(), format!("collections/roots/{own}")] {
             assert_eq!(CollectionKind::read(&ObjectKey::new(key.as_str()).unwrap()), None, "{key}");
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_complete_keeper_work_name_is_removable() {
+        let store = crate::memory::units();
+        let key = KeeperWork::key("pool", OWN, Uuid::nil()).unwrap();
+        assert_eq!(KeeperWork::read(&key), Some(("pool", OWN, Uuid::nil())));
+        assert!(KeeperWork::pool("pool/other").is_err());
+        store.put(&key, bytes::Bytes::new()).await.unwrap();
+        store.delete(&key).await.unwrap();
+        let partial = KeeperWork::pool("pool").unwrap();
+        assert!(matches!(store.delete(&partial).await, Err(Error::Unsupported(_))));
     }
 
     #[tokio::test]

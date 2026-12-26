@@ -10,7 +10,7 @@
 //! RTDB sets the deadline and decides which duties an operator's destruction record can settle.
 //! Logkeeper alone determines whether a member answered before that deadline.
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use futures::future::join_all;
 use bijection_effects::Monotonic;
@@ -19,8 +19,11 @@ use logkeeper_contract::{
     DbRef, EndCause, Head, EvidenceVerifier, IdentityVerifier, Member, MemberAbsence, Predecessor, ReadResult, Refusal,
     ReleaseAnswer, RootBasis, SegmentHeader, SegmentId, SegmentRef, SignedDrop,
 };
+use rtdb_store::register::{Cell, Observed, RegisterKey};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::{DatabaseLog, PoolLog, keeper_release_step as step, release_step};
+use super::{DatabaseLog, PoolLog, keeper_destruction_family, keeper_release_step as step, release_step};
 
 /// RTDB's deadline for a read-only absence probe. Logkeeper times each drop and fence itself.
 const ABSENCE_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -53,9 +56,61 @@ impl From<&SegmentRef> for SegmentKeepers {
     }
 }
 
-/// Shows that one genesis member stores nothing of one segment. Only [`DatabaseLog::release_members`] makes one, from
-/// what the member answers in this pass. It stays true: a store that dropped the segment takes it never again, and one that never held it
-/// signs that only once no genesis of it can still arrive.
+/// The operator's create-only register payload. A proposed write alone proves nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DestroyedKeeperStore {
+    pub keeper: Uuid,
+    pub store: Uuid,
+    /// How the operator knows, for the audit.
+    pub statement: String,
+}
+
+pub const MAX_DESTROYED_STORE_STATEMENT: usize = 1024;
+
+impl DestroyedKeeperStore {
+    pub fn key(cell: &Cell, keeper: Uuid, store: Uuid) -> rtdb_value::error::Result<RegisterKey> {
+        keeper_destruction_family().key(cell.as_str(), &[&keeper.simple().to_string(), &store.simple().to_string()])
+    }
+}
+
+/// An operator's durable statement for one cell, keeper and store incarnation.
+/// Only a typed register observation binds the payload to the key where it was read.
+///
+/// ```compile_fail,E0308
+/// # async fn settle(log: &rtdb_log::DatabaseLog, kept: &rtdb_log::database_scope::SegmentKeepers) {
+/// let _ = log.release_members(kept, &kept.members, &kept.members).await;
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct RecordedStoreDestruction {
+    cell: Cell,
+    record: DestroyedKeeperStore,
+}
+
+impl RecordedStoreDestruction {
+    pub fn observed(cell: &Cell, read: Observed<DestroyedKeeperStore>) -> rtdb_value::error::Result<Option<Self>> {
+        let Some(record) = read.value() else { return Ok(None) };
+        let key = DestroyedKeeperStore::key(cell, record.keeper, record.store)?;
+        let same_key = read.key() == &key;
+        let trimmed = record.statement.trim().len();
+        let bytes = record.statement.len();
+        Ok(step::recorded_destruction(read, same_key, trimmed, bytes, MAX_DESTROYED_STORE_STATEMENT)
+            .and_then(Observed::into_held)
+            .map(|held| Self { cell: cell.clone(), record: held.value }))
+    }
+
+    pub fn into_statement(self) -> String { self.record.statement }
+
+    fn covers(&self, cell: &str, member: &Member) -> bool {
+        step::destruction_covers(
+            self.cell.as_str() == cell, self.record.keeper.as_u128(), self.record.store.as_u128(), member.keeper.0, member.store.0,
+        )
+    }
+}
+
+/// One genesis member's release, from its final signed answer or a recorded destruction
+/// consistent with the admitted round. Only [`DatabaseLog::release_members`] makes one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemberReleased {
     member: Member,
@@ -126,7 +181,7 @@ fn valid_requests(members: &[Member], owed: &[Member]) -> bool {
 /// A refused attempt supplies no evidence even if the request was empty. Silence must be explicit.
 /// A missing, extra or misidentified reply cannot settle any duty.
 fn released_members(
-    answer: ReleaseAnswer, owed: &[Member], recorded: &[Member],
+    answer: ReleaseAnswer, owed: &[Member], cell: &str, recorded: &[RecordedStoreDestruction],
     segment: SegmentId, issued_by_ms: u64, verifier: &dyn IdentityVerifier,
 ) -> ReadResult<Option<Vec<MemberReleased>>> {
     let replies = match answer {
@@ -140,7 +195,8 @@ fn released_members(
     Ok(Some(replies.into_iter().filter_map(|(member, reply)| {
         let answer = reply.absence(&member, segment, issued_by_ms, verifier);
         let outstanding = signed_answer(&member, answer).err().map(|duty| duty.answered);
-        step::recorded_release(outstanding, recorded.contains(&member)).map(|stated| MemberReleased { member, stated })
+        let destroyed = recorded.iter().any(|evidence| evidence.covers(cell, &member));
+        step::recorded_release(outstanding, destroyed).map(|stated| MemberReleased { member, stated })
     }).collect()))
 }
 
@@ -283,32 +339,51 @@ impl DatabaseLog {
         }
     }
 
-    /// Once the public head has moved or ended, exclude any delayed installation under its old tag
-    /// before the final inventory. Even a failed head swap can leave a roster outside the chain.
-    pub async fn departing_keepers(&self) -> ReadResult<Vec<SegmentKeepers>> {
+    /// Ask Logkeeper to judge an unused installation while the destination is parked.
+    /// A retry first observes whether a retirement with an unknown outcome landed.
+    pub async fn retire_departing_orphan(
+        &self, receipt: &crate::KeeperJournaled<SegmentKeepers>, prefix: Option<&rtdb_log_release::RetiredParkedPrefix>,
+    ) -> rtdb_value::error::Result<Option<super::RegionalSegmentDrop>> {
+        let entry = receipt.roster();
+        self.require_public_head().map_err(crate::log_error)?;
+        if !self.owns_keepers_of(entry) { return Err(crate::log_error(Refusal::NotInScope)); }
+        if matches!(self.segment_key_state(&entry.db, entry.segment).await,
+            super::SegmentKeyState::Live | super::SegmentKeyState::Unsettled) {
+            let Some(log) = self.native.as_ref() else { return Ok(None) };
+            let retired = prefix.map(|receipt| receipt.checkpoint());
+            match log.drop_parked_orphan_key(&entry.db, entry.segment, retired).await {
+                Ok(()) => {}
+                Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => return Ok(None),
+                Err(error) => return Err(crate::refusal::write_error(error)),
+            }
+        }
+        self.confirm_tombstoned_segment_drop(entry.segment).await
+    }
+
+    /// Once the public head has moved or ended, exclude delayed installations under its old tag
+    /// before the final inventory. While releases still block departure, a read alone finds work.
+    pub async fn departing_keepers(&self, pending_releases: bool) -> ReadResult<Vec<SegmentKeepers>> {
         self.require_public_head()?;
         let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        heads.fence_installations(&self.db).await?;
+        if !pending_releases { heads.fence_installations(&self.db).await?; }
         let mut installed = heads.installed_keepers(&self.db).await?;
         installed.retain(|entry| entry.db.pool == self.db.pool);
         Ok(installed)
     }
 
-    /// Hands the recorded keepers of `only`, or of every recorded segment, to the collection ledger. `owe` stores the row
-    /// that asks one segment's keepers to drop it. The log forgets an entry only after `owe` stored its row.
-    pub async fn hand_over_installed<F>(
-        &self, only: Option<SegmentId>, owe: impl Fn(SegmentKeepers) -> F,
-    ) -> rtdb_value::error::Result<()>
-    where
-        F: Future<Output = rtdb_value::error::Result<()>>,
-    {
+    /// One listed segment, or the complete fenced inventory after End. Reading never forgets an entry.
+    pub async fn installed_for_handover(&self, only: Option<SegmentId>) -> ReadResult<Vec<SegmentKeepers>> {
         match &self.scoped_heads {
-            Some(heads) => {
-                if only.is_none() {
-                    heads.fence_installations(&self.db).await.map_err(crate::log_error)?;
-                }
-                heads.hand_over_installed(&self.db, only, owe).await
-            }
+            Some(heads) => heads.installed_for_handover(&self.db, only).await,
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Forget only exact rosters durably accepted by the keeper journal. A crash before
+    /// the tagged write leaves both copies and the ledger can repeat the handover.
+    pub async fn hand_over_installed(&self, receipts: &[crate::KeeperJournaled<SegmentKeepers>]) -> ReadResult<()> {
+        match &self.scoped_heads {
+            Some(heads) => heads.hand_over_installed(&self.db, receipts).await,
             None => Ok(()),
         }
     }
@@ -319,7 +394,7 @@ impl DatabaseLog {
     /// unauthenticated response defeats an operator record even if a later request timed out.
     /// Only a final signed answer from the original store can then settle the duty.
     pub async fn release_members(
-        &self, kept: &SegmentKeepers, owed: &[Member], recorded: &[Member],
+        &self, kept: &SegmentKeepers, owed: &[Member], recorded: &[RecordedStoreDestruction],
     ) -> ReadResult<Option<Vec<MemberReleased>>> {
         let valid = step::in_scope(kept.db.same_database(&self.db), valid_requests(&kept.members, owed));
         match release_step::may_ask(valid, self.owns_keepers_of(kept)) {
@@ -328,7 +403,7 @@ impl DatabaseLog {
             release_step::Ask::OtherPool => return Err(Refusal::NotInScope),
         }
         let answer = self.maintenance.release(&kept.db, kept.segment, owed).await?;
-        released_members(answer, owed, recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
+        released_members(answer, owed, self.db.cell.as_str(), recorded, kept.segment, kept.issued_by_ms, self.verifier.now())
     }
 
     /// Simulates an external release in tests that retire a key directly without RTDB's ledger.
@@ -337,7 +412,7 @@ impl DatabaseLog {
     pub async fn release_fixture(&self, segment: &SegmentRef) -> ReadResult<()> {
         let members = segment.members();
         let answer = self.maintenance.release(segment.db(), segment.id, members).await?;
-        match released_members(answer, members, &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
+        match released_members(answer, members, self.db.cell.as_str(), &[], segment.id, segment.genesis.issued_ms(), self.verifier.now())? {
             None => Err(Refusal::InvalidBasis),
             Some(released) if released.is_empty() => Err(Refusal::Unreachable),
             Some(_) => Ok(()),
@@ -349,8 +424,50 @@ impl DatabaseLog {
 mod tests {
     use logkeeper_contract::{ClockBounds, DropState, KeeperId, ReleaseReply, StoreIncarnation, Zone};
     use logkeeper_testkit::TestIdentities;
+    use rtdb_store::register::RegisterStore;
 
     use super::*;
+
+    async fn recorded(cell: &str, member: &Member) -> RecordedStoreDestruction {
+        let cell = Cell::new(cell);
+        let register = RegisterStore::in_memory().family(keeper_destruction_family());
+        let value = DestroyedKeeperStore {
+            keeper: Uuid::from_u128(member.keeper.0), store: Uuid::from_u128(member.store.0),
+            statement: "The operator removed the volume.".to_owned(),
+        };
+        let key = DestroyedKeeperStore::key(&cell, value.keeper, value.store).unwrap();
+        register.create(&key, &value).await.unwrap();
+        RecordedStoreDestruction::observed(&cell, register.observe(&key).await.unwrap()).unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_destruction_statement_must_match_its_register_and_retain_an_audit_reason() {
+        let cell = Cell::new("one");
+        let keeper = Uuid::from_u128(1);
+        let store = Uuid::from_u128(2);
+        let key = DestroyedKeeperStore::key(&cell, keeper, store).unwrap();
+        let valid = DestroyedKeeperStore { keeper, store, statement: "destroyed".to_owned() };
+        for value in [
+            DestroyedKeeperStore { keeper: Uuid::from_u128(3), ..valid.clone() },
+            DestroyedKeeperStore { store: Uuid::from_u128(3), ..valid.clone() },
+            DestroyedKeeperStore { statement: "   ".to_owned(), ..valid.clone() },
+            DestroyedKeeperStore { statement: "x".repeat(MAX_DESTROYED_STORE_STATEMENT + 1), ..valid.clone() },
+        ] {
+            let register = RegisterStore::in_memory().family(keeper_destruction_family());
+            register.create(&key, &value).await.unwrap();
+            let read = register.observe(&key).await.unwrap();
+            assert!(RecordedStoreDestruction::observed(&cell, read).unwrap().is_none());
+        }
+        let register = RegisterStore::in_memory().family(keeper_destruction_family());
+        register.create(&key, &valid).await.unwrap();
+        let read = register.observe(&key).await.unwrap();
+        assert!(RecordedStoreDestruction::observed(&Cell::new("two"), read).unwrap().is_none());
+
+        let unrelated = register.key(cell.as_str(), &["unrelated"]).unwrap();
+        register.create(&unrelated, &valid).await.unwrap();
+        let read = register.observe(&unrelated).await.unwrap();
+        assert!(RecordedStoreDestruction::observed(&cell, read).unwrap().is_none());
+    }
 
     #[test]
     fn only_a_terminal_cut_at_the_exact_birth_has_no_local_chain() {
@@ -372,29 +489,31 @@ mod tests {
         assert_eq!(inspection(None::<u8>, true, true), None);
     }
 
-    #[test]
-    fn a_refusal_is_distinct_from_an_admitted_round_without_releases() {
+    #[tokio::test]
+    async fn a_refusal_is_distinct_from_an_admitted_round_without_releases() {
         let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
         let identities = TestIdentities::new();
         let requested = std::slice::from_ref(&member);
+        let evidence = &[recorded("c", &member).await];
         for owed in [requested, &[]] {
-            assert_eq!(released_members(ReleaseAnswer::NotAdmitted, owed, requested, SegmentId(1), 1, &identities), Ok(None));
+            assert_eq!(released_members(ReleaseAnswer::NotAdmitted, owed, "c", evidence, SegmentId(1), 1, &identities), Ok(None));
         }
         let empty = ReleaseAnswer::Asked { replies: Vec::new() };
-        assert_eq!(released_members(empty, &[], requested, SegmentId(1), 1, &identities), Ok(Some(Vec::new())));
+        assert_eq!(released_members(empty, &[], "c", evidence, SegmentId(1), 1, &identities), Ok(Some(Vec::new())));
     }
 
-    #[test]
-    fn destruction_requires_explicit_silence_or_only_an_authenticated_replacement() {
+    #[tokio::test]
+    async fn destruction_requires_explicit_silence_or_only_an_authenticated_replacement() {
         let identities = TestIdentities::new();
         let member = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
         let other = Member { store: StoreIncarnation(2), ..member.clone() };
         let segment = SegmentId(9);
         let requested = std::slice::from_ref(&member);
-        let judge = |replies, recorded: &[Member]| {
-            released_members(ReleaseAnswer::Asked { replies }, requested, recorded, segment, 1, &identities)
+        let evidence = &[recorded("c", &member).await];
+        let judge = |replies, recorded: &[RecordedStoreDestruction]| {
+            released_members(ReleaseAnswer::Asked { replies }, requested, "c", recorded, segment, 1, &identities)
         };
-        let release = |reply, recorded: &[Member]| {
+        let release = |reply, recorded: &[RecordedStoreDestruction]| {
             judge(vec![(member.clone(), reply)], recorded).unwrap().unwrap().into_iter()
                 .map(|gone| gone.store_destroyed()).collect::<Vec<_>>()
         };
@@ -403,26 +522,29 @@ mod tests {
             signed: SignedDrop::sign(&signer, store, segment, state, 1_000, ClockBounds::DEFAULT).unwrap(),
             answered_before,
         };
-        assert_eq!(release(ReleaseReply::Silent, requested), [true]);
+        assert_eq!(release(ReleaseReply::Silent, evidence), [true]);
         assert!(release(ReleaseReply::Silent, &[]).is_empty());
-        assert!(release(ReleaseReply::Silent, std::slice::from_ref(&other)).is_empty());
-        assert!(release(ReleaseReply::Answered, requested).is_empty());
-        assert!(release(signed(member.store, DropState::Absent, false), requested).is_empty());
-        assert_eq!(release(signed(other.store, DropState::Dropped, false), requested), [true]);
-        assert!(release(signed(other.store, DropState::Dropped, true), requested).is_empty());
-        assert_eq!(release(signed(member.store, DropState::Dropped, true), requested), [false]);
+        let other_keeper = Member { keeper: KeeperId(2), ..member.clone() };
+        assert!(release(ReleaseReply::Silent, &[recorded("other", &member).await]).is_empty());
+        assert!(release(ReleaseReply::Silent, &[recorded("c", &other_keeper).await]).is_empty());
+        assert!(release(ReleaseReply::Silent, &[recorded("c", &other).await]).is_empty());
+        assert!(release(ReleaseReply::Answered, evidence).is_empty());
+        assert!(release(signed(member.store, DropState::Absent, false), evidence).is_empty());
+        assert_eq!(release(signed(other.store, DropState::Dropped, false), evidence), [true]);
+        assert!(release(signed(other.store, DropState::Dropped, true), evidence).is_empty());
+        assert_eq!(release(signed(member.store, DropState::Dropped, true), evidence), [false]);
         assert_eq!(release(signed(member.store, DropState::Dropped, false), &[]), [false]);
         assert!(valid_requests(requested, requested));
         assert!(!valid_requests(requested, &[member.clone(), member.clone()]));
         assert!(!valid_requests(requested, std::slice::from_ref(&other)));
         let duplicate = vec![(member.clone(), ReleaseReply::Answered), (member.clone(), ReleaseReply::Silent)];
-        assert!(matches!(judge(duplicate, requested), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(Vec::new(), requested), Err(Refusal::Corrupted)));
-        assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], requested), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(duplicate, evidence), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(Vec::new(), evidence), Err(Refusal::Corrupted)));
+        assert!(matches!(judge(vec![(other, ReleaseReply::Silent)], evidence), Err(Refusal::Corrupted)));
     }
 
-    #[test]
-    fn a_release_round_preserves_request_order_and_cannot_repeat_a_keeper_under_another_store() {
+    #[tokio::test]
+    async fn a_release_round_preserves_request_order_and_cannot_repeat_a_keeper_under_another_store() {
         let first = Member { keeper: KeeperId(1), zone: Zone::new("z1").unwrap(), store: StoreIncarnation(1) };
         let other_store = Member { store: StoreIncarnation(2), ..first.clone() };
         let duplicate = [first.clone(), other_store];
@@ -431,8 +553,9 @@ mod tests {
         let second = Member { keeper: KeeperId(2), zone: Zone::new("z2").unwrap(), store: StoreIncarnation(2) };
         let members = [first.clone(), second.clone()];
         assert!(valid_requests(&members, &members));
+        let evidence = &[recorded("c", &first).await, recorded("c", &second).await];
         let judge = |replies| {
-            released_members(ReleaseAnswer::Asked { replies }, &members, &members, SegmentId(1), 1, &TestIdentities::new())
+            released_members(ReleaseAnswer::Asked { replies }, &members, "c", evidence, SegmentId(1), 1, &TestIdentities::new())
         };
         let reply = |member: &Member| (member.clone(), ReleaseReply::Silent);
         assert!(matches!(judge(vec![reply(&second), reply(&first)]), Err(Refusal::Corrupted)));
