@@ -44051,6 +44051,9 @@
         "rtdb_net::listen::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::net_step::can_bind": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::chain_policy": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::client_checks": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::client_mandatory": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::duplex_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::ephemeral": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::has_leaf": "rust/crates/net/src/net_step.rs",
@@ -44072,6 +44075,12 @@
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "find": "if available > places { 0 } else { places - available }",
           "replace": "if available > places { 0 } else { available }"
+        },
+        "client_policy_inverts_requirement": {
+          "function": "rtdb_net::net_step::chain_policy",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    if mandatory {",
+          "replace": "    if !mandatory {"
         },
         "every_try_starts_the_wait_again": {
           "function": "rtdb_net::listen::listen_step::waiting",
@@ -44096,6 +44105,18 @@
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "find": "    if serving < places {\n        Arrival::Serve",
           "replace": "    if serving <= places {\n        Arrival::Serve"
+        },
+        "optional_chain_bypasses_admission": {
+          "function": "rtdb_net::net_step::client_checks",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "ClientPolicy::OptionalChain(checks) | ClientPolicy::RequiredChain(checks) => Some(checks),",
+          "replace": "ClientPolicy::OptionalChain(_) => None,\n        ClientPolicy::RequiredChain(checks) => Some(checks),"
+        },
+        "optional_chain_demands_a_certificate": {
+          "function": "rtdb_net::net_step::client_mandatory",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "matches!(policy, ClientPolicy::RequiredChain(_))",
+          "replace": "!matches!(policy, ClientPolicy::PossessionOnly)"
         },
         "peer_io_peer_window": {
           "function": "rtdb_net::net_step::peer_window",

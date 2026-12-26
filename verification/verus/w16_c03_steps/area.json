@@ -19,6 +19,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::net_step::chain_policy": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::client_mandatory": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::client_checks": "rust/crates/net/src/net_step.rs",
+    "proof::laws::configured_clients_keep_checks": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::peer_leaf": "rust/crates/net/src/net_step.rs",
     "proof::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
@@ -63,6 +67,57 @@
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
   },
   "controls": {
+    "client_policy_inverts_requirement": {
+      "defect": "A mandatory listener allows anonymous clients.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    if mandatory {",
+          "replace": "    if !mandatory {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "chain_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "optional_chain_demands_a_certificate": {
+      "defect": "Only possession-only listeners permit a client to omit its certificate.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "matches!(policy, ClientPolicy::RequiredChain(_))",
+          "replace": "!matches!(policy, ClientPolicy::PossessionOnly)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "client_mandatory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "optional_chain_bypasses_admission": {
+      "defect": "A presented certificate escapes validation when presentation is optional.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "ClientPolicy::OptionalChain(checks) | ClientPolicy::RequiredChain(checks) => Some(checks),",
+          "replace": "ClientPolicy::OptionalChain(_) => None,\n        ClientPolicy::RequiredChain(checks) => Some(checks),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "client_checks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "peer_proof_uses_intermediate": {
       "defect": "The last certificate displaces the leaf when establishing peer possession.",
       "mutate": [

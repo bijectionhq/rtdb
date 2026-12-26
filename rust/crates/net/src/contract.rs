@@ -127,6 +127,33 @@ mod tests {
     }
 
     #[test]
+    fn optional_and_required_clients_reach_admission_only_after_their_chain_checks() {
+        use crate::tls::validation::PeerChainVerifier;
+        use rustls::{CertificateError, Error, pki_types::UnixTime};
+
+        let (_, _, chain) = test_mtls_configs();
+        let (leaf, roots) = chain.split_first().unwrap();
+        let (_, _, other) = test_mtls_configs();
+        let trust = Arc::new(PeerChainVerifier::new(roots).unwrap());
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(1_700_000_000));
+        for mandatory in [false, true] {
+            let expected = leaf.clone();
+            let verifier = trust.client_verifier(Arc::new(move |presented| {
+                assert_eq!(presented.as_ref(), expected.as_ref());
+                Err(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+            }), mandatory);
+            assert_eq!(verifier.client_auth_mandatory(), mandatory);
+            assert_eq!(
+                verifier.verify_client_cert(leaf, &[], now).unwrap_err(),
+                Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure),
+            );
+            assert!(verifier.verify_client_cert(&other[0], &[], now).is_err());
+            let allowed = trust.client_verifier(Arc::new(|_| Ok(())), mandatory);
+            assert!(allowed.verify_client_cert(leaf, &[], now).is_ok());
+        }
+    }
+
+    #[test]
     fn memory_budget_expiry_precedes_lookup_and_delivery() {
         let det = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let effects = det.effects();

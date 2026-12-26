@@ -5,6 +5,15 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Making presentation optional retains the exact chain verifier and admission callback.
+fn configured_clients_keep_checks<T>(checks: T, mandatory: bool) {
+    let policy = net_step::chain_policy(checks, mandatory);
+    let required = net_step::client_mandatory(&policy);
+    let selected = net_step::client_checks(&policy);
+    assert(required == mandatory);
+    assert(selected matches Some(actual) && *actual == checks);
+}
+
 /// A frontier gives back the recorded time that it stores, and no two recorded times are stored alike.
 proof fn a_frontier_keeps_the_recorded_time(system_time: i64, one: i64, other: i64)
     ensures

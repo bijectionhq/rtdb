@@ -191,3 +191,44 @@ pub(crate) fn peer_leaf<T>(certificates: Option<&[T]>) -> Option<&T> {
     };
     if has_leaf(chain.len()) { Some(&chain[0]) } else { None }
 }
+
+/// A possession-only listener may accept anonymous clients.
+/// A listener with a trust chain checks every presented certificate, even when presentation is optional.
+pub(crate) enum ClientPolicy<T> {
+    PossessionOnly,
+    OptionalChain(T),
+    RequiredChain(T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        mandatory ==> out == ClientPolicy::RequiredChain(checks),
+        !mandatory ==> out == ClientPolicy::OptionalChain(checks),
+))]
+pub(crate) fn chain_policy<T>(checks: T, mandatory: bool) -> ClientPolicy<T> {
+    if mandatory {
+        ClientPolicy::RequiredChain(checks)
+    } else {
+        ClientPolicy::OptionalChain(checks)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (*policy) is RequiredChain,
+))]
+pub(crate) fn client_mandatory<T>(policy: &ClientPolicy<T>) -> bool {
+    matches!(policy, ClientPolicy::RequiredChain(_))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> (*policy) is PossessionOnly,
+        *policy matches ClientPolicy::OptionalChain(checks) ==> (out matches Some(actual) && *actual == checks),
+        *policy matches ClientPolicy::RequiredChain(checks) ==> (out matches Some(actual) && *actual == checks),
+))]
+pub(crate) fn client_checks<T>(policy: &ClientPolicy<T>) -> Option<&T> {
+    match policy {
+        ClientPolicy::PossessionOnly => None,
+        ClientPolicy::OptionalChain(checks) | ClientPolicy::RequiredChain(checks) => Some(checks),
+    }
+}

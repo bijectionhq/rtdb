@@ -12,6 +12,13 @@
       }
     },
     {
+      "paths": ["rust/crates/net/src/tls/validation.rs"],
+      "require": {
+        "the client policy retains the configured trust and admission callback": "pub fn client_verifier\\(self: &Arc<Self>, admission: PeerAdmission, mandatory: bool\\) -> Arc<dyn ClientCertVerifier> \\{\\s*Arc::new\\(ClientVerifier \\{\\s*policy: chain_policy\\(\\(Arc::clone\\(self\\), admission\\), mandatory\\),",
+        "client proof requires the key and every selected check on the same leaf": "fn verify_client_cert\\([^{}]*\\) -> Result<ClientCertVerified, Error> \\{\\s*proved_key\\(leaf\\)\\?;\\s*if let Some\\(\\(chain, admit\\)\\) = client_checks\\(&self\\.policy\\) \\{\\s*chain\\.verify_client\\(leaf, intermediates, now\\)\\?;\\s*admit\\(leaf\\)\\?;\\s*\\}\\s*Ok\\(ClientCertVerified::assertion\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/ingress.rs"],
       "require": {
         "ingress verifies the presented client chain at the stream's paired sample": "stream\\.admit_peer_lifetime\\(self\\.effects\\.wall\\(\\)\\.clone\\(\\), \\|stream, now\\| \\{[\\s\\S]*?let client = self\\.clients\\.client\\(chain, now\\)\\?;\\s*let not_after = client\\.not_after\\(\\);\\s*Ok\\(\\(Arc::new\\(client\\), not_after\\)\\)"

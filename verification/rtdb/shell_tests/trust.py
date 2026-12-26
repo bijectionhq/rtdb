@@ -1666,6 +1666,14 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("the client policy retains the configured trust and admission callback",
+             "chain_policy((Arc::clone(self), admission), mandatory)", "chain_policy((Arc::clone(self), admission), false)"),
+            ("client proof requires the key and every selected check on the same leaf",
+             "proved_key(leaf)?;\n        if let Some((chain, admit))", "if let Some((chain, admit))"),
+            ("client proof requires the key and every selected check on the same leaf",
+             "chain.verify_client(leaf, intermediates, now)?;", ""),
+            ("client proof requires the key and every selected check on the same leaf",
+             "admit(leaf)?;", ""),
             ("only a fresh TLS stream with ordered samples enters verification",
              "step::can_bind(self.is_tls(), self.expiry.is_some(), after < before)", "step::can_bind(self.is_tls(), false, after < before)"),
             ("the earliest tick and checked wall remainder bound admission",

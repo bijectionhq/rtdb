@@ -10,6 +10,8 @@ use rustls::{
 };
 use webpki::{EndEntityCert, KeyUsage, VerifiedPath};
 
+use crate::net_step::{ClientPolicy, chain_policy, client_checks, client_mandatory};
+
 pub type PeerAdmission = Arc<dyn Fn(&CertificateDer<'_>) -> Result<(), Error> + Send + Sync>;
 
 pub type ServerPathValidation = Arc<
@@ -90,8 +92,7 @@ impl PeerChainVerifier {
 
     pub fn client_verifier(self: &Arc<Self>, admission: PeerAdmission, mandatory: bool) -> Arc<dyn ClientCertVerifier> {
         Arc::new(ClientVerifier {
-            chain: Some((Arc::clone(self), admission)),
-            mandatory,
+            policy: chain_policy((Arc::clone(self), admission), mandatory),
             algorithms: self.provider.signature_verification_algorithms,
         })
     }
@@ -124,27 +125,25 @@ pub fn connection_proof(peer_certificates: Option<&[CertificateDer<'_>]>) -> Res
 
 pub fn optional_client_possession(provider: &CryptoProvider) -> Arc<dyn ClientCertVerifier> {
     Arc::new(ClientVerifier {
-        chain: None,
-        mandatory: false,
+        policy: ClientPolicy::PossessionOnly,
         algorithms: provider.signature_verification_algorithms,
     })
 }
 
 struct ClientVerifier {
-    chain: Option<(Arc<PeerChainVerifier>, PeerAdmission)>,
-    mandatory: bool,
+    policy: ClientPolicy<(Arc<PeerChainVerifier>, PeerAdmission)>,
     algorithms: WebPkiSupportedAlgorithms,
 }
 
 impl fmt::Debug for ClientVerifier {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("ClientVerifier").field("mandatory", &self.mandatory).finish_non_exhaustive()
+        formatter.debug_struct("ClientVerifier").field("mandatory", &self.client_auth_mandatory()).finish_non_exhaustive()
     }
 }
 
 impl ClientCertVerifier for ClientVerifier {
     fn client_auth_mandatory(&self) -> bool {
-        self.mandatory
+        client_mandatory(&self.policy)
     }
 
     fn root_hint_subjects(&self) -> &[DistinguishedName] {
@@ -155,7 +154,7 @@ impl ClientCertVerifier for ClientVerifier {
         &self, leaf: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], now: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         proved_key(leaf)?;
-        if let Some((chain, admit)) = &self.chain {
+        if let Some((chain, admit)) = client_checks(&self.policy) {
             chain.verify_client(leaf, intermediates, now)?;
             admit(leaf)?;
         }
@@ -247,6 +246,7 @@ mod tests {
     fn possession_verifier_validates_spki_and_extracts_connection_proof() {
         let provider = rustls::crypto::aws_lc_rs::default_provider();
         let verifier = optional_client_possession(&provider);
+        assert!(!verifier.client_auth_mandatory());
         let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1));
         let chain = [CertificateDer::from(&[1][..]), CertificateDer::from(&[2][..])];
         assert_eq!(crate::net_step::peer_leaf(Some(&chain)), Some(&chain[0]));

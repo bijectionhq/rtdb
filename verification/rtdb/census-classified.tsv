@@ -18894,6 +18894,7 @@ rust/crates/net/src/tls/validation.rs	root_hint_subjects	shell	returns the empty
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify	shell	parses the end entity with webpki and passes it to verify_path
 rust/crates/net/src/tls/validation.rs	verify_client	shell	delegates client certificate validation to verify with client-auth usage
+rust/crates/net/src/tls/validation.rs	verify_client_cert	shell	checks the leaf key and runs the path verifier and admission callback selected by client_checks before returning the rustls marker
 rust/crates/net/src/tls/validation.rs	verify_path	shell	passes the provider, roots, intermediates, time and usage to webpki
 rust/crates/net/src/tls/validation.rs	verify_server_cert	shell	returns the rustls verification marker only after the supplied path validator succeeds
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
