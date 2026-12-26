@@ -320,6 +320,15 @@ mod tests {
             assert!(cursor.next_batch().await.unwrap().is_none());
             drop(cursor); assert_eq!(context.memory.used_bytes(), 0);
         }
+        let context = context();
+        let (left, polls, _) = input(vec![vec![], vec![7], vec![]], &context);
+        let (mut right, _, _) = input(vec![], &context);
+        right.fail_at = Some(0);
+        let mut cursor = CrossBatchJoin::new(Box::new(left), Box::new(right), Arc::clone(&context));
+        assert_eq!(cursor.next_batch().await.err().unwrap().code.name, "test/input");
+        assert_eq!(polls.load(Ordering::SeqCst), 4);
+        drop(cursor);
+        assert_eq!(context.memory.used_bytes(), 0);
     }
 
     #[tokio::test]

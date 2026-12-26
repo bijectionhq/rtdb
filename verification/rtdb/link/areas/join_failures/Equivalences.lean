@@ -13,6 +13,20 @@ theorem link_nonempty (rows : Nat) :
     nonempty rows ↔ Failures.crossWitness rows = true := by
   simp [nonempty, Failures.crossWitness]
 
+/-- The streaming check can stop at the first populated page, regardless of the unread suffix. -/
+theorem streaming_cross_failure {A B : Type} (row : A) (pages : List (List B)) :
+    Relational.cross [row] pages.flatten ≠ [] ↔
+      ∃ (before : List (List B)) (page : List B) (after : List (List B)), pages = before ++ (page :: after) ∧
+        (∀ p ∈ before, p = []) ∧ nonempty page.length := by
+  simp only [link_nonempty]
+  exact Failures.cross_failure_first_witness row pages
+
+/-- With the opposite side buffered, the same test applies to any page. -/
+theorem buffered_cross_failure {A B : Type} (pages : List (List A)) (row : B) :
+    (∃ page ∈ pages, nonempty page.length) ↔ Relational.cross pages.flatten [row] ≠ [] := by
+  rw [← Failures.buffered_cross_failure_observed]
+  simp only [List.any_eq_true, link_nonempty]
+
 theorem link_retry_key_rows (fallible localError : Bool) :
     retry_key_rows fallible localError ↔ Failures.retryKeyRows fallible localError = true := by
   simp [retry_key_rows, Failures.retryKeyRows]
@@ -33,6 +47,8 @@ theorem link_probe_error_ignored_on_empty_build (rows : Nat) (alone : Bool) :
 
 #print axioms link_failed_row
 #print axioms link_nonempty
+#print axioms streaming_cross_failure
+#print axioms buffered_cross_failure
 #print axioms link_retry_key_rows
 #print axioms link_need_beside_keys_residual
 #print axioms link_reads_probe_alone

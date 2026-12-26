@@ -371,6 +371,41 @@ theorem cross_failure_observed {A B : Type} (row : A) (pages : List (List B)) :
       · intro _
         simp [List.any_cons, crossWitness]
 
+/-- On right failure the buffered input stands on the left of the product.
+Empty pages are harmless in either position. -/
+theorem buffered_cross_failure_observed {A B : Type} (pages : List (List A)) (row : B) :
+    pages.any (fun page => crossWitness page.length) = true ↔ cross pages.flatten [row] ≠ [] := by
+  rw [cross_failure_observed row pages]
+  cases pages.flatten <;> simp [cross]
+
+/-- Equivalently a streaming probe can stop at the first page with a row.
+The suffix after that page never needs to be read. -/
+theorem cross_failure_first_witness {A B : Type} (row : A) (pages : List (List B)) :
+    cross [row] pages.flatten ≠ [] ↔
+      ∃ (before : List (List B)) (page : List B) (after : List (List B)), pages = before ++ (page :: after) ∧
+        (∀ p ∈ before, p = []) ∧ crossWitness page.length = true := by
+  rw [← cross_failure_observed]
+  constructor
+  · induction pages with
+    | nil => simp
+    | cons page rest ih =>
+      cases page with
+      | nil =>
+        intro h
+        obtain ⟨before, page, after, split, empty, found⟩ :=
+          ih (by simpa [List.any_cons, crossWitness] using h)
+        refine ⟨[] :: before, page, after, ?_, ?_, found⟩
+        · simp [split]
+        · intro p hp
+          rcases List.mem_cons.mp hp with rfl | mem
+          · rfl
+          · exact empty p mem
+      | cons first tail =>
+        intro _
+        exact ⟨[], first :: tail, rest, rfl, by simp, by simp [crossWitness]⟩
+  · rintro ⟨before, page, after, rfl, _, found⟩
+    exact List.any_eq_true.mpr ⟨page, by simp, found⟩
+
 /-- An unmatched anti or preserved probe row contributes to an empty build. -/
 def readsProbeAlone (anti kept : Bool) : Bool :=
   if anti then OuterJoin.keepsMember false false else OuterJoin.extendsProbe kept false
@@ -986,6 +1021,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
 #print axioms compacting_does_not_renumber
 #print axioms retry_preserves_failure
 #print axioms cross_failure_observed
+#print axioms buffered_cross_failure_observed
+#print axioms cross_failure_first_witness
 #print axioms empty_build_probe_error
 #print axioms discarding_a_residual_exposes_a_failure
 #print axioms unknown_vetoes_failed_keys
