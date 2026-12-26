@@ -16,8 +16,7 @@
 //! (`bucket_floor`).
 //!
 //! `verification/verus/witness_record` mounts this file. The link area of the same name binds the family journal and the
-//! exposure to Lean `RTDB.Erase.FamilyHead`, and the publication and the admission of a loss to `RTDB.System.RegionReturn`. The other
-//! rules have no Lean counterpart.
+//! exposure to Lean `RTDB.Erase.FamilyHead`, and publication, loss admission and tenure coverage to `RTDB.System.RegionReturn`.
 
 #![allow(unexpected_cfgs)]
 
@@ -104,8 +103,20 @@ pub enum Resolution {
     Superseded,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TenureCheck {
+    Foreign,
+    Outside,
+    Covered,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: witness_record = RTDB.System.RegionReturn.certifiesCut
+pub open spec fn certifies_cut(same_domain: bool, proven: u128, requested: u128, holds: bool) -> bool {
+    same_domain && proven == requested && holds
+}
 
 pub open spec fn natural(at: Option<u64>) -> Option<nat> {
     match at { Some(at) => Some(at as nat), None => None }
@@ -363,4 +374,20 @@ pub fn bucket_floor(held: Option<u64>, floor: u64) -> PageStep {
 ))]
 pub(super) fn tenure_named(same_domain: bool, proven: u128, requested: u128) -> bool {
     proven == requested && same_domain
+}
+
+/// Check the identity first so that a foreign interval cannot describe this database's cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Foreign <==> (!same_domain || proven != requested),
+    out is Outside <==> (same_domain && proven == requested && !holds),
+    out is Covered <==> certifies_cut(same_domain, proven, requested, holds),
+))]
+pub(super) fn check_tenure(same_domain: bool, proven: u128, requested: u128, holds: bool) -> TenureCheck {
+    if !tenure_named(same_domain, proven, requested) {
+        TenureCheck::Foreign
+    } else if holds {
+        TenureCheck::Covered
+    } else {
+        TenureCheck::Outside
+    }
 }

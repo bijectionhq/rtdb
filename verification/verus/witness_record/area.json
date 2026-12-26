@@ -9,6 +9,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_step::check_tenure": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::laws::the_keeper_end_is_exclusive_in_recovery": "verification/verus/witness_record/laws.rs",
     "proof::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::header_revision": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::header_layout": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -129,6 +131,24 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "tenure_ignores_interval": {
+      "defect": "A verified tenure of this database covers a cut outside the certified interval.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "find": "} else if holds {\n        TenureCheck::Covered",
+        "replace": "} else if true {\n        TenureCheck::Covered"
+      }],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
+    },
+    "tenure_checks_coverage_before_identity": {
+      "defect": "A foreign interval is reported as a gap in the requested database.",
+      "mutate": [{
+        "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "find": "if !tenure_named(same_domain, proven, requested) {",
+        "replace": "if holds && !tenure_named(same_domain, proven, requested) {"
+      }],
+      "expect": [{"file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs", "function": "check_tenure", "category": "postcondition not satisfied"}]
     },
     "tenure_ignores_database": {
       "defect": "A tenure covers another database in the same domain.",

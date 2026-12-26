@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_cut_outside_the_tenure_is_certified",
+    "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "find": "same_domain && proven == requested && holds",
+    "replace": "same_domain && proven == requested",
+    "theorem": "link_certifies_cut"
+  },
+  {
     "name": "the_tip_is_not_yet_decided",
     "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "find": "Some(tip) => 0 < revision && revision <= tip",

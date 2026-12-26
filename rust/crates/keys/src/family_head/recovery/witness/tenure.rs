@@ -67,15 +67,13 @@ impl KeeperTenures {
     ) -> Result<logkeeper_contract::Tenure> {
         let tenure = proven
             .ok_or_else(|| fault("Writer tenure evidence does not verify under the source Cell's trust anchors"))?;
-        if !record_step::tenure_named(
-            tenure.db.pool.domain.as_str() == domain, tenure.db.db.0, database.as_u128(),
+        match record_step::check_tenure(
+            tenure.db.pool.domain.as_str() == domain, tenure.db.db.0, database.as_u128(), tenure.holds(Lsn(through)),
         ) {
-            return Err(fault("Writer tenure evidence names another database"));
+            record_step::TenureCheck::Foreign => Err(fault("Writer tenure evidence names another database")),
+            record_step::TenureCheck::Outside => Err(fault("The certified cut lies outside the writer's keeper-authenticated tenure")),
+            record_step::TenureCheck::Covered => Ok(tenure),
         }
-        if !tenure.holds(Lsn(through)) {
-            return Err(fault("The certified cut lies outside the writer's keeper-authenticated tenure"));
-        }
-        Ok(tenure)
     }
 }
 

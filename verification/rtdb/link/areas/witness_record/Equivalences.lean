@@ -13,6 +13,14 @@ namespace RTDB.Link.witness_record
 
 open RTDB.Erase.FamilyHead
 
+theorem link_certifies_cut (sameDomain : Bool) (tenure : RTDB.System.RegionReturn.KeeperTenure)
+    (requested cut : Nat) :
+    certifies_cut sameDomain tenure.database requested (decide (tenure.base ≤ cut ∧ cut ≤ tenure.through)) ↔
+      RTDB.System.RegionReturn.certifiesCut sameDomain tenure requested cut := by
+  simp [certifies_cut, RTDB.System.RegionReturn.certifiesCut, Nat.lt_succ_iff, and_assoc]
+
+#print axioms link_certifies_cut
+
 /-- The revision of the last attempt. -/
 def last : Journal → Option Nat
   | [] => none

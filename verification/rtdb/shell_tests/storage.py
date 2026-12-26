@@ -196,6 +196,26 @@ class StorageShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
+    def test_keeper_tenure_and_lineage_are_scoped_to_the_request(self):
+        self.check_rejected_replacements(
+            "recovery-certificate", "both regional lineage readers check the domain before opening the founder",
+            "require_domain(self.generations.domain(), bucket)?;", ("",), occurrences=2,
+        )
+        for law, original, mutant in (
+            ("lineage handoff reads a settled grant and admits its reader before checking bucket liveness",
+             "self.witness.live_bucket(&self.cell, bucket).await?;\n        self.keys.source_lineage(bucket).await",
+             "self.keys.source_lineage(bucket).await"),
+            ("fresh and kept keeper evidence both pass the same identity and cut check",
+             "evidence.verify_now(self.verifier.now())", "evidence.verify(self.verifier.as_ref())"),
+            ("fresh and kept keeper evidence both pass the same identity and cut check",
+             "tenure.holds(Lsn(through))", "true"),
+            ("the half-open tenure keeps the authenticated endpoints and segment key",
+             "rtdb_value::counter::next_u64(proven.through.0,", "rtdb_value::counter::next_u64(through,"),
+            ("the half-open tenure keeps the authenticated endpoints and segment key",
+             "start: proven.base.0,", "start: through,"),
+        ):
+            self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
+
     def test_surviving_recovery_holds_after_a_changed_loss_view(self):
         for law, original, mutants in (
             ("surviving evidence checks the exact settled loss and reopens its Cell witness after checking the image",

@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+fn the_keeper_end_is_exclusive_in_recovery(same_domain: bool, proven: u128, requested: u128,
+    base: u64, through: u64, cut: u64, end: u64)
+    requires end as int == through as int + 1,
+{
+    let result = record_step::check_tenure(same_domain, proven, requested, base <= cut && cut <= through);
+    assert((result is Covered) <==> (same_domain && proven == requested && base <= cut && cut < end));
+    if !same_domain || proven != requested {
+        assert(result is Foreign);
+    }
+}
+
 /// Opening the revision just chosen for a header recovers that exact predecessor.
 fn header_revision_round_trip(previous: Option<u64>)
     requires previous != Some(0u64), previous != Some(u64::MAX),

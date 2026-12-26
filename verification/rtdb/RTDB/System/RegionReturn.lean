@@ -21,6 +21,8 @@ Production correspondence, in `rust/crates/keys/src/family_head/recovery`:
 
 * `published` and `declares`: `witness/record_step.rs`, in `RecoveryWitness::publish` and `admit_loss` (link area
   `witness_record`).
+* `certifiesCut` relates the keeper's inclusive last position to the exclusive end in `KeeperTenures::tenure`.
+  The source verifier authenticates the segment and its interval before `check_tenure` checks the requested cut.
 * `Pass.over` and `Pass.moves`: `CellBarrier::point`, by which the coordinator makes the point and the witness checks it (by
   reading).
 * `comesBack`: `verify_fenced_database_cut` and `WriterFence::verify` (by reading).
@@ -32,6 +34,23 @@ replacement holds what its image holds, which `RTDB.Recovery` and the tests of t
 -/
 
 namespace RTDB.System.RegionReturn
+
+/-- The segment named by authenticated keeper evidence, with both endpoints included. -/
+structure KeeperTenure where
+  database : Nat
+  base : Nat
+  through : Nat
+
+/-- Recovery represents the tenure by the half-open interval from its base to its successor end. -/
+def certifiesCut (sameDomain : Bool) (tenure : KeeperTenure) (requested cut : Nat) : Prop :=
+  sameDomain = true ∧ tenure.database = requested ∧ tenure.base ≤ cut ∧ cut < tenure.through + 1
+
+theorem a_tenure_cannot_certify_two_databases {sameDomain : Bool} {tenure : KeeperTenure}
+    {first second cut other : Nat}
+    (left : certifiesCut sameDomain tenure first cut)
+    (right : certifiesCut sameDomain tenure second other) :
+    first = second :=
+  left.2.1.symm.trans right.2.1
 
 /-- The version of one database, and its certificate. -/
 structure Cut where

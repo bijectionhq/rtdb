@@ -768,6 +768,11 @@ mod tenures {
         let domain = StorageDomain::new("domain").unwrap();
         let database = bucket(1).database;
 
+        let foreign = StorageDomain::new("other").unwrap();
+        assert!(source.record(&foreign, database, EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err());
+        assert!(source.record(&domain, database, EPOCH, 10, &evidence(&ids, &segment, 20)).await.is_err());
+        source.record(&domain, database, EPOCH, 11, &evidence(&ids, &segment, 20)).await.unwrap();
+        source.record(&domain, database, EPOCH, 20, &evidence(&ids, &segment, 20)).await.unwrap();
         assert!(source.record(&domain, database, EPOCH, 21, &evidence(&ids, &segment, 20)).await.is_err(),
             "a cut past the quorum-held position is outside the tenure");
         assert!(source.record(&domain, Uuid::from_u128(2), EPOCH, 15, &evidence(&ids, &segment, 20)).await.is_err(),
@@ -779,6 +784,10 @@ mod tenures {
         // The serving region is lost: the recovery region's replica of the witness alone answers.
         table.lose(SERVING);
         let partner = KeeperTenures::new(witness(&table, RECOVERY, &clock), ids.clone());
+        for at in [11, 20] {
+            let kept = partner.tenure(&bucket(1), EPOCH, at).await.unwrap();
+            assert_eq!((kept.start, kept.end), (11, 21));
+        }
         let tenure = partner.tenure(&bucket(1), EPOCH, 15).await.unwrap();
         assert_eq!((tenure.start, tenure.end, tenure.epoch, tenure.database), (11, 21, EPOCH, database));
         let lent = TenureSigner::new(&segment, Arc::new(SegmentSigner::from_seed(&[5; 32]))).unwrap();

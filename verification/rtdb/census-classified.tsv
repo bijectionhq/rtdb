@@ -18460,11 +18460,16 @@ rust/crates/keys/src/family_head/recovery/witness/authority.rs	new	shell	Both ke
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open	shell	asks for the key of a bucket, and for a live bucket asks the witness first; open callees: bucket_key (this file), live_bucket (keys/src/family_head/recovery/witness.rs)
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	open_regional_bucket	shell	Projects the listed_region verdict into the bucket error or passes the requested generation to open.
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	require_domain	shell	Translates the byte comparison of the two domains in same_name to the recovery fault.
+rust/crates/keys/src/family_head/recovery/witness/authority.rs	source_lineage	shell	the witness requires the settled grant, admitted reader and live bucket before dispatch, and each regional reader checks the domain before reading the founder
 rust/crates/keys/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	kept	shell	passes the verifier result and cut coordinates to named, which checks identity and coverage
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	named	shell	passes the authenticated domain, database and keeper coverage to check_tenure and maps each verdict to the corresponding result
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	new	shell	assembles the keeper reader or imports the public key of the supplied segment signer
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	record	shell	checks fresh evidence with named and supplies kept verification of existing evidence to the witness write
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign	shell	always refuses raw signing with the fixed tenure fault
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	sign_cose	shell	one signature call
 rust/crates/keys/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
+rust/crates/keys/src/family_head/recovery/witness/tenure.rs	tenure	shell	reads the exact witness key and imports the verified segment key with the checked successor of its inclusive last position
 rust/crates/keys/src/keyrings.rs	adopt	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	apply_leaf_fold	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
 rust/crates/keys/src/keyrings.rs	assign	shell	thin keyring orchestration shell delegating decisions to verified keyrings_step, edit_step, ring_step and ordinal_step
