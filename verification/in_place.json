@@ -54043,9 +54043,11 @@
     },
     "rust/crates/text": {
       "in_part": [
+        "rust/crates/text/src/letters.rs",
         "rust/crates/text/src/spec.rs"
       ],
       "required": {
+        "rtdb_text::letters::holds": "rust/crates/text/src/letters.rs",
         "rtdb_text::query::expr::Expr::matches": "rust/crates/text/src/query/expr.rs",
         "rtdb_text::query::query_step::all_found": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::counted": "rust/crates/text/src/query/query_step.rs",
@@ -54091,6 +54093,12 @@
           "file": "rust/crates/text/src/query/expr.rs",
           "find": "            Self::Not(operand) => !operand.matches(frequencies, phrases),",
           "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
+        },
+        "a_unicode_range_loses_its_last_code_point": {
+          "function": "rtdb_text::letters::holds",
+          "file": "rust/crates/text/src/letters.rs",
+          "find": "if last < point {",
+          "replace": "if last <= point {"
         },
         "a_search_declaration_requires_another_version": {
           "function": "rtdb_text::spec::declaration",
