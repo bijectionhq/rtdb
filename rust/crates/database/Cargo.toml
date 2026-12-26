@@ -11,7 +11,7 @@ description = "RTDB serving handles, followed replicas and local database placem
 verify = true
 
 [features]
-test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim"]
+test-support = ["rtdb-effects/deterministic", "rtdb-keys/test-support", "rtdb-log/test-fixtures", "rtdb-log/sim", "rtdb-writer/test-support"]
 verus = [
     "bijection-effects/verus",
     "logkeeper-contract/verus",
@@ -82,6 +82,7 @@ rtdb-fold-persisted = { workspace = true, features = ["test-support"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }
 rtdb-layout.workspace = true
+rtdb-writer = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
