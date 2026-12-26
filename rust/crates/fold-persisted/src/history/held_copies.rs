@@ -6,7 +6,7 @@
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{meta::Map, proto::erasure_snapshot::{self as wire, held_copies::State}};
-use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, followed, over_below}, snapshots::{invalid, SNAPSHOT}};
+use super::{DbHead, folded_fields::{copies_span, CopiesSpan}, held_copies_step::{HeldCopies, HeldCopiesStep, cut_short, final_later, followed, over_below, stored_span}, snapshots::{invalid, SNAPSHOT}};
 
 /// One preparation of held copies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,9 +88,7 @@ impl HeldCopiesRegister {
                 State::Removed(true) => HeldCopies::Removed,
                 _ => return Err(malformed()),
             };
-            if through.is_none_or(|through| first <= through) || state.is_open() != ended.is_none()
-                || ended.is_some_and(|end| end <= first)
-            {
+            if !stored_span(through, first, state, ended) {
                 return Err(malformed());
             }
             through = ended;
@@ -209,7 +207,14 @@ mod tests {
             HeldCopiesRegister::of_entries(entries)
         };
         assert!(with(0, |entry| entry.ended = None).is_err());
+        assert!(with(0, |entry| entry.first = Some(0)).is_err());
+        assert!(with(0, |entry| entry.ended = entry.first).is_err());
+        assert!(with(1, |entry| entry.state = Some(State::Removed(false))).is_err());
         assert!(with(1, |entry| entry.first = Some(6)).is_err());
+        assert!(with(1, |entry| {
+            entry.state = Some(State::Writing(1));
+            entry.ended = None;
+        }).is_err());
         assert!(with(2, |entry| entry.ended = Some(12)).is_err());
         assert!(with(0, |entry| entry.state = None).is_err());
         assert!(with(1, |entry| entry.unit = Some(vec![1; 4])).is_err());

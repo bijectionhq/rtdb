@@ -165,6 +165,21 @@ pub fn over_below(ended: Option<u64>, floor: u64) -> bool {
     match ended { Some(end) => end < floor, None => false }
 }
 
+/// A checkpoint starts after position zero or the preceding end.
+/// An open preparation has no end and admits no successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((through matches Some(previous) && previous < first)
+        && (state.stands_open() == (ended is None))
+        && (ended matches Some(end) ==> first < end)),
+))]
+pub fn stored_span(through: Option<u64>, first: u64, state: HeldCopies, ended: Option<u64>) -> bool {
+    if !over_below(through, first) { return false; }
+    match ended {
+        None => state.is_open(),
+        Some(end) => !state.is_open() && first < end,
+    }
+}
+
 /// The state that a history holds which ends between the first record of a preparation and the head. `closed` says that
 /// the record that ended it is in that history too. Without it the preparation never closes there, whatever came later
 /// in the history it was cut from.

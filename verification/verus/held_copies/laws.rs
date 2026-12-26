@@ -1,8 +1,21 @@
 // The copies of an erase are final or they go (spec/erasure.allium `HeldCopiesAreFinalOrGone`).
-use crate::held_copies_step::{cut_short, final_later, step, HeldCopies, HeldCopiesStep};
+use crate::held_copies_step::{cut_short, final_later, step, stored_span, HeldCopies, HeldCopiesStep};
 use vstd::prelude::*;
 
 verus! {
+
+/// Replaying a checkpoint can neither overlap a previous preparation nor append behind an open one.
+pub fn checkpoint_order(previous: u64, first: u64, end: u64, next: u64, copies: u64) {
+    let writing = HeldCopies::Writing { copies };
+    let finished = HeldCopies::Finished { copies };
+    let pending = stored_span(Some(previous), first, writing, None);
+    let after_pending = stored_span(None, next, writing, None);
+    let closed = stored_span(Some(previous), first, finished, Some(end));
+    let after_closed = stored_span(Some(end), next, writing, None);
+    assert(pending == (previous < first));
+    assert(!after_pending);
+    assert((closed && after_closed) == (previous < first && first < end && end < next));
+}
 
 /// The closing record names exactly the copies that the records before it wrote.
 pub fn the_closing_record_counts_every_copy_once(first: u64, second: u64, named: u64)

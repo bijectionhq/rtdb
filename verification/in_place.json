@@ -29871,6 +29871,7 @@
         "rtdb_fold_persisted::history::held_copies_step::followed": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::over_below": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::remove": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+        "rtdb_fold_persisted::history::held_copies_step::stored_span": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::held_copies_step::step": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
         "rtdb_fold_persisted::history::history_step::changed_tables_eligible": "rust/crates/fold-persisted/src/history/history_step.rs",
         "rtdb_fold_persisted::history::history_step::checkpoint_edep_ceiling": "rust/crates/fold-persisted/src/history/history_step.rs",
@@ -31267,6 +31268,18 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": " && past_fence(arm, witnessed_lo) {",
           "replace": " && past_fence(arm, None) {"
+        },
+        "a_preparation_accepts_a_successor_while_open": {
+          "function": "rtdb_fold_persisted::history::held_copies_step::stored_span",
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "if !over_below(through, first) { return false; }",
+          "replace": "if through.is_some() && !over_below(through, first) { return false; }"
+        },
+        "a_preparation_can_end_at_its_first_record": {
+          "function": "rtdb_fold_persisted::history::held_copies_step::stored_span",
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "Some(end) => !state.is_open() && first < end,",
+          "replace": "Some(end) => !state.is_open() && first <= end,"
         },
         "a_preparation_begins_beside_an_earlier_one": {
           "function": "rtdb_fold_persisted::history::held_copies_step::followed",

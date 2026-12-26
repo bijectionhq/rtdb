@@ -12019,7 +12019,9 @@ rust/crates/fold-persisted/src/history/group_counts.rs	merged	shell	hands the st
 rust/crates/fold-persisted/src/history/group_counts.rs	one_more	shell	Merges a single positive step at the start of valid time.
 rust/crates/fold-persisted/src/history/group_counts.rs	out_of_range	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/history/held_copies.rs	compact	shell	drops the ones that `over_below` names
+rust/crates/fold-persisted/src/history/held_copies.rs	entries	shell	Copies the span and unit and maps each state to the corresponding protobuf alternative.
 rust/crates/fold-persisted/src/history/held_copies.rs	false_record	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/history/held_copies.rs	of_entries	shell	Reads required fields, maps the four wire alternatives and admits each span through stored_span before insertion.
 rust/crates/fold-persisted/src/history/held_copies.rs	open_held_copies	shell	gives back what `open` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/held_copies.rs	step	shell	asks `over_below` of each earlier one and enters what `followed` answers
 rust/crates/fold-persisted/src/history/held_copies.rs	step_held_copies	shell	makes the change of `step` on a copy

@@ -14,6 +14,8 @@
     "proof::held_copies_step::HeldCopies::next_removal": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
     "proof::held_copies_step::step": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
     "proof::held_copies_step::remove": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::held_copies_step::stored_span": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+    "proof::laws::checkpoint_order": "verification/verus/held_copies/laws.rs",
     "proof::held_copies_step::cut_short": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
     "proof::laws::the_closing_record_counts_every_copy_once": "verification/verus/held_copies/laws.rs",
     "proof::laws::a_removal_never_turns_back": "verification/verus/held_copies/laws.rs",
@@ -25,6 +27,23 @@
     "proof::laws::a_cut_below_the_first_copy_hides_nothing": "verification/verus/held_copies/laws.rs"
   },
   "controls": {
+    "closed_checkpoint_without_end": {
+      "defect": "A closed preparation with no closing position is restored as the last entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "find": "None => state.is_open(),",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/held_copies_step.rs",
+          "function": "stored_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "miscounted_close": {
       "defect": "The closing record names another number of copies than were written.",
       "mutate": [
