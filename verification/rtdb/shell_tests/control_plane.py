@@ -640,6 +640,16 @@ class ControlPlaneShellTests(ShellCase):
             "            other => self.extension(caller, other).await,\n" + first,
         ))
 
+    def test_deadline_reporting_retains_continuous_trouble(self):
+        self.check_rejected_replacements(
+            "fired-row-dues", "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock",
+            "recent(named.last, now)", ("recent(named.since, now)",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock",
+            "follow_name(followed.named.len(), before.is_some())", ("follow_name(followed.named.len(), false)",),
+        )
+
     def test_fired_row_ticket_binds_the_subject_and_firing(self):
         self.check_rejected_replacements(
             "fired-row-dues", "a ticket writes the subject and positional firing once",

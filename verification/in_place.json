@@ -3101,7 +3101,10 @@
         "rtdb_adapter_server::cell::heads::address_step::tells": "rust/crates/adapter-server/src/cell/heads/address_step.rs",
         "rtdb_adapter_server::cell::heads::route::footprint::footprint_step::marker_version": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
         "rtdb_adapter_server::cell::heads::route::footprint::footprint_step::reach": "rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs",
+        "rtdb_adapter_server::cell::heads::route::lasting_step::follow_name": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
         "rtdb_adapter_server::cell::heads::route::lasting_step::named_again": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "rtdb_adapter_server::cell::heads::route::lasting_step::prune_before_page": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "rtdb_adapter_server::cell::heads::route::lasting_step::recent": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::classify_owner_certify": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::owner_authority_unchanged": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
         "rtdb_adapter_server::cell::heads::route::owner_feed_step::owner_feed_capture_step": "rust/crates/adapter-server/src/cell/heads/route/owner_feed_step.rs",
@@ -4727,6 +4730,24 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "    !same_pool && client_member",
           "replace": "    client_member"
+        },
+        "prune_at_exact_capacity": {
+          "function": "rtdb_adapter_server::cell::heads::route::lasting_step::prune_before_page",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "find": "incoming > FOLLOWED - held",
+          "replace": "incoming >= FOLLOWED - held"
+        },
+        "full_table_loses_known_database": {
+          "function": "rtdb_adapter_server::cell::heads::route::lasting_step::follow_name",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "find": "known || held < FOLLOWED",
+          "replace": "held < FOLLOWED"
+        },
+        "early_deadline_eviction": {
+          "function": "rtdb_adapter_server::cell::heads::route::lasting_step::recent",
+          "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+          "find": "now - last <= APART_SECONDS",
+          "replace": "now - last < APART_SECONDS"
         },
         "told_at_once": {
           "function": "rtdb_adapter_server::cell::heads::route::lasting_step::named_again",

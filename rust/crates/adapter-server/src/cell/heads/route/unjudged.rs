@@ -6,10 +6,7 @@ use bijection_effects::Tick;
 use parking_lot::Mutex;
 use rtdb_cell::head_access::Db;
 
-use super::lasting_step::{APART_SECONDS, Named, named_again};
-
-/// How many databases are followed at once.
-const FOLLOWED: usize = 1024;
+use super::lasting_step::{Named, follow_name, named_again, prune_before_page, recent};
 
 /// It holds only what the pages of this node named. A database that no reader asks for is not followed.
 #[derive(Default)]
@@ -31,12 +28,12 @@ impl UnjudgedDatabases {
             let began = *followed.began.get_or_insert(now);
             let now = now.saturating_duration_since(began).as_secs();
             for db in listed.filter(|db| !unjudged.contains(db)) { followed.named.remove(&db); }
-            if followed.named.len() + unjudged.len() > FOLLOWED {
-                followed.named.retain(|_, named| now.saturating_sub(named.last) <= APART_SECONDS);
+            if prune_before_page(followed.named.len(), unjudged.len()) {
+                followed.named.retain(|_, named| recent(named.last, now));
             }
             for db in unjudged {
                 let before = followed.named.get(db).copied();
-                if before.is_none() && followed.named.len() >= FOLLOWED { continue; }
+                if !follow_name(followed.named.len(), before.is_some()) { continue; }
                 let (named, told) = named_again(before, now);
                 followed.named.insert(*db, named);
                 if told { lasting.push(*db); }

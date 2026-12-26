@@ -154,7 +154,7 @@ rust/crates/adapter-server/src/cell/heads/route/database_end.rs	rust/crates/adap
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	rust/crates/adapter-server	kernel	28	0	0	1	0	0	0	26	0	1	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/footprint/footprint_step.rs	rust/crates/adapter-server	kernel	4	2	0	0	0	0	0	0	0	2	2	0	w16_c03_steps
 rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
-rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs	rust/crates/adapter-server	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	unjudged_lasting
+rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs	rust/crates/adapter-server	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	unjudged_lasting
 rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs	rust/crates/adapter-server	kernel	6	0	0	1	0	1	0	4	0	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs	rust/crates/adapter-server	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	directory_reach;w24_c11_steps
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	rust/crates/adapter-server	kernel+test	62	0	0	1	0	0	0	46	14	1	0	0	-
@@ -182,7 +182,7 @@ rust/crates/adapter-server/src/cell/heads/route/sealed_read.rs	rust/crates/adapt
 rust/crates/adapter-server/src/cell/heads/route/test_fixtures.rs	rust/crates/adapter-server	test	42	0	0	0	0	0	0	0	42	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/tests.rs	rust/crates/adapter-server	test	95	0	0	0	0	0	0	0	95	0	0	0	-
 rust/crates/adapter-server/src/cell/heads/route/told_step.rs	rust/crates/adapter-server	kernel+test	9	3	0	0	0	0	0	0	1	5	3	0	directory_told
-rust/crates/adapter-server/src/cell/heads/route/unjudged.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
+rust/crates/adapter-server/src/cell/heads/route/unjudged.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/cell/lifecycle.rs	rust/crates/adapter-server	kernel+test	38	0	0	4	0	1	0	30	1	2	0	0	-
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	rust/crates/adapter-server	kernel+test	71	0	0	4	0	1	0	62	4	0	0	0	-
 rust/crates/adapter-server/src/cell/lifecycle/hosted/cell_tests.rs	rust/crates/adapter-server	test	58	0	0	0	0	0	0	0	58	0	0	0	-

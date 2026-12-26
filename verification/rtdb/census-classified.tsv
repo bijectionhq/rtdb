@@ -1289,6 +1289,7 @@ rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unopened	shell
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	unsealable	shell	words the refusal of one cut
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	wire_cut	shell	cut_time decides the time; copies the cut
 rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs	wire_pin	shell	puts each value in the field that names it; open callees: wire_cut (this file)
+rust/crates/adapter-server/src/cell/heads/route/unjudged.rs	page	shell	updates the locked set from the page using prune_before_page, recent, follow_name and named_again and logs reported databases after unlocking
 rust/crates/adapter-server/src/cell/lifecycle.rs	admin_refusal	shell	asks each group of refusals in turn
 rust/crates/adapter-server/src/cell/lifecycle.rs	admit	shell	needed and gate decide; asks the capability what it covers
 rust/crates/adapter-server/src/cell/lifecycle.rs	attach	shell	one order; another kind of answer is refused

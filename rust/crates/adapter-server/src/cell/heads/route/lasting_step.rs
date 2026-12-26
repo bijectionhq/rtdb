@@ -13,6 +13,32 @@ pub(super) const LASTING_SECONDS: u64 = 600;
 /// How far two namings may lie apart and still be of one trouble. A reader that asks at a steady pace asks more often.
 pub(super) const APART_SECONDS: u64 = 600;
 
+/// How many databases this node follows at once.
+const FOLLOWED: usize = 1024;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held as int + incoming as int > 1024),
+))]
+pub(super) fn prune_before_page(held: usize, incoming: usize) -> bool {
+    held > FOLLOWED || incoming > FOLLOWED - held
+}
+
+/// At capacity every existing trouble still receives updates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (known || held < 1024),
+))]
+pub(super) fn follow_name(held: usize, known: bool) -> bool {
+    known || held < FOLLOWED
+}
+
+/// Pruning and reporting use the same inclusive ten-minute window.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (now <= last + 600),
+))]
+pub(super) fn recent(last: u64, now: u64) -> bool {
+    now <= last || now - last <= APART_SECONDS
+}
+
 /// Since when pages name a database without a longer pause, when the last one did, and whether an operator was told.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -38,7 +64,7 @@ pub(super) fn named_again(before: Option<Named>, now: u64) -> (Named, bool) {
         None => return (begins, false),
     };
     if named.since > now { return (begins, false); }
-    if now > named.last && now - named.last > APART_SECONDS { return (begins, false); }
+    if !recent(named.last, now) { return (begins, false); }
     let lasts = now - named.since >= LASTING_SECONDS;
     (Named { since: named.since, last: now, told: named.told || lasts }, lasts && !named.told)
 }
@@ -46,6 +72,19 @@ pub(super) fn named_again(before: Option<Named>, now: u64) -> (Named, bool) {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pruning_keeps_boundary_names_and_a_full_table_still_updates_them() {
+        assert!(!prune_before_page(1023, 1));
+        assert!(prune_before_page(1024, 1));
+        assert!(prune_before_page(1, usize::MAX));
+        assert!(!follow_name(1024, false));
+        assert!(follow_name(1024, true));
+        assert!(follow_name(1023, false));
+        assert!(recent(100, 700));
+        assert!(!recent(100, 701));
+        assert!(recent(u64::MAX, 0));
+    }
 
     #[test]
     fn a_lasting_trouble_is_told_once() {

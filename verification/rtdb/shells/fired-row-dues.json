@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/unjudged.rs"
+      ],
+      "require": {
+        "a listed database clears only a resolved trouble and a retained trouble keeps its prior clock": "for db in listed\\.filter\\(\\|db\\| !unjudged\\.contains\\(db\\)\\) \\{ followed\\.named\\.remove\\(&db\\); \\}\\s*if prune_before_page\\(followed\\.named\\.len\\(\\), unjudged\\.len\\(\\)\\) \\{\\s*followed\\.named\\.retain\\(\\|_, named\\| recent\\(named\\.last, now\\)\\);\\s*\\}\\s*for db in unjudged \\{\\s*let before = followed\\.named\\.get\\(db\\)\\.copied\\(\\);\\s*if !follow_name\\(followed\\.named\\.len\\(\\), before\\.is_some\\(\\)\\) \\{ continue; \\}\\s*let \\(named, told\\) = named_again\\(before, now\\);\\s*followed\\.named\\.insert\\(\\*db, named\\);\\s*if told \\{ lasting\\.push\\(\\*db\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/row_due.rs"
       ],
       "require": {

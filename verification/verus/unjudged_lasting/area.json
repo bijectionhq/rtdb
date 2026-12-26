@@ -7,11 +7,54 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lasting_step::prune_before_page": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::follow_name": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+    "proof::lasting_step::recent": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+    "proof::laws::pressure_preserves_the_first_report": "verification/verus/unjudged_lasting/laws.rs",
     "proof::lasting_step::named_again": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
     "proof::laws::a_trouble_is_told_once": "verification/verus/unjudged_lasting/laws.rs",
     "proof::laws::a_moment_is_no_incident": "verification/verus/unjudged_lasting/laws.rs"
   },
   "controls": {
+    "prune_at_exact_capacity": {
+      "defect": "A page that fits exactly prunes tracked databases.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "find": "incoming > FOLLOWED - held",
+        "replace": "incoming >= FOLLOWED - held"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "function": "prune_before_page",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "full_table_loses_known_database": {
+      "defect": "A full table skips even a tracked database.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "find": "known || held < FOLLOWED",
+        "replace": "held < FOLLOWED"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "function": "follow_name",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "early_deadline_eviction": {
+      "defect": "The ten-minute boundary ends a continuing trouble early.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "find": "now - last <= APART_SECONDS",
+        "replace": "now - last < APART_SECONDS"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
+        "function": "recent",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "told_at_once": {
       "defect": "An operator is told of every database that restarts.",
       "mutate": [
@@ -51,7 +94,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/lasting_step.rs",
-          "find": "if now > named.last && now - named.last > APART_SECONDS { return (begins, false); }",
+          "find": "if !recent(named.last, now) { return (begins, false); }",
           "replace": ""
         }
       ],
