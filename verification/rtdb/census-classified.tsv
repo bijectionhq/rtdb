@@ -3436,8 +3436,11 @@ rust/crates/cell-records/src/grant_roots.rs	signer	shell	reads one register; Poo
 rust/crates/cell-records/src/grant_roots.rs	signer_key	shell	asks the control family for its key
 rust/crates/cell-records/src/grant_roots.rs	stream	shell	hashes the domain and the register key
 rust/crates/cell-records/src/grant_roots.rs	write_conflict	shell	builds a refusal
+rust/crates/cell-records/src/name.rs	parse	shell	reads UTF-8 length and character classes for bounds_step::database_name_fits and database_letter, then wraps the name or refusal
 rust/crates/cell-records/src/name.rs	try_from	shell	passes the borrowed string to parse
 rust/crates/cell-records/src/pool_class.rs	parse	shell	passes the owned class name to TryFrom
+rust/crates/cell-records/src/pool_class.rs	try_from	shell	the store checks the component and bounds_step::pool_class_fits checks its byte length
+rust/crates/cell-records/src/pool_name.rs	data_pool	shell	compares the identity constants and maps bounds_step::data_pool_allowed to a pool or the reserved-pool refusal
 rust/crates/cell-records/src/records.rs	advance_census_fence	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	advance_receipt_watermark	shell	thin control-records orchestration delegating pure decisions to records_step, bounds_step, history_window, raise_step, receipt_write_step, replace_step, and witness_step
 rust/crates/cell-records/src/records.rs	append_membership_delta	shell	one create of the delta; open callees: create (cell-records/src/fences.rs)

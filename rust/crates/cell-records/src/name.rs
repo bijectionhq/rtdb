@@ -3,6 +3,8 @@ use std::fmt;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::records::bounds_step::{database_letter, database_name_fits};
+
 /// One validated database name, parsed once at admission.
 ///
 /// Non-empty, at most 255 bytes, no control characters, and no `#` or `/`, which register keys
@@ -13,11 +15,8 @@ pub struct DatabaseName(String);
 
 impl DatabaseName {
     pub fn parse(name: &str) -> Result<Self> {
-        if name.is_empty()
-            || name.len() > 255
-            || name.chars().any(char::is_control)
-            || name.contains('#')
-            || name.contains('/')
+        if !database_name_fits(name.len())
+            || !name.chars().all(|letter| database_letter(letter, letter.is_control()))
         {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Invalid database name"));
         }
@@ -56,12 +55,14 @@ mod tests {
         let name = DatabaseName::parse("orders").unwrap();
         assert_eq!(name.as_str(), "orders");
         assert_eq!(name.to_string(), "orders");
-        for bad in ["", "a/b", "a#b", "a\nb"] {
+        for bad in ["", "a/b", "a#b", "a\nb", "a\u{85}b"] {
             assert!(DatabaseName::parse(bad).is_err(), "{bad:?}");
         }
         let max_len = "a".repeat(255);
         assert!(DatabaseName::parse(&max_len).is_ok());
         assert!(DatabaseName::parse(&"a".repeat(256)).is_err());
+        assert!(DatabaseName::parse(&"é".repeat(128)).is_err());
+        assert!(DatabaseName::parse(&"é".repeat(127)).is_ok());
     }
 
 }

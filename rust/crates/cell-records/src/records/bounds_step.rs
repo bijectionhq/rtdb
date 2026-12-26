@@ -6,6 +6,37 @@ use rtdb_store::register::Ruling;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Bound the encoded name before inspecting any character.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (1 <= bytes <= 255),
+))]
+pub(crate) fn database_name_fits(bytes: usize) -> bool {
+    bytes != 0 && bytes <= 255
+}
+
+/// Unicode class comes from char::is_control. Register separators are reserved independently.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(control || letter == '#' || letter == '/'),
+))]
+pub(crate) fn database_letter(letter: char, control: bool) -> bool {
+    !control && letter != '#' && letter != '/'
+}
+
+/// Additional byte bound after the store has checked the register component.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> bytes <= 64,
+))]
+pub(crate) fn pool_class_fits(bytes: usize) -> bool {
+    bytes <= 64
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(control || ingress || keepers),
+))]
+pub(crate) fn data_pool_allowed(control: bool, ingress: bool, keepers: bool) -> bool {
+    !control && !ingress && !keepers
+}
+
 /// The limits of a dedicated reservation: how long an attempt takes, and the number and the length of what is in stock.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

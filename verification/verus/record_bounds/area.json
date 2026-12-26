@@ -1,6 +1,9 @@
 {
   "summary": "The bounds that a record of the cell has to keep before it is written.",
   "caller_sources": [
+    "rust/crates/cell-records/src/name.rs",
+    "rust/crates/cell-records/src/pool_class.rs",
+    "rust/crates/cell-records/src/pool_name.rs",
     "rust/crates/cell-records/src/records.rs",
     "rust/crates/cell-records/src/records/routes.rs",
     "rust/crates/cell-records/src/records/reservation_limits.rs",
@@ -14,6 +17,10 @@
     "laws"
   ],
   "required_functions": {
+    "proof::bounds_step::data_pool_allowed": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::database_letter": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::database_name_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::pool_class_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
     "proof::laws::accepted_limits_survive_readback": "verification/verus/record_bounds/laws.rs",
@@ -28,6 +35,74 @@
     "proof::laws::the_birth_is_the_ceiling": "verification/verus/record_bounds/laws.rs"
   },
   "controls": {
+    "ingress_accepts_databases": {
+      "defect": "The ingress pool accepts data.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "!control && !ingress && !keepers",
+          "replace": "!control && !keepers"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "data_pool_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "database_accepts_separator": {
+      "defect": "The database name can cross a register component boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "!control && letter != '#' && letter != '/'",
+          "replace": "!control && letter != '#'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "database_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_database_name_fits": {
+      "defect": "An empty database name is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "bytes != 0 && bytes <= 255",
+          "replace": "bytes <= 255"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "database_name_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_pool_class": {
+      "defect": "A placement class exceeds its byte limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "    bytes <= 64\n",
+          "replace": "    bytes <= 65\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "pool_class_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reservation_edit_skips_birth_ceiling": {
       "defect": "Enabling issuance can exceed the dedicated birth provision.",
       "mutate": [

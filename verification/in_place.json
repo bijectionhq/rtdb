@@ -11139,11 +11139,15 @@
         "rtdb_cell_records::records::authority_cut::cut_rule_step::next_separator": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::plan_stands": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::stands_at": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
+        "rtdb_cell_records::records::bounds_step::data_pool_allowed": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::database_letter": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::database_name_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::effective_limits": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::follows_in_page": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::is_a_split": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::kept_from": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::permitted_edit": "rust/crates/cell-records/src/records/bounds_step.rs",
+        "rtdb_cell_records::records::bounds_step::pool_class_fits": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::seeing": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::bounds_step::within_birth": "rust/crates/cell-records/src/records/bounds_step.rs",
         "rtdb_cell_records::records::claim_run::ClaimRun::on": "rust/crates/cell-records/src/records/claim_run.rs",
@@ -11407,6 +11411,30 @@
         "rtdb_cell_records::timing::timing_step::upper_with": "rust/crates/cell-records/src/timing_step.rs"
       },
       "controls": {
+        "database_accepts_hash": {
+          "function": "rtdb_cell_records::records::bounds_step::database_letter",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "!control && letter != '#' && letter != '/'",
+          "replace": "!control && letter != '/'"
+        },
+        "database_exceeds_byte_limit": {
+          "function": "rtdb_cell_records::records::bounds_step::database_name_fits",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "bytes != 0 && bytes <= 255",
+          "replace": "bytes != 0 && bytes <= 256"
+        },
+        "keepers_accept_databases": {
+          "function": "rtdb_cell_records::records::bounds_step::data_pool_allowed",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "!control && !ingress && !keepers",
+          "replace": "!control && !ingress"
+        },
+        "pool_class_rejects_last_byte": {
+          "function": "rtdb_cell_records::records::bounds_step::pool_class_fits",
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "    bytes <= 64\n",
+          "replace": "    bytes < 64\n"
+        },
         "a_dropped_name_loses_its_claim": {
           "function": "rtdb_cell_records::ended_name::still_names",
           "file": "rust/crates/cell-records/src/ended_name.rs",
