@@ -3657,6 +3657,7 @@ rust/crates/geometry/src/bounds_generated.rs	pole_angles	verus	keep	r-w4-query	N
 rust/crates/geometry/src/bounds_generated.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 rust/crates/geometry/src/bounds_generated.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 rust/crates/geometry/src/bounds_generated.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/bounds_generated.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/boxes.rs	box_latitudes	verus	keep	r-w4-query	An edge meets a box where their latitudes overlap (box_latitudes)	design	active
 rust/crates/geometry/src/boxes.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 rust/crates/geometry/src/boxes.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
@@ -3665,6 +3666,7 @@ rust/crates/geometry/src/boxes.rs	pole_angles	verus	keep	r-w4-query	No longitude
 rust/crates/geometry/src/boxes.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 rust/crates/geometry/src/boxes.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 rust/crates/geometry/src/boxes.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/boxes.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/cells.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
 rust/crates/geometry/src/cells.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	inferred	active
@@ -3701,6 +3703,7 @@ rust/crates/geometry/src/float.rs	shape_answers	verus	keep	r-w4-query	A shape an
 rust/crates/geometry/src/float.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/float.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 rust/crates/geometry/src/float.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/float.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/float.rs	w22_c06_steps	verus	keep	r-w1-core	W22-C06: Pure steps for submission envelopes, secret references, trajectories, credential fences and boundary roots, and the moved rows of a bound. (w22_c06_steps)	design	active
 rust/crates/geometry/src/float.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	design	active
 rust/crates/geometry/src/generator.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	inferred	active
@@ -3752,16 +3755,20 @@ rust/crates/geometry/src/predicates/places.rs	box_tree	verus	keep	r-w4-query	No 
 rust/crates/geometry/src/predicates/places.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
 rust/crates/geometry/src/predicates/places.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 rust/crates/geometry/src/predicates/places.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/predicates/places.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/predicates/predicates_step.rs	w14_c04_steps	verus	keep	r-w1-core	W14-C04: chart, buffer and boundary rules of the geometry generators, query boxes, undone intervals of a hold, configuration bounds, row deadline copies and append shapes (w14_c04_steps)	design	active
 rust/crates/geometry/src/predicates/predicates_step.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/predicates/predicates_step.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/predicates/prepared.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/predicates/prepared.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	inferred	active
 rust/crates/geometry/src/predicates/prepared.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
 rust/crates/geometry/src/predicates/prepared.rs	w15_c07_steps	verus	keep	r-w1-core	W15-C07: Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences. (w15_c07_steps)	inferred	active
 rust/crates/geometry/src/predicates/prepared/prepared_step.rs	w15_c07_steps	verus	keep	r-w1-core	W15-C07: Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences. (w15_c07_steps)	design	active
+rust/crates/geometry/src/predicates/prepared/prepared_step.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/predicates/reach.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
 rust/crates/geometry/src/predicates/reach.rs	shape_answers	verus	keep	r-w4-query	A shape answers alike whether it is prepared or not, and what is certain is so at the place (shape_answers)	design	active
 rust/crates/geometry/src/predicates/reach.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/predicates/reach.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/predicates/segment_distance.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/predicates/segment_distance.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	inferred	active
 rust/crates/geometry/src/predicates/segment_distance_step.rs	w23_c06_steps	verus	keep	r-w1-core	W23-C06: Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence. (w23_c06_steps)	design	active
@@ -3781,10 +3788,11 @@ rust/crates/geometry/src/spatial_read.rs	spatial_candidates	verus	keep	r-w4-quer
 rust/crates/geometry/src/spatial_read.rs	w14_c04_steps	verus	keep	r-w1-core	Spatial radius and accuracy use the finite nonnegative distance domain (w14_c04_steps)	inferred	active
 rust/crates/geometry/src/spatial_read.rs	w22_c05_steps	verus	keep	r-w1-core	W22-C05: Bounds of spatial joins and requests, ended uploads, moved bounds, held copies and operator names. (w22_c05_steps)	inferred	active
 rust/crates/geometry/src/spatial_read.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	inferred	active
-rust/crates/geometry/src/spatial_read/read_step.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	design	active
 rust/crates/geometry/src/spatial_read/selection.rs	cover_reach	verus	keep	r-w4-query	The chosen cover reaches every bounded nearest result, including the radius itself, and scans the place for disjoint matches (cover_reach)	design	active
 rust/crates/geometry/src/spatial_read/selection.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/spatial_read/selection.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/spatial_read/spatial_read_step.rs	w22_c05_steps	verus	keep	r-w1-core	W22-C05: Bounds of spatial joins and requests, ended uploads, moved bounds, held copies and operator names. (w22_c05_steps)	design	active
+rust/crates/geometry/src/spatial_read/spatial_read_step.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/spatial_tree.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/spatial_tree.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	inferred	active
 rust/crates/geometry/src/spatial_tree/frontier.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
@@ -3807,12 +3815,14 @@ rust/crates/geometry/src/topology/exposed.rs	exposed_pieces	verus	keep	r-w4-quer
 rust/crates/geometry/src/topology/matrix.rs	cover_reach	verus	keep	r-w4-query	No matching pair of apart nonempty shapes is pruned by a touching cover (cover_reach)	design	active
 rust/crates/geometry/src/topology/matrix.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 rust/crates/geometry/src/topology/matrix.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/topology/matrix.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/topology/poles.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
 rust/crates/geometry/src/topology/regions.rs	cover_reach	verus	keep	r-w4-query	The region labels used by the matrix of apart nonempty shapes (cover_reach)	design	active
 rust/crates/geometry/src/topology/regions.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 rust/crates/geometry/src/topology/regions.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 rust/crates/geometry/src/topology/regions.rs	topology_matrix	verus	keep	r-w4-query	The named predicates over the intersection matrix of two shapes (topology_matrix)	design	active
 rust/crates/geometry/src/topology/regions.rs	w22_c05_steps	verus	keep	r-w1-core	Spatial requests retain their metric arguments and bounded nearest only narrows the score set (w22_c05_steps)	design	active
+rust/crates/geometry/src/topology/regions.rs	w23_c05_steps	verus	keep	r-w1-core	Spatial reads retain the requested radius and settle only the growth of prepared indexes (w23_c05_steps)	design	active
 rust/crates/geometry/src/topology/relation.rs	angular_sectors	verus	keep	r-w4-query	Every way that leaves a point is along a ray or in a sector that is looked at (angular_sectors)	inferred	active
 rust/crates/geometry/src/topology/relation.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/topology/relation.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	inferred	active

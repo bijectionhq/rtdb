@@ -123,7 +123,8 @@ impl Predicate {
         if segments {
             prepared.prepare_reference_segments();
         }
-        if let Err(error) = account_references(reference, prepared.retained_bytes() - before) {
+        let growth = step::reference_growth(before, prepared.retained_bytes());
+        if let Err(error) = account_references(reference, growth) {
             return Err((prepared.into_geometry(), error));
         }
         Ok(prepared)
@@ -246,6 +247,8 @@ mod tests {
         assert_eq!(step::reference_bytes(Some(17), None), 17);
         assert_eq!(step::reference_bytes(Some(17), Some(4)), 21);
         assert_eq!(step::reference_bytes(Some(usize::MAX), Some(1)), usize::MAX);
+        assert_eq!(step::reference_growth(17, 21), 4);
+        assert_eq!(step::reference_growth(usize::MAX, usize::MAX), 0);
     }
 
     #[test]

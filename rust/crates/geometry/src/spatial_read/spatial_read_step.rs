@@ -85,3 +85,12 @@ pub(super) fn reference_bytes(points: Option<usize>, segments: Option<usize>) ->
         None => point_bytes,
     }
 }
+
+/// Preparation only adds retained bytes. Settle the increment alone against the reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires before <= after,
+    ensures before + out == after,
+))]
+pub(super) fn reference_growth(before: usize, after: usize) -> usize {
+    after - before
+}

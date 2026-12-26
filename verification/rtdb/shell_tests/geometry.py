@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class GeometryShellTests(ShellCase):
+    def test_reference_growth_and_nearest_permission(self):
+        settlement = "reference preparation reserves both selected bounds before building and settles only the growth"
+        nearest = "the nearest path checks the reported center before measuring at the requested radius"
+        for law, original, mutant in (
+            (settlement, "points.then(|| prepared.reference_points_bound())", "None"),
+            (settlement, "segments.then(|| prepared.reference_segments_bound())", "None"),
+            (settlement, "account_references(0, reference)", "account_references(reference, 0)"),
+            (settlement, "prepared.prepare_reference_segments();", ""),
+            (settlement, "step::reference_growth(before,", "step::reference_growth(0,"),
+            (settlement, "account_references(reference, growth)", "account_references(reference, reference)"),
+            (nearest, "selection::rankable(value.position_accuracy, reported_center)", "true"),
+            (nearest, "distance(work, radius_m).map_err", "distance(work, None).map_err"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_spatial_adapters_keep_their_arguments_and_verdicts(self):
         for law, original, mutant in (
             ("query coverage receives the capped reach and the query cell budget",

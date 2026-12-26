@@ -3,13 +3,70 @@
 use crate::error_step::{self, WriteEnd};
 use crate::mutation_plans_step;
 use crate::node_assembly_step::{self, BuiltIn};
+use crate::prepared_step::{added, grown};
+use crate::selection::{Predicate, rankable, within_radius};
+use crate::spatial_read_step::{ArgumentFault, DistanceKind, distance_request, is_readable, reference_bytes, reference_growth};
+use crate::utm_step;
 use vstd::prelude::*;
 
 verus! {
 
+/// A bounded nearest read keeps the exact radius and reserves both indexes.
+fn nearest_takes_every_sound_radius(radius: f64, reported_center: bool, point: bool) {
+    let request = distance_request(DistanceKind::Nearest, Some(radius), reported_center);
+    assert(request == Ok(Some(Predicate::Nearest { radius_m: Some(radius), reported_center })));
+    if let Ok(Some(predicate)) = request {
+        let indexes = predicate.reference_indexes();
+        let accepts = predicate.accepts_origin(point);
+        assert(indexes == (true, true));
+        assert(accepts == point);
+    }
+}
 
+/// A center request takes precedence over an unexpected radius, even for an unknown name.
+fn a_plain_predicate_takes_nothing(radius: Option<f64>, center: bool) {
+    let request = distance_request(DistanceKind::Other, radius, center);
+    assert(request == Ok(None) <==> !center && radius is None);
+    assert(request == Err(ArgumentFault::UnexpectedCenter) <==> center);
+    assert(request == Err(ArgumentFault::UnexpectedRadius) <==> !center && radius is Some);
+}
 
+/// A ranked observation must be a point with center permission, even for unknown accuracy.
+fn a_radius_adds_no_row(
+    measured: Option<f64>, accuracy: Option<Option<f64>>, center: bool, point: bool, radius: f64,
+)
+    requires crate::float::ieee(),
+{
+    if is_readable(accuracy, point) && rankable(accuracy, center) {
+        let bounded = within_radius(measured, Some(radius));
+        let unbounded = within_radius(measured, None);
+        if let Some(distance) = bounded {
+            assert(unbounded == Some(distance));
+            assert(distance.ieee_le(radius));
+            assert(accuracy is Some ==> point && center);
+        }
+    }
+}
 
+/// The reservation covers either single index even when the sum saturates.
+fn an_index_more_reserves_no_less(points: usize, segments: usize) {
+    let both = reference_bytes(Some(points), Some(segments));
+    let only_points = reference_bytes(Some(points), None);
+    let only_segments = reference_bytes(None, Some(segments));
+    assert(both >= only_points && both >= only_segments);
+    assert(points + segments <= usize::MAX ==> both == only_points + only_segments);
+}
+
+/// Both preparation steps are monotone, so settlement can subtract the old charge exactly once.
+fn settlement_accounts_for_both_indexes(before: usize, points: usize, segments: usize, width: usize) {
+    let indexed = added(before, points);
+    assert(indexed >= before);
+    let after = grown(indexed, segments, width);
+    let growth = reference_growth(before, after);
+    assert(before + growth == after);
+    assert(before + points <= usize::MAX && indexed + segments * width <= usize::MAX
+        ==> growth == points + segments * width);
+}
 
 /// The meridians of neighbouring zones are six degrees apart, so two zones never share one.
 proof fn zones_have_their_own_meridians(one: int, other: int)

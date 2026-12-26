@@ -16091,6 +16091,7 @@ rust/crates/geometry/src/space.rs	wgs84_xyz	shell	constructs a constant
 rust/crates/geometry/src/spatial_index.rs	cover_for_reach	shell	geometry-spatial checks the cap through float::least and the region, query budget and work passed to cells::cover
 rust/crates/geometry/src/spatial_index.rs	merge	shell	geometry-spatial checks that all ranges sorted by start go to spatial_key::joined
 rust/crates/geometry/src/spatial_read.rs	invalid	shell	geometry-spatial checks the typed invalid input code and forwarded wording
+rust/crates/geometry/src/spatial_read.rs	prepare_geometry	shell	geometry-spatial binds the reference_indexes plan to the two preparation calls between reservation and settlement by reference_growth
 rust/crates/geometry/src/spatial_read.rs	validate_region	shell	geometry-spatial checks the point tag and maps the accepts_origin verdict to a typed refusal
 rust/crates/geometry/src/spatial_tree.rs	allow	shell	asks the node predicate of the caller
 rust/crates/geometry/src/spatial_tree.rs	bound	shell	asks the caller's bound for two boxes

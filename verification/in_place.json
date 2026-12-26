@@ -41393,6 +41393,7 @@
         "rtdb_geometry::spatial_read::spatial_read_step::distance_request": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
         "rtdb_geometry::spatial_read::spatial_read_step::is_readable": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
         "rtdb_geometry::spatial_read::spatial_read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+        "rtdb_geometry::spatial_read::spatial_read_step::reference_growth": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::add": "rust/crates/geometry/src/spatial_tree/frontier.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::new": "rust/crates/geometry/src/spatial_tree/frontier.rs",
         "rtdb_geometry::spatial_tree::frontier::Frontier::take": "rust/crates/geometry/src/spatial_tree/frontier.rs",
@@ -41784,6 +41785,12 @@
           "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
           "find": "Some(bytes) => point_bytes.saturating_add(bytes)",
           "replace": "Some(_) => point_bytes"
+        },
+        "geometry_settles_the_base_twice": {
+          "function": "rtdb_geometry::spatial_read::spatial_read_step::reference_growth",
+          "file": "rust/crates/geometry/src/spatial_read/spatial_read_step.rs",
+          "find": "after - before",
+          "replace": "after"
         },
         "geometry_union_admission_shortfall": {
           "function": "rtdb_geometry::union::union_cost_step::admission_bytes",
