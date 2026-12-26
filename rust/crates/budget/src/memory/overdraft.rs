@@ -22,6 +22,7 @@ pub(super) fn charge(beyond: usize, bytes: usize) -> Option<usize> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !held && beyond + bytes <= usize::MAX,
 ))]
+// lean-link: overdraft = RTDB.System.Overdraft.requests
 pub(super) fn needs_turn(beyond: usize, bytes: usize, held: bool) -> bool {
     !held && bytes <= usize::MAX - beyond
 }
@@ -57,6 +58,7 @@ pub(super) fn hold<T>(balance: &mut usize, bytes: usize, turn: &mut Option<T>, a
         out <= bytes, out <= beyond,
         out < bytes ==> out == beyond,
 ))]
+// lean-link: overdraft = RTDB.System.Overdraft.repayment
 pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {
     if bytes < beyond { bytes } else { beyond }
 }
@@ -69,7 +71,16 @@ pub(super) fn repaid(beyond: usize, bytes: usize) -> usize {
         beyond == 0 && !waited ==> !out,
         waited ==> out,
 ))]
+// lean-link: overdraft = RTDB.System.Overdraft.retains
 pub(super) fn keeps_turn(beyond: usize, waited: bool) -> bool { beyond != 0 || waited }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: overdraft = RTDB.System.Overdraft.released
+pub open spec fn release_spec(beyond: nat, bytes: nat, waited: bool, paid: nat, left: nat, keep: bool) -> bool {
+    paid <= bytes && paid + left == beyond && (paid == bytes || left == 0) && (keep == (waited || left != 0))
+}
+}
 
 /// Returns the excess repaid, the remaining balance and whether to retain the turn.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -79,6 +90,7 @@ pub(super) fn keeps_turn(beyond: usize, waited: bool) -> bool { beyond != 0 || w
         bytes < beyond ==> out.0 == bytes,
         bytes >= beyond ==> out.0 == beyond,
         out.2 == (waited || bytes < beyond),
+        release_spec(beyond as nat, bytes as nat, waited, out.0 as nat, out.1 as nat, out.2),
 ))]
 pub(super) fn release(beyond: usize, bytes: usize, waited: bool) -> (usize, usize, bool) {
     let paid = repaid(beyond, bytes);

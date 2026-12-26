@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_reserve_at_the_word_boundary_cannot_acquire",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": "!held && bytes <= usize::MAX - beyond",
+    "replace": "!held && bytes < usize::MAX - beyond",
+    "theorem": "link_needs_turn"
+  },
+  {
+    "name": "a_short_excess_refunds_the_whole_release",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": "if bytes < beyond { bytes } else { beyond }",
+    "replace": "if bytes < beyond { bytes } else { bytes }",
+    "theorem": "link_repaid"
+  },
+  {
+    "name": "an_empty_replay_forfeits_the_turn",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": "{ beyond != 0 || waited }",
+    "replace": "{ beyond != 0 }",
+    "theorem": "link_keeps_turn"
+  },
+  {
+    "name": "refund_the_parent_before_spending_the_excess",
+    "file": "rust/crates/budget/src/memory/overdraft.rs",
+    "find": " && (paid == bytes || left == 0)",
+    "replace": "",
+    "theorem": "link_release_spec"
+  }
+]
