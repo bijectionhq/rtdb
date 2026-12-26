@@ -12,6 +12,11 @@
     "proof::joined_page::one_more_left": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::joined_page::a_full_page": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::joined_page::page": "rust/crates/typed/src/maintained/joined_page.rs",
+    "proof::joined_buckets::one_order": "rust/crates/typed/src/maintained/joined_buckets.rs",
+    "proof::joined_buckets::a_walk_gives_the_partners": "rust/crates/typed/src/maintained/joined_buckets.rs",
+    "proof::joined_buckets::has_partner": "rust/crates/typed/src/maintained/joined_buckets.rs",
+    "proof::joined_buckets::first_partners": "rust/crates/typed/src/maintained/joined_buckets.rs",
+    "proof::joined_buckets::bucket_page": "rust/crates/typed/src/maintained/joined_buckets.rs",
     "proof::laws::semi_and_anti_share_the_left_rows": "verification/verus/joined_page/laws.rs",
     "proof::laws::a_left_join_is_the_inner_and_the_anti_join": "verification/verus/joined_page/laws.rs",
     "proof::laws::a_left_join_omits_nothing": "verification/verus/joined_page/laws.rs",
@@ -19,6 +24,21 @@
     "proof::join_mode::left_alone": "rust/crates/typed/src/query/join_mode.rs"
   },
   "controls": {
+    "missing_bucket_matches": {
+      "defect": "A left key with no bucket is treated as matched.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "find": "        None => false,\n", "replace": "        None => true,\n"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "function": "has_partner", "category": "postcondition not satisfied"}]
+    },
+    "full_bucket_has_more": {
+      "defect": "An exact fit reports another partner.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "find": "(found, bucket.len() > most)", "replace": "(found, bucket.len() >= most)"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "function": "first_partners", "category": "postcondition not satisfied"}]
+    },
+    "drop_a_deliverable_join": {
+      "defect": "The bucket adapter discards even a positive page with every payload present.",
+      "mutate": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "find": "    out\n}", "replace": "    { let _ = out; None }\n}"}],
+      "expect": [{"file": "rust/crates/typed/src/maintained/joined_buckets.rs", "function": "bucket_page", "category": "postcondition not satisfied"}]
+    },
     "a_cut_page_looks_whole": {
       "defect": "A page that ends inside the partners of a left row says that nothing follows.",
       "mutate": [

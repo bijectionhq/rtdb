@@ -4601,7 +4601,7 @@ rust/crates/typed/src/maintained/failed_pairs.rs	rust/crates/typed	kernel	3	3	0	
 rust/crates/typed/src/maintained/fused_top_k.rs	rust/crates/typed	kernel+test	91	0	0	12	0	0	0	62	12	5	0	0	-
 rust/crates/typed/src/maintained/fused_top_k_step.rs	rust/crates/typed	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w12_qtqtls_steps
 rust/crates/typed/src/maintained/join_change.rs	rust/crates/typed	kernel	9	7	0	0	0	0	0	0	0	2	7	0	join_change
-rust/crates/typed/src/maintained/joined_buckets.rs	rust/crates/typed	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/typed/src/maintained/joined_buckets.rs	rust/crates/typed	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	joined_page
 rust/crates/typed/src/maintained/joined_page.rs	rust/crates/typed	kernel	2	1	0	0	0	0	0	0	0	1	1	0	joined_page
 rust/crates/typed/src/maintained/keyed_bags.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	keyed_bags
 rust/crates/typed/src/maintained/maintained_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w13_c06_steps

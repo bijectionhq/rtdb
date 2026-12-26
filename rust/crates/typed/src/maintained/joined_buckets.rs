@@ -14,7 +14,7 @@ use vstd::{
 
 use super::joined_page::{JoinedPage, PartnerStored, page};
 #[cfg(verus_keep_ghost)]
-use super::joined_page::{ends, joined, shown, starts, unpaired};
+use super::joined_page::{ends, joined, missing_payload, shown, starts, unpaired};
 use crate::query::join_mode::Mode;
 
 #[cfg(verus_keep_ghost)]
@@ -203,6 +203,7 @@ fn first_partners<'a, K: Ord, R>(
     requires forall|left: int| 0 <= left < lefts@.len() ==> kept(#[trigger] lefts@[left]),
     ensures
         limit == 0 ==> out is None,
+        out is None ==> limit == 0 || missing_payload(mode, limit as int, all_partners(lefts@)),
         out matches Some(page) ==> {
             let all = all_partners(lefts@);
             let whole = joined(mode, all);
@@ -239,7 +240,21 @@ pub(super) fn bucket_page<'a, K: Ord, R>(
 mod tests {
     use super::*;
 
-    /// Unrun.
+    #[test]
+    fn markers_refuse_only_a_page_that_needs_the_payload() {
+        let bucket = BTreeMap::from([(1, PartnerStored::Row('a')), (2, PartnerStored::Marker)]);
+        let lefts = [Some(&bucket), None];
+        for mode in [Mode::Inner, Mode::Left] {
+            assert!(bucket_page(mode, 0, &lefts).is_none());
+            let first = bucket_page(mode, 1, &lefts).unwrap();
+            assert_eq!(first.pairs, vec![(0, Some(&'a'))]);
+            assert!(first.has_more);
+            assert!(bucket_page(mode, 2, &lefts).is_none());
+        }
+        assert_eq!(bucket_page(Mode::Semi, 2, &lefts).unwrap().pairs, vec![(0, None)]);
+        assert_eq!(bucket_page(Mode::Anti, 2, &lefts).unwrap().pairs, vec![(1, None)]);
+    }
+
     #[test]
     fn a_bucket_tells_its_first_partners_and_whether_it_has_others() {
         let bucket = BTreeMap::from([(2, PartnerStored::Row('b')), (1, PartnerStored::Row('a')), (3, PartnerStored::Marker)]);

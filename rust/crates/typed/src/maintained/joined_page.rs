@@ -65,6 +65,17 @@ pub open spec fn joined<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>) -> Seq
     }
 }
 
+/// A marker can prevent delivery only if this mode displays the right row
+/// and the missing payload lies inside the requested prefix.
+pub open spec fn missing_payload<R>(mode: Mode, limit: int, all: Seq<Seq<PartnerStored<R>>>) -> bool {
+    right_shown(mode) && exists|left: int, at: int| {
+        &&& 0 <= left < all.len()
+        &&& 0 <= at < all[left].len()
+        &&& joined(mode, all.take(left)).len() + at < limit
+        &&& #[trigger] all[left][at] is Marker
+    }
+}
+
 /// How many left rows give no pair.
 pub open spec fn unpaired<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>) -> nat
     decreases lefts.len(),
@@ -153,6 +164,7 @@ proof fn a_full_page<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>, n: int, p
                 ==> starts(all[left as int], most as nat, found),
     ensures
         limit == 0 ==> out is None,
+        out is None ==> limit == 0 || missing_payload(mode, limit as int, all),
         out matches Some(page) ==> {
             let whole = joined(mode, all);
             &&& page.has_more == (whole.len() > limit)
@@ -204,6 +216,8 @@ pub(super) fn page<'a, R, Any: Fn(usize) -> bool, First: Fn(usize, usize) -> (Ve
                 invariant
                     at <= found@.len(),
                     left < all.len(),
+                    right_shown(mode),
+                    before == joined(mode, all.take(left as int)),
                     found@.len() <= all[left as int].len(),
                     before.len() + found@.len() <= limit,
                     pairs@.len() == before.len() + at,
@@ -215,7 +229,15 @@ pub(super) fn page<'a, R, Any: Fn(usize) -> bool, First: Fn(usize, usize) -> (Ve
             while at < found.len() {
                 match found[at] {
                     PartnerStored::Row(row) => pairs.push((left, Some(row))),
-                    PartnerStored::Marker => return None,
+                    PartnerStored::Marker => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            assert(*found@[at as int] == all[left as int][at as int]);
+                            assert(all[left as int][at as int] is Marker);
+                            assert(missing_payload(mode, limit as int, all));
+                        }
+                        return None;
+                    }
                 }
                 #[cfg(verus_keep_ghost)]
                 proof! {
