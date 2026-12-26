@@ -62,10 +62,7 @@ impl RecordSpans {
     fn plan(pages: &[&RecordBatch], copies: Vec<Arc<MemoryReservation>>, alignment: usize, memory: &Arc<MemoryBudget>, exact: bool) -> Result<Option<Self>> {
         let Some(first) = pages.first() else { return Ok(None) };
         let alignment = step::valid_alignment(alignment).ok_or_else(|| invalid("Unsupported Arrow record span alignment"))?;
-        if pages.iter().any(|page| page.schema_ref() != first.schema_ref()) {
-            return Ok(None);
-        }
-        if !exact && !first.schema_ref().fields().iter().all(|field| supported(field.data_type())) {
+        if !shared_layout(first, pages, exact) {
             return Ok(None);
         }
         let schema_bound = schema_translation_bound(first.schema_ref())?;
@@ -288,6 +285,12 @@ fn row_offsets<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(&[O], usize, usi
     Ok((offsets, first.as_usize(), last.as_usize()))
 }
 
+/// A single exact record has already checked its fields, including maps which cannot be concatenated.
+fn shared_layout(first: &RecordBatch, pages: &[&RecordBatch], exact: bool) -> bool {
+    pages.iter().all(|page| page.schema_ref() == first.schema_ref())
+        && (exact || first.schema_ref().fields().iter().all(|field| supported(field.data_type())))
+}
+
 fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
     if let Some(nulls) = data.nulls().filter(|nulls| step::inspect_tail(nulls.null_count(), len)) {
         let bits = nulls.inner();
@@ -298,16 +301,18 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
     }
     let Some(offset) = step::tail_index(data.offset(), start) else { return false; };
     let Some(kind) = ColumnKind::of(data.data_type()) else { return false; };
-    match span_walk(kind, data.data_type().primitive_width().is_some()) {
+    let walk = span_walk(kind, data.data_type().primitive_width().is_some());
+    exact_span_values(data, start, len, offset, walk)
+}
+
+fn exact_span_values(data: &ArrayData, start: usize, len: usize, offset: usize, walk: SpanWalk) -> bool {
+    match walk {
         SpanWalk::Direct => true,
         SpanWalk::Bitmap => data.buffers().first().is_some_and(|bits| span_bitmap_matches(bits, offset, len)),
         SpanWalk::Fields => data.child_data().iter().all(|child| exact_span_layout(child, start, len)),
         SpanWalk::List32 | SpanWalk::Map32 => exact_span_list::<i32>(data, start, len),
         SpanWalk::List64 => exact_span_list::<i64>(data, start, len),
-        SpanWalk::Fixed(width) => {
-            let Some((first, rows)) = step::fixed_span(offset, len, width as usize) else { return false; };
-            data.child_data().first().is_some_and(|child| exact_span_layout(child, first, rows))
-        }
+        SpanWalk::Fixed(width) => exact_child_span(data, step::fixed_span(offset, len, width as usize)),
         SpanWalk::Unsupported => false,
     }
 }
@@ -315,11 +320,14 @@ fn exact_span_layout(data: &ArrayData, start: usize, len: usize) -> bool {
 fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usize) -> bool {
     let offsets = data.buffer::<O>(0);
     let tail = step::tail_index(start, len).and_then(|index| offsets.get(index));
-    let (Some(child), Some(first), Some(last)) = (data.child_data().first(), offsets.get(start), tail) else {
-        return false;
-    };
-    let Some(rows) = moved_offset(last.as_usize(), first.as_usize(), 0) else { return false; };
-    exact_span_layout(child, first.as_usize(), rows)
+    let (Some(first), Some(last)) = (offsets.get(start), tail) else { return false; };
+    let first = first.as_usize();
+    exact_child_span(data, moved_offset(last.as_usize(), first, 0).map(|rows| (first, rows)))
+}
+
+fn exact_child_span(data: &ArrayData, span: Option<(usize, usize)>) -> bool {
+    let (Some(child), Some((first, rows))) = (data.child_data().first(), span) else { return false; };
+    exact_span_layout(child, first, rows)
 }
 
 fn supported(data_type: &DataType) -> bool {
@@ -362,6 +370,19 @@ mod tests {
         assert!(!step::share_offsets(0, Some(0)));
         assert!(!step::share_offsets(2, Some(1)));
         assert!(step::share_offsets(2, Some(0)));
+    }
+
+    #[test]
+    fn span_planning_requires_matching_schemas_and_a_real_child_interval() {
+        let left = RecordBatch::try_from_iter([("v", Arc::new(Int32Array::from(vec![1])) as ArrayRef)]).unwrap();
+        let right = RecordBatch::try_from_iter([("w", Arc::new(Int32Array::from(vec![1])) as ArrayRef)]).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        assert!(RecordSpans::concat(&[&left, &right], 8, &memory).unwrap().is_none());
+        assert!(!exact_child_span(&left.column(0).to_data(), Some((0, 1))));
+        let lists = ListArray::from_iter_primitive::<Int32Type, _, _>([Some(vec![Some(1)])]);
+        let data = arrow_array::Array::to_data(&lists);
+        assert!(!exact_child_span(&data, None));
+        assert!(exact_child_span(&data, Some((0, 1))));
     }
 
     #[test]

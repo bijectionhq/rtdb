@@ -2144,7 +2144,7 @@ rust/crates/format/src/ipc/projection/layout_step.rs	rust/crates/format	kernel	1
 rust/crates/format/src/ipc/projection_step.rs	rust/crates/format	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	projection_step
 rust/crates/format/src/ipc/read.rs	rust/crates/format	kernel+test	144	0	0	8	0	0	0	125	5	6	0	0	-
 rust/crates/format/src/ipc/read_step.rs	rust/crates/format	kernel	26	22	0	0	0	0	0	0	0	4	22	0	format_col_engine_steps
-rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	20	0	0	0	0	4	0	10	6	0	0	0	-
+rust/crates/format/src/ipc/record_spans.rs	rust/crates/format	kernel+test	24	0	0	0	0	2	0	15	7	0	0	0	-
 rust/crates/format/src/ipc/record_spans_step.rs	rust/crates/format	kernel	19	13	5	0	0	0	0	0	0	1	18	0	w19_c13_steps;w20_c10_steps
 rust/crates/format/src/ipc/slice_rules.rs	rust/crates/format	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	arrow_slice_rules
 rust/crates/format/src/ipc/tests.rs	rust/crates/format	test	41	0	0	0	0	0	0	0	41	0	0	0	-
