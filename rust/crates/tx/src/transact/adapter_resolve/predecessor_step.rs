@@ -170,6 +170,50 @@ pub fn is_closed<E>(ledgers: Result<bool, E>, marked: bool) -> Result<bool, E> {
     if marked { Ok(true) } else { ledgers }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: predecessor_step
+pub enum BindingUnitStatus { Open, Freezing, Closed }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.probeAllowed
+pub open spec fn probe_allowed_spec(descendant: Option<u128>, member: u128, writable: bool) -> bool {
+    descendant == Some(member) && writable
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.bindingStatus
+pub open spec fn binding_status_spec<E>(erased: Result<bool, E>) -> Result<BindingUnitStatus, E> {
+    match erased {
+        Err(reason) => Err(reason),
+        Ok(closed) => if closed { Ok(BindingUnitStatus::Closed) } else { Ok(BindingUnitStatus::Open) },
+    }
+}
+}
+
+/// Permission to read a binding is specific to both this member and the place of this request.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == probe_allowed_spec(descendant, member, writable),
+))]
+pub fn probe_allowed(descendant: Option<u128>, member: u128, writable: bool) -> bool {
+    match descendant {
+        Some(id) => writable && id == member,
+        None => false,
+    }
+}
+
+/// A failed closure lookup cannot decide either the incumbent or its replacement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == binding_status_spec(erased),
+))]
+pub fn binding_status<E>(erased: Result<bool, E>) -> Result<BindingUnitStatus, E> {
+    match erased {
+        Ok(false) => Ok(BindingUnitStatus::Open),
+        Ok(true) => Ok(BindingUnitStatus::Closed),
+        Err(error) => Err(error),
+    }
+}
+
 /// What an event of a unit's marker row says, for a reader that goes from the newest one back. A marker closes the unit, and an
 /// erase of the row takes every older event with it. None says that an older event has to tell.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -315,6 +359,23 @@ pub fn copied(own: Option<bool>, prior: Option<bool>, absent: bool) -> Copied {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_binding_probe_requires_its_member_and_place_before_opening() {
+        assert!(probe_allowed(Some(7), 7, true));
+        assert!(!probe_allowed(None, 0, true));
+        assert!(!probe_allowed(Some(7), 7 | (1 << 127), true));
+        assert!(!probe_allowed(Some(7), 7, false));
+    }
+
+    #[test]
+    fn a_binding_does_not_open_on_inconclusive_closure_evidence() {
+        let resolve = |ledgers, marker| binding_status(closed_unit::<u8, _>(ledgers, || marker));
+        assert_eq!(resolve(Err(2), Ok(None)), Err(2));
+        assert_eq!(resolve(Ok(false), Err(3)), Err(3));
+        assert_eq!(resolve(Err(2), Ok(Some(true))), Ok(BindingUnitStatus::Closed));
+        assert_eq!(resolve(Ok(false), Ok(Some(false))), Ok(BindingUnitStatus::Open));
+    }
 
     #[test]
     fn a_seek_reads_every_end_in_the_window_and_few_after_it() {

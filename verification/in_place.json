@@ -82810,12 +82810,14 @@
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor_step::binding_status": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::closed_unit": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::copied": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::edit_at": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::is_closed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::marker_told": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+        "rtdb_tx::transact::adapter_resolve::predecessor_step::probe_allowed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::seek_of": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -83873,6 +83875,18 @@
           "file": "rust/crates/tx/src/model/submission.rs",
           "find": "(_, Some(_)) => Err(Untyped),",
           "replace": "(_, Some(_)) => Ok(None),"
+        },
+        "predecessor_binding_reopens_closed": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::binding_status",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Ok(true) => Ok(BindingUnitStatus::Closed),",
+          "replace": "Ok(true) => Ok(BindingUnitStatus::Open),"
+        },
+        "predecessor_binding_probe_ignores_label": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::probe_allowed",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some(id) => writable && id == member,",
+          "replace": "Some(id) => id == member,"
         },
         "predecessor_copy_prior_mismatch_passes": {
           "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::copied",

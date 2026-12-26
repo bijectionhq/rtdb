@@ -60,6 +60,21 @@ theorem link_closed_unit_spec (ledgers : Except E Bool) (read : Except E (Option
       | none => simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
       | some marked => cases marked <;> simp [closed_unit_spec, Predecessor.unitAnswer, link_is_closed_spec]
 
+theorem link_probe_allowed_spec (descendant : Option Nat) (member : Nat) (writable : Bool) :
+    probe_allowed_spec descendant member writable ↔ Predecessor.probeAllowed descendant member writable := by
+  cases writable <;> simp [probe_allowed_spec, Predecessor.probeAllowed]
+
+def bindingOf : Except E Predecessor.BindingStatus → Except E BindingUnitStatus
+  | .error reason => .error reason
+  | .ok .available => .ok .Open
+  | .ok .closed => .ok .Closed
+
+theorem link_binding_status_spec (erased : Except E Bool) :
+    binding_status_spec erased = bindingOf (Predecessor.bindingStatus erased) := by
+  cases erased with
+  | error reason => simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
+  | ok closed => cases closed <;> simp [binding_status_spec, bindingOf, Predecessor.bindingStatus]
+
 def copiedOf : Predecessor.CopyAction → Copied
   | .conflict => .Contradicted
   | .held => .Held
@@ -83,6 +98,8 @@ theorem link_counted_spec (unplaced : Bool) (current : Option Nat) (epoch : Nat)
     counted_spec unplaced current epoch ↔ Predecessor.countedGroup unplaced current epoch := by
   cases unplaced <;> simp [counted_spec, Predecessor.countedGroup, Predecessor.groupActive]
 
+#print axioms link_binding_status_spec
+#print axioms link_probe_allowed_spec
 #print axioms link_active
 #print axioms link_counted_spec
 #print axioms link_same_round_spec

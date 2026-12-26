@@ -23,12 +23,15 @@ pub async fn probe_single_log_descendant_bindings(
     bindings: &[rtdb_typed::erase::binding::BindingRef], birth: Version, basis: &ProbeBasis,
 ) -> Result<Vec<rtdb_typed::erase::binding::DescendantBindingProbe>> {
     use rtdb_typed::erase::binding::{self, DescendantBindingProbe};
-    use rtdb_value::{coord::DatabaseId};
-    use rtdb_value::cell::{Cell};
+    use rtdb_value::cell::Cell;
 
-    let member = DatabaseId(head.cut().basis.database_id());
+    let member = u128::from_be_bytes(head.cut().basis.database_id());
     if bindings.iter().any(|binding| {
-        binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
+        !predecessor_step::probe_allowed(
+            binding.intent.descendant().map(|id| u128::from_be_bytes(id.0)),
+            member,
+            visibility.admits_write_label(&binding.place),
+        )
     }) {
         return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
     }
@@ -61,13 +64,8 @@ fn read_binding_probe(
         .map_err(|_| invalid_record())
 }
 
-pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
-
 pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
-    if erased_unit(view, &unit.bytes())? {
-        return Ok(BindingUnitStatus::Closed);
-    }
-    Ok(BindingUnitStatus::Open)
+    predecessor_step::binding_status(erased_unit(view, &unit.bytes()))
 }
 
 pub(in crate::transact) fn require_vacant_unit_binding(

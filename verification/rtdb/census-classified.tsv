@@ -29210,6 +29210,9 @@ rust/crates/tx/src/transact.rs	table_of_rows	shell	reads the one row effect of t
 rust/crates/tx/src/transact.rs	typed_request	shell	lowers literal unions and puts an empty submission together
 rust/crates/tx/src/transact.rs	with_publication_premises	shell	refuses parts that name different incarnations, and joins their claims
 rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and deletes, and refuses a put without an id
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	binding_unit_state	shell	Passes the exact erased-unit lookup to binding_status, including its refusal
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	require_vacant_unit_binding	shell	Reads a binary key and maps every nonvacant binding to binding_replan
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	unit_binding_state	shell	Projects the stored unit and maps the closure result to vacant, freezing or live at the same point
 rust/crates/tx/src/transact/adapter_resolve/binding.rs	read_binding_probe	shell	Reads entity rows and binding state at the view cut and forwards both to descendant_probe, mapping invalid evidence to invalid_record
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	asked_row	shell	reads row history and joins arm times to slot identities
 rust/crates/tx/src/transact/adapter_resolve/deadlines.rs	cancelled_deadlines	shell	joins removal and write evidence in deterministic address order

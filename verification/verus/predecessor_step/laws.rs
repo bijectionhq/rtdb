@@ -4,6 +4,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Resolving an incumbent or a proposal requires a conclusive answer from the same unit.
+pub(crate) fn a_binding_needs_two_negative_readings(ledgers: Result<bool, u8>, marker: Result<Option<bool>, u8>)
+    -> (out: Result<BindingUnitStatus, u8>)
+    ensures
+        out == Ok::<BindingUnitStatus, u8>(BindingUnitStatus::Open) <==>
+            (ledgers == Ok::<bool, u8>(false) && (marker matches Ok(told) && told != Some(true))),
+        marker matches Err(reason) ==> (ledgers != Ok::<bool, u8>(true) ==> out == Err::<BindingUnitStatus, u8>(reason)),
+{
+    let answer = closed_unit(ledgers, || -> (read: Result<Option<bool>, u8>) ensures read == marker { marker });
+    binding_status(answer)
+}
+
+pub(crate) fn an_admitted_probe_has_one_member(descendant: Option<u128>, first: u128, second: u128, writable: bool) {
+    let left = probe_allowed(descendant, first, writable);
+    let right = probe_allowed(descendant, second, writable);
+    assert(left && right ==> writable && first == second && descendant == Some(first));
+}
+
 /// The seek and the filter over what it read find exactly the rows that ended in the window.
 pub(crate) fn a_row_that_ends_in_the_window_is_read(expires: i64, after: i64, through: Option<i64>) -> (found: bool)
     ensures found == ends_in_spec(expires, after, through),

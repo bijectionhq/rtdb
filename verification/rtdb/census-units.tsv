@@ -82,7 +82,7 @@ rust/crates/store-fs	kernel	204	24	0	6	0	0	0	135	31	8	18.18	24	14.55	0
 rust/crates/text	kernel	274	81	5	11	0	18	0	95	53	11	46.19	86	40.95	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
-rust/crates/tx	kernel	4776	952	145	283	0	213	1	1770	1204	208	41.02	1082	32.16	0
+rust/crates/tx	kernel	4780	952	147	283	0	210	1	1773	1206	208	41.06	1084	32.20	0
 rust/crates/typed	kernel	8032	2027	257	567	0	215	5	3118	1265	578	46.07	2278	36.81	0
 rust/crates/typed-memory	kernel	2108	268	66	87	0	85	2	880	640	80	30.33	334	24.06	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0

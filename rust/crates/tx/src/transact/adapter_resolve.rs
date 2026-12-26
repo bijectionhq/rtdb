@@ -85,7 +85,8 @@ pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_key
 pub(super) use licence::Occasion;
 pub(super) use replay::check_record;
 
-use binding::{BindingUnitStatus, binding_unit_state, unit_binding_state};
+use binding::{binding_unit_state, unit_binding_state};
+use predecessor_step::BindingUnitStatus;
 pub(super) use judgment::recorded_refusal;
 use lowering::reclaim_effects;
 pub(super) use predecessor::Piece;

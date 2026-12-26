@@ -1,6 +1,7 @@
 {
   "summary": "The steps by which the predecessor of a submission is read. A seek of the expiry index covers every row that ended in the window of a guard, and its filter keeps no other. An edit after the basis of a guard is told or refused, also where it states no position. A unit is closed by its marker or by the ledgers, and a question that the ledgers cannot answer is never taken for an open unit. A hold takes one copy of a version, and none where two readings of it differ. An open unit was asked of both the ledgers and the marker row, whose newest word counts. A guard on a table with labels seeks every row at its places.",
   "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/binding.rs",
     "rust/crates/tx/src/transact/adapter_resolve/expiry.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs",
@@ -10,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::predecessor_step::probe_allowed": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::predecessor_step::binding_status": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "proof::laws::a_binding_needs_two_negative_readings": "verification/verus/predecessor_step/laws.rs",
+    "proof::laws::an_admitted_probe_has_one_member": "verification/verus/predecessor_step/laws.rs",
     "proof::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "proof::predecessor_step::ends_in": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
@@ -28,6 +33,26 @@
     "proof::laws::a_governed_guard_seeks_every_row_of_its_places": "verification/verus/predecessor_step/laws.rs"
   },
   "controls": {
+    "a_probe_can_read_a_foreign_member": {
+      "defect": "The descendant audience is ignored when the label is writable.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Some(id) => writable && id == member,","replace":"Some(id) => writable,"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"probe_allowed","category":"postcondition not satisfied"}]
+    },
+    "an_unread_binding_opens": {
+      "defect": "Failed closure evidence is treated as an open binding unit.",
+      "mutate": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","find":"Ok(true) => Ok(BindingUnitStatus::Closed),\n        Err(error) => Err(error),","replace":"Ok(true) => Ok(BindingUnitStatus::Closed),\n        Err(_) => Ok(BindingUnitStatus::Open),"}],
+      "expect": [{"file":"rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs","function":"binding_status","category":"postcondition not satisfied"}]
+    },
+    "a_binding_skips_the_marker": {
+      "defect": "Only the ledger result reaches the binding decision.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"binding_status(answer)","replace":"binding_status(ledgers)"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"a_binding_needs_two_negative_readings","category":"postcondition not satisfied"}]
+    },
+    "a_foreign_probe_uses_the_first_member": {
+      "defect": "A later probe checks the earlier member's identity again.",
+      "mutate": [{"file":"verification/verus/predecessor_step/laws.rs","find":"probe_allowed(descendant, second, writable)","replace":"probe_allowed(descendant, first, writable)"}],
+      "expect": [{"file":"verification/verus/predecessor_step/laws.rs","function":"an_admitted_probe_has_one_member","category":"assertion failed"}]
+    },
     "an_issuer_match_masks_conflicting_family_evidence": {
       "defect": "A local match overrides a different image selected earlier for the same version.",
       "mutate": [

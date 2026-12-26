@@ -129,6 +129,35 @@ theorem only_two_negative_answers_open_a_unit (ledgers : Except E Bool) (read : 
       | none => simp [unitAnswer, withMarker]
       | some marked => cases marked <;> simp [unitAnswer, withMarker]
 
+def probeAllowed (descendant : Option Nat) (member : Nat) (writable : Bool) : Prop :=
+  writable = true ∧ descendant = some member
+
+theorem a_probe_is_scoped_to_one_member {descendant : Option Nat} {first second : Nat} {writable : Bool}
+    (left : probeAllowed descendant first writable) (right : probeAllowed descendant second writable) :
+    writable = true ∧ first = second := by
+  exact ⟨left.1, Option.some.inj (left.2.symm.trans right.2)⟩
+
+inductive BindingStatus where
+  | available
+  | closed
+
+def bindingStatus (erased : Except E Bool) : Except E BindingStatus :=
+  match erased with
+  | .error reason => .error reason
+  | .ok true => .ok .closed
+  | .ok false => .ok .available
+
+theorem only_a_negative_closure_opens_a_binding (answer : Except E Bool) :
+    bindingStatus answer = .ok .available ↔ answer = .ok false := by
+  cases answer with
+  | error reason => simp [bindingStatus]
+  | ok closed => cases closed <;> simp [bindingStatus]
+
+theorem a_binding_needs_two_negative_readings (ledgers : Except E Bool) (read : Except E (Option Bool)) :
+    bindingStatus (unitAnswer ledgers read) = .ok .available ↔
+      ledgers = .ok false ∧ (read = .ok none ∨ read = .ok (some false)) := by
+  rw [only_a_negative_closure_opens_a_binding, only_two_negative_answers_open_a_unit]
+
 inductive CopyAction where
   | conflict
   | held
