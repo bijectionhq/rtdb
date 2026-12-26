@@ -7,6 +7,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Charging time twice at two successive polls still leaves the original deadline.
+pub fn retry_keeps_one_deadline(start: u64, first: u64, second: u64, limit: u64)
+    requires start <= first <= second, first < start + limit,
+{
+    let (active, before) = after_poll(Some(start), true, first, limit);
+    let (continued, later) = after_poll(active, true, second, limit);
+    assert(active == Some(start) && continued == active);
+    assert(before is Arm);
+    assert(later is Expire <==> second >= start + limit);
+    if let (Alarm::Arm(a), Alarm::Arm(b)) = (before, later) {
+        assert(a <= b && b - a == second - first);
+        assert(second + (limit - b) == first + (limit - a));
+    }
+}
+
 /// A pending retry at the original deadline expires, but progress there grants the next write a fresh interval.
 pub fn progress_at_deadline(start: u64, now: u64, limit: u64)
     requires start + limit == now, limit > 0,

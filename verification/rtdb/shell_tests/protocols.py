@@ -3216,6 +3216,14 @@ class ProtocolsShellTests(ShellCase):
              "self.since = since;", "self.since = waits.then_some(now);"),
             ("a wait is counted and ended by the step",
              "self.alarm = None;", ""),
+            ("first-byte expiry observes the actual read poll",
+             "if this.first.since.is_some() {", "if true {"),
+            ("first-byte expiry observes the actual read poll",
+             "this.first.overdue(polled.is_pending(), now,", "this.first.overdue(false, now,"),
+            ("unread expiry observes the actual write poll",
+             "this.taken.overdue(polled.is_pending(), now,", "this.taken.overdue(polled.is_pending(), 0,"),
+            ("unread expiry observes the actual write poll",
+             "this.taken.overdue(polled.is_pending(), now,", "this.first.overdue(polled.is_pending(), now,"),
         ):
             self.check_rejected_replacements("one-listener", law, original, (mutant,))
         self.check_forbidden_replacements(

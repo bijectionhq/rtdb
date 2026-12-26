@@ -360,6 +360,13 @@ fn permit_and_clock_projections_saturate_without_wrapping() {
     assert_eq!(listen_step::after_poll(Some(11), true, 26, 15), (Some(11), Alarm::Expire));
     assert_eq!(listen_step::after_poll(None, true, 26, 15), (Some(26), Alarm::Arm(0)));
     assert_eq!(listen_step::after_poll(None, true, 26, 0), (Some(26), Alarm::Expire));
+    let (active, first) = listen_step::after_poll(None, true, u64::MAX - 2, 2);
+    assert_eq!(first, Alarm::Arm(0));
+    let (active, second) = listen_step::after_poll(active, true, u64::MAX - 1, 2);
+    assert_eq!(second, Alarm::Arm(1));
+    assert_eq!(listen_step::after_poll(active, true, u64::MAX, 2).1, Alarm::Expire);
+    assert_eq!(listen_step::after_poll(active, false, u64::MAX, 2), (None, Alarm::Cancel));
+    assert_eq!(listen_step::after_poll(active, true, u64::MAX, 3).1, Alarm::Arm(2));
     assert_eq!(capacity(0), 1);
     assert_eq!(capacity(9), 9);
     assert_eq!(elapsed(11, 10), 0);

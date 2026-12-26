@@ -29,10 +29,12 @@ pub open spec fn arrival(serving: u64, refusing: u64, places: u64) -> Arrival {
 }
 
 /// Since when a peer lets the listener wait, after one more try at `now`.
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.since
 pub open spec fn waits_since(before: Option<u64>, waits: bool, now: u64) -> Option<u64> {
     if !waits { None } else if before is Some { before } else { Some(now) }
 }
 
+// lean-link: listener_wait = RTDB.Trust.ListenerWait.expired
 pub open spec fn late(since: Option<u64>, now: u64, limit: u64) -> bool {
     since matches Some(start) && now - start >= limit
 }

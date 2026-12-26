@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_retry_renews_a_stalled_wait",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "else if before is Some { before }",
+    "replace": "else if before is Some { Some(now) }",
+    "theorem": "link_waits_since"
+  },
+  {
+    "name": "progress_keeps_the_old_alarm",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "if !waits { None }",
+    "replace": "if !waits { before }",
+    "theorem": "link_waits_since"
+  },
+  {
+    "name": "equality_extends_the_deadline",
+    "file": "rust/crates/net/src/listen/listen_step.rs",
+    "find": "since matches Some(start) && now - start >= limit",
+    "replace": "since matches Some(start) && now - start > limit",
+    "theorem": "link_late"
+  }
+]

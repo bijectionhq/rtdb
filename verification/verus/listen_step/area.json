@@ -12,6 +12,7 @@
     "proof::laws::default_listener": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::after_poll": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::progress_at_deadline": "verification/verus/listen_step/laws.rs",
+    "proof::laws::retry_keeps_one_deadline": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
     "proof::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
@@ -31,6 +32,16 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "rearm_after_each_pending_poll": {
+      "defect": "The second poll replaces the time already spent with a fresh budget.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"after_poll(active, true, second, limit)","replace":"after_poll(None, true, second, limit)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"retry_keeps_one_deadline","category":"assertion failed"}]
+    },
+    "charge_first_poll_twice": {
+      "defect": "The retry uses the previous clock reading, losing all intervening elapsed time.",
+      "mutate": [{"file":"verification/verus/listen_step/laws.rs","find":"after_poll(active, true, second, limit)","replace":"after_poll(active, true, first, limit)"}],
+      "expect": [{"file":"verification/verus/listen_step/laws.rs","function":"retry_keeps_one_deadline","category":"assertion failed"}]
+    },
     "default_handshake_without_a_budget": {
       "defect": "A default listener grants no time for its first byte or TLS handshake.",
       "mutate": [
