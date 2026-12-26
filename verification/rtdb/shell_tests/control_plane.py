@@ -2504,6 +2504,22 @@ class ControlPlaneShellTests(ShellCase):
             "identifies_place(alone, told, iid.0[..4] == own) && self.shown", ("self.shown",),
         )
         self.check_rejected_replacements(
+            "deadline-copies", "the group and the prefix witness belong to this same place",
+            "all(|other| prefix(other) != own)", ("any(|other| prefix(other) != own)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "live expiry evidence follows the exact key and the end under review",
+            "seek::expires_key(place, at, id)", ("seek::expires_key(place, 0, id)",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "only a readable end of this row can release the selected expiry entry",
+            "ShownEnd::Never | ShownEnd::Unread => None,", ("ShownEnd::Never | ShownEnd::Unread => Some(*at),",),
+        )
+        self.check_rejected_replacements(
+            "deadline-copies", "only a readable end of this row can release the selected expiry entry",
+            "named_end(*at, left, taken(key, *at))", ("named_end(*at, left, Some(false))",),
+        )
+        self.check_rejected_replacements(
             "deadline-copies", "a wake on an erased place keeps the review owed",
             "if !ended && let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }",
             ("return Ok(EndedCopies::Cleared);",),

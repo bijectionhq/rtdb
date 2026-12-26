@@ -31631,6 +31631,7 @@
         "rtdb_erasure::passes::erasure::named_rows::holds_erase": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::identifies_place": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::is_standing": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+        "rtdb_erasure::passes::erasure::named_rows::named_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::named_rows::retains_name": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
         "rtdb_erasure::passes::erasure::pass_state::PassState::finish": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
         "rtdb_erasure::passes::erasure::pass_state::PassState::outstanding": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
@@ -32304,6 +32305,12 @@
           "file": "rust/crates/erasure/src/passes/collection/last_word/word.rs",
           "find": "Some(at) => at > deadline, None => false",
           "replace": "Some(at) => at > deadline, None => true"
+        },
+        "expiry_review_substitutes_a_different_end": {
+          "function": "rtdb_erasure::passes::erasure::named_rows::named_end",
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "NamedEnd { at, left, asked: asks_live_end(taken) }",
+          "replace": "NamedEnd { at: 0, left, asked: asks_live_end(taken) }"
         },
         "named_rows_asks_live_end": {
           "function": "rtdb_erasure::passes::erasure::named_rows::asks_live_end",

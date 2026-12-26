@@ -23,7 +23,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{id::{EntityId, Iid, TableRef}, place::Selector};
 
 use super::super::collection::current_roots_unbounded;
-use super::{named_rows::{Ended, NamedEnd, asks_live_end, combine_end, counted_row_stands, counter_needed, holds_erase, identifies_place, retains_name}, *};
+use super::{named_rows::{Ended, combine_end, counted_row_stands, counter_needed, holds_erase, identifies_place, named_end, retains_name}, *};
 
 /// How many index entries one step of a review holds against their rows.
 const ENTRY_PAGE: usize = 256;
@@ -240,9 +240,9 @@ impl Collector {
         for (table, ends) in named {
             let index = TableName::new(&table.schema, &table.table).map(|table| seek::Index::Expires.of(&table))
                 .ok_or_else(|| corrupt(format!("The live expiry index names {table}, no typed table")))?;
-            let took = |key: &[u8], at: i64| asks_live_end(erased.and_then(|erased| {
+            let took = |key: &[u8], at: i64| erased.and_then(|erased| {
                 rtdb_value::place::split_key(key).map(|(place, id)| erased.names(&index, &seek::expires_key(place, at, id)))
-            }));
+            });
             for ends in ends.chunks(ENTRY_PAGE) {
                 if self.has_ended_row(member, head, &buffers, table, ends, took).await? { return Ok(true); }
             }
@@ -263,17 +263,17 @@ impl Collector {
                     let row = rtdb_value::place::row_key(&place, id);
                     if census_step::may_reach(erased.map(|erased| erased.names(&table, &row))) { ends.push((row, at)); }
                 }
-                if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| true).await? { return Ok(true); }
+                if self.has_ended_row(member, head, &buffers, &table, &ends, |_, _| Some(true)).await? { return Ok(true); }
             }
         }
         Ok(false)
     }
 
-    /// Whether `head` shows, for one of `ends` that `asked` admits, no version of the row of `table` that has the end. A cell that
+    /// Whether `head` shows, for one of `ends` that `taken` does not exclude, no version of the row of `table` with that end. A cell that
     /// cannot be read is no such version, so it leaves the erase owed. The operator is told which row holds it, by its iid.
     async fn has_ended_row(
         &self, member: Uuid, head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, ends: &[(Vec<u8>, i64)],
-        asked: impl Fn(&[u8], i64) -> bool,
+        taken: impl Fn(&[u8], i64) -> Option<bool>,
     ) -> Result<bool> {
         if ends.is_empty() { return Ok(false); }
         // A table that is dropped or that the root does not know shows no row.
@@ -289,9 +289,10 @@ impl Collector {
                 ShownEnd::At(end) => Some(*end),
                 ShownEnd::Never | ShownEnd::Unread => None,
             }).collect();
-            NamedEnd { at: *at, left, asked: asked(key, *at) }
+            named_end(*at, left, taken(key, *at))
         }).collect();
-        let Some((key, _)) = holds_erase(&named).and_then(|at| ends.get(at)) else { return Ok(false) };
+        let Some(at) = holds_erase(&named) else { return Ok(false) };
+        let (key, _) = ends.get(at).ok_or_else(|| corrupt("Missing expiry entry for the held row"))?;
         let iid = self.storage.lineage_keys(member).await?.table(table).of(&EntityId::Binary(key.clone()));
         let unread = shown.get(key).is_some_and(|ends| ends.contains(&ShownEnd::Unread));
         tracing::warn!(database = %member, %table, %iid, unread,
@@ -335,6 +336,7 @@ impl Collector {
 
 #[cfg(test)]
 mod tests {
+    use super::named_rows::asks_live_end;
     use rtdb_fold_persisted::census::{CountedChange, CountedPut, RowSize};
     use rtdb_value::census::{COUNTER_FIELD, CensusCounter, CensusGroup};
     use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key, time::Interval};
@@ -354,13 +356,15 @@ mod tests {
     #[test]
     fn expiry_review_stops_at_the_first_asked_end_with_no_matching_version() {
         let entries = [
-            NamedEnd { at: 1, left: vec![], asked: false },
-            NamedEnd { at: 2, left: vec![1, 2], asked: true },
-            NamedEnd { at: 3, left: vec![2], asked: asks_live_end(None) },
-            NamedEnd { at: 4, left: vec![], asked: true },
+            named_end(1, vec![], Some(false)),
+            named_end(2, vec![1, 2], Some(true)),
+            named_end(3, vec![2], None),
+            named_end(4, vec![], Some(true)),
         ];
         assert_eq!(holds_erase(&entries[..2]), None);
         assert_eq!(holds_erase(&entries), Some(2));
+        assert_eq!(holds_erase(&[named_end(i64::MIN, vec![i64::MAX], None)]), Some(0));
+        assert_eq!(holds_erase(&[named_end(i64::MIN, vec![i64::MIN], None)]), None);
         assert_eq!(census_step::key_after(vec![0xff, 0]), vec![0xff, 0, 0]);
     }
 

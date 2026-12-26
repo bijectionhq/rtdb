@@ -197,6 +197,32 @@ def CounterNeeded (reached : Option Nat) : Prop :=
 def NameRetained (sighting : Option Bool) : Prop :=
   sighting ≠ some true
 
+/-- In a group of several places only a unique matching prefix identifies the row's place. -/
+def IdentifiesPlace (alone unique same : Bool) : Prop :=
+  alone = true ∨ (unique = true ∧ same = true)
+
+/-- A missing ledger or an undecodable key gives no exclusion. -/
+def AsksLiveEnd (taken : Option Bool) : Prop :=
+  taken ≠ some false
+
+theorem a_skipped_live_end_was_excluded {taken : Option Bool} (skipped : ¬ AsksLiveEnd taken) :
+    taken = some false := by
+  by_cases excluded : taken = some false
+  · exact excluded
+  · exact False.elim (skipped excluded)
+
+theorem ambiguous_places_keep_the_name {unique same : Bool}
+    (ambiguous : unique = false)
+    (sighting : Option Bool)
+    (identified : sighting = some true → IdentifiesPlace false unique same) :
+    NameRetained sighting := by
+  intro live
+  have h := identified live
+  simp [IdentifiesPlace, ambiguous] at h
+
+#print axioms ambiguous_places_keep_the_name
+#print axioms a_skipped_live_end_was_excluded
+
 theorem a_released_counter_is_excluded_or_live {reached : Option Nat} {sighting : Option Bool}
     (released : ¬ (CounterNeeded reached ∧ NameRetained sighting)) :
     reached = some 0 ∨ sighting = some true := by

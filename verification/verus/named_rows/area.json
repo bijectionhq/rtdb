@@ -12,6 +12,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::named_rows::named_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "proof::laws::unknown_expiry_evidence_needs_the_exact_end": "verification/verus/named_rows/laws.rs",
     "proof::named_rows::combine_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::named_rows::counter_needed": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
     "proof::laws::any_whole_erase_needs_a_later_sighting": "verification/verus/named_rows/laws.rs",
@@ -30,6 +32,23 @@
     "proof::named_rows::asks_live_end": "rust/crates/erasure/src/passes/erasure/named_rows.rs"
   },
   "controls": {
+    "a_missing_expiry_key_is_excluded": {
+      "defect": "A live entry with an unreadable key escapes review.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "find": "NamedEnd { at, left, asked: asks_live_end(taken) }",
+          "replace": "NamedEnd { at, left, asked: matches!(taken, Some(true)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+          "function": "named_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "later_selective_erase_resurrects_a_row": {
       "defect": "A later single-version erase drops a whole-row obligation.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/named_rows.rs", "find": "Ended::Whole => Ended::Whole,", "replace": "Ended::Whole => more,"}],

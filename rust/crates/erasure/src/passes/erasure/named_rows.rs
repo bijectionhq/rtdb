@@ -116,6 +116,7 @@ pub(super) fn counted_row_stands(ended: Ended, reflected_at: u64, version: u64, 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (alone || (unique_prefix && matches_prefix)),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.IdentifiesPlace
 pub(super) fn identifies_place(alone: bool, unique_prefix: bool, matches_prefix: bool) -> bool {
     alone || (unique_prefix && matches_prefix)
 }
@@ -174,7 +175,19 @@ pub(super) fn retains_name(sighting: Option<bool>) -> bool {
 
 /// Live expiry entries require review even when the ledger cannot identify the rows it reached
 /// or the row key cannot be split. Only a known exclusion can skip the review.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> taken == Some(false)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(taken matches Some(named) && !named)))]
+// lean-link: erase_review = RTDB.Erase.Review.AsksLiveEnd
 pub(super) fn asks_live_end(taken: Option<bool>) -> bool {
     match taken { Some(named) => named, None => true }
+}
+
+/// Bind the expiry entry to the ends shown for that same row before asking whether it holds the erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.at == at,
+    out.left@ == left@,
+    out.asked == (taken != Some(false)),
+    may_stay(out) == (taken == Some(false) || left@.contains(at)),
+))]
+pub(super) fn named_end(at: i64, left: Vec<i64>, taken: Option<bool>) -> NamedEnd {
+    NamedEnd { at, left, asked: asks_live_end(taken) }
 }

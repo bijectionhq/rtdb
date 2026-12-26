@@ -3,10 +3,15 @@
 // Left open: that the caller gives every entry of a reached row, that it asks each end which the erase took, that what an erase reached is what the ledger entries say, and that
 // the read of the newest root shows every version that stands and no other.
 
-use crate::named_rows::{Ended, combine_end, counted_row_stands, counter_needed, retains_name, NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay};
+use crate::named_rows::{Ended, combine_end, counted_row_stands, counter_needed, retains_name, NamedEnd, Reached, RootVersion, holds_erase, is_standing, may_stay, named_end};
 use vstd::prelude::*;
 
 verus! {
+
+fn unknown_expiry_evidence_needs_the_exact_end(at: i64, left: Vec<i64>) {
+    let entry = named_end(at, left, None);
+    assert(may_stay(entry) <==> left@.contains(at));
+}
 
 fn any_whole_erase_needs_a_later_sighting(left: Ended, right: Ended, reflected: u64, version: u64, shown: bool) {
     let combined = combine_end(left, right);

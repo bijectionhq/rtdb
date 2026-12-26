@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_colliding_prefix_identifies_a_place",
+    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "find": "ensures out == (alone || (unique_prefix && matches_prefix))",
+    "replace": "ensures out == (alone || matches_prefix)",
+    "theorem": "link_identifies_place"
+  },
+  {
+    "name": "a_taken_end_escapes_review",
+    "file": "rust/crates/erasure/src/passes/erasure/named_rows.rs",
+    "find": "taken matches Some(named) && !named",
+    "replace": "taken matches Some(named) && named",
+    "theorem": "link_asks_live_end"
+  },
+  {
     "name": "another_lines_commit_is_the_same",
     "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
     "find": "ensures out == alike(shared, version)",

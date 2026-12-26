@@ -203,6 +203,16 @@ theorem link_counter_needed (reached : Option Nat) :
     counter_needed reached ↔ Review.CounterNeeded reached := by
   cases reached <;> simp [counter_needed, Review.CounterNeeded]
 
+theorem link_identifies_place (alone unique same : Bool) :
+    identifies_place alone unique same ↔ Review.IdentifiesPlace alone unique same := by
+  cases alone <;> cases unique <;> cases same <;> simp [identifies_place, Review.IdentifiesPlace]
+
+theorem link_asks_live_end (taken : Option Bool) :
+    asks_live_end taken ↔ Review.AsksLiveEnd taken := by
+  cases taken with
+  | none => simp [asks_live_end, Review.AsksLiveEnd]
+  | some present => cases present <;> simp [asks_live_end, Review.AsksLiveEnd]
+
 theorem link_retains_name (sighting : Option Bool) :
     retains_name sighting ↔ Review.NameRetained sighting := by
   cases sighting with
@@ -369,6 +379,8 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_passed_spec
 #print axioms link_answers_for_rows
 #print axioms link_counter_needed
+#print axioms link_identifies_place
+#print axioms link_asks_live_end
 #print axioms link_retains_name
 #print axioms link_needs_writer
 #print axioms link_owes_no_resolution
