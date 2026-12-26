@@ -37914,6 +37914,9 @@
         "rtdb_fold_persisted::live::state::index_step::section_update_needed": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::index_step::segment_holds_rows": "rust/crates/fold-persisted/src/live/state/index_step.rs",
         "rtdb_fold_persisted::live::state::masked_row::masked_row": "rust/crates/fold-persisted/src/live/state/masked_row.rs",
+        "rtdb_fold_persisted::live::state::layout_step::document_charge": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+        "rtdb_fold_persisted::live::state::layout_step::same_arity": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+        "rtdb_fold_persisted::live::state::layout_step::same_name": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
         "rtdb_fold_persisted::live::state::rebind_step::changes_catalog": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
         "rtdb_fold_persisted::live::state::rebind_step::loses_nothing": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
         "rtdb_fold_persisted::live::state::rebind_step::stands_at": "rust/crates/fold-persisted/src/live/state/rebind_step.rs",
@@ -45333,6 +45336,24 @@
           "file": "rust/crates/fold-persisted/src/history/compared_step.rs",
           "find": "    own != other\n}",
           "replace": "    own > other\n}"
+        },
+        "a_matching_prefix_is_enough": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::same_arity",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        },
+        "width_determines_the_name": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::same_name",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "    equal\n}",
+          "replace": "    left.len() == right.len()\n}"
+        },
+        "prior_layout_is_free": {
+          "function": "rtdb_fold_persisted::live::state::layout_step::document_charge",
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": ".plus(prior).plus(name)",
+          "replace": ".plus(name)"
         },
         "w26_c05_skip_put": {
           "function": "rtdb_fold_persisted::persisted::read_set::cells::cells_step::is_depended_on",

@@ -35,6 +35,8 @@ mod index;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod layout_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod masked_row;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rebind_step;
@@ -69,15 +71,16 @@ pub(crate) fn absorbs_column_types(table: &StructFields<LogicalType>, appended: 
 
 /// Whether two column-type maps are equal in the order of their fields and union legs at every depth too, which `==` ignores.
 pub fn identical_types(left: &StructFields<LogicalType>, right: &StructFields<LogicalType>) -> bool {
-    left.len() == right.len() && left.iter().zip(right.iter())
-        .all(|((left_name, left), (right_name, right))| left_name == right_name && identical_type(left, right))
+    layout_step::same_arity(left.len(), right.len()) && left.iter().zip(right.iter())
+        .all(|((left_name, left), (right_name, right))|
+            layout_step::same_name(left_name.as_bytes(), right_name.as_bytes()) && identical_type(left, right))
 }
 
 fn identical_type(left: &LogicalType, right: &LogicalType) -> bool {
     match (left, right) {
         (LogicalType::Struct(left), LogicalType::Struct(right)) => identical_types(left, right),
         (LogicalType::Union(left), LogicalType::Union(right)) =>
-            left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| identical_type(left, right)),
+            layout_step::same_arity(left.len(), right.len()) && left.iter().zip(right.iter()).all(|(left, right)| identical_type(left, right)),
         (LogicalType::List { kind: left_kind, element: left }, LogicalType::List { kind: right_kind, element: right }) =>
             left_kind == right_kind && identical_type(left, right),
         (LogicalType::Maybe(left), LogicalType::Maybe(right)) => identical_type(left, right),
@@ -89,8 +92,9 @@ fn identical_type(left: &LogicalType, right: &LogicalType) -> bool {
 }
 
 pub fn document_type_bytes(name: &str, ty: &LogicalType, previous: Option<&LogicalType>) -> Result<usize> {
-    ByteSum::of(ty.retained_bytes()?).plus(previous.map_or(Ok(0), LogicalType::retained_bytes)?).plus(name.len()).plus(512)
-        .times(8).get().ok_or_else(|| invalid("Declared schema size overflow"))
+    let current = ty.retained_bytes()?;
+    let prior = previous.map_or(Ok(0), LogicalType::retained_bytes)?;
+    layout_step::document_charge(current, prior, name.len()).ok_or_else(|| invalid("Declared schema size overflow"))
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_LIVE_INDEX, message.to_string()) }

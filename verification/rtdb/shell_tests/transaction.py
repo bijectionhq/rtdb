@@ -6591,6 +6591,15 @@ class TransactionShellTests(ShellCase):
     def test_capacity_conditions_share_the_unadorned_refusal(self):
         shell = "capacity-refusal"
         for law, original, replacement in (
+            ("a live position comes from the signed transaction version",
+             "key.version().map(|version| version.0)", "Some(key.tx_id.0 as u64)"),
+            ("a live layout checks both field counts before pairing names and nested types",
+             "left_name.as_bytes(), right_name.as_bytes()", "left_name.as_bytes(), left_name.as_bytes()"),
+            ("union legs preserve order and equal width",
+             "zip(right.iter()).all(|(left, right)| identical_type(left, right))",
+             "zip(right.iter()).all(|(left, _)| identical_type(left, left))"),
+            ("replacement charges the current and previous type plus the full name",
+             "document_charge(current, prior, name.len())", "document_charge(current, 0, name.len())"),
             ("a write that no page can hold is refused by its author, before its record is appended",
              "base.snapshot().require_page_layout(&write, memory)?;", ""),
             ("the layout asked for joins the write with everything its table holds",

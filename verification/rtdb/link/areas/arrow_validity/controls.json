@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_zipped_prefix_is_the_whole_layout",
+    "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+    "find": "out == (left == right)",
+    "replace": "out == (left <= right)",
+    "theorem": "link_same_arity"
+  },
+  {
     "name": "the_end_of_a_source_is_a_row",
     "file": "rust/crates/format/src/batch/columns_step.rs",
     "find": "out == (row < rows)",

@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/live/state.rs"],
+      "require": {
+        "a live position comes from the signed transaction version": "fn position\\(key: TransactionKey\\) -> Result<u64> \\{\\s*key\\.version\\(\\)\\.map\\(\\|version\\| version\\.0\\)\\.ok_or_else\\(\\|\\| invalid\\(\"A live batch has a negative position\"\\)\\)\\s*\\}",
+        "a live layout checks both field counts before pairing names and nested types": "layout_step::same_arity\\(left\\.len\\(\\), right\\.len\\(\\)\\) && left\\.iter\\(\\)\\.zip\\(right\\.iter\\(\\)\\)\\s*\\.all\\(\\|\\(\\(left_name, left\\), \\(right_name, right\\)\\)\\|\\s*layout_step::same_name\\(left_name\\.as_bytes\\(\\), right_name\\.as_bytes\\(\\)\\) && identical_type\\(left, right\\)\\)",
+        "union legs preserve order and equal width": "LogicalType::Union\\(right\\)\\) =>\\s*layout_step::same_arity\\(left\\.len\\(\\), right\\.len\\(\\)\\) && left\\.iter\\(\\)\\.zip\\(right\\.iter\\(\\)\\)\\.all\\(\\|\\(left, right\\)\\| identical_type\\(left, right\\)\\)",
+        "replacement charges the current and previous type plus the full name": "let current = ty\\.retained_bytes\\(\\)\\?;\\s*let prior = previous\\.map_or\\(Ok\\(0\\), LogicalType::retained_bytes\\)\\?;\\s*layout_step::document_charge\\(current, prior, name\\.len\\(\\)\\)\\.ok_or_else\\(\\|\\| invalid\\(\"Declared schema size overflow\"\\)\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
       "require": {
         "a write that no page can hold is refused by its author, before its record is appended": "let write = buffer\\.stage\\(\\)\\?[^;]*;\\s*(?://[^\\n]*\\s*)*if matches!\\(address_source, RecordRowAddresses::Author\\(_\\)\\) \\{ base\\.snapshot\\(\\)\\.require_page_layout\\(&write, memory\\)\\?; \\}"

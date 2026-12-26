@@ -3,6 +3,17 @@ use vstd::prelude::*;
 
 verus! {
 
+/// When the replacement fits, the old type contributes its entire eightfold charge.
+fn declaration_replacement(current: usize, prior: usize, name: usize) {
+    let fresh = crate::layout_step::document_charge(current, 0, name);
+    let changed = crate::layout_step::document_charge(current, prior, name);
+    if let Some(total) = changed {
+        assert(fresh is Some);
+        assert(total == fresh.unwrap() + 8 * prior);
+    }
+    assert(fresh is None ==> changed is None);
+}
+
 /// The funding of a page copy: a reservation is made exactly when the whole sum can be addressed, and it is that sum.
 fn a_reservation_is_the_whole_sum(rows: usize, width: usize, extra: usize) -> (out: Option<usize>)
     requires width > 0,

@@ -35,6 +35,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::layout_step::same_arity": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+    "proof::layout_step::same_name": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+    "proof::layout_step::document_charge": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+    "proof::laws::declaration_replacement": "verification/verus/byte_sum/laws.rs",
     "proof::charge_step::definition": "rust/crates/session/src/sql_preparation/charge_step.rs",
     "proof::charge_step::with_schema": "rust/crates/session/src/sql_preparation/charge_step.rs",
     "proof::byte_sum::ByteSum::of": "rust/crates/value/src/byte_sum.rs",
@@ -47,6 +51,26 @@
     "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
   "controls": {
+    "a_matching_prefix_is_enough": {
+      "defect": "A shorter left layout loses the trailing fields of the right layout.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":"    left == right\n}","replace":"    left <= right\n}"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"same_arity","category":"postcondition not satisfied"}]
+    },
+    "width_determines_the_name": {
+      "defect": "Equal-width field names are interchangeable.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":"    equal\n}","replace":"    left.len() == right.len()\n}"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"same_name","category":"postcondition not satisfied"}]
+    },
+    "prior_layout_is_free": {
+      "defect": "The declared schema loses the prior layout charge.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":".plus(prior).plus(name)", "replace":".plus(name)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"document_charge","category":"assertion failed"}]
+    },
+    "fresh_layout_is_charged_twice": {
+      "defect": "The first declaration reserves a previous type as well.",
+      "mutate": [{"file":"verification/verus/byte_sum/laws.rs","find":"document_charge(current, 0, name)", "replace":"document_charge(current, current, name)"}],
+      "expect": [{"file":"verification/verus/byte_sum/laws.rs","function":"declaration_replacement","category":"assertion failed"}]
+    },
     "an_image_forgets_the_zone": {
       "defect": "The captured time zone no longer counts towards the SQL preparation reservation.",
       "mutate": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "find": ".plus(zone).plus(1024)", "replace": ".plus(1024)"}],

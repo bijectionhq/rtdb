@@ -13530,7 +13530,10 @@ rust/crates/fold-persisted/src/live/rows.rs	verify_canonical_iids	shell	looks up
 rust/crates/fold-persisted/src/live/rows.rs	with_decoded_headers	shell	coordinates header reuse and charges for a funded batch
 rust/crates/fold-persisted/src/live/rows.rs	with_receipt_retry_horizons	shell	attaches per-row horizons to the funded batch when needed
 rust/crates/fold-persisted/src/live/rows.rs	with_retry_horizons	shell	attaches per-row horizons to the funded batch when needed
+rust/crates/fold-persisted/src/live/state.rs	document_type_bytes	shell	reads both retained sizes, forwards the name length to document_charge and maps overflow to INVALID_LIVE_INDEX
+rust/crates/fold-persisted/src/live/state.rs	identical_types	shell	checks same_arity and zips fields in insertion order, comparing name bytes with same_name and recursing through identical_type
 rust/crates/fold-persisted/src/live/state.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/live/state.rs	position	shell	projects the version from TransactionKey::version and maps a negative position to INVALID_LIVE_INDEX
 rust/crates/fold-persisted/src/live/state/index.rs	absorb	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark
 rust/crates/fold-persisted/src/live/state/index.rs	apply_group	shell	thin live-index wrapper delegating pure row accounting, history eviction, section completeness, seal/clear, and cut/time decisions to index_step/cut_step/time_step/section_mark

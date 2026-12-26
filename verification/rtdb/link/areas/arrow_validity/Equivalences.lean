@@ -5,6 +5,32 @@ namespace RTDB.Link.arrow_validity
 
 open RTDB.Read.ValueColumns
 
+theorem link_same_arity (left right : Nat) :
+    same_arity left right ↔ sameExtent left right := by
+  simp [same_arity, extent_eq]
+
+/-- Field order is observable. A successful zip covers the whole schema only with the arity check. -/
+theorem ordered_layout_agrees {α : Type} (left right : List α)
+    (width : same_arity left.length right.length)
+    (pairs : ∀ pair ∈ left.zip right, pair.1 = pair.2) : left = right := by
+  rw [link_same_arity, extent_eq] at width
+  induction left generalizing right with
+  | nil =>
+    cases right with
+    | nil => rfl
+    | cons => simp at width
+  | cons x xs ih =>
+    cases right with
+    | nil => simp at width
+    | cons y ys =>
+      change ∀ pair ∈ (x, y) :: xs.zip ys, pair.1 = pair.2 at pairs
+      have first : x = y := pairs (x, y) List.mem_cons_self
+      have tail : xs = ys := ih ys (Nat.succ.inj width) (fun pair h => pairs pair (List.mem_cons_of_mem _ h))
+      rw [first, tail]
+
+#print axioms link_same_arity
+#print axioms ordered_layout_agrees
+
 theorem link_parent_has_nulls (nulls : Nat) :
     parent_has_nulls nulls ↔ needsMask nulls := by
   simp [parent_has_nulls, needsMask, entryPresent_iff]

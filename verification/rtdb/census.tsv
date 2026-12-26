@@ -1866,10 +1866,11 @@ rust/crates/fold-persisted/src/live/relation.rs	rust/crates/fold-persisted	kerne
 rust/crates/fold-persisted/src/live/rows.rs	rust/crates/fold-persisted	kernel+test	70	0	0	16	0	0	0	52	1	1	0	0	-
 rust/crates/fold-persisted/src/live/rows/rows_step.rs	rust/crates/fold-persisted	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w13_c05_steps
 rust/crates/fold-persisted/src/live/section_mark.rs	rust/crates/fold-persisted	kernel+test	6	0	4	0	0	0	0	0	2	0	4	0	-
-rust/crates/fold-persisted/src/live/state.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	5	0	1	0	0	0	0	-
+rust/crates/fold-persisted/src/live/state.rs	rust/crates/fold-persisted	kernel	6	0	0	0	0	2	0	4	0	0	0	0	-
 rust/crates/fold-persisted/src/live/state/cut_step.rs	rust/crates/fold-persisted	kernel+test	13	7	0	0	0	0	0	0	4	2	7	0	live_cut
 rust/crates/fold-persisted/src/live/state/index.rs	rust/crates/fold-persisted	kernel+test	68	0	0	16	0	0	0	50	2	0	0	0	-
 rust/crates/fold-persisted/src/live/state/index_step.rs	rust/crates/fold-persisted	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w11_fccfv_steps
+rust/crates/fold-persisted/src/live/state/layout_step.rs	rust/crates/fold-persisted	kernel+test	5	2	1	0	0	0	0	0	2	0	3	0	byte_sum
 rust/crates/fold-persisted/src/live/state/masked_row.rs	rust/crates/fold-persisted	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	masked_row
 rust/crates/fold-persisted/src/live/state/rebind_step.rs	rust/crates/fold-persisted	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	staged_write
 rust/crates/fold-persisted/src/live/state/slab_step.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	staged_write
