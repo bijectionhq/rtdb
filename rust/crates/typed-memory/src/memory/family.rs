@@ -564,12 +564,14 @@ impl Families {
         let member = slot.remove();
         let ordinary = Retirement::Member { root: member.root, birth: member.origin.birth(), closure };
         let retirement = match member.origin {
-            Origin::Fork { admission, source, feed_key, .. } => {
+            Origin::Fork { admission, source, feed_key, kind } => {
                 if admission.attached_at.is_none() {
                     self.reservations.remove(&(admission.preparation.deadline().0, id));
                 }
                 match (admission.preparation.key, closure) {
-                    (Some(key), None) => Retirement::DroppedFork { root: member.root, source, feed_key, key },
+                    (Some(key), None) => Retirement::DroppedFork {
+                        root: member.root, source, feed_key, key, filtered: matches!(kind, ForkKind::Filtered(_)),
+                    },
                     _ => ordinary,
                 }
             }
@@ -1422,6 +1424,10 @@ mod tests {
         assert!(dropped.matches_retired_fork(child, db.family_cut(), Some([9; 32])));
         assert!(!dropped.matches_retired_fork(child, db.family_cut(), None));
         assert!(dropped.retired_by_drop(child));
+        let mut claim = genesis_claim(key);
+        assert!(dropped.matches_spent_fork(child, claim));
+        claim.source.filtered = true;
+        assert!(!dropped.matches_spent_fork(child, claim));
         assert_eq!(dropped.replay_fork(child, None, Some(genesis_claim(key)), None::<u8>).unwrap(), ForkReplay::Spent);
         assert!(dropped.discard_fork(vacant, Some(genesis_claim(key)), ForkReservation::Unborn).is_err());
     }

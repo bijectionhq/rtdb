@@ -356,13 +356,13 @@ impl ForkClosure {
 pub(crate) enum Retirement {
     Unborn(ForkClosure),
     Member { root: Id, birth: Birth, closure: Option<ForkClosure> },
-    DroppedFork { root: Id, source: FamilyCut, feed_key: Option<[u8; 32]>, key: [u8; 32] },
+    DroppedFork { root: Id, source: FamilyCut, feed_key: Option<[u8; 32]>, key: [u8; 32], filtered: bool },
 }
 
 // A keyed vacancy alone needs a target. A control frame borrows its retired birth.
 type StoredControl = (u64, u64, bool, i64);
 type StoredClosure = (Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>, Option<VacantTarget>);
-pub(super) type StoredRetirement = (Option<(Id, super::StoredOrigin<()>)>, Option<[u8; 32]>, Option<StoredClosure>);
+pub(super) type StoredRetirement = (Option<(Id, super::StoredOrigin<()>)>, Option<([u8; 32], bool)>, Option<StoredClosure>);
 
 impl Retirement {
     pub(crate) fn root(self) -> Option<Id> {
@@ -390,7 +390,7 @@ impl Retirement {
 
     pub(super) fn store(self) -> StoredRetirement {
         let member = self.root().zip(self.birth().map(Birth::stored));
-        let dropped = if let Self::DroppedFork { key, .. } = self { Some(key) } else { None };
+        let dropped = if let Self::DroppedFork { key, filtered, .. } = self { Some((key, filtered)) } else { None };
         (member, dropped, self.closure().map(|closed| {
             let control = closed.birth.map(|b| (b.first_frame, b.end, b.filtered, b.began_millis));
             (closed.key, control, closed.expired_at, closed.vacancy)
@@ -402,10 +402,10 @@ impl Retirement {
             Some((root, birth)) => Some((root, Birth::reopen(id, root, birth)?)),
             None => None,
         };
-        if let Some(key) = dropped {
+        if let Some((key, filtered)) = dropped {
             let (root, Birth::Fork { source, feed_key }) = member? else { return None };
             if id == [0; 16] || stored.is_some() || super::fork_issue(&key).is_none() { return None; }
-            return Some(Self::DroppedFork { root, source, feed_key, key });
+            return Some(Self::DroppedFork { root, source, feed_key, key, filtered });
         }
         let Some((key, control, expired_at, vacancy)) = stored else {
             let (root, birth) = member?;
@@ -875,6 +875,15 @@ impl Families {
     pub fn matches_creation(&self, id: Id, feed_key: Option<[u8; 32]>) -> bool {
         let birth = self.live_birth(id).or_else(|| self.retired_birth(id));
         birth == Some(Birth::Root { feed_key })
+    }
+
+    /// Reconcile the retained host order of an attached child after ordinary Drop.
+    /// This does not open a closure or establish that the child was never published.
+    pub fn matches_spent_fork(&self, id: Id, claim: ForkClaim) -> bool {
+        matches!(self.retired.get(&id),
+            Some(Retirement::DroppedFork { key, source, feed_key, filtered, .. })
+                if *key == claim.key && *source == claim_parent(claim)
+                    && *feed_key == claim.feed_key && *filtered == claim.source.filtered)
     }
 
     /// Expiry, discard and Drop forget the selection but preserve the exact birth.
