@@ -19779,11 +19779,14 @@
         "rtdb_columnar::raw_cell::raw_cell_step::signed_long": "rust/crates/columnar/src/raw_cell_step.rs",
         "rtdb_columnar::raw_cell::raw_cell_step::signed_short": "rust/crates/columnar/src/raw_cell_step.rs",
         "rtdb_columnar::raw_cell::raw_cell_step::signed_word": "rust/crates/columnar/src/raw_cell_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::admit_cell": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::cell_charge": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::copied_bytes": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::count_of": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::deeper": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::entries_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::field_bytes": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+        "rtdb_columnar::read_allocation::allocation_step::fresh_field": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::listed_bytes": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::reads_nothing": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
         "rtdb_columnar::read_allocation::allocation_step::runs_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
@@ -21702,6 +21705,24 @@
           "file": "rust/crates/columnar/src/apply/apply_step.rs",
           "find": "    logical.checked_add(sources)\n",
           "replace": "    Some(sources)\n"
+        },
+        "allocation_after_last_row": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::admit_cell",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "if row >= rows { return CellAdmission::Outside; }",
+          "replace": "if row > rows { return CellAdmission::Outside; }"
+        },
+        "copied_null_drops_children": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::cell_charge",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "Some(mode) => CellCharge::Pad(mode),",
+          "replace": "Some(_) => CellCharge::Null,"
+        },
+        "repeated_field_funded_twice": {
+          "function": "rtdb_columnar::read_allocation::allocation_step::fresh_field",
+          "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+          "find": "return false;\n        }\n        at += 1;",
+          "replace": "return true;\n        }\n        at += 1;"
         },
         "w18_c10_alloc_copied_bytes": {
           "function": "rtdb_columnar::read_allocation::allocation_step::copied_bytes",

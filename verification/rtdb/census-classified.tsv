@@ -7675,6 +7675,7 @@ rust/crates/columnar/src/raw_cell.rs	visit_rows	shell	selects the page reader on
 rust/crates/columnar/src/read_allocation.rs	add	shell	ByteSum decides
 rust/crates/columnar/src/read_allocation.rs	cast	shell	refuses an array of another type
 rust/crates/columnar/src/read_allocation.rs	encoded_schema	shell	runs_stand decides; refuses an encoded leg of a union
+rust/crates/columnar/src/read_allocation.rs	estimate_cell_bytes	shell	Maps admit_cell refusals, follows the Arrow location selected by held and applies the padding or payload charge chosen by cell_charge.
 rust/crates/columnar/src/read_allocation.rs	estimate_copy_cell_bytes	shell	passes the cell on to estimate_cell_bytes
 rust/crates/columnar/src/read_allocation.rs	estimate_event_copy_cell_bytes	shell	passes the cell on to estimate_cell_bytes
 rust/crates/columnar/src/read_allocation.rs	estimate_event_null_cell_bytes	shell	passes the field on to null_copy_bytes
@@ -7697,6 +7698,7 @@ rust/crates/columnar/src/read_allocation.rs	raw_bytes	shell	copied_bytes decides
 rust/crates/columnar/src/read_allocation.rs	reads_nothing	shell	reads_nothing of allocation_step decides on the type of the field
 rust/crates/columnar/src/read_allocation.rs	schema_bytes	shell	extension_stands and listed_bytes decide; maps each type to its children
 rust/crates/columnar/src/read_allocation.rs	struct_bytes	shell	field_bytes decides for each field
+rust/crates/columnar/src/read_allocation.rs	struct_schema	shell	Supplies Arrow name equality to fresh_field and passes each accepted child to with_child in declaration order.
 rust/crates/columnar/src/read_allocation.rs	value_bytes	shell	maps each type to the bytes of its values; span_length and ByteSum decide
 rust/crates/columnar/src/read_allocation.rs	with_child	shell	deeper decides
 rust/crates/columnar/src/read_allocation.rs	zone_bytes	shell	takes the length of a zone

@@ -94,6 +94,10 @@
     "proof::codec_step::enum_form": "rust/crates/codec-derive/src/codec_step.rs",
     "proof::codec_step::unfolds": "rust/crates/codec-derive/src/codec_step.rs",
     "proof::codec_step::borrows": "rust/crates/codec-derive/src/codec_step.rs",
+    "proof::allocation_step::admit_cell": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+    "proof::allocation_step::cell_charge": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+    "proof::allocation_step::fresh_field": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+    "proof::laws::allocation_stays_inside_layout": "verification/verus/w18_c10_steps/laws.rs",
     "proof::allocation_step::listed_bytes": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::allocation_step::schema_total": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::allocation_step::field_bytes": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
@@ -1460,6 +1464,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "allocation_after_last_row": {
+      "defect": "The first row beyond the array is admitted for allocation.",
+      "mutate": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "find": "if row >= rows { return CellAdmission::Outside; }", "replace": "if row > rows { return CellAdmission::Outside; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "function": "admit_cell", "category": "postcondition not satisfied"}]
+    },
+    "copied_null_drops_children": {
+      "defect": "A null copy funds the cell alone and loses child placeholders.",
+      "mutate": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "find": "Some(mode) => CellCharge::Pad(mode),", "replace": "Some(_) => CellCharge::Null,"}],
+      "expect": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "function": "cell_charge", "category": "postcondition not satisfied"}]
+    },
+    "repeated_field_funded_twice": {
+      "defect": "An earlier occurrence of the field name is accepted as fresh.",
+      "mutate": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "find": "return false;\n        }\n        at += 1;", "replace": "return true;\n        }\n        at += 1;"}],
+      "expect": [{"file": "rust/crates/columnar/src/read_allocation/allocation_step.rs", "function": "fresh_field", "category": "postcondition not satisfied"}]
     },
     "w18_c10_alloc_listed_bytes": {
       "defect": "Leaves a byte of the fixed part out.",

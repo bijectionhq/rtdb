@@ -61,6 +61,16 @@ theorem link_cell_layout_valid (sameType : Bool) (row rows : Nat) :
     cell_layout_valid sameType row rows ↔ cellInLayout sameType row rows := by
   cases sameType <;> simp [cell_layout_valid, cellInLayout, Nat.succ_le_iff]
 
+theorem link_reads_nothing_spec (emptyType nullable copied : Bool) :
+    reads_nothing_spec emptyType nullable copied ↔ bottomRead emptyType nullable copied := by
+  cases emptyType <;> cases nullable <;> cases copied <;> simp [reads_nothing_spec, bottomRead]
+
+theorem copying_bottom_stays_in_layout {same : Bool} {row rows : Nat}
+    (valid : cell_layout_valid same row rows) :
+    row < rows ∧ ¬ reads_nothing_spec true false true := by
+  rw [link_reads_nothing_spec]
+  exact bottom_copy_has_address ((link_cell_layout_valid _ _ _).mp valid)
+
 theorem link_cell_is_null_value (nullType nullSlot : Bool) :
     cell_is_null_value nullType nullSlot ↔ absentCell nullType nullSlot := by
   cases nullType <;> cases nullSlot <;> simp [cell_is_null_value, absentCell]
@@ -115,6 +125,8 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
 #print axioms member_request_reads_element
 #print axioms distinct_words_stay_distinct
 #print axioms link_cell_layout_valid
+#print axioms link_reads_nothing_spec
+#print axioms copying_bottom_stays_in_layout
 #print axioms link_cell_is_null_value
 #print axioms link_ordinary_binary
 #print axioms link_null_slots_clear

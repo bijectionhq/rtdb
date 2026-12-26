@@ -7,7 +7,7 @@ use rtdb_value::{column_type::ColumnKind, scalar_table::{carrier, has_scalar}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod allocation_step;
-use allocation_step::Runs;
+use allocation_step::{CellAdmission, CellCharge, Runs};
 
 const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 
@@ -41,16 +41,20 @@ pub fn estimate_event_copy_cell_bytes(field: &Field, array: &dyn Array, row: usi
 }
 
 fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Option<Padding>) -> Result<usize> {
-    if row >= array.len() { return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")); }
-    if field.data_type() != array.data_type() { return Err(layout()); }
-    if reads_nothing(field, copy) { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
+    match allocation_step::admit_cell(row, array.len(), field.data_type() == array.data_type(), reads_nothing(field, copy)) {
+        CellAdmission::Outside => return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Cell index exceeds array length")),
+        CellAdmission::Mismatch => return Err(layout()),
+        CellAdmission::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
+        CellAdmission::Inspect => {}
+    }
     if let Some(held) = crate::parts::held(field, array, row)? {
         return add(CELL_BYTES, estimate_cell_bytes(held.field, held.array, held.row, copy)?);
     }
-    if array.is_null(row) {
-        return copy.map_or(Ok(CELL_BYTES), |padding| null_copy_bytes(field, padding));
+    match allocation_step::cell_charge(array.is_null(row), copy) {
+        CellCharge::Null => Ok(CELL_BYTES),
+        CellCharge::Pad(padding) => null_copy_bytes(field, padding),
+        CellCharge::Payload => add(CELL_BYTES, value_bytes(field, array, row, copy)?),
     }
-    add(CELL_BYTES, value_bytes(field, array, row, copy)?)
 }
 
 fn reads_nothing(field: &Field, copy: Option<Padding>) -> bool {
@@ -180,9 +184,12 @@ fn with_child((bytes, depth): Schema, field: &Field, in_union: bool) -> Result<S
     Ok((add(bytes, size)?, allocation_step::deeper(depth, nested).ok_or_else(overflow)?))
 }
 
+#[allow(clippy::indexing_slicing, reason = "fresh_field visits only indices before the enumerated field.")]
 fn struct_schema(own: Schema, fields: &Fields, in_union: bool) -> Result<Schema> {
     fields.iter().enumerate().try_fold(own, |schema, (index, field)| {
-        if fields.iter().take(index).any(|previous| previous.name() == field.name()) { return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, "Repeated struct field")); }
+        if !allocation_step::fresh_field(index, |previous| fields[previous].name() == field.name()) {
+            return Err(Anomaly::from_code(crate::errors::DUPLICATE_STRUCT_FIELD, "Repeated struct field"));
+        }
         with_child(schema, field, in_union)
     })
 }

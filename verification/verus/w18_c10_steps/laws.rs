@@ -89,8 +89,16 @@ proof fn a_funded_sum_has_funded_parts(one: int, other: int)
 
 /// A column without values can still be copied.
 proof fn a_copy_is_never_refused_for_its_type(empty_type: bool, nullable: bool)
-    ensures !allocation_step::bottom(empty_type, nullable, true),
+    ensures !allocation_step::reads_nothing_spec(empty_type, nullable, true),
 {
+}
+
+/// A copy may allocate bottom cells but neither path can inspect a missing row or a mismatched field.
+fn allocation_stays_inside_layout(row: usize, rows: usize, same: bool, empty: bool, nullable: bool, copy: bool) {
+    let nothing = allocation_step::reads_nothing(empty, nullable, copy);
+    let admission = allocation_step::admit_cell(row, rows, same, nothing);
+    assert(admission is Inspect <==> row < rows && same && (!empty || nullable || copy));
+    assert(admission is Bottom ==> !copy && !nullable);
 }
 
 /// A node that takes a write takes the read of the same statement as well, and a closed one takes neither.

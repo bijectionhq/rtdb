@@ -69,6 +69,14 @@ theorem signed_cell_injective {a b sign : Int} (alo : 0 ≤ a) (ahi : a < 2 * si
 def cellInLayout (sameType : Bool) (row rows : Nat) : Prop :=
   sameType = true ∧ row + 1 ≤ rows
 
+/-- Only a value read needs an inhabitant of a non-nullable bottom type. -/
+def bottomRead (emptyType nullable copied : Bool) : Prop :=
+  emptyType = true ∧ nullable = false ∧ copied = false
+
+theorem bottom_copy_has_address {same : Bool} {row rows : Nat} (valid : cellInLayout same row rows) :
+    row < rows ∧ ¬ bottomRead true false true := by
+  exact ⟨valid.2, by simp [bottomRead]⟩
+
 /-- Reading a payload requires both a data-bearing type and a present slot. -/
 def absentCell (nullType nullSlot : Bool) : Prop :=
   ¬ (nullType = false ∧ nullSlot = false)

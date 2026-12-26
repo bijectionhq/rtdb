@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_bottom_copy_demands_a_value",
+    "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
+    "find": "empty_type && !nullable && !copied",
+    "replace": "empty_type && !nullable",
+    "theorem": "link_reads_nothing_spec"
+  },
+  {
     "name": "a_union_widens_from_the_mask",
     "file": "rust/crates/columnar/src/column_presence.rs",
     "find": "out == (changed && !target_union && !declared)",
