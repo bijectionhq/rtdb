@@ -991,7 +991,7 @@ rust/crates/columnar/src/funded.rs	rust/crates/columnar	kernel	77	0	0	15	0	0	0	6
 rust/crates/columnar/src/funded_step.rs	rust/crates/columnar	kernel	15	14	0	0	0	0	0	0	0	1	14	0	w22_c09_steps;w9_ffcb_steps
 rust/crates/columnar/src/gather.rs	rust/crates/columnar	kernel	6	0	0	0	0	4	0	0	0	2	0	0	-
 rust/crates/columnar/src/hash.rs	rust/crates/columnar	kernel+test	43	0	0	1	0	2	0	34	5	1	0	0	-
-rust/crates/columnar/src/hash/family.rs	rust/crates/columnar	kernel+test	8	1	2	0	0	2	0	0	2	1	3	0	vector_hash
+rust/crates/columnar/src/hash/family.rs	rust/crates/columnar	kernel+test	8	0	3	0	0	2	0	0	2	1	3	0	-
 rust/crates/columnar/src/hash/vector_step.rs	rust/crates/columnar	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w15_c05_steps
 rust/crates/columnar/src/hash_step.rs	rust/crates/columnar	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	vector_hash
 rust/crates/columnar/src/iid.rs	rust/crates/columnar	kernel	12	0	0	0	0	0	0	11	0	1	0	0	-
@@ -1010,7 +1010,7 @@ rust/crates/columnar/src/layout.rs	rust/crates/columnar	kernel	11	0	0	0	0	0	0	11
 rust/crates/columnar/src/layout_step.rs	rust/crates/columnar	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c17_steps
 rust/crates/columnar/src/lib.rs	rust/crates/columnar	kernel	7	0	0	0	0	6	1	0	0	0	0	0	-
 rust/crates/columnar/src/memory.rs	rust/crates/columnar	kernel+test	28	0	0	14	0	0	0	8	5	1	0	0	-
-rust/crates/columnar/src/memory/memory_step.rs	rust/crates/columnar	kernel+test	6	3	2	0	0	0	0	0	1	0	5	0	w22_c09_steps
+rust/crates/columnar/src/memory/memory_step.rs	rust/crates/columnar	kernel+test	6	1	4	0	0	0	0	0	1	0	5	0	w22_c09_steps
 rust/crates/columnar/src/one_type.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	one_type
 rust/crates/columnar/src/page.rs	rust/crates/columnar	kernel+test	23	14	0	0	0	0	0	0	8	1	14	0	built_rows;column_page;under_null
 rust/crates/columnar/src/parts.rs	rust/crates/columnar	kernel	19	0	0	0	0	0	0	19	0	0	0	0	-
@@ -1018,7 +1018,7 @@ rust/crates/columnar/src/parts_step.rs	rust/crates/columnar	kernel	7	7	0	0	0	0	0
 rust/crates/columnar/src/picks.rs	rust/crates/columnar	kernel+test	16	9	0	0	0	0	0	0	7	0	9	0	picked_rows
 rust/crates/columnar/src/probe_rows.rs	rust/crates/columnar	kernel	13	10	0	0	0	3	0	0	0	0	10	0	probe_rows
 rust/crates/columnar/src/raw_cell.rs	rust/crates/columnar	kernel+test	24	0	0	1	0	0	0	18	3	2	0	0	-
-rust/crates/columnar/src/raw_cell_step.rs	rust/crates/columnar	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w21_c10_steps
+rust/crates/columnar/src/raw_cell_step.rs	rust/crates/columnar	kernel	8	3	5	0	0	0	0	0	0	0	8	0	w21_c10_steps
 rust/crates/columnar/src/read_allocation.rs	rust/crates/columnar	kernel+test	32	0	0	0	0	2	0	28	2	0	0	0	-
 rust/crates/columnar/src/read_allocation/allocation_step.rs	rust/crates/columnar	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w18_c10_steps
 rust/crates/columnar/src/read_check.rs	rust/crates/columnar	kernel+test	62	0	0	0	0	0	0	49	9	4	0	0	-
@@ -4214,7 +4214,7 @@ rust/crates/typed-memory/examples/family_image.rs	rust/crates/typed-memory	test	
 rust/crates/typed-memory/examples/local.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/durable.rs	rust/crates/typed-memory	kernel+test	15	0	0	1	0	6	0	2	6	0	0	0	-
 rust/crates/typed-memory/src/durable/checkpoint.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	0	0	8	0	1	0	0	-
-rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs	rust/crates/typed-memory	kernel+test	10	5	3	0	0	0	0	0	1	1	8	0	embedded_wal;w22_c09_steps
+rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs	rust/crates/typed-memory	kernel+test	10	4	4	0	0	0	0	0	1	1	8	0	embedded_wal;w22_c09_steps
 rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	44	0	0	0	0	4	0	26	14	0	0	2	-
 rust/crates/typed-memory/src/durable/local_step.rs	rust/crates/typed-memory	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w22_c04_steps
 rust/crates/typed-memory/src/durable/maintenance.rs	rust/crates/typed-memory	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
@@ -4544,7 +4544,7 @@ rust/crates/typed/src/query/section.rs	rust/crates/typed	kernel+test	8	0	0	1	0	5
 rust/crates/typed/src/query/spatial.rs	rust/crates/typed	kernel+test	82	0	0	4	0	0	0	58	17	3	0	0	-
 rust/crates/typed/src/query/spatial/spatial_step.rs	rust/crates/typed	kernel	22	14	0	0	0	0	0	0	0	8	14	0	w10_qqt_steps
 rust/crates/typed/src/query/spatial_join.rs	rust/crates/typed	kernel	12	0	0	0	0	9	0	3	0	0	0	0	-
-rust/crates/typed/src/query/spatial_join/spatial_join_step.rs	rust/crates/typed	kernel+test	14	7	1	0	0	0	0	0	2	4	8	0	w22_c05_steps
+rust/crates/typed/src/query/spatial_join/spatial_join_step.rs	rust/crates/typed	kernel+test	14	6	2	0	0	0	0	0	2	4	8	0	w22_c05_steps
 rust/crates/typed/src/query/staged.rs	rust/crates/typed	kernel+test	10	0	0	1	0	3	0	4	2	0	0	0	-
 rust/crates/typed/src/query/staged/admission.rs	rust/crates/typed	kernel+test	10	2	4	0	0	0	0	0	4	0	6	0	staged_admission
 rust/crates/typed/src/query/tuple_expr.rs	rust/crates/typed	kernel+test	75	0	0	3	0	1	0	51	17	3	0	0	-
@@ -4585,8 +4585,8 @@ rust/crates/typed/src/read/first_rows.rs	rust/crates/typed	kernel+test	10	8	0	0	
 rust/crates/typed/src/read/held.rs	rust/crates/typed	kernel+test	20	0	0	2	0	0	0	8	10	0	0	0	-
 rust/crates/typed/src/read/held/held_step.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	w22_c02_steps
 rust/crates/typed/src/read/held_windows.rs	rust/crates/typed	kernel	6	5	0	0	0	0	0	0	0	1	5	0	held_windows
-rust/crates/typed/src/read/minimum.rs	rust/crates/typed	kernel	2	0	0	0	0	1	0	1	0	0	0	0	-
-rust/crates/typed/src/read/minimum/contribution.rs	rust/crates/typed	kernel+test	6	2	1	0	0	0	0	0	1	2	3	0	written_order
+rust/crates/typed/src/read/minimum.rs	rust/crates/typed	kernel	2	0	0	1	0	1	0	0	0	0	0	0	-
+rust/crates/typed/src/read/minimum/contribution.rs	rust/crates/typed	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	written_order
 rust/crates/typed/src/read/operator_cases.rs	rust/crates/typed	kernel	5	0	0	1	0	3	1	0	0	0	0	0	-
 rust/crates/typed/src/read/page_bytes.rs	rust/crates/typed	kernel+test	13	9	0	0	0	0	0	0	3	1	9	0	page_bytes
 rust/crates/typed/src/read/page_cuts.rs	rust/crates/typed	kernel+test	6	0	0	1	0	0	0	3	2	0	0	0	-
@@ -4636,7 +4636,7 @@ rust/crates/typed/src/series_buckets/bucket_step.rs	rust/crates/typed	kernel	14	
 rust/crates/typed/src/series_frames.rs	rust/crates/typed	kernel+test	21	0	0	4	0	4	0	5	8	0	0	0	-
 rust/crates/typed/src/series_resample.rs	rust/crates/typed	kernel+test	28	0	0	2	0	6	0	5	15	0	0	0	-
 rust/crates/typed/src/shown_sum.rs	rust/crates/typed	kernel	5	0	3	0	0	0	0	0	0	2	3	0	-
-rust/crates/typed/src/submit.rs	rust/crates/typed	kernel+test	186	0	0	21	0	7	0	124	12	22	0	0	-
+rust/crates/typed/src/submit.rs	rust/crates/typed	kernel+test	186	0	0	22	0	6	0	124	12	22	0	0	-
 rust/crates/typed/src/submit/branch.rs	rust/crates/typed	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/typed/src/submit/columnar.rs	rust/crates/typed	kernel+test	58	0	0	3	0	0	0	51	4	0	0	0	-
 rust/crates/typed/src/submit/columnar/columnar_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w15_c08_steps

@@ -32013,7 +32013,6 @@ rust/crates/typed/src/read/held.rs	open	shell	opens the sections of each window 
 rust/crates/typed/src/read/held.rs	open_owners	shell	opens the owner sections of each window in order
 rust/crates/typed/src/read/held.rs	reads	shell	pairs each held window with its read
 rust/crates/typed/src/read/held.rs	windows	shell	sorts the ranges and names their places for held_windows::windows_of
-rust/crates/typed/src/read/minimum.rs	minimum_answer	shell	Wraps the single measure supplied by contribution::measures in an unkeyed group.
 rust/crates/typed/src/read/page_cuts.rs	disagrees	shell	Constructs the typed invalid-predicate refusal for a contradictory cut.
 rust/crates/typed/src/read/page_cuts.rs	include	shell	Replaces the held cut only after joined accepts the requested database and the cursor.
 rust/crates/typed/src/read/page_cuts.rs	require_exact	shell	Maps stands_at to the exact success, stale-page and predicate outcomes pinned by answer-guard.
