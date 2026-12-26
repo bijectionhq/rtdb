@@ -83,6 +83,9 @@
     "proof::parser_step::diagnostic": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::expectation_separator": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::extend_expectations": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::laws::tied_failure_payload": "verification/verus/w7_db_cell_sql_steps/laws.rs",
+    "proof::laws::span_hull_is_order_independent": "verification/verus/w7_db_cell_sql_steps/laws.rs",
     "proof::parser_step::span_hull": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -1438,6 +1441,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "parser_tie_reverses_reports": {
+      "defect": "A later alternative takes ownership of the found token.",
+      "mutate": [{
+        "file": "rust/crates/sql-syntax/src/parser_step.rs",
+        "find": "        FailureChoice::Merge(previous, report)",
+        "replace": "        FailureChoice::Merge(report, previous)"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql-syntax/src/parser_step.rs",
+        "function": "failure_choice",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "parser_repeats_expectations": {
+      "defect": "Append an expectation even after finding it in the prefix.",
+      "mutate": [{
+        "file": "rust/crates/sql-syntax/src/parser_step.rs",
+        "find": "if !listed { items.push(item); }",
+        "replace": "items.push(item);"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql-syntax/src/parser_step.rs",
+        "function": "extend_expectations",
+        "category": "postcondition not satisfied"
+      }]
     },
     "parser_tie_discards_expectations": {
       "defect": "A tied failure loses its expectations instead of merging them.",

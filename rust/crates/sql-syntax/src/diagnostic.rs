@@ -1,7 +1,10 @@
 //! Spans and furthest-failure syntax diagnostics (`SyntaxError`) for `rtdb-sql-syntax` (Pass I §3.1).
 
 use std::fmt;
-use crate::parser_step::{Diagnostic, FailureChoice, Separator, diagnostic, expectation_separator, failure_choice, tied_detail};
+use crate::parser_step::{
+    Diagnostic, FailureChoice, Separator, diagnostic, expectation_separator, extend_expectations,
+    failure_choice, tied_detail,
+};
 use rtdb_value::error::Anomaly;
 
 /// Byte-offset span `[start, end)` in the original SQL source text.
@@ -137,16 +140,14 @@ impl FurthestError {
 
     /// Takes the recorded failure, joined with `fallback`.
     pub(crate) fn merge_with(&mut self, fallback: SyntaxError) -> SyntaxError {
-        let Some(mut current) = self.best.take() else { return fallback };
-        match failure_choice(current.span.start, fallback.span.start) {
-            FailureChoice::Keep => return current,
-            FailureChoice::Replace => return fallback,
-            FailureChoice::Merge => {}
-        }
+        let best = self.best.take().map(|error| (error.span.start, error));
+        let (mut current, fallback) = match failure_choice(best, fallback.span.start, fallback) {
+            FailureChoice::Keep(error) | FailureChoice::Replace(error) => return error,
+            FailureChoice::Merge(first, second) => (first, second),
+        };
         for exp in fallback.expected {
-            if !current.expected.contains(&exp) {
-                current.expected.push(exp);
-            }
+            let listed = current.expected.contains(&exp);
+            extend_expectations(&mut current.expected, exp, listed);
         }
         current.detail = tied_detail(current.detail, fallback.detail);
         current
@@ -206,6 +207,25 @@ fn only_tied_failures_extend_the_furthest_expectations() {
     let best = errors.merge_with(failure(3, "literal"));
     assert_eq!(best.span, Span::empty(3));
     assert_eq!(best.expected, vec![Expected::Rule("column"), Expected::Rule("literal")]);
+}
+
+#[cfg(test)]
+#[test]
+fn a_tie_keeps_the_first_token_and_appends_only_new_expectations() {
+    let first = SyntaxError::new(Span::new(3, 5), vec![Expected::Token("+")], Found::Token("ab".into()));
+    let second = SyntaxError::new(
+        Span::new(3, 6),
+        vec![Expected::Rule("value"), Expected::Token("+"), Expected::Rule("value")],
+        Found::EndOfInput,
+    );
+    let mut failures = FurthestError::default();
+    failures.record(first.clone());
+    let merged = failures.merge_with(second);
+    assert_eq!(merged.span, first.span);
+    assert_eq!(merged.found, first.found);
+    assert_eq!(merged.expected, vec![Expected::Token("+"), Expected::Rule("value")]);
+    let earlier = SyntaxError::new(Span::empty(0), vec![], Found::EndOfInput);
+    assert_eq!(failures.merge_with(earlier.clone()), earlier);
 }
 
 #[cfg(test)]

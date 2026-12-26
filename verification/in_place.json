@@ -60518,6 +60518,7 @@
         "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::expectation_separator": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::extend_expectations": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::interval_trailing_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::position_candidate_matched": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -60728,6 +60729,18 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "if index == 0 {",
           "replace": "if index == 0 && count != 1 {"
+        },
+        "parser_tie_reverses_reports": {
+          "function": "rtdb_sql_syntax::parser_step::failure_choice",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "        FailureChoice::Merge(previous, report)",
+          "replace": "        FailureChoice::Merge(report, previous)"
+        },
+        "parser_repeats_expectations": {
+          "function": "rtdb_sql_syntax::parser_step::extend_expectations",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if !listed { items.push(item); }",
+          "replace": "items.push(item);"
         },
         "parser_tie_discards_expectations": {
           "function": "rtdb_sql_syntax::parser_step::failure_choice",

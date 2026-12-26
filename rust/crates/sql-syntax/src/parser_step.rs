@@ -457,26 +457,38 @@ pub fn reserved_expr_ident_rejected(
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum FailureChoice {
-    Keep,
-    Replace,
-    Merge,
+pub(crate) enum FailureChoice<T> {
+    Keep(T),
+    Replace(T),
+    Merge(T, T),
 }
 
-/// Only failures at the same byte can contribute expectations to one diagnostic.
+/// A tie retains both reports in encounter order, with the original span and found token first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Keep <==> incoming < recorded,
-    out is Replace <==> incoming > recorded,
-    out is Merge <==> incoming == recorded,
+    out == match best {
+        None => FailureChoice::Replace(report),
+        Some((at, previous)) => if incoming > at { FailureChoice::Replace(report) }
+            else if incoming == at { FailureChoice::Merge(previous, report) }
+            else { FailureChoice::Keep(previous) },
+    },
 ))]
-pub(crate) fn failure_choice(recorded: usize, incoming: usize) -> FailureChoice {
+pub(crate) fn failure_choice<T>(best: Option<(usize, T)>, incoming: usize, report: T) -> FailureChoice<T> {
+    let Some((recorded, previous)) = best else { return FailureChoice::Replace(report); };
     if incoming < recorded {
-        FailureChoice::Keep
+        FailureChoice::Keep(previous)
     } else if incoming > recorded {
-        FailureChoice::Replace
+        FailureChoice::Replace(report)
     } else {
-        FailureChoice::Merge
+        FailureChoice::Merge(previous, report)
     }
+}
+
+/// Preserve the complete prefix when the caller's membership check finds a duplicate.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(items)@ == if listed { old(items)@ } else { old(items)@.push(item) },
+))]
+pub(crate) fn extend_expectations<T>(items: &mut Vec<T>, item: T, listed: bool) {
+    if !listed { items.push(item); }
 }
 
 /// Least interval covering both byte spans, without adding one to either exclusive end.

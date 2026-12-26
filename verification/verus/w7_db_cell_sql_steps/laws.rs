@@ -11,6 +11,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// At the same byte the first report keeps its found token, even if only the second supplies detail.
+fn tied_failure_payload(at: usize, first: u32, second: u32, detail: u32) {
+    let choice = failure_choice(Some((at, (first, None::<u32>))), at, (second, Some(detail)));
+    match choice {
+        FailureChoice::Merge(a, b) => {
+            let text = tied_detail(a.1, b.1);
+            assert(a.0 == first && b.0 == second && text == Some(detail));
+        }
+        FailureChoice::Keep(_) | FailureChoice::Replace(_) => { assert(false); }
+    }
+}
+
 /// Folding child spans into a parent is independent of traversal order and grouping.
 fn span_hull_is_order_independent(a: usize, x: usize, b: usize, y: usize, c: usize, z: usize) {
     let ab = span_hull(a, x, b, y);
