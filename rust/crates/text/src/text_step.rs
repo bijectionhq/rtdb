@@ -120,6 +120,55 @@ pub(crate) fn analyzer_extent(declared: u8, remaining: usize) -> bool {
     declared as usize == remaining
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HeaderError {
+    Header,
+    History,
+    Extent,
+}
+
+/// Read the entire catalog entry before the analyzer name is interpreted as text.
+#[allow(clippy::indexing_slicing, reason = "All three header bytes are present before indexing.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ok) <==> (bytes@.len() >= 3 && bytes@[0] == 1 && bytes@[1] <= 1
+        && bytes@.len() == 3 + bytes@[2] as int),
+    out matches Ok(fields) ==> fields.0 == (bytes@[1] == 1)
+        && fields.1@ == bytes@.subrange(3, bytes@.len() as int),
+    out matches Err(HeaderError::Header) <==> (bytes@.len() < 3 || bytes@[0] != 1),
+    out matches Err(HeaderError::History) <==> (bytes@.len() >= 3 && bytes@[0] == 1 && bytes@[1] > 1),
+    out matches Err(HeaderError::Extent) <==> (bytes@.len() >= 3 && bytes@[0] == 1 && bytes@[1] <= 1
+        && bytes@.len() != 3 + bytes@[2] as int),
+))]
+pub(crate) fn read_header(bytes: &[u8]) -> Result<(bool, &[u8]), HeaderError> {
+    if bytes.len() < 3 || bytes[0] != 1 { return Err(HeaderError::Header); }
+    let history = match history_flag(bytes[1]) {
+        Some(history) => history,
+        None => return Err(HeaderError::History),
+    };
+    let (_, name) = bytes.split_at(3);
+    if !analyzer_extent(bytes[2], name.len()) { return Err(HeaderError::Extent); }
+    Ok((history, name))
+}
+
+/// Analyzer names in the catalog have a one-byte length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires name@.len() <= u8::MAX,
+    ensures
+        out@.len() == name@.len() + 3,
+        out@[0] == 1, out@[1] == (if history { 1u8 } else { 0u8 }), out@[2] == name@.len(),
+        out@.subrange(3, out@.len() as int) == name@,
+))]
+pub(crate) fn write_header(history: bool, name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(3 + name.len());
+    out.push(1);
+    out.push(if history { 1 } else { 0 });
+    out.push(name.len() as u8);
+    out.extend_from_slice(name);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@.subrange(3, out@.len() as int) =~= name@); }
+    out
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn ordered(ranges: Seq<(u32, u32)>) -> bool {

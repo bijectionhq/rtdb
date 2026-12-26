@@ -7,7 +7,6 @@ use vstd::prelude::*;
 use crate::{Analyzer, text_step};
 
 /// The catalog header names the entire remaining slice, before UTF-8 and analyzer lookup.
-#[allow(clippy::indexing_slicing, reason = "The header has three bytes before any field is read.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Ok) <==> (bytes@.len() >= 3 && bytes@[0] == 1 && bytes@[1] <= 1
         && bytes@.len() == 3 + bytes@[2] as int),
@@ -16,18 +15,14 @@ use crate::{Analyzer, text_step};
     out matches Err(error) ==> error.raised_by(crate::errors::INVALID_SPEC),
 ))]
 fn declaration(bytes: &[u8]) -> Result<(bool, &[u8])> {
-    if bytes.len() < 3 || bytes[0] != 1 {
-        return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed search index specification"));
-    }
-    let history = match text_step::history_flag(bytes[1]) {
-        Some(history) => history,
-        None => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag")),
+    use text_step::HeaderError;
+    let message = match text_step::read_header(bytes) {
+        Ok(fields) => return Ok(fields),
+        Err(HeaderError::Header) => "Malformed search index specification",
+        Err(HeaderError::History) => "Invalid search history flag",
+        Err(HeaderError::Extent) => "Truncated search analyzer specification",
     };
-    let (_, name) = bytes.split_at(3);
-    if !text_step::analyzer_extent(bytes[2], name.len()) {
-        return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated search analyzer specification"));
-    }
-    Ok((history, name))
+    Err(Anomaly::from_code(crate::errors::INVALID_SPEC, message))
 }
 
 /// Search declaration options as stored in the SQL catalog.
@@ -43,27 +38,33 @@ impl SearchSpec {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let analyzer = self.analyzer.name().as_bytes();
-        let mut out = Vec::with_capacity(3 + analyzer.len());
-        out.push(1); // spec version
-        out.push(u8::from(self.history));
-        out.push(analyzer.len() as u8);
-        out.extend_from_slice(analyzer);
-        out
+        text_step::write_header(self.history, self.analyzer.name().as_bytes())
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (history, name) = declaration(bytes)?;
         let name = std::str::from_utf8(name)
             .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Search analyzer name is not UTF-8"))?;
-        let analyzer = Analyzer::require(name)?;
-        Ok(Self { analyzer, history })
+        Self::named(name, history)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_analyzer_round_trips_with_both_history_settings() {
+        for name in Analyzer::names() {
+            assert!(u8::try_from(name.len()).is_ok());
+            for history in [true, false] {
+                let spec = SearchSpec::named(name, history).unwrap();
+                assert_eq!(SearchSpec::decode(&spec.encode()).unwrap(), spec);
+            }
+        }
+        assert_eq!(SearchSpec::decode(b"\x01\x00\x01\xff").unwrap_err().code, crate::errors::INVALID_SPEC);
+        assert_eq!(SearchSpec::decode(b"\x01\x00\x01x").unwrap_err().code, crate::errors::UNKNOWN_ANALYZER);
+    }
 
     #[test]
     fn a_search_declaration_requires_the_complete_version_one_header() {

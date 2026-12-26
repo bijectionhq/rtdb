@@ -27119,6 +27119,9 @@ rust/crates/text/src/query/syntax.rs	term	shell	certified: within decides the co
 rust/crates/text/src/query/syntax.rs	wildcard_term	shell	certified: wildcard_fits decides
 rust/crates/text/src/query/syntax.rs	word_lexeme	shell	certified: ends_word decides; maps the three operators
 rust/crates/text/src/query/syntax.rs	words	shell	joins the terms of a word
+rust/crates/text/src/spec.rs	decode	shell	search-declaration checks UTF-8 conversion and error propagation from declaration and named
+rust/crates/text/src/spec.rs	encode	shell	search-declaration checks that write_header receives the history flag and exact analyzer name
+rust/crates/text/src/spec.rs	named	shell	search-declaration checks that Analyzer::require admits the name and the history flag is preserved
 rust/crates/trust/src/access.rs	ceiling	shell	constructs the constant default assignment RootCeiling from verified RightSet
 rust/crates/trust/src/access.rs	registration	shell	builds RootTransition::Register for ASSIGNMENT_ROOT using RootId::try_from
 rust/crates/trust/src/access.rs	try_from	shell	base64-decodes SPKI bytes and delegates to PublicKey::from_spki

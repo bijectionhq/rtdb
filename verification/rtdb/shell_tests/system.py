@@ -9,6 +9,21 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_search_declarations_bind_the_analyzer_and_history(self):
+        for law, original, mutant in (
+            ("each analyzer name fits the catalog length byte",
+             "assert!(names[at].0.len() <= u8::MAX as usize);", ""),
+            ("a named declaration retains the admitted analyzer and flag",
+             "Analyzer::require(analyzer)?, history", "Analyzer::default(), history"),
+            ("the catalog writer receives the selected name and history",
+             "write_header(self.history,", "write_header(false,"),
+            ("only a complete header and a UTF-8 name reach analyzer admission",
+             "Self::named(name, history)", "Self::named(name, false)"),
+            ("only a complete header and a UTF-8 name reach analyzer admission",
+             "std::str::from_utf8(name)", "std::str::from_utf8(bytes)"),
+        ):
+            self.check_rejected_replacements("search-declaration", law, original, (mutant,))
+
     def test_decimal_spelling_delivers_the_selected_layout(self):
         for law, original, mutant in (
             ("scale is taken from the validated spelling",

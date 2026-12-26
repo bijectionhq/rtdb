@@ -85,9 +85,32 @@
     "proof::text_step::none_counted": "rust/crates/text/src/text_step.rs",
     "proof::text_step::history_flag": "rust/crates/text/src/text_step.rs",
     "proof::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
-    "proof::text_step::in_ranges": "rust/crates/text/src/text_step.rs"
+    "proof::text_step::in_ranges": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::read_header": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::write_header": "rust/crates/text/src/text_step.rs",
+    "proof::laws::declaration_round_trip": "verification/verus/w14_c06_steps/laws.rs"
   },
   "controls": {
+    "declaration_changes_version": {
+      "defect": "The reader requires a different format version.",
+      "mutate": [{"file": "rust/crates/text/src/text_step.rs", "find": "bytes.len() < 3 || bytes[0] != 1", "replace": "bytes.len() < 3 || bytes[0] != 2"}],
+      "expect": [{"file": "rust/crates/text/src/text_step.rs", "function": "read_header", "category": "postcondition not satisfied"}]
+    },
+    "invalid_flag_is_a_length_error": {
+      "defect": "The reader reports the wrong refusal on malformed history flags.",
+      "mutate": [{"file": "rust/crates/text/src/text_step.rs", "find": "None => return Err(HeaderError::History)", "replace": "None => return Err(HeaderError::Extent)"}],
+      "expect": [{"file": "rust/crates/text/src/text_step.rs", "function": "read_header", "category": "postcondition not satisfied"}]
+    },
+    "declaration_inverts_history": {
+      "defect": "The encoder exchanges current and historical search.",
+      "mutate": [{"file": "rust/crates/text/src/text_step.rs", "find": "out.push(if history { 1 } else { 0 });", "replace": "out.push(if history { 0 } else { 1 });"}],
+      "expect": [{"file": "rust/crates/text/src/text_step.rs", "function": "write_header", "category": "postcondition not satisfied"}]
+    },
+    "declaration_round_trip_ignores_history": {
+      "defect": "Every encoder invocation in the round trip is given a current-only flag.",
+      "mutate": [{"file": "verification/verus/w14_c06_steps/laws.rs", "find": "text_step::write_header(history, name)", "replace": "text_step::write_header(false, name)"}],
+      "expect": [{"file": "verification/verus/w14_c06_steps/laws.rs", "function": "declaration_round_trip", "category": "assertion failed"}]
+    },
     "w14_c06_recovery_same_version": {
       "defect": "Takes the look at an older head for one at the head that is replaced.",
       "mutate": [

@@ -91,10 +91,11 @@ pub enum Analyzer {
     Language { language: Language, stop_words: bool },
 }
 
+#[allow(clippy::indexing_slicing, reason = "The constant check visits each catalog name within the table.")]
 const ANALYZERS: [(&str, Analyzer); 16] = {
     use Language::*;
     const fn stemmed(language: Language, stop_words: bool) -> Analyzer { Analyzer::Language { language, stop_words } }
-    [
+    let names = [
         ("dutch", stemmed(Dutch, false)), ("dutch_stop", stemmed(Dutch, true)),
         ("english", stemmed(English, false)), ("english_stop", stemmed(English, true)),
         ("french", stemmed(French, false)), ("french_stop", stemmed(French, true)),
@@ -104,7 +105,13 @@ const ANALYZERS: [(&str, Analyzer); 16] = {
         ("simple", Analyzer::Simple),
         ("spanish", stemmed(Spanish, false)), ("spanish_stop", stemmed(Spanish, true)),
         ("standard", Analyzer::Standard),
-    ]
+    ];
+    let mut at = 0;
+    while at < names.len() {
+        assert!(names[at].0.len() <= u8::MAX as usize);
+        at += 1;
+    }
+    names
 };
 
 impl Analyzer {

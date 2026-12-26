@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/text/src/lib.rs"],
+      "require": {
+        "each analyzer name fits the catalog length byte": "let mut at = 0;\\s*while at < names\\.len\\(\\) \\{\\s*assert!\\(names\\[at\\]\\.0\\.len\\(\\) <= u8::MAX as usize\\);\\s*at \\+= 1;\\s*\\}\\s*names\\s*\\};"
+      }
+    },
+    {
+      "paths": ["rust/crates/text/src/spec.rs"],
+      "require": {
+        "a named declaration retains the admitted analyzer and flag": "pub fn named\\(analyzer: &str, history: bool\\) -> Result<Self> \\{\\s*Ok\\(Self \\{ analyzer: Analyzer::require\\(analyzer\\)\\?, history \\}\\)\\s*\\}",
+        "the catalog writer receives the selected name and history": "pub fn encode\\(&self\\) -> Vec<u8> \\{\\s*text_step::write_header\\(self\\.history, self\\.analyzer\\.name\\(\\)\\.as_bytes\\(\\)\\)\\s*\\}",
+        "only a complete header and a UTF-8 name reach analyzer admission": "pub fn decode\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s*let \\(history, name\\) = declaration\\(bytes\\)\\?;\\s*let name = std::str::from_utf8\\(name\\)\\s*\\.map_err\\(\\|_\\| Anomaly::from_code\\(crate::errors::INVALID_SPEC, \"[^\"]*\"\\)\\)\\?;\\s*Self::named\\(name, history\\)\\s*\\}"
+      }
+    }
+  ]
+}
