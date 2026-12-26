@@ -459,7 +459,16 @@ theorem filtered_excludes_inherited (birth head pos : Nat) (expired : Bool) (pri
   intro h
   exact Nat.not_lt_of_le prior (h.2.2.1.resolve_left (by decide))
 
-/-- The native commitment belongs to the birth. A retirement retains only the id. -/
+/-- A retained retry key can never authorize a different child.
+    The same key index is reconstructed from live births and closed orders. -/
+def keyConflict (held : Option Nat) (asked : Nat) : Prop :=
+  held ≠ none ∧ held ≠ some asked
+
+theorem retained_key_has_one_child (child asked : Nat) :
+    ¬ keyConflict (some child) asked ↔ child = asked := by
+  simp [keyConflict]
+
+/-- Retirement drops the selection commitment even when a replay key remains. -/
 inductive BirthRecord where
   | prepared (child source cut : Nat) (digest : Option Nat)
   | attached (child source cut : Nat) (digest : Option Nat)

@@ -27,7 +27,7 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v9\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v10\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -280,6 +280,7 @@ pub struct FamilyDirectory {
 struct Member {
     opening: std::sync::Weak<()>,
     route: MemberRoute,
+    admission: Option<crate::memory::family::ForkAdmission>,
     key: [u8; 32],
     root: Id,
     birth: u64,
@@ -310,7 +311,8 @@ impl Published {
             let outstanding = db.checkpoint_erases().last_key_value().map(|(at, _)| *at);
             families.check_member(db).map_err(io::Error::other)?;
             let opening = db.publication.membership();
-            require!(live.insert(id, Member { opening, route, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
+            let admission = families.fork_admission(id);
+            require!(live.insert(id, Member { opening, route, admission, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
         }
         require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retirements().clone() })
@@ -331,12 +333,20 @@ impl Published {
                 ), "family member changed identity");
                 require!(next.route == prior.route || (prior.route == MemberRoute::Reserved && next.route == MemberRoute::Attached),
                     "family member changed its publication");
+                require!(match (prior.admission, next.admission) {
+                    (None, None) => true,
+                    (Some(old), Some(new)) => old.preparation == new.preparation
+                        && (old.attached_at.is_none() || old.attached_at == new.attached_at),
+                    _ => false,
+                }, "family publication rewrote a fork admission");
                 require!(family_step::member_motion(
                     prior.cut.basis.position(), next.cut.basis.position(), next.cut == prior.cut,
                 ), "family member rewound its head");
                 replace |= next.outstanding > prior.outstanding;
             } else {
-                require!(self.retired.get(id).and_then(|entry| entry.root()) == Some(prior.root), "family publication omitted a live member");
+                let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
+                require!(entry.root() == Some(prior.root) && entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
+                    "family retirement changed its root or fork key");
             }
         }
         for (id, next) in &self.live {

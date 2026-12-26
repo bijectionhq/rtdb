@@ -6,13 +6,14 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_history::{basis::RestoreLink, fork_filter::ForkFilter, lineage::{fork_filter_digest, fork_filter_salt}};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
+use super::{ForkAdmission, Families, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transition_step;
 
 use transition_step::{BornDiscard, Control, UnbornSlot};
+pub(super) use transition_step::key_conflict;
 
 /// Genesis carries no stamp. A later selection binds the exact reading.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -294,23 +295,32 @@ impl ForkClosure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Retirement {
     Unborn(ForkClosure),
+    DroppedFork { root: Id, key: [u8; 32] },
     Member { root: Id, closure: Option<ForkClosure> },
 }
 
 type StoredControl = (StoredSource, u64, u64, bool, i64);
-pub(super) type StoredRetirement = (Option<Id>, Option<(Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>)>);
+pub(super) type StoredRetirement = (Option<Id>, Option<[u8; 32]>, Option<(Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>)>);
 
 impl Retirement {
     pub(crate) fn root(self) -> Option<Id> {
-        match self { Self::Unborn(_) => None, Self::Member { root, .. } => Some(root) }
+        match self { Self::Unborn(_) => None, Self::Member { root, .. } | Self::DroppedFork { root, .. } => Some(root) }
     }
 
     pub(super) fn closure(self) -> Option<ForkClosure> {
-        match self { Self::Unborn(fence) => Some(fence), Self::Member { closure, .. } => closure }
+        match self { Self::Unborn(fence) => Some(fence), Self::Member { closure, .. } => closure, Self::DroppedFork { .. } => None }
+    }
+
+    pub(crate) fn retry_key(self) -> Option<[u8; 32]> {
+        match self {
+            Self::DroppedFork { key, .. } => Some(key),
+            Self::Unborn(_) | Self::Member { .. } => self.closure().and_then(|closed| closed.key),
+        }
     }
 
     pub(super) fn store(self) -> StoredRetirement {
-        (self.root(), self.closure().map(|closed| {
+        let dropped = if let Self::DroppedFork { key, .. } = self { Some(key) } else { None };
+        (self.root(), dropped, self.closure().map(|closed| {
             let birth = closed.birth.map(|b| (
                 (b.source.database, b.source.position, b.source.time), b.first_frame, b.end, b.filtered, b.began_millis,
             ));
@@ -318,7 +328,12 @@ impl Retirement {
         }))
     }
 
-    pub(super) fn load(id: Id, (root, stored): StoredRetirement) -> Option<Self> {
+    pub(super) fn load(id: Id, (root, dropped, stored): StoredRetirement) -> Option<Self> {
+        if let Some(key) = dropped {
+            let root = root?;
+            if id == [0; 16] || root == id || stored.is_some() { return None; }
+            return Some(Self::DroppedFork { root, key });
+        }
         let Some((key, control, expired_at)) = stored else {
             return Some(Self::Member { root: root?, closure: None });
         };
@@ -370,7 +385,11 @@ impl Families {
     pub fn replay_fork<T>(
         &self, id: Id, child: Option<&MemoryDatabase>, key: Option<[u8; 32]>, birth: Option<T>,
     ) -> Result<ForkReplay<T>, Anomaly> {
+        if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
+            return Err(invalid("Retry key belongs to a different fork"));
+        }
         if self.retired.contains_key(&id) {
+            if child.is_some() { return Err(invalid("Retired fork still has a live member")); }
             return Ok(self.fork_closure(id, key).map_or(ForkReplay::Spent, ForkReplay::Closed));
         }
         let Some(child) = child else {
@@ -380,7 +399,7 @@ impl Families {
         if child.id != id { return Err(invalid("Wrong child for fork replay")); }
         self.check_member(child)?;
         if birth.is_some() && (self.route(id) == Some(MemberRoute::Direct)
-            || self.preparation(id).is_some_and(|p| p.key != key))
+            || self.fork_admission(id).is_none_or(|a| a.preparation.key != key))
         { return Err(invalid("Wrong reservation for fork replay")); }
         if child.is_terminal() { return Ok(ForkReplay::Spent); }
         Ok(birth.map_or(ForkReplay::Occupied, ForkReplay::Born))
@@ -403,6 +422,9 @@ impl Families {
     fn close_fork(
         &mut self, id: Id, key: Option<[u8; 32]>, reservation: ForkReservation<'_>, expired_at: Option<Timestamp>,
     ) -> Result<Discard, Anomaly> {
+        if key.is_some_and(|key| self.fork_key_conflicts(id, key)) {
+            return Err(invalid("Retry key belongs to a different fork"));
+        }
         if !transition_step::names_reservation(u128::from_be_bytes(id)) {
             return Err(invalid("Missing reserved child identity"));
         }
@@ -411,6 +433,7 @@ impl Families {
                 UnbornSlot::Vacant => {
                     let closed = ForkClosure { key, birth: None, expired_at };
                     if !closed.valid() { return Err(invalid("Unexpired fork key")); }
+                    if let Some(key) = key { self.orders.insert(key, id); }
                     self.retired.insert(id, Retirement::Unborn(closed));
                     return Ok(Discard::Closed(closed));
                 }
@@ -463,11 +486,12 @@ impl Families {
         self.check_member(child)?;
         if child.is_terminal() { return Err(Anomaly::gone("The fork has ended")); }
         let member = self.members.get_mut(&child.id).ok_or_else(|| invalid("Unknown fork"))?;
-        let Origin::Fork { pending, .. } = &mut member.origin else { return Err(invalid("Expected a fork")); };
-        let preparation = (*pending).ok_or_else(|| invalid("Expected a reserved fork"))?;
+        let Origin::Fork { admission, .. } = &mut member.origin else { return Err(invalid("Expected a fork")); };
+        if admission.attached_at.is_some() { return Err(invalid("Expected a reserved fork")); }
+        let preparation = admission.preparation;
         if !preparation.allows_attach(lower) { return Err(invalid("Attachment outside the preparation window")); }
         self.reservations.remove(&(preparation.deadline().0, child.id));
-        *pending = None;
+        admission.attached_at = Some(lower.as_timestamp());
         Ok(())
     }
 
@@ -560,6 +584,7 @@ impl Families {
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
+        if preparation.key.is_some_and(|key| self.fork_key_conflicts(child.id, key)) { return Err(invalid("Fork key already claimed")); }
         if !preparation.valid() { return Err(invalid("Invalid fork preparation clock")); }
         self.check_turn()?;
         // Freeze the source reading and the exact canonical selection before
@@ -573,7 +598,7 @@ impl Families {
             let mut family = parent.erasures.lock().expect("memory erase ledger");
             parent.fork_with_birth_locked(child.id, at, child.token_key, share, &mut family, now)?
         };
-        self.begin()?.register(&db, Some(parent.id), Origin::Fork { source, filter, pending: Some(preparation) })?;
+        self.begin()?.register(&db, Some(parent.id), Origin::Fork { source, filter, admission: ForkAdmission { preparation, attached_at: None } })?;
         Ok(db)
     }
 

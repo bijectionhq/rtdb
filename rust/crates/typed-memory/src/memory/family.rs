@@ -32,7 +32,7 @@ pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
-type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, Option<(Option<[u8; 32]>, i64)>);
+type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, Option<[u8; 32]>, i64, Option<Timestamp>);
 type Snapshot = (u64, Vec<(Id, StoredRetirement)>, Vec<(Id, Id, u64, Vec<Id>, Heads, Option<StoredFork>)>);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
@@ -116,6 +116,8 @@ pub struct Families {
     members: BTreeMap<Id, Member>,
     // Derived from the pending births. No second durable timer owner.
     reservations: BTreeSet<(i64, Id)>,
+    // Rebuilt from live births and retired orders. A key cannot reserve a second child.
+    orders: BTreeMap<[u8; 32], Id>,
     logical_cursor: Option<(i64, Id)>,
     roots: BTreeMap<Id, BTreeMap<u64, Id>>,
     // Every retired identity is permanently fenced. Only a born member
@@ -187,12 +189,35 @@ impl Preparation {
     }
 }
 
+/// A live fork retains its preparation after the timer is cancelled.
+/// Attachment permanently binds the lower bound that admitted it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ForkAdmission {
+    pub preparation: Preparation,
+    pub attached_at: Option<Timestamp>,
+}
+
 impl Families {
-    pub fn preparation(&self, id: Id) -> Option<Preparation> {
+    pub fn fork_admission(&self, id: Id) -> Option<ForkAdmission> {
         match self.members.get(&id)?.origin {
-            Origin::Fork { pending, .. } => pending,
+            Origin::Fork { admission, .. } => Some(admission),
             Origin::Direct => None,
         }
+    }
+
+    pub fn preparation(&self, id: Id) -> Option<Preparation> {
+        let admission = self.fork_admission(id)?;
+        admission.attached_at.is_none().then_some(admission.preparation)
+    }
+
+    /// The retry key of a dropped attachment remains spent after the last
+    /// descendant and all payloads have been reclaimed.
+    pub fn holds_fork_order(&self, id: Id, key: [u8; 32]) -> bool {
+        self.orders.get(&key) == Some(&id)
+    }
+
+    fn fork_key_conflicts(&self, id: Id, key: [u8; 32]) -> bool {
+        transition::key_conflict(self.orders.get(&key).copied().map(u128::from_be_bytes), u128::from_be_bytes(id))
     }
 
     /// Bound a logical-clock sweep to one visit per pending birth at entry.
@@ -237,23 +262,25 @@ impl Families {
 #[derive(Clone, Copy)]
 enum Origin {
     Direct,
-    Fork { source: FamilyCut, filter: Option<[u8; 32]>, pending: Option<Preparation> },
+    Fork { source: FamilyCut, filter: Option<[u8; 32]>, admission: ForkAdmission },
 }
 
 impl Origin {
     fn route(self) -> MemberRoute {
         match self {
             Self::Direct => MemberRoute::Direct,
-            Self::Fork { pending: Some(_), .. } => MemberRoute::Reserved,
-            Self::Fork { pending: None, .. } => MemberRoute::Attached,
+            Self::Fork { admission: ForkAdmission { attached_at: None, .. }, .. } => MemberRoute::Reserved,
+            Self::Fork { admission: ForkAdmission { attached_at: Some(_), .. }, .. } => MemberRoute::Attached,
         }
     }
 
     fn stored(self) -> Option<StoredFork> {
         match self {
             Self::Direct => None,
-            Self::Fork { source, filter, pending } =>
-                Some((source.database, source.position, source.time, filter, pending.map(|p| (p.key, p.began_millis)))),
+            Self::Fork { source, filter, admission } => Some((
+                source.database, source.position, source.time, filter,
+                admission.preparation.key, admission.preparation.began_millis, admission.attached_at,
+            )),
         }
     }
 }
@@ -349,7 +376,7 @@ impl Families {
 
     /// Check a host's recorded Drop without disclosing any reservation key.
     pub fn retired_by_drop(&self, id: Id) -> bool {
-        matches!(self.retired.get(&id), Some(Retirement::Member { closure: None, .. }))
+        matches!(self.retired.get(&id), Some(Retirement::Member { closure: None, .. } | Retirement::DroppedFork { .. }))
     }
 
     fn retired_root(&self, id: Id) -> Option<Id> { self.retired.get(&id)?.root() }
@@ -406,10 +433,19 @@ impl Families {
         let revision = self.revisions.entry(slot.get().root).or_default();
         let Some(next) = family_step::next_revision(*revision, self.epoch) else { return false };
         let member = slot.remove();
-        if let Origin::Fork { pending: Some(p), .. } = member.origin {
-            self.reservations.remove(&(p.deadline().0, id));
-        }
-        self.retired.insert(id, Retirement::Member { root: member.root, closure });
+        let retirement = match member.origin {
+            Origin::Fork { admission, .. } => {
+                if admission.attached_at.is_none() {
+                    self.reservations.remove(&(admission.preparation.deadline().0, id));
+                }
+                match (admission.preparation.key, closure) {
+                    (Some(key), None) => Retirement::DroppedFork { root: member.root, key },
+                    _ => Retirement::Member { root: member.root, closure },
+                }
+            }
+            Origin::Direct => Retirement::Member { root: member.root, closure },
+        };
+        self.retired.insert(id, retirement);
         *revision = next;
         if let Some(roster) = self.roots.get_mut(&member.root) {
             roster.remove(&member.born);
@@ -507,6 +543,7 @@ impl Families {
         let mut index = Self { epoch, ..Self::default() };
         for (id, stored) in retired {
             let entry = Retirement::load(id, stored).ok_or_else(bad)?;
+            if entry.retry_key().is_some_and(|key| index.orders.insert(key, id).is_some()) { return Err(bad()); }
             if index.retired.insert(id, entry).is_some() { return Err(bad()); }
         }
         for root in index.retired.values().filter_map(|entry| entry.root()) {
@@ -519,16 +556,21 @@ impl Families {
             let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
             let origin = match fork {
                 None => Origin::Direct,
-                Some((database, position, time, filter, pending)) => {
+                Some((database, position, time, filter, key, began_millis, attached_at)) => {
                     if !ancestors.contains(&database) || (position == 0) != time.is_none()
                         || heads.front().is_none_or(|(_, head)| *head <= position)
                     { return Err(bad()); }
-                    let pending = pending.map(|(key, began_millis)| Preparation { key, began_millis });
-                    if let Some(p) = pending {
-                        if !p.valid() { return Err(bad()); }
-                        index.reservations.insert((p.deadline().0, id));
+                    let preparation = Preparation { key, began_millis };
+                    if !preparation.valid() || key.is_some_and(|k| index.orders.insert(k, id).is_some()) { return Err(bad()); }
+                    if let Some(at) = attached_at {
+                        if !preparation.allows_attach(rtdb_value::lapse::WitnessedLower::from_persisted_widened(at)) {
+                            return Err(bad());
+                        }
+                    } else {
+                        index.reservations.insert((preparation.deadline().0, id));
                     }
-                    Origin::Fork { source: FamilyCut { database, position, time }, filter, pending }
+                    let admission = ForkAdmission { preparation, attached_at };
+                    Origin::Fork { source: FamilyCut { database, position, time }, filter, admission }
                 }
             };
             if !family_step::birth_slot(born, epoch, births.insert(born)) || !index.fresh(id)
@@ -596,7 +638,9 @@ impl Turn<'_> {
         self.families.epoch = born;
         self.added = true;
         roster.insert(born, id);
-        if let Origin::Fork { pending: Some(p), .. } = origin {
+        if let Origin::Fork { admission, .. } = origin {
+            let p = admission.preparation;
+            if let Some(key) = p.key { self.families.orders.insert(key, id); }
             self.families.reservations.insert((p.deadline().0, id));
         }
         self.families.members.insert(id, Member { origin, authority, root, born, ancestors, heads: VecDeque::from([(born, head)]) });
@@ -892,8 +936,8 @@ mod tests {
         let reopen = |born, at, ancestors| {
             let image: Snapshot = (5, vec![], vec![
                 (root, root, 1, vec![], Heads::from([(1, 0)]), None),
-                (parent, root, 3, vec![root], Heads::from([(3, 1)]), Some((root, 0, None, None, None))),
-                (child, root, born, ancestors, Heads::from([(at, 2)]), Some((parent, 1, Some(Timestamp(1)), None, Some((None, 0))))),
+                (parent, root, 3, vec![root], Heads::from([(3, 1)]), Some((root, 0, None, None, None, 0, Some(Timestamp(0))))),
+                (child, root, born, ancestors, Heads::from([(at, 2)]), Some((parent, 1, Some(Timestamp(1)), None, None, 0, None))),
             ]);
             Families::reopen(&bincode::serialize(&image).unwrap())
         };
@@ -1075,9 +1119,51 @@ mod tests {
         assert_eq!(opened.fork_closure(vacant, Some(key)), None);
 
         let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
-        let (_, (_, Some((_, _, expired)))) = &mut image.1[0] else { panic!("missing retirement") };
+        let (_, (_, _, Some((_, _, expired)))) = &mut image.1[0] else { panic!("missing retirement") };
         *expired = Some(Timestamp(due - 1));
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+    }
+
+    #[test]
+    fn attachment_consumes_the_timer_without_losing_the_key_or_its_clock() {
+        use transition::{ForkReplay, ForkReservation};
+        use rtdb_value::{birth::reservation_end, lapse::WitnessedLower, retry_identity::lifecycle_key};
+
+        let lower = |micros| WitnessedLower::from_persisted_widened(Timestamp(micros));
+        let key = lifecycle_key(0, [3; 24]);
+        let (root, child, vacant) = ([1; 16], [2; 16], [3; 16]);
+        let mut directory = Families::default();
+        let db = MemoryDatabase::create(root, [7; 32]);
+        directory.register_root(&db).unwrap();
+        let preparation = Preparation::keyed(key, 1);
+        let prepare = |directory: &mut Families, id| directory.fork_at_time(
+            &db, 0, KeptCopy { id, token_key: [8; 32] }, ForkShare::Branch(None), Timestamp(1_000), preparation,
+        );
+        let branch = prepare(&mut directory, child).unwrap();
+        assert!(prepare(&mut directory, vacant).is_err());
+        assert!(directory.attach_fork_at(&branch, lower(999)).is_err());
+        directory.attach_fork_at(&branch, lower(1_000)).unwrap();
+        let bytes = directory.export_full_snapshot_bytes([&db, &branch]).unwrap();
+        let keys = BTreeMap::from([(root, [7; 32]), (child, [8; 32])]);
+        let (mut opened, mut members) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+        assert_eq!(opened.reservation_count(), 0);
+        assert_eq!(opened.preparation(child), None);
+        assert_eq!(opened.fork_admission(child), Some(ForkAdmission { preparation, attached_at: Some(Timestamp(1_000)) }));
+        assert_eq!(opened.replay_fork(child, members.get(&child), Some(key), Some(1)).unwrap(), ForkReplay::Born(1));
+        assert!(opened.replay_fork(child, members.get(&child), Some([7; 32]), Some(1)).is_err());
+        assert!(opened.discard_fork(vacant, Some(key), ForkReservation::Unborn).is_err());
+        for stamp in [999, reservation_end(1) * 1_000] {
+            let mut image: Snapshot = bincode::deserialize(&opened.snapshot().unwrap()).unwrap();
+            let entry = image.2.iter_mut().find(|row| row.0 == child).unwrap();
+            entry.5.as_mut().unwrap().6 = Some(Timestamp(stamp));
+            assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+        }
+        opened.drop_member(members.get_mut(&child).unwrap()).unwrap();
+        let mut dropped = Families::reopen(&opened.snapshot().unwrap()).unwrap();
+        assert!(dropped.holds_fork_order(child, key));
+        assert!(dropped.retired_by_drop(child));
+        assert_eq!(dropped.replay_fork(child, None, Some(key), None::<u8>).unwrap(), ForkReplay::Spent);
+        assert!(dropped.discard_fork(vacant, Some(key), ForkReservation::Unborn).is_err());
     }
 
     #[test]

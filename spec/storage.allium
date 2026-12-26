@@ -21,6 +21,11 @@
 -- While a reservation stands, only the discard decision can retire it. Ordinary drop requires attachment.
 -- A reserved child participates in erasure and retention, but ordinary opens, submissions, controls, restores and further forks require publication.
 -- An attached route cannot return to reserved or be ended by reservation discard.
+-- Attachment cancels the timer and retains the preparation with the decisive lower bound.
+-- Reopening rejects an attachment before preparation or outside the key or reservation window.
+-- A retry key identifies at most one child, including after attachment, disposal, ordinary drop and recovery.
+-- An attached child cannot replay another key's birth.
+-- A spent order retains its key binding without any selection material.
 -- The local directory fences the identity of a discarded fork even when it had no birth.
 -- Only a born member contributes a birth position, retirement revision and lineage.
 -- Every birth path rejects a retired identity, including after the last live member has gone.
