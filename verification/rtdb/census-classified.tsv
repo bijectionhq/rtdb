@@ -1377,6 +1377,7 @@ rust/crates/adapter-server/src/dispatch.rs	streaming	shell	takes the passing dec
 rust/crates/adapter-server/src/dispatch.rs	take	shell	consumes the one-shot handler under the tonic single invocation contract
 rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensions to DecodeMemory::of
 rust/crates/adapter-server/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
+rust/crates/adapter-server/src/ingress.rs	admit_route	shell	applies authorizing_pool and relay_requirement to the target metadata and passes the selected pool to the client certificate validator
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
