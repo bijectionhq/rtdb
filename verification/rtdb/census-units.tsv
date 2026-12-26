@@ -27,7 +27,7 @@ rust/crates/deploy	kernel+out-of-scope	465	55	0	21	0	73	3	147	134	32	25.42	55	18
 rust/crates/domain	kernel	229	32	2	44	0	64	0	51	21	15	40.41	34	17.62	0
 rust/crates/effects	kernel	451	32	4	73	0	29	6	172	111	24	34.49	35	11.08	0
 rust/crates/erase-ledger	kernel	768	125	18	47	0	0	1	328	222	27	36.61	143	27.55	0
-rust/crates/erasure	kernel	1896	326	29	82	0	210	0	689	461	99	32.71	351	26.27	0
+rust/crates/erasure	kernel	1938	365	29	82	0	210	0	689	461	102	34.62	390	28.36	0
 rust/crates/eval	kernel	526	80	0	11	0	54	0	297	53	31	20.59	80	18.10	0
 rust/crates/ffi	out-of-scope	265	0	0	0	0	0	0	0	265	0	-	0	-	0
 rust/crates/flight-sql	kernel	403	45	0	31	0	46	5	214	43	19	22.29	45	13.20	0
@@ -65,7 +65,7 @@ rust/crates/query-operators	kernel	2668	465	31	101	0	254	3	1066	630	118	31.09	49
 rust/crates/query-scan	kernel	483	46	4	36	0	98	2	152	127	18	25.44	50	14.79	0
 rust/crates/read-tiers	kernel	220	35	0	20	0	27	5	104	26	3	28.80	35	18.32	0
 rust/crates/reclaim	kernel	307	42	15	16	0	66	0	1	122	45	52.14	57	40.71	0
-rust/crates/reclaim-ledger	kernel	902	236	8	38	0	51	1	290	200	78	45.19	240	38.46	0
+rust/crates/reclaim-ledger	kernel	906	242	8	40	0	43	1	294	200	78	46.18	250	39.81	0
 rust/crates/resolve	kernel	288	26	0	16	0	69	1	88	78	10	21.00	26	13.00	0
 rust/crates/row-deadlines	kernel	383	43	0	18	0	78	0	154	73	17	20.82	42	14.33	0
 rust/crates/s3	kernel	234	19	0	6	0	10	0	134	57	8	14.79	19	11.24	0
@@ -82,13 +82,13 @@ rust/crates/store-fs	kernel	204	24	0	6	0	0	0	135	31	8	18.18	24	14.55	0
 rust/crates/text	kernel	218	43	0	12	0	33	0	80	42	8	32.74	43	25.60	0
 rust/crates/text-epochs	kernel	237	21	0	22	0	15	1	133	36	9	22.40	21	10.94	0
 rust/crates/trust	kernel	710	127	13	98	0	6	3	261	155	47	46.85	140	27.56	0
-rust/crates/tx	kernel	4464	760	117	281	0	370	1	1561	1181	193	37.48	862	27.90	0
+rust/crates/tx	kernel	4484	779	117	281	0	370	1	1561	1181	194	37.86	881	28.34	0
 rust/crates/typed	kernel	7368	1619	186	549	0	605	4	2673	1191	541	41.77	1801	31.96	0
 rust/crates/typed-memory	kernel	1602	182	1	46	0	49	2	709	567	46	23.15	183	18.50	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3076	865	142	255	0	382	0	742	507	183	52.89	1005	42.12	14
 rust/crates/wire	kernel	204	62	2	1	0	2	0	64	50	23	49.62	57	43.51	0
-rust/crates/writer	kernel	6676	859	48	255	0	477	27	1759	2880	371	33.93	875	25.55	0
+rust/crates/writer	kernel	6728	907	48	255	0	477	27	1759	2880	375	34.84	923	26.58	0
 rust/crates/xtdb-wire	out-of-scope	203	0	0	0	0	0	0	0	203	0	-	0	-	0
 rust/crates/xtql	kernel	546	44	0	0	0	19	0	200	264	19	16.73	44	16.73	0
 rust/vendor/arrow-data	trusted	246	0	0	0	193	0	0	0	51	2	0.00	0	0.00	0
