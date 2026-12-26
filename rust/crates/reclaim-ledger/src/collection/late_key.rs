@@ -79,9 +79,57 @@ pub(crate) fn before_cut(regions: Regions) -> BeforeCut {
     }
 }
 
+/// Evidence for one name on a late writer's ring. Other read failures abort the pass.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Probe {
+    Upload,
+    Missing,
+    Punctured,
+    Present,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum NameStep {
+    Absent,
+    GivenUp,
+    Lost,
+    Unclaimed,
+}
+
+/// A missing object can still be restored by a relative that needs its key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Absent <==> (probe is Missing && !opens),
+    out is GivenUp <==> (probe is Upload || probe is Punctured),
+    out is Lost <==> (probe is Missing && opens),
+    out is Unclaimed <==> probe is Present,
+))]
+pub(crate) fn name_step(probe: Probe, opens: bool) -> NameStep {
+    match probe {
+        Probe::Missing if opens => NameStep::Lost,
+        Probe::Missing => NameStep::Absent,
+        Probe::Upload | Probe::Punctured => NameStep::GivenUp,
+        Probe::Present => NameStep::Unclaimed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_bytes_do_not_release_a_key_that_can_still_open_them() {
+        assert_eq!(name_step(Probe::Missing, true), NameStep::Lost);
+        assert_eq!(name_step(Probe::Missing, false), NameStep::Absent);
+        for opens in [true, false] {
+            assert_eq!(name_step(Probe::Upload, opens), NameStep::GivenUp);
+            assert_eq!(name_step(Probe::Present, opens), NameStep::Unclaimed);
+            assert_eq!(name_step(Probe::Punctured, opens), NameStep::GivenUp);
+        }
+    }
 
     #[test]
     fn only_a_live_pair_allows_a_puncture() {

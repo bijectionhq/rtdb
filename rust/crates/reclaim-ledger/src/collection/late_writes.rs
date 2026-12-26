@@ -10,7 +10,11 @@ use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-use super::{Claim, CollectionRecords, DisposalSettled, late_claim::{self, By, Step, Told}, late_key::{BeforeCut, Cut, Regions, before_cut, is_gone}};
+use super::{
+    Claim, CollectionRecords, DisposalSettled,
+    late_claim::{self, By, Step, Told},
+    late_key::{BeforeCut, Cut, NameStep, Probe, Regions, before_cut, is_gone, name_step},
+};
 
 /// How far the writes that landed after the last sweep are destroyed.
 #[derive(Debug)]
@@ -105,24 +109,27 @@ impl CollectionRecords<'_> {
         let mut shown = BTreeMap::new();
         for listed in inventory.names().into_iter().flatten() {
             let name = ObjectKey::new(listed)?;
-            if uploads.contains(&name) {
-                shown.insert(listed.clone(), NameEvidence::GivenUp);
-                continue;
-            }
-            match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
-                Err(StorageError::MissingObject(_)) if !inventory.opens(listed) => {
-                    shown.insert(listed.clone(), NameEvidence::judge(Look::Absent, false, Look::NotKnown, false));
+            let probe = if uploads.contains(&name) {
+                Probe::Upload
+            } else {
+                match self.store.read_object(&name, ObjectRead::Range(0..1)).await {
+                    Err(StorageError::MissingObject(_)) => Probe::Missing,
+                    Err(StorageError::KeyPunctured { .. }) => Probe::Punctured,
+                    Ok(_) => Probe::Present,
+                    Err(error) => return Err(error.into()),
                 }
-                // The store can lose an object that a relative still reads, and a copy that is put back needs the key.
-                Err(StorageError::MissingObject(_)) => return Err(StorageError::CorruptUnit {
+            };
+            let evidence = match name_step(probe, inventory.opens(listed)) {
+                NameStep::Absent => NameEvidence::judge(Look::Absent, false, Look::NotKnown, false),
+                NameStep::GivenUp => NameEvidence::GivenUp,
+                NameStep::Lost => return Err(StorageError::CorruptUnit {
                     key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims and the store has lost"),
                 }.into()),
-                Err(StorageError::KeyPunctured { .. }) => { shown.insert(listed.clone(), NameEvidence::GivenUp); }
-                Ok(_) => return Err(StorageError::CorruptUnit {
+                NameStep::Unclaimed => return Err(StorageError::CorruptUnit {
                     key: object.to_string(), reason: format!("The keyring of this late upload also opens {name}, which nobody claims"),
                 }.into()),
-                Err(error) => return Err(error.into()),
-            }
+            };
+            shown.insert(listed.clone(), evidence);
         }
         inventory.condemn(others, &shown).map_err(|kept| kept.refusal())?.retire().await?;
         if is_gone(Cut::Nothing, regions(keys.settle(ring).await?)) { Ok(()) } else { Err(unsettled(object)) }

@@ -12,7 +12,8 @@
     "proof::laws::a_tombstone_always_counts": "verification/verus/late_key/laws.rs",
     "proof::laws::an_absent_keyring_never_counts": "verification/verus/late_key/laws.rs",
     "proof::late_key::before_cut": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
-    "proof::laws::a_live_key_needs_a_confirmed_cut": "verification/verus/late_key/laws.rs"
+    "proof::laws::a_live_key_needs_a_confirmed_cut": "verification/verus/late_key/laws.rs",
+    "proof::late_key::name_step": "rust/crates/reclaim-ledger/src/collection/late_key.rs"
   },
   "controls": {
     "an_absent_keyring_is_told_as_the_end": {
@@ -198,6 +199,40 @@
         {
           "file": "verification/verus/late_key/laws.rs",
           "function": "a_live_key_needs_a_confirmed_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_copy_is_absent": {
+      "defect": "A missing object that could be put back releases its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Probe::Missing if opens => NameStep::Lost,",
+          "replace": "Probe::Missing if opens => NameStep::Absent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "readable_copy_is_given_up": {
+      "defect": "A readable unclaimed name is treated as if its key were punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "find": "Probe::Present => NameStep::Unclaimed,",
+          "replace": "Probe::Present => NameStep::GivenUp,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/late_key.rs",
+          "function": "name_step",
           "category": "postcondition not satisfied"
         }
       ]
