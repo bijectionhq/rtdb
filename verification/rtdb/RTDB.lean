@@ -72,6 +72,7 @@ import RTDB.Writer.FoldedCount
 import RTDB.Writer.WidenedTurn
 import RTDB.Writer.Window
 import RTDB.Writer.CutAdmission
+import RTDB.Writer.EraseAdmission
 import RTDB.Writer.RootLife
 import RTDB.Writer.AdapterWindow
 import RTDB.Multi.Activation

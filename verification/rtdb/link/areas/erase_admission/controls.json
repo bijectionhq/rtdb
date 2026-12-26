@@ -1,0 +1,23 @@
+[
+  {
+    "name": "publish_at_expiry",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
+    "find": "Some(tick) => tick < limit,",
+    "replace": "Some(tick) => tick <= limit,",
+    "theorem": "link_is_leg_live_spec"
+  },
+  {
+    "name": "publish_without_grant",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
+    "find": "Some(tick) => tick < limit,\n            None => false,",
+    "replace": "Some(tick) => tick < limit,\n            None => true,",
+    "theorem": "link_is_leg_live_spec"
+  },
+  {
+    "name": "restart_deadline_at_commit",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
+    "find": "if commit < start { commit } else { start }",
+    "replace": "if start < commit { commit } else { start }",
+    "theorem": "link_runs_from_spec"
+  }
+]
