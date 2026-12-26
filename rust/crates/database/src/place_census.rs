@@ -1,5 +1,8 @@
 //! Retained place pages and publication evidence over a captured typed table.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hosted;
+
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
@@ -10,15 +13,13 @@ use std::{num::NonZeroUsize, sync::Arc};
 use crate::{read_capture::CapturedHead, read_files::DatabaseFiles, read_tokens::ReadTokens};
 
 fn stamp_cap(stamp: &mut Sha256, cap: Option<rtdb_catalog::ForkCap>) {
+    stamp.update([hosted::cap_tag(cap.map(|cap| cap.valid_time.is_some()))]);
     if let Some(cap) = cap {
-        stamp.update([if cap.valid_time.is_some() { 2 } else { 1 }]);
         stamp.update(cap.position.to_be_bytes());
         stamp.update(cap.system_time.0.to_be_bytes());
         if let Some(valid_time) = cap.valid_time {
             stamp.update(valid_time.0.to_be_bytes());
         }
-    } else {
-        stamp.update([0]);
     }
 }
 
@@ -41,6 +42,18 @@ fn stamp_files(stamp: &mut Sha256, snapshot: &Snapshot, table: &TableRef) {
 }
 
 
+fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &ReaderScope) -> Result<(TableRef, u64)> {
+    let name = table.table_ref();
+    let found = head.fold().meta.definition_at_version(&name, cut.basis.version());
+    let access = scope.for_table(crate::visibility::visibility_at_cut(head, &name, cut.basis).is_some());
+    match hosted::select_table(found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All) {
+        hosted::Selection::Unknown => Err(rtdb_typed::read::unknown_table(table)),
+        hosted::Selection::Restricted => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED,
+            "A complete place census needs authority over every row of the table")),
+        hosted::Selection::Read(generation) => Ok((name, generation)),
+    }
+}
+
 /// Reads one page of retained places at the captured cut.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn page(
@@ -49,18 +62,12 @@ pub(crate) async fn page(
     report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {
     report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?)?;
-    let name = table.table_ref();
-    let definition = head.fold().meta.definition_at_version(&name, cut.basis.version())
-        .filter(|definition| !definition.dropped).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
-    if scope.for_table(crate::visibility::visibility_at_cut(head, &name, cut.basis).is_some()) != RowAccess::All {
-        return Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED,
-            "A complete place census needs authority over every row of the table"));
-    }
+    let (name, generation) = census_table(head, &table, cut, scope)?;
     let files = storage.engine_files();
     let floor = head.history_floor().0.to_be_bytes();
     let census = Census {
         table: &table,
-        generation: definition.generation,
+        generation,
         cut,
         incarnation: head.incarnation_at(head.cut().basis.position()),
         scope,
@@ -68,7 +75,8 @@ pub(crate) async fn page(
     };
     // R81: the caller's live named hold as home's head records it; a placed database's owners must each keep the same one.
     let hold = hold_name.map(|name| {
-        let pin = head.fold().meta.pin(&name).filter(|pin| pin.time >= head.history_floor());
+        let held = head.fold().meta.pin(&name).map(|pin| (pin.time.0, pin));
+        let pin = hosted::retained_pin(held, head.history_floor().0);
         let floor = head.floor_version();
         named_hold(name, pin, floor)
     }).transpose()?;
@@ -84,7 +92,7 @@ pub(crate) async fn page(
         let mut frontier = window.frontier();
         visit_occupancy_runs(
             open.snapshot(), files, &name, window.range(), cut.basis.position(), files.read_memory(),
-            |entries| frontier.offer_run(entries, definition.generation),
+            |entries| frontier.offer_run(entries, generation),
         ).await?;
         window.finish(frontier.extents())?
     };
@@ -93,6 +101,20 @@ pub(crate) async fn page(
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
     ).await?;
     Ok(ObservedPage { page, order_time: head.order_time(cut), custody_edep: report.evidence().cover })
+}
+
+#[test]
+fn a_census_needs_a_live_table_whole_access_and_a_retained_enrollment() {
+    use hosted::{Selection, retained_pin, select_table};
+
+    assert!(matches!(select_table::<u64>(None, false), Selection::Unknown));
+    assert!(matches!(select_table(Some((9, true)), false), Selection::Unknown));
+    assert!(matches!(select_table(Some((9, true)), true), Selection::Unknown));
+    assert!(matches!(select_table(Some((9, false)), false), Selection::Restricted));
+    assert!(matches!(select_table(Some((9, false)), true), Selection::Read(9)));
+    assert_eq!(retained_pin(Some((-3, 42)), -3), Some(42));
+    assert_eq!(retained_pin(Some((-3, 42)), -2), None);
+    assert_eq!(retained_pin::<u64>(None, -3), None);
 }
 
 #[test]
@@ -106,6 +128,9 @@ fn census_stamp_distinguishes_valid_time_cuts() {
         }));
         stamp.finalize()
     };
+    let mut absent = Sha256::new();
+    stamp_cap(&mut absent, None);
+    assert_ne!(absent.finalize(), digest(None));
     assert_ne!(digest(Some(Timestamp(5))), digest(Some(Timestamp(6))));
     assert_ne!(digest(Some(Timestamp(0))), digest(None));
 }

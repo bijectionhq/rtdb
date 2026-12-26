@@ -8751,6 +8751,10 @@ rust/crates/database/src/ordered_reads.rs	text_statistics_label	shell	passes the
 rust/crates/database/src/ordered_reads.rs	vector_routers	shell	passes the call to committed_vector_routers; open callees: committed_vector_routers (tx/src/typed/routers.rs)
 rust/crates/database/src/ordered_reads.rs	visible	shell	reads the version of one row at the cut from its erased or masked events
 rust/crates/database/src/ordered_reads.rs	written_at	shell	passes the call to batch_written_at; open callees: batch_written_at (database/src/read_files.rs)
+rust/crates/database/src/place_census.rs	census_table	shell	Passes the declaration generation, dropped bit and whole-table access at the requested basis to select_table and translates its two refusals.
+rust/crates/database/src/place_census.rs	stamp_files	shell	Frames the ordered trie keys, optional data hashes and inherited fork caps under the hosted inventory rule.
+rust/crates/database/src/place_census.rs	stamp_cap	shell	Writes cap_tag followed by the position, system time and optional valid time in the checked inventory order.
+rust/crates/database/src/place_census.rs	page	shell	Dispatches select_table, retained_pin and named_hold before opening the captured table. The chosen window owns range admission, generation filtering and evidence.
 rust/crates/database/src/read.rs	admit_head	shell	reads the masks after the head was taken and pairs them with the floor
 rust/crates/database/src/read.rs	admit_owner	shell	opens the head as its owner under the committed masks
 rust/crates/database/src/read.rs	admit_replica_read	shell	reads the floor and then admits the head

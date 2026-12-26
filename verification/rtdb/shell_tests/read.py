@@ -515,6 +515,19 @@ class ReadShellTests(ShellCase):
 
     def test_held_place_census(self):
         for law, original, mutants in (
+            ("opened hosted occupancy runs fill the frontier of the held window without an inventory stamp (R81)",
+             "frontier.offer_run(entries, generation)", ("frontier.offer_run(entries, 0)",)),
+            ("the hosted census selects a live declaration under whole-table authority",
+             "found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All",
+             ("found.map(|entry| (entry.generation, false)), access == RowAccess::All", "found.map(|entry| (entry.generation, entry.dropped)), true")),
+            ("the hosted enrollment must survive both floors of the captured head",
+             "hosted::retained_pin(held, head.history_floor().0)", ("hosted::retained_pin(held, i64::MIN)",)),
+            ("the hosted inventory commits each data object and inherited cap in order",
+             "stamp_cap(stamp, trie.fork_cap);", ("stamp_cap(stamp, None);",)),
+            ("the hosted inventory commits each data object and inherited cap in order",
+             "stamp.update(data.sha256);", ("stamp.update([0; 32]);",)),
+            ("the hosted cap commits its shape and both selected times",
+             "stamp.update(valid_time.0.to_be_bytes());", ("",)),
             ("the census cursor appends the last place after its timed cut and context",
              "place_census_step::cursor_bytes(bytes, &self.after)", ("place_census_step::cursor_bytes(bytes, &[])",)),
             ("only a bounded nonempty cursor suffix resumes the restored selection",

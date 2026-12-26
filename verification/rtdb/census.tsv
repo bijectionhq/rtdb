@@ -1209,7 +1209,8 @@ rust/crates/database/src/local_cut_step.rs	rust/crates/database	kernel	1	1	0	0	0
 rust/crates/database/src/ordered_reads.rs	rust/crates/database	kernel+test	43	0	0	3	0	0	0	32	8	0	0	0	-
 rust/crates/database/src/ordered_reads/erase_line.rs	rust/crates/database	kernel	3	2	0	0	0	0	0	0	0	1	2	0	page_chain;read_selection
 rust/crates/database/src/ordered_reads/ordered_reads_step.rs	rust/crates/database	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w15_c04_steps
-rust/crates/database/src/place_census.rs	rust/crates/database	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/database/src/place_census.rs	rust/crates/database	kernel+test	6	0	0	0	0	0	0	4	2	0	0	0	-
+rust/crates/database/src/place_census/hosted.rs	rust/crates/database	kernel	4	0	3	0	0	0	0	0	0	1	3	0	-
 rust/crates/database/src/read.rs	rust/crates/database	kernel+test	36	0	0	4	0	0	0	26	6	0	0	0	-
 rust/crates/database/src/read/bound.rs	rust/crates/database	kernel	6	4	0	0	0	0	0	0	0	2	4	0	read_selection;serving_cut
 rust/crates/database/src/read/read_step.rs	rust/crates/database	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w17_c02_steps

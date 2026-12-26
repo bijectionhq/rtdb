@@ -4,6 +4,46 @@ set_option autoImplicit false
 
 namespace RTDB.Read.PlaceCensus
 
+inductive TableChoice (T : Type) where
+  | unknown
+  | restricted
+  | read (table : T)
+
+def selectTable {T : Type} (found : Option (T × Bool)) (whole : Bool) : TableChoice T :=
+  match found with
+  | some (table, false) => if whole then .read table else .restricted
+  | _ => .unknown
+
+theorem a_complete_census_reads_only_the_live_declaration {T : Type}
+    (found : Option (T × Bool)) (whole : Bool) (table : T) :
+    selectTable found whole = .read table ↔ found = some (table, false) ∧ whole = true := by
+  rcases found with _ | ⟨entry, dropped⟩
+  · simp [selectTable]
+  · cases dropped <;> cases whole <;> simp [selectTable]
+
+def retainedPin {P : Type} (pin : Option (Int × P)) (floor : Int) : Option P :=
+  match pin with
+  | none => none
+  | some (time, held) => if floor ≤ time then some held else none
+
+theorem a_rising_floor_cannot_restore_an_enrollment {P : Type} (pin : Option (Int × P))
+    (before after : Int) (rising : before ≤ after) (gone : retainedPin pin before = none) :
+    retainedPin pin after = none := by
+  rcases pin with _ | ⟨time, held⟩
+  · rfl
+  · by_cases kept : after ≤ time
+    · simp [retainedPin, Int.le_trans rising kept] at gone
+    · simp [retainedPin, kept]
+
+def capTag : Option Bool → UInt8
+  | none => 0
+  | some false => 1
+  | some true => 2
+
+theorem distinct_cap_shapes_have_distinct_tags (left right : Option Bool)
+    (same : capTag left = capTag right) : left = right := by
+  rcases left with _ | (_ | _) <;> rcases right with _ | (_ | _) <;> revert same <;> decide
+
 inductive Evidence (H K : Type) where
   | invalid
   | range (hold : H) (through : Option K)

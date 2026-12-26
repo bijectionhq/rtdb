@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_cap_is_unstamped_without_valid_time",
+    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "find": "if dated { 2 } else { 1 }",
+    "replace": "if dated { 2 } else { 0 }",
+    "theorem": "link_cap_tag_spec"
+  },
+  {
+    "name": "a_hold_expires_at_the_floor",
+    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "find": "if floor <= time { Some(held) }",
+    "replace": "if floor < time { Some(held) }",
+    "theorem": "link_retained_pin_spec"
+  },
+  {
+    "name": "a_restricted_reader_sees_all_places",
+    "file": "rust/crates/database/src/place_census/hosted.rs",
+    "find": "else if whole { Selection::Read(table) } else { Selection::Restricted },",
+    "replace": "else { Selection::Read(table) },",
+    "theorem": "link_select_table_spec"
+  },
+  {
     "name": "a_final_held_page_issues_a_whole_table_witness",
     "file": "rust/crates/typed/src/place_census/admission.rs",
     "find": "Some(h) => PageEnd::Held(h, None),",

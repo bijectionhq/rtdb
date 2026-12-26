@@ -25625,6 +25625,9 @@
     },
     "rust/crates/database": {
       "required": {
+        "rtdb_database::place_census::hosted::cap_tag": "rust/crates/database/src/place_census/hosted.rs",
+        "rtdb_database::place_census::hosted::retained_pin": "rust/crates/database/src/place_census/hosted.rs",
+        "rtdb_database::place_census::hosted::select_table": "rust/crates/database/src/place_census/hosted.rs",
         "rtdb_database::head_choice::same_masks": "rust/crates/database/src/head_choice.rs",
         "rtdb_database::adapter::adapter_step::answers_ordinal": "rust/crates/database/src/adapter/adapter_step.rs",
         "rtdb_database::adapter::adapter_step::is_recorded": "rust/crates/database/src/adapter/adapter_step.rs",
@@ -25954,6 +25957,36 @@
         "rtdb_database::visibility::visibility_step::undone_floor": "rust/crates/database/src/visibility/visibility_step.rs"
       },
       "controls": {
+        "census_cap_loses_valid_time": {
+          "function": "rtdb_database::place_census::hosted::cap_tag",
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "Some(false) => 1, Some(true) => 2",
+          "replace": "Some(false) => 1, Some(true) => 1"
+        },
+        "census_discards_exact_floor": {
+          "function": "rtdb_database::place_census::hosted::retained_pin",
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "if time >= floor => Some(held)",
+          "replace": "if time > floor => Some(held)"
+        },
+        "census_reopens_older_hold": {
+          "function": "rtdb_database::place_census::hosted::retained_pin",
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "if time >= floor => Some(held)",
+          "replace": "if time <= floor => Some(held)"
+        },
+        "census_reads_restricted_table": {
+          "function": "rtdb_database::place_census::hosted::select_table",
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "Some((table, false)) => if whole { Selection::Read(table) } else { Selection::Restricted },",
+          "replace": "Some((table, false)) => Selection::Read(table),"
+        },
+        "census_dropped_is_restricted": {
+          "function": "rtdb_database::place_census::hosted::select_table",
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "None | Some((_, true)) => Selection::Unknown,",
+          "replace": "None => Selection::Unknown, Some((_, true)) => Selection::Restricted,"
+        },
         "a_follower_confirms_an_instant": {
           "function": "rtdb_database::head_choice::instant_head",
           "file": "rust/crates/database/src/head_choice.rs",

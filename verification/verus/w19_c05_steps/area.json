@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for backfilled columns, query arguments, host handles, place censuses, adapter refusals and disposal passes.",
   "caller_sources": [
+    "rust/crates/database/src/place_census.rs",
     "rust/crates/adapter-api/src/status/verdict.rs",
     "rust/crates/adapter-api/src/founder.rs",
     "rust/crates/plan/src/backfill.rs",
@@ -19,6 +20,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::hosted::cap_tag": "rust/crates/database/src/place_census/hosted.rs",
+    "proof::hosted::retained_pin": "rust/crates/database/src/place_census/hosted.rs",
+    "proof::hosted::select_table": "rust/crates/database/src/place_census/hosted.rs",
     "proof::founder_step::valid_key": "rust/crates/adapter-api/src/founder/step.rs",
     "proof::founder_step::answers_raise": "rust/crates/adapter-api/src/founder/step.rs",
     "proof::verdict_step::judged": "rust/crates/adapter-api/src/status/verdict/step.rs",
@@ -101,6 +105,91 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "census_cap_loses_valid_time": {
+      "defect": "A cap with a valid time is stamped like a cap without one.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "Some(false) => 1, Some(true) => 2",
+          "replace": "Some(false) => 1, Some(true) => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "function": "cap_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_discards_exact_floor": {
+      "defect": "The oldest live enrollment is discarded at equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "if time >= floor => Some(held)",
+          "replace": "if time > floor => Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "function": "retained_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_reopens_older_hold": {
+      "defect": "A pin from before the captured floor is allowed through.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "if time >= floor => Some(held)",
+          "replace": "if time <= floor => Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "function": "retained_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_reads_restricted_table": {
+      "defect": "A restricted declaration gives out a complete occupancy census.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "Some((table, false)) => if whole { Selection::Read(table) } else { Selection::Restricted },",
+          "replace": "Some((table, false)) => Selection::Read(table),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "function": "select_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_dropped_is_restricted": {
+      "defect": "A dropped table reveals an access decision instead of reporting an unknown name.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "find": "None | Some((_, true)) => Selection::Unknown,",
+          "replace": "None => Selection::Unknown, Some((_, true)) => Selection::Restricted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/place_census/hosted.rs",
+          "function": "select_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w19_c05_founder_stamp": {
       "defect": "Refuse a nonnegative founder timestamp with its top seven bits set.",
       "mutate": [
