@@ -44944,9 +44944,12 @@
         "rtdb_format::batch::event_columns::EventColumn::eq": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::EventColumn::tag": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
+        "rtdb_format::batch::event_columns::checks_time": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
+        "rtdb_format::batch::event_columns::marks_redaction": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::one_place": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
+        "rtdb_format::batch::event_columns::optional_summary": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::places": "rust/crates/format/src/batch/event_columns.rs",
         "rtdb_format::batch::event_columns::required": "rust/crates/format/src/batch/event_columns.rs",
@@ -45670,6 +45673,7 @@
         "rtdb_format::metadata::element_place::file_place": "rust/crates/format/src/metadata/element_place.rs",
         "rtdb_format::metadata::element_place::leaf_distance": "rust/crates/format/src/metadata/element_place.rs",
         "rtdb_format::metadata::element_place::moved_child": "rust/crates/format/src/metadata/element_place.rs",
+        "rtdb_format::metadata::element_place::summary_index": "rust/crates/format/src/metadata/element_place.rs",
         "rtdb_format::metadata::element_place::within_leaf": "rust/crates/format/src/metadata/element_place.rs",
         "rtdb_format::metadata::metadata_step::append_leaf_counts": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::metadata::metadata_step::can_use_arrow_statistics": "rust/crates/format/src/metadata/metadata_step.rs",
@@ -46839,6 +46843,30 @@
           "file": "rust/crates/format/src/page_limit/footprint.rs",
           "find": "if start <= end { Some((start, end)) }",
           "replace": "if start < end { Some((start, end)) }"
+        },
+        "event_summary_omits_system_time": {
+          "function": "rtdb_format::batch::event_columns::checks_time",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::SystemFrom)",
+          "replace": "matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo)"
+        },
+        "event_summary_redaction_attached_to_validity": {
+          "function": "rtdb_format::batch::event_columns::marks_redaction",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "observed && matches!(column, EventColumn::SystemFrom)",
+          "replace": "observed && matches!(column, EventColumn::ValidFrom)"
+        },
+        "event_summary_treats_valid_to_as_optional": {
+          "function": "rtdb_format::batch::event_columns::optional_summary",
+          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "find": "matches!(column, EventColumn::Recency)",
+          "replace": "matches!(column, EventColumn::Recency | EventColumn::ValidTo)"
+        },
+        "event_summary_starts_at_file_origin": {
+          "function": "rtdb_format::metadata::element_place::summary_index",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "let index = place.checked_sub(base)?;",
+          "replace": "let index = place;"
         },
         "event_admission_named_as_delete_units": {
           "function": "rtdb_format::batch::event_columns::column_named",

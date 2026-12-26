@@ -14,11 +14,23 @@
     "proof::laws::a_moved_place_answers_nothing": "verification/verus/element_place/laws.rs",
     "proof::laws::two_kinds_answer_nothing": "verification/verus/element_place/laws.rs",
     "proof::element_place::file_place": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::summary_index": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::laws::summary_place_round_trip": "verification/verus/element_place/laws.rs",
     "proof::element_place::leaf_distance": "rust/crates/format/src/metadata/element_place.rs",
     "proof::element_place::moved_child": "rust/crates/format/src/metadata/element_place.rs",
     "proof::laws::a_moved_leaf_answers_the_same": "verification/verus/element_place/laws.rs"
   },
   "controls": {
+    "summary_before_the_leaf": {
+      "defect": "The place before the leaf is read as its first column.",
+      "mutate": [{"file":"rust/crates/format/src/metadata/element_place.rs","find":"if index < 0 { None } else { Some(index as usize) }","replace":"if index < 0 { Some(0) } else { Some(index as usize) }"}],
+      "expect": [{"file":"rust/crates/format/src/metadata/element_place.rs","function":"summary_index","category":"postcondition not satisfied"}]
+    },
+    "summary_rewrite_omits_the_prefix": {
+      "defect": "The summary of a later leaf is encoded as if it were the first.",
+      "mutate": [{"file":"verification/verus/element_place/laws.rs","find":"let rewritten = file_place(local, base);","replace":"let rewritten = file_place(local, 0);"}],
+      "expect": [{"file":"verification/verus/element_place/laws.rs","function":"summary_place_round_trip","category":"assertion failed"}]
+    },
     "a_moved_place_is_followed": {
       "defect": "A place is followed in a file whose places are moved, so another column's summary lets a read skip a page.",
       "mutate": [

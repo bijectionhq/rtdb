@@ -1,13 +1,18 @@
 {
   "summary": "The columns of an event page are found by name and judged by type and nullability in one place. A schema passes exactly where every column that it has is the one that an event page declares, and none is missing.",
   "caller_sources": [
-    "rust/crates/format/src/batch/layout.rs"
+    "rust/crates/format/src/batch/layout.rs",
+    "rust/crates/format/src/statistics.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::checks_time": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::marks_redaction": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::optional_summary": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::laws::event_summary_clocks": "verification/verus/event_columns/laws.rs",
     "proof::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
     "proof::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
     "proof::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
@@ -17,6 +22,26 @@
     "proof::laws::a_page_that_passes_can_be_read": "verification/verus/event_columns/laws.rs"
   },
   "controls": {
+    "redaction_recorded_without_a_redacted_row": {
+      "defect": "The marker follows the declared system column even on an unredacted page.",
+      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"observed && matches!(column, EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::SystemFrom)"}],
+      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"marks_redaction","category":"postcondition not satisfied"}]
+    },
+    "valid_to_escapes_summary_check": {
+      "defect": "The writer skips the upper validity bound.",
+      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::ValidFrom | EventColumn::SystemFrom)"}],
+      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"checks_time","category":"postcondition not satisfied"}]
+    },
+    "missing_iid_accepted": {
+      "defect": "The IID is treated as an optional summary.",
+      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"    matches!(column, EventColumn::Recency)\n","replace":"    matches!(column, EventColumn::Recency | EventColumn::Iid)\n"}],
+      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"optional_summary","category":"postcondition not satisfied"}]
+    },
+    "system_time_marker_loses_the_observation": {
+      "defect": "A redacted page is recorded as unredacted.",
+      "mutate": [{"file":"verification/verus/event_columns/laws.rs","find":"let recorded = marks_redaction(system, observed);","replace":"let recorded = marks_redaction(system, false);"}],
+      "expect": [{"file":"verification/verus/event_columns/laws.rs","function":"event_summary_clocks","category":"assertion failed"}]
+    },
     "event_position_counts_as_a_commit": {
       "defect": "The event position is mistaken for a commit position.",
       "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }","replace":"if name == EVENT_POSITION_FIELD { return EventColumn::CommitPosition; }"}],

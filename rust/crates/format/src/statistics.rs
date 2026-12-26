@@ -18,7 +18,10 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{Cells, Raw};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
-use crate::{bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child}};
+use crate::{
+    batch::event_columns::{checks_time, column_named, marks_redaction, optional_summary},
+    bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child, summary_index},
+};
 
 enum Mask {
     All,
@@ -194,21 +197,23 @@ fn event_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<Ve
         .is_some_and(|(id, _)| op.type_ids().contains(&id));
     let mut output = Vec::new();
     for name in ["_iid", "_valid_from", "_valid_to", "_system_from", "_recency"] {
+        let role = column_named(name);
         match schema.index_of(name) {
             Ok(index) => {
                 let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?;
-                let summary = output.get_mut((column - base) as usize).ok_or_else(|| invalid("Statistics lost an event column"))?;
-                if matches!(name, "_valid_from" | "_valid_to" | "_system_from") {
+                let summary = summary_index(column, base).and_then(|at| output.get_mut(at))
+                    .ok_or_else(|| invalid("Statistics lost an event column"))?;
+                if checks_time(role) {
                     let times = downcast::<TimestampMicrosecondArray>(batch.column(index).as_ref())?;
                     if !summary.encloses(times.values()) {
                         return Err(invalid(format!("The bounds of {name} do not enclose the times of the page")));
                     }
                 }
-                if name == "_system_from" && has_redacted {
+                if marks_redaction(role, has_redacted) {
                     summary.flavours.insert("redacted?".into(), Flavour::Presence);
                 }
             }
-            Err(_) if name == "_recency" => {}
+            Err(_) if optional_summary(role) => {}
             Err(error) => return Err(invalid(error)),
         }
     }
@@ -528,7 +533,7 @@ fn fold(field: &Field, array: &dyn Array, mask: &Mask, with_bloom: bool, blooms:
             // other's elements, so the pair is summarized by its count alone.
             let child = match statistics.flavours.get(name) {
                 Some(Flavour::Child(first)) => {
-                    let elements = |index: i32| output.get((index - base) as usize).map(|column| column.count)
+                    let elements = |index: i32| summary_index(index, base).and_then(|at| output.get(at)).map(|column| column.count)
                         .ok_or_else(|| invalid("Statistics lost a list element column"));
                     let count = elements(*first)?.saturating_add(elements(child)?);
                     let merged = summary_place(output, base)?;

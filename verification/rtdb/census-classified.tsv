@@ -16455,6 +16455,7 @@ rust/crates/format/src/statistics.rs	columns_for_event_page	shell	builds the req
 rust/crates/format/src/statistics.rs	count_in	shell	translates mask coordinates to Arrow selection and bit operations
 rust/crates/format/src/statistics.rs	downcast	shell	adapts Arrow type mismatches to metadata errors
 rust/crates/format/src/statistics.rs	encloses	shell	supplies timestamp bounds to the enclosure check
+rust/crates/format/src/statistics.rs	event_statistics	shell	Reads Arrow fields and operation tags, follows the event column checks at the page-local summary slot and visits each put child.
 rust/crates/format/src/statistics.rs	flavour_array	shell	dispatches each stored flavour to its Arrow array builder
 rust/crates/format/src/statistics.rs	flavour_nulls	shell	constructs validity bits for missing summaries
 rust/crates/format/src/statistics.rs	has_child_offsets	shell	identifies fields containing child references

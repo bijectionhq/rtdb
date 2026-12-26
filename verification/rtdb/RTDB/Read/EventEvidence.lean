@@ -12,6 +12,45 @@ inductive Operation where
   | put
   | redacted
 
+/-- A page has two validity endpoints, one system time and an optional recency. -/
+inductive SummaryField where
+  | validity
+  | systemTime
+  | recency
+  | other
+
+def checkedTime (field : SummaryField) : Prop :=
+  field = .validity ∨ field = .systemTime
+
+def optionalSummary (field : SummaryField) : Prop := field = .recency
+
+def redactionMarker (field : SummaryField) (observed : Bool) : Prop :=
+  field = .systemTime ∧ observed = true
+
+/-- Every redaction marker belongs to a clock whose summary the writer had to record and check. -/
+theorem marked_clock_is_required {field : SummaryField} {observed : Bool}
+    (marked : redactionMarker field observed) :
+    checkedTime field ∧ ¬ optionalSummary field ∧ observed = true := by
+  obtain ⟨rfl, present⟩ := marked
+  exact ⟨Or.inr rfl, by simp [optionalSummary], present⟩
+
+def redactedTag : Operation → Bool
+  | .redacted => true
+  | _ => false
+
+/-- The writer scans the operation tags that actually occur, regardless of which legs the schema declares. -/
+theorem system_time_reports_redactions (rows : List Operation) :
+    redactionMarker .systemTime (rows.any redactedTag) ↔ .redacted ∈ rows := by
+  unfold redactionMarker
+  induction rows with
+  | nil => simp
+  | cons op rows ih =>
+    rw [List.any_cons, List.mem_cons]
+    cases op <;> simp_all [redactedTag]
+
+#print axioms marked_clock_is_required
+#print axioms system_time_reports_redactions
+
 def admission (op : Operation) (bytes : Nat) : Prop :=
   op ≠ .redacted ∧ 0 < bytes
 

@@ -22,6 +22,7 @@ pub const RETRY_HORIZON_FIELD: &str = "_retry_horizon";
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+// lean-link: event_evidence
 pub enum EventColumn {
     Iid,
     SystemFrom,
@@ -78,6 +79,28 @@ pub(crate) fn column_named(name: &str) -> EventColumn {
     if name == "key_check" { return EventColumn::KeyCheck; }
     if name == "_event_ordinal" { return EventColumn::EventOrdinal; }
     EventColumn::Other
+}
+
+/// Readers prune by these three clocks, so their recorded bounds must enclose every row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (column is ValidFrom || column is ValidTo || column is SystemFrom),
+))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.checkedTime
+pub(crate) fn checks_time(column: EventColumn) -> bool {
+    matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::SystemFrom)
+}
+
+/// The reader looks for the marker on the system time of the page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (column is SystemFrom && observed)))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.redactionMarker
+pub(crate) fn marks_redaction(column: EventColumn, observed: bool) -> bool {
+    observed && matches!(column, EventColumn::SystemFrom)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (column is Recency)))]
+// lean-link: event_evidence = RTDB.Read.EventEvidence.optionalSummary
+pub(crate) fn optional_summary(column: EventColumn) -> bool {
+    matches!(column, EventColumn::Recency)
 }
 
 #[cfg(verus_keep_ghost)]
@@ -424,6 +447,21 @@ mod tests {
             head(EventColumn::ValidFrom, instant, false), head(EventColumn::ValidTo, instant, false),
             head(EventColumn::Op, ColumnKind::Union { dense: true }, false),
         ]
+    }
+
+    #[test]
+    fn only_a_checked_system_time_marks_redacted_pages() {
+        for (name, checked, marked, optional) in [
+            ("_iid", false, false, false), ("_valid_from", true, false, false),
+            ("_valid_to", true, false, false), ("_system_from", true, true, false),
+            ("_recency", false, false, true),
+        ] {
+            let column = column_named(name);
+            assert_eq!(checks_time(column), checked);
+            assert_eq!(marks_redaction(column, true), marked);
+            assert!(!marks_redaction(column, false));
+            assert_eq!(optional_summary(column), optional);
+        }
     }
 
     #[test]

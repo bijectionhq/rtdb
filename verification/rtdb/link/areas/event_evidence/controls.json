@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_page_omits_its_upper_valid_time_check",
+    "file": "rust/crates/format/src/batch/event_columns.rs",
+    "find": "out == (column is ValidFrom || column is ValidTo || column is SystemFrom)",
+    "replace": "out == (column is ValidFrom || column is SystemFrom)",
+    "theorem": "link_checks_time"
+  },
+  {
+    "name": "an_unused_redaction_leg_marks_the_page",
+    "file": "rust/crates/format/src/batch/event_columns.rs",
+    "find": "out == (column is SystemFrom && observed)",
+    "replace": "out == (column is SystemFrom)",
+    "theorem": "link_marks_redaction"
+  },
+  {
+    "name": "an_event_page_may_lack_system_time",
+    "file": "rust/crates/format/src/batch/event_columns.rs",
+    "find": "out == (column is Recency)",
+    "replace": "out == (column is Recency || column is SystemFrom)",
+    "theorem": "link_optional_summary"
+  },
+  {
     "name": "admit_a_zero_byte_write",
     "file": "rust/crates/format/src/batch/page_rules.rs",
     "find": "out == (bytes > 0 && !(leg is Redacted))",

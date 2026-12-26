@@ -2050,7 +2050,7 @@ rust/crates/format/src/batch/cell_rules.rs	rust/crates/format	kernel+test	10	6	0
 rust/crates/format/src/batch/columns.rs	rust/crates/format	kernel	25	0	0	0	0	0	0	25	0	0	0	0	-
 rust/crates/format/src/batch/columns_step.rs	rust/crates/format	kernel+test	12	5	4	0	0	0	0	0	3	0	9	0	w26_c08_steps
 rust/crates/format/src/batch/damaged_cell.rs	rust/crates/format	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	damaged_cell
-rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	15	8	0	0	0	0	0	0	5	2	8	0	event_columns;projection_step
+rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	19	8	3	0	0	0	0	0	6	2	11	0	event_columns;projection_step
 rust/crates/format/src/batch/layout.rs	rust/crates/format	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
 rust/crates/format/src/batch/legs.rs	rust/crates/format	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	event_page;event_page_rules
 rust/crates/format/src/batch/page_rules.rs	rust/crates/format	kernel+test	17	5	4	0	0	0	0	1	4	3	9	0	event_page_rules
@@ -2177,7 +2177,7 @@ rust/crates/format/src/log_record/tests.rs	rust/crates/format	test	10	0	0	0	0	0	
 rust/crates/format/src/log_record/wire/reservation.rs	rust/crates/format	kernel+test	5	0	0	0	0	0	0	3	1	1	0	0	-
 rust/crates/format/src/magic.rs	rust/crates/format	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
 rust/crates/format/src/metadata.rs	rust/crates/format	kernel+test	187	0	0	6	0	0	0	159	15	7	0	0	-
-rust/crates/format/src/metadata/element_place.rs	rust/crates/format	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	element_place
+rust/crates/format/src/metadata/element_place.rs	rust/crates/format	kernel+test	8	6	0	0	0	0	0	0	2	0	6	0	element_place
 rust/crates/format/src/metadata/iid_path.rs	rust/crates/format	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/format/src/metadata/metadata_step.rs	rust/crates/format	kernel	21	20	0	0	0	0	0	0	0	1	20	0	format_col_engine_steps
 rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	11	9	0	0	0	0	0	0	1	1	9	0	w20_c16_steps
@@ -2235,7 +2235,7 @@ rust/crates/format/src/series_pack/page_codes.rs	rust/crates/format	kernel+test	
 rust/crates/format/src/series_pack/stream.rs	rust/crates/format	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	page_codes
 rust/crates/format/src/spatial_index_spec.rs	rust/crates/format	kernel+test	6	0	0	0	0	0	0	3	3	0	0	0	-
 rust/crates/format/src/spatial_index_spec/frame.rs	rust/crates/format	kernel	6	2	2	1	0	0	0	0	0	1	4	0	spatial_declaration
-rust/crates/format/src/statistics.rs	rust/crates/format	kernel+test	52	0	0	0	0	2	0	33	15	2	0	0	-
+rust/crates/format/src/statistics.rs	rust/crates/format	kernel+test	52	0	0	0	0	1	0	34	15	2	0	0	-
 rust/crates/format/src/statistics/statistics_step.rs	rust/crates/format	kernel	14	11	2	0	0	0	0	0	0	1	13	0	w13_c05_steps
 rust/crates/format/src/system_column.rs	rust/crates/format	kernel+test	16	0	0	8	0	0	0	5	3	0	0	0	-
 rust/crates/format/src/system_column_step.rs	rust/crates/format	kernel	17	8	0	0	0	0	0	0	0	9	8	0	w20_c12_steps

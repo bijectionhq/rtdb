@@ -55,10 +55,21 @@ pub fn element_place(position: usize, base: usize, last: i32, list: Option<i32>,
 /// The place in the file of the summary at `index` of a leaf that starts at `base`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(place) ==> place == index + base,
+    out is Some <==> index <= i32::MAX && index + base <= i32::MAX,
     base >= 0 ==> (out is Some <==> index + base <= i32::MAX),
 ))]
 pub fn file_place(index: usize, base: i32) -> Option<i32> {
     match i32::try_from(index) { Ok(index) => index.checked_add(base), Err(_) => None }
+}
+
+/// Recover a writer's page-local index from the file place returned by [`file_place`].
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 0 <= place - base <= i32::MAX,
+    out matches Some(index) ==> index + base == place,
+))]
+pub(crate) fn summary_index(place: i32, base: i32) -> Option<usize> {
+    let index = place.checked_sub(base)?;
+    if index < 0 { None } else { Some(index as usize) }
 }
 
 /// How far the summaries of a leaf move that starts at `base` in one file and at `to` in another.
@@ -95,6 +106,9 @@ mod tests {
     #[test]
     fn a_place_past_the_index_width_is_refused() {
         assert_eq!((file_place(4, 3), file_place(4, i32::MAX - 4)), (Some(7), Some(i32::MAX)));
+        assert_eq!(summary_index(i32::MAX, i32::MAX - 4), Some(4));
+        assert_eq!(summary_index(3, 4), None);
+        assert_eq!(summary_index(i32::MAX, -1), None);
         assert_eq!((file_place(5, i32::MAX - 4), file_place(usize::MAX, 0)), (None, None));
     }
 }

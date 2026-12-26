@@ -1,9 +1,21 @@
 // What a page skip by the elements of a list relies on.
 
-use crate::element_place::{element_place, leaf_distance, moved_child};
+use crate::element_place::{element_place, file_place, leaf_distance, moved_child, summary_index};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. A summary written after an arbitrary prefix is read at its own local slot, and only there.
+fn summary_place_round_trip(index: usize, base: i32, place: i32) {
+    if let Some(written) = file_place(index, base) {
+        let found = summary_index(written, base);
+        assert(found == Some(index));
+    }
+    if let Some(local) = summary_index(place, base) {
+        let rewritten = file_place(local, base);
+        assert(rewritten == Some(place));
+    }
+}
 
 /// In a file whose places are right, the answer is the element's own summary, which stands before that of its column.
 fn a_right_place_is_found(position: usize, base: usize, last: i32, child: i32)
