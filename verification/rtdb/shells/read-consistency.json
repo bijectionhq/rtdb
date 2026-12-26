@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/work.rs"
+      ],
+      "require": {
+        "plan receipts report the bounded prefix and reject oversized input before allocation": "(?s)rejected: work_step::reported\\(&receipt\\.rejected, MAX_REJECTED_ALTERNATIVES\\)\\s*\\.iter\\(\\)\\s*\\.map\\(\\|candidate\\|.*?pub fn plan_receipt_from_wire[^{}]*\\{\\s*if !work_step::alternatives_fit\\(wire\\.rejected\\.len\\(\\), MAX_REJECTED_ALTERNATIVES\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}.*?let mut rejected = Vec::with_capacity\\(wire\\.rejected\\.len\\(\\)\\);.*?if !receipt\\.is_well_formed\\(\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(receipt\\)",
+        "executor and fallback allow only the named unspecified tag to stand for absence": "(?s)fn executor_from_wire[^{}]*\\{\\s*use proto::query_work::Executor as Wire;\\s*match Wire::try_from\\(wire\\)\\.map_err\\(\\|_\\| invalid\\([^;]*?\\)\\)\\? \\{\\s*Wire::Unspecified => Ok\\(None\\),.*?fn exact_fallback_from_wire[^{}]*\\{\\s*use proto::query_work::ExactFallback as Wire;\\s*match Wire::try_from\\(wire\\)\\.map_err\\(\\|_\\| invalid\\([^;]*?\\)\\)\\? \\{\\s*Wire::Unspecified => Ok\\(None\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/interest.rs"
       ],
       "require": {

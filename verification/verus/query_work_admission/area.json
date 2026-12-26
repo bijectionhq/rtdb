@@ -1,5 +1,5 @@
 {
-  "summary": "Joined row totals and probes, plan precision and completion evidence on refused reads.",
+  "summary": "Required tags, bounded plan evidence, joined row totals and probes, plan precision and completion evidence on refused reads.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/work.rs"
   ],
@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::rejection_window_preserves_admitted_evidence": "verification/verus/query_work_admission/proof.rs",
     "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -14,6 +18,45 @@
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
+    "query_work_unknown_tag": {
+      "defect": "Reports an unrecognized tag as a known unset field.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "find": "Err(_) => Err(TagFault::Unknown),",
+        "replace": "Err(_) => Err(TagFault::Unspecified),"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "function": "required",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "query_work_reports_tail": {
+      "defect": "Reports the suffix in place of the bounded prefix.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "find": "items.split_at(limit).0",
+        "replace": "items.split_at(limit).1"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "function": "reported",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "query_work_admits_after_truncation": {
+      "defect": "Treats every original count as fitting even when the sender truncated the list.",
+      "mutate": [{
+        "file": "verification/verus/query_work_admission/proof.rs",
+        "find": "let fits = work_step::alternatives_fit(items.len(), limit);",
+        "replace": "let fits = true;"
+      }],
+      "expect": [{
+        "file": "verification/verus/query_work_admission/proof.rs",
+        "function": "rejection_window_preserves_admitted_evidence",
+        "category": "assertion failed"
+      }]
+    },
     "query_work_unprobed": {
       "defect": "Right rows without a probe pass admission.",
       "mutate": [

@@ -2,6 +2,36 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TagFault {
+    Unknown,
+    Unspecified,
+}
+
+/// A required tag must be both recognized by protobuf and assigned a value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match decoded {
+        Err(_) => out == Err::<T, TagFault>(TagFault::Unknown),
+        Ok(None) => out == Err::<T, TagFault>(TagFault::Unspecified),
+        Ok(Some(value)) => out == Ok::<T, TagFault>(value),
+    },
+))]
+pub(super) fn required<T, E>(decoded: Result<Option<T>, E>) -> Result<T, TagFault> {
+    match decoded {
+        Err(_) => Err(TagFault::Unknown),
+        Ok(None) => Err(TagFault::Unspecified),
+        Ok(Some(value)) => Ok(value),
+    }
+}
+
+/// Encoding preserves the first alternatives in their original order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if items@.len() <= limit { items@ } else { items@.take(limit as int) },
+))]
+pub(super) fn reported<T>(items: &[T], limit: usize) -> &[T] {
+    if items.len() <= limit { items } else { items.split_at(limit).0 }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> count <= limit,
 ))]

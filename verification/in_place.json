@@ -334,6 +334,8 @@
         "rtdb_adapter_api::typed::work::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed_step::change_projection_kind": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::decoded_entries_unique": "rust/crates/adapter-api/src/typed_step.rs",
         "rtdb_adapter_api::typed_step::describe_query_shape_valid": "rust/crates/adapter-api/src/typed_step.rs",
@@ -616,6 +618,18 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "(true, None) => Receipt::Missing,",
           "replace": "(true, None) => Receipt::Described,"
+        },
+        "query_work_unknown_tag": {
+          "function": "rtdb_adapter_api::typed::work::work_step::required",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Err(_) => Err(TagFault::Unknown),",
+          "replace": "Err(_) => Err(TagFault::Unspecified),"
+        },
+        "query_work_reports_tail": {
+          "function": "rtdb_adapter_api::typed::work::work_step::reported",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "items.split_at(limit).0",
+          "replace": "items.split_at(limit).1"
         },
         "query_work_missing_total": {
           "function": "rtdb_adapter_api::typed::work::work_step::joined",

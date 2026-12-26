@@ -2122,6 +2122,18 @@ class ProtocolsShellTests(ShellCase):
             "ordered Submit and Publish lower a literal union before seeking or judging the guard",
             "submit.resolve_literal_unions();", ("",))
 
+    def test_query_work_distinguishes_bounded_output_from_bounded_input(self):
+        bounds = "plan receipts report the bounded prefix and reject oversized input before allocation"
+        absent = "executor and fallback allow only the named unspecified tag to stand for absence"
+        for law, original, mutant in (
+            (bounds, "reported(&receipt.rejected, MAX_REJECTED_ALTERNATIVES)", "reported(&receipt.rejected, usize::MAX)"),
+            (bounds, "alternatives_fit(wire.rejected.len(),", "alternatives_fit(0,"),
+            (bounds, "if !receipt.is_well_formed()", "if false"),
+            (absent, 'map_err(|_| invalid("unknown query work executor"))?', 'unwrap_or(Wire::Unspecified)'),
+            (absent, 'map_err(|_| invalid("unknown query work exact fallback"))?', 'unwrap_or(Wire::Unspecified)'),
+        ):
+            self.check_rejected_replacements("read-consistency", law, original, (mutant,))
+
     def test_query_work_reports_the_distinct_admitted_place_set_roots(self):
         shell = "read-consistency"
         count = "query work counts distinct admitted place set roots before matching data"

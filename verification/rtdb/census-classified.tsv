@@ -818,9 +818,18 @@ rust/crates/adapter-api/src/typed/wire_ipc.rs	units_field	shell	builds one fixed
 rust/crates/adapter-api/src/typed/wire_ipc.rs	utc_timestamp_type	shell	builds one fixed Arrow type
 rust/crates/adapter-api/src/typed/wire_ipc.rs	vector_type	shell	converts the length of a vector to the width that a column type holds
 rust/crates/adapter-api/src/typed/wire_ipc.rs	weight_of_all	shell	adds the weight of each column through wire_ipc_step::bounded_sum
+rust/crates/adapter-api/src/typed/work.rs	access_path_from_wire	shell	Maps protobuf access paths and hands required-tag admission to work_step::required.
+rust/crates/adapter-api/src/typed/work.rs	exact_fallback_from_wire	shell	Converts the optional fallback field by protobuf variant and propagates an unknown number.
+rust/crates/adapter-api/src/typed/work.rs	executor_from_wire	shell	Converts the optional executor field by protobuf variant and propagates an unknown number.
+rust/crates/adapter-api/src/typed/work.rs	physical_strategy_from_wire	shell	Maps protobuf strategies and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	physical_strategy_to_wire	shell	maps each physical strategy variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	plan_domain_from_wire	shell	Maps protobuf domains and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	plan_receipt_from_wire	shell	Decodes the bounded alternatives after alternatives_fit and returns only a well-formed typed receipt.
+rust/crates/adapter-api/src/typed/work.rs	plan_receipt_to_wire	shell	Encodes the chosen strategy and the prefix returned by work_step::reported.
+rust/crates/adapter-api/src/typed/work.rs	rejection_reason_from_wire	shell	Maps protobuf rejection reasons and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps protobuf selection bases and hands required-tag admission to work_step::required.
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps each selection basis variant to its matching protobuf variant
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
 rust/crates/adapter-api/src/whole_stream.rs	call	shell	pins the delegated gRPC call for the Answering future
