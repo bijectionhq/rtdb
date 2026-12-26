@@ -685,6 +685,18 @@ fn indexed_tail(
     }
 }
 
+/// The physical name must bind the database separately from the publication cut and digest.
+fn scoped_checkpoint_readback(
+    seq: u64, through: u64, database: &[u8; 32], space: &[u8; 32], stored: &[u8; 32], expected: &[u8; 32],
+) {
+    let scope = crate::readback::top_in_space(seq, database, space);
+    let publication = names_publication(seq, through, stored, expected);
+    let child = crate::readback::child(seq, false, 0);
+    assert(scope ==> !child);
+    assert((scope && publication) == (database@ == space@ && stored@ == expected@
+        && seq as int == 13_835_058_055_282_163_712u64 + through));
+}
+
 // Hold the database fixed. Even byte-identical images at different cuts
 // must not substitute for each other. Use the actual physical name, wire
 // bound, digest comparisons, publication check and replay successor.

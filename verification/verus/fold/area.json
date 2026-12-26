@@ -2,6 +2,7 @@
   "summary": "The SHARD-v1 acknowledgement and readiness models, signed frame coordinates, writer recovery position and the Multi journal replay cut, checkpoint scan, contiguity, exact byte charges and trim rules. The asynchronous open's decision on a prepared scan refuses a gap for want of a basis before an incomplete extent, and otherwise installs exactly the scan's image, a later image's basis and the interruption flag. A log that begins where no root is kept replays from right above its image, and otherwise from its floor. Composed with preparation: the newest publication at or below the target is the only image ever opened; if reclamation removed part of its suffix the open refuses instead of falling back; otherwise its cut lies between the retained predecessor and the target, and a complete replay keeps exactly the retained frames through the target, which contain the image's whole suffix. Every prefix the replay builds steps one production visit, which admits only the next position under no older epoch, so a finished replay visited each position from its opening through its head once. When each step folds the log's record there and the image is the fold through its cut, the state is the fold of the whole log through the head. When the image is a checkpoint that stores less than that state, such as receipts without the rows its own floor expired, the replay agrees with that fold as far as a reader or a later record can tell. The retained read itself is one value that takes each frame at the next position only, restarts at a trimmed floor still owing its target, and ends only with an unbroken range from its floor through the target or up to a frame it cannot read.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages.rs",
+    "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog/roots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
@@ -77,6 +78,7 @@
     "proof::journal_checkpoint::link_resident_suffix": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::linked_is_counted": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::physical_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::scoped_checkpoint_readback": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::publication_coordinates": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::resident_after_trim": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::signed_member": "verification/verus/fold/journal_checkpoint.rs",
@@ -105,6 +107,7 @@
     "proof::laws::the_raw_log_head_regresses_a_fresh_reader": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::readback::child": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::covered_head": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::names_publication": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::readback::representable": "rust/crates/fold-persisted/src/catalog/readback.rs",
@@ -144,6 +147,7 @@
     "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
     "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::top_in_space": "rust/crates/fold-persisted/src/catalog/readback.rs",
     "proof::checkpoint::opening": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs",
@@ -252,6 +256,16 @@
     "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
+    "a_matching_digest_overrides_the_space": {
+      "defect": "A valid top is installed from another database's object name.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"top(seq) && same_digest(database, database)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
+    },
+    "a_child_name_is_read_as_a_top": {
+      "defect": "A leaf name in the right database is admitted as a catalog top.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"same_digest(database, space)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
+    },
     "a_trim_keeps_only_what_is_below": {
       "defect": "A trim forgets the roots at the floor and keeps those below.",
       "mutate": [

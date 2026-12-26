@@ -1566,7 +1566,7 @@ rust/crates/fold-persisted/src/catalog/pages/address.rs	rust/crates/fold-persist
 rust/crates/fold-persisted/src/catalog/pages/census_pages.rs	rust/crates/fold-persisted	kernel	34	0	0	3	0	0	0	29	0	2	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs	rust/crates/fold-persisted	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w16_c08_steps
 rust/crates/fold-persisted/src/catalog/pages/census_shape.rs	rust/crates/fold-persisted	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	census_tree
-rust/crates/fold-persisted/src/catalog/pages/codec.rs	rust/crates/fold-persisted	kernel+test	30	0	0	3	0	7	0	18	1	1	0	0	-
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	rust/crates/fold-persisted	kernel+test	30	0	0	3	0	3	0	22	1	1	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs	rust/crates/fold-persisted	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w19_c01_steps
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/floor_step.rs	rust/crates/fold-persisted	kernel	5	5	0	0	0	0	0	0	0	0	5	0	compaction_step;pin_opens
@@ -1591,7 +1591,7 @@ rust/crates/fold-persisted/src/catalog/pages/tables_step.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/catalog/pages/tests.rs	rust/crates/fold-persisted	test	123	0	0	0	0	0	0	0	123	0	0	0	-
 rust/crates/fold-persisted/src/catalog/pages/walk.rs	rust/crates/fold-persisted	kernel	6	5	0	0	0	0	0	0	0	1	5	0	census_tree;page_reach
 rust/crates/fold-persisted/src/catalog/placed.rs	rust/crates/fold-persisted	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
-rust/crates/fold-persisted/src/catalog/readback.rs	rust/crates/fold-persisted	kernel	20	15	5	0	0	0	0	0	0	0	20	0	fold;page_reach
+rust/crates/fold-persisted/src/catalog/readback.rs	rust/crates/fold-persisted	kernel	21	15	6	0	0	0	0	0	0	0	21	0	fold;page_reach
 rust/crates/fold-persisted/src/catalog/retirement.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/catalog/roots.rs	rust/crates/fold-persisted	kernel+test	81	0	0	3	0	0	0	34	44	0	0	0	-
 rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	rust/crates/fold-persisted	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

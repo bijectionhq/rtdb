@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_top_drops_the_space_comparison",
+    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "find": "seq >= 13_835_058_055_282_163_712u64 && database@ == space@",
+    "replace": "seq >= 13_835_058_055_282_163_712u64",
+    "theorem": "link_top_in_space"
+  },
+  {
     "name": "a_different_version_is_omitted",
     "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "find": "if frontier == through { None } else { Some(frontier) }",

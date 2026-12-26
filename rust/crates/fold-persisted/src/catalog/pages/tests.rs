@@ -840,7 +840,14 @@ async fn catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_sc
     let cache = PageCache::new(MemoryBudget::new(0));
     let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
     let original = empty.write_delta(&empty, Lsn(1))?;
-    for wrong in [root_name(SpaceId([4; 32]), Lsn(1)), ObjectName { space: database_id().into(), seq: 1 }] {
+    let mut other = database_id();
+    other.0[31] ^= 1;
+    for wrong in [
+        root_name(SpaceId([4; 32]), Lsn(1)),
+        root_name(other, Lsn(1)),
+        ObjectName { space: database_id().into(), seq: 1 },
+        ObjectName { space: database_id().into(), seq: TOP_PAGE_SEQ - 1 },
+    ] {
         let mut delta = original.clone();
         delta.pages.last_mut().unwrap().0 = wrong;
         let root = delta.root().unwrap();

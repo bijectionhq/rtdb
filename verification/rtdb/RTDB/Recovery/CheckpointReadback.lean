@@ -34,6 +34,21 @@ def topPage : Nat := 0xc000000000000000
 def namesPublication [DecidableEq D] (seq through : Nat) (stored expected : D) : Bool :=
   decide (seq = topPage + through ∧ stored = expected)
 
+def topInSpace [DecidableEq D] (seq : Nat) (database space : D) : Bool :=
+  decide (topPage ≤ seq ∧ database = space)
+
+theorem scoped_publication [DecidableEq D] (seq through : Nat) (stored expected database space : D) :
+    (topInSpace seq database space = true ∧ namesPublication seq through stored expected = true) ↔
+      database = space ∧ seq = topPage + through ∧ stored = expected := by
+  simp only [topInSpace, namesPublication, decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨_, same⟩, address⟩
+    exact ⟨same, address⟩
+  · rintro ⟨same, cut, digest⟩
+    exact ⟨⟨by omega, same⟩, cut, digest⟩
+
+#print axioms scoped_publication
+
 /-- The top digest reconstructed from the visited pages and the fold digest bound to it. -/
 def sameImage [DecidableEq D] (observedTop observedFold top fold : D) : Bool :=
   decide (observedTop = top ∧ observedFold = fold)

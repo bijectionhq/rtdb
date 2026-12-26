@@ -31349,6 +31349,7 @@
         "rtdb_fold_persisted::catalog::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::readback::shifted": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
+        "rtdb_fold_persisted::catalog::readback::top_in_space": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::readback::valid_count": "rust/crates/fold-persisted/src/catalog/readback.rs",
         "rtdb_fold_persisted::catalog::roots::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
         "rtdb_fold_persisted::catalog::roots::roots_step::adds_cap": "rust/crates/fold-persisted/src/catalog/roots/roots_step.rs",
@@ -34097,6 +34098,12 @@
           "find": "    erase > at\n}",
           "replace": "    erase >= at\n}",
           "defect": "Rejects source erase at exact rebuilt catalog position."
+        },
+        "a_top_loses_its_physical_scope": {
+          "function": "rtdb_fold_persisted::catalog::readback::top_in_space",
+          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "find": "top(seq) && same_digest(database, space)",
+          "replace": "top(seq)"
         },
         "an_explicit_frontier_is_lost_on_open": {
           "function": "rtdb_fold_persisted::catalog::pages::pages_step::frontier_at",

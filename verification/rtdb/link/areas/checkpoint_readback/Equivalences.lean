@@ -63,6 +63,14 @@ theorem link_placement (predecessor target through announced : Nat) :
   · simp [above, below, same]
   · simp [above, below, same]
 
+theorem link_top_in_space (seq : Nat) (database space : Vector UInt8 32) :
+    top_in_space seq database space ↔ CheckpointReadback.topInSpace seq database.toList space.toList = true := by
+  rw [CheckpointReadback.topInSpace, decide_eq_true_eq]
+  unfold top_in_space CheckpointReadback.topPage
+  by_cases same : database.toList = space.toList <;> simp [same] <;> omega
+
+#print axioms link_top_in_space
+
 theorem link_names_publication (seq through : Nat) (stored expected : Vector UInt8 32) :
     names_publication seq through stored expected ↔
       CheckpointReadback.namesPublication seq through stored.toList expected.toList = true := by

@@ -1,6 +1,7 @@
 //! Descriptors for the persisted catalog pages and their canonical encodings.
 
 use super::{*, walk::TopDependencies};
+use crate::catalog::readback;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec_step;
@@ -79,7 +80,7 @@ impl TopTail {
 impl TopPage {
 
     pub(super) fn require_addresses(&self) -> Result<()> {
-        if !crate::catalog::readback::valid_count(self.next_page) {
+        if !readback::valid_count(self.next_page) {
             return Err(corrupt("The catalog page counter exceeds its name space"));
         }
         let registers: &[PageRef] = match &self.head {
@@ -89,8 +90,8 @@ impl TopPage {
         let mut children = registers.iter().chain(self.census.iter()).chain(self.schema.iter()).chain(self.stats.iter())
             .chain(self.sketches.iter().map(|sketch| &sketch.page))
             .chain(self.tables.iter().map(|table| &table.page));
-        if children.any(|page| !crate::catalog::readback::child(
-            page.name.seq, page.name.space.bytes() == self.database_id, self.next_page,
+        if children.any(|page| !readback::child(
+            page.name.seq, readback::same_digest(&page.name.space.bytes(), &self.database_id), self.next_page,
         )) {
             return Err(corrupt("The top page names a child outside its allocated catalog pages"));
         }
@@ -296,7 +297,7 @@ pub(super) fn delta_page<T: Serialize + for<'de> Deserialize<'de>>(
 #[cfg(any(test, feature = "test-support"))]
 pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: PageRef) -> Result<Option<&'a Bytes>> {
     let Some(bytes) = pages.get(&page.name).copied() else { return Ok(None) };
-    if sha256(bytes) != page.digest {
+    if !readback::same_digest(&sha256(bytes), &page.digest) {
         return Err(corrupt("A catalog delta page does not match its parent digest"));
     }
     Ok(Some(bytes))
@@ -311,7 +312,7 @@ pub(super) fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> 
 /// Interprets a digest-checked top page in the physical catalog scope that names it.
 pub(super) fn decode_top_at(bytes: &[u8], root: PageRef) -> Result<TopPage> {
     let top = decode_top(bytes)?;
-    if !is_top(&root.name) || top.database_id != root.name.space.bytes() {
+    if !readback::top_in_space(root.name.seq, &top.database_id, &root.name.space.bytes()) {
         return Err(corrupt("The catalog root belongs to another database id or page format"));
     }
     Ok(top)
@@ -376,7 +377,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut page: TopPage = read(&mut rest)?;
     page.salt.require()?;
     // A receiver could otherwise shed its range and reopen as a whole database.
-    if page.version_line != page.database_id {
+    if !readback::same_digest(&page.version_line, &page.database_id) {
         return Err(super::extension::missing_admission());
     }
     if codec_step::has_tail(rest.len()) {

@@ -2376,6 +2376,7 @@ rust/crates/fold-persisted/src/catalog/pages/census_pages_step.rs	w16_c08_steps	
 rust/crates/fold-persisted/src/catalog/pages/census_shape.rs	census_tree	verus	keep	r-w2-fold	RTDB.Read: the shape by which census pages are cut, and by which a census tree and a census snapshot are read back	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	codec	verus	keep	r-w2-fold	Caller of codec: stored bytes are accepted exactly when they equal the encoding of what they decode to	inferred	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	entry	verus	keep	r-w2-fold	Caller refuses an oversized inline entry and an empty or impossible child set	design	active
+rust/crates/fold-persisted/src/catalog/pages/codec.rs	fold	verus	keep	r-w2-fold	Caller checks version-line admission and binds the root to the physical database and top-page subspace	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	own_cut	verus	keep	r-w2-fold	Caller refuses an oversized inline entry and an empty or impossible child set	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	page_reach	verus	keep	r-w3-reclaim	Caller projects authenticated top fields into the dependency list	design	active
 rust/crates/fold-persisted/src/catalog/pages/codec.rs	w11_fccfv_steps	verus	keep	r-w1-core	Caller delegates catalog tail framing and statistics inclusion to pages_step	inferred	active

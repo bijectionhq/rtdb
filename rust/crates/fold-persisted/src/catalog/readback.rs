@@ -226,13 +226,22 @@ pub(crate) fn representable(through: u64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (left@ == right@),
 ))]
-fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
+pub(super) fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
     let equal = *left == *right;
     #[cfg(verus_keep_ghost)]
     proof! {
         if equal { assert(left@ =~= right@); }
     }
     equal
+}
+
+/// A digest-checked top page must also belong to the space named by the root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (seq >= 13_835_058_055_282_163_712u64 && database@ == space@),
+))]
+// lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.topInSpace
+pub(super) fn top_in_space(seq: u64, database: &[u8; 32], space: &[u8; 32]) -> bool {
+    top(seq) && same_digest(database, space)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
