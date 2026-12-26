@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::top_rows::account_offer": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::compact_positions": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::evict": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_rows::offer": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::laws::an_offer_keeps_the_split": "verification/verus/top_rows/laws.rs",
     "proof::laws::first_rows": "verification/verus/top_rows/laws.rs",
@@ -17,6 +20,21 @@
     "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs"
   },
   "controls": {
+    "same_page_counts_twice": {
+      "defect": "Replacing a row from the incoming page counts both rows.",
+      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"if gone.batch == incoming => return Some((held, None))","replace":"if gone.batch != incoming => return Some((held, None))"}],
+      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"account_offer","category":"postcondition not satisfied"}]
+    },
+    "compaction_erases_arrival": {
+      "defect": "Compaction overwrites the original tiebreaker with heap order.",
+      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"seq: item.seq, word: item.word","replace":"seq: at as u64, word: item.word"}],
+      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"compact_positions","category":"invariant not satisfied at end of loop body"}]
+    },
+    "eviction_drops_a_live_page": {
+      "defect": "The penultimate reference releases a page whose last row is still in the heap.",
+      "mutate": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","find":"1 => Eviction::Release,","replace":"1 | 2 => Eviction::Release,"}],
+      "expect": [{"file":"rust/crates/query-operators/src/sort/top_rows.rs","function":"evict","category":"postcondition not satisfied"}]
+    },
     "no_first_row_is_kept": {
       "defect": "the first rows are not told",
       "mutate": [

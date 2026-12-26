@@ -26,22 +26,11 @@ use crate::sort::{SortPlan, sort_size_error};
 
 use super::batches::{MemoryRun, Source, cutoff_precedes};
 use super::flat_order::{SortColumn, SortKey, SortKind};
-use super::top_rows::{self, Offer};
+use super::top_rows::{self, Eviction, HeapItem, Offer};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod top_k_step;
 use top_k_step::{self as step, BatchFate};
-
-/// One kept row.
-#[derive(Clone, Copy)]
-struct HeapItem {
-    batch: u32,
-    row: u32,
-    /// Where the row arrived, which decides between equal keys.
-    seq: u64,
-    /// The word of the first key.
-    word: Option<u64>,
-}
 
 /// A row that a worker keeps of the incoming batch. The slot of the batch and its first arrival are the same for all.
 #[derive(Clone, Copy)]
@@ -252,14 +241,12 @@ impl TopKHeap {
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
             };
-            match order.offer(&mut self.heap, self.limit, item, |item| item) {
-                Offer::Refused => {}
-                Offer::Kept => accepted_from_batch += 1,
-                Offer::Replaced(gone) if gone.batch == incoming => {}
-                Offer::Replaced(gone) => {
-                    accepted_from_batch += 1;
-                    self.decrement_source(gone.batch as usize, plan)?;
-                }
+            let offer = order.offer(&mut self.heap, self.limit, item, |item| item);
+            let (survivors, evicted) = top_rows::account_offer(accepted_from_batch, incoming, offer)
+                .ok_or_else(sort_size_error)?;
+            accepted_from_batch = survivors;
+            if let Some(page) = evicted {
+                self.decrement_source(page as usize, plan)?;
             }
         }
         drop(worker_heaps);
@@ -296,9 +283,11 @@ impl TopKHeap {
 
     fn decrement_source(&mut self, idx: usize, plan: &SortPlan) -> Result<()> {
         let slot = self.sources.get_mut(idx).ok_or_else(absent_source)?;
-        if let Some(src) = slot {
-            src.remaining -= 1;
-            if src.remaining == 0 {
+        let src = slot.as_mut().ok_or_else(absent_source)?;
+        match top_rows::evict(src.remaining) {
+            Eviction::Vacant => return Err(absent_source()),
+            Eviction::Keep(count) => src.remaining = count,
+            Eviction::Release => {
                 let rows = src.batch.len;
                 let bytes = src.batch.working_set_bytes(plan.work.memory())?;
                 self.retained_bytes = step::released(self.retained_bytes, bytes);
@@ -341,13 +330,10 @@ impl TopKHeap {
         if !binds { return Ok(()); }
         let compacted_bytes = compacted.working_set_bytes(memory)?;
         let compacted_len = compacted.len;
+        if !top_rows::compact_positions(&mut self.heap) { return Err(sort_size_error()); }
         self.sources.clear();
         self.free_slots.clear();
         self.sources.push(Some(Source { batch: compacted, remaining: self.heap.len() }));
-        for (new_row, item) in self.heap.iter_mut().enumerate() {
-            item.batch = 0;
-            item.row = new_row as u32;
-        }
         self.live_sources = 1;
         self.source_rows = compacted_len;
         self.retained_bytes = compacted_bytes;

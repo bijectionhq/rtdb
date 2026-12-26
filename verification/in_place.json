@@ -72741,6 +72741,9 @@
         "rtdb_query_operators::sort::top_k::top_k_step::source_growth": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::source_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
         "rtdb_query_operators::sort::top_k::top_k_step::unpack_word": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+        "rtdb_query_operators::sort::top_rows::account_offer": "rust/crates/query-operators/src/sort/top_rows.rs",
+        "rtdb_query_operators::sort::top_rows::compact_positions": "rust/crates/query-operators/src/sort/top_rows.rs",
+        "rtdb_query_operators::sort::top_rows::evict": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::heap_layout": "rust/crates/query-operators/src/sort/top_rows.rs",
         "rtdb_query_operators::sort::top_rows::needs_compaction": "rust/crates/query-operators/src/sort/top_rows.rs",
@@ -72980,6 +72983,24 @@
           "file": "rust/crates/query-operators/src/part_merge.rs",
           "find": "        Some(Order::Equal) => offered_row < kept_row,",
           "replace": "        Some(Order::Equal) => true,"
+        },
+        "top_k_evicts_the_incoming_page": {
+          "function": "rtdb_query_operators::sort::top_rows::account_offer",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "Offer::Replaced(gone) => Some(gone.batch),",
+          "replace": "Offer::Replaced(_gone) => Some(incoming),"
+        },
+        "top_k_compaction_aliases_rows": {
+          "function": "rtdb_query_operators::sort::top_rows::compact_positions",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "batch: 0, row: at as u32, seq: item.seq",
+          "replace": "batch: 0, row: 0, seq: item.seq"
+        },
+        "top_k_release_too_early": {
+          "function": "rtdb_query_operators::sort::top_rows::evict",
+          "file": "rust/crates/query-operators/src/sort/top_rows.rs",
+          "find": "1 => Eviction::Release,",
+          "replace": "1 | 2 => Eviction::Release,"
         },
         "admits_heap_defect": {
           "function": "rtdb_query_operators::window::window_step::admits_heap",

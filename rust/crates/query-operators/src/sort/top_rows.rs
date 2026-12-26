@@ -26,6 +26,100 @@ pub enum Offer<T> {
     Refused,
 }
 
+/// A survivor's position changes on compaction, its order does not.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct HeapItem {
+    pub(super) batch: u32,
+    pub(super) row: u32,
+    /// Arrival position breaks ties between equal keys.
+    pub(super) seq: u64,
+    /// The word of the first key.
+    pub(super) word: Option<u64>,
+}
+
+/// The incoming page gains a survivor only on insertion or eviction from a different page.
+/// Only the latter removes a reference from a retained source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match offer {
+        Offer::Refused => out == Some((held, None)),
+        Offer::Kept => (out is Some <==> held < usize::MAX)
+            && (out matches Some((count, page)) ==> count == held + 1 && page is None),
+        Offer::Replaced(old_row) => if old_row.batch == incoming {
+            out == Some((held, None))
+        } else {
+            (out is Some <==> held < usize::MAX)
+                && (out matches Some((count, page)) ==> count == held + 1 && page == Some(old_row.batch))
+        },
+    },
+))]
+pub(super) fn account_offer(held: usize, incoming: u32, offer: Offer<HeapItem>) -> Option<(usize, Option<u32>)> {
+    let evicted = match offer {
+        Offer::Refused => return Some((held, None)),
+        Offer::Replaced(gone) if gone.batch == incoming => return Some((held, None)),
+        Offer::Replaced(gone) => Some(gone.batch),
+        Offer::Kept => None,
+    };
+    match held.checked_add(1) {
+        Some(count) => Some((count, evicted)),
+        None => None,
+    }
+}
+
+/// A source may be recycled exactly when its last reference leaves.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Eviction { Vacant, Keep(usize), Release }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Vacant <==> remaining == 0,
+    out is Release <==> remaining == 1,
+    out is Keep <==> remaining > 1,
+    out matches Eviction::Keep(count) ==> count > 0 && count + 1 == remaining,
+))]
+pub(super) fn evict(remaining: usize) -> Eviction {
+    match remaining {
+        0 => Eviction::Vacant,
+        1 => Eviction::Release,
+        _ => Eviction::Keep(remaining - 1),
+    }
+}
+
+/// The gather writes survivors to page zero, in heap order.
+/// If the row indices would not fit, leave the original page references intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> old(items)@.len() <= u32::MAX,
+    !out ==> final(items)@ == old(items)@,
+    final(items)@.len() == old(items)@.len(),
+    out ==> forall|i: int| 0 <= i < old(items)@.len() ==> {
+        let item = #[trigger] final(items)@[i];
+        item.batch == 0 && item.row == i && item.seq == old(items)@[i].seq && item.word == old(items)@[i].word
+    },
+))]
+pub(super) fn compact_positions(items: &mut [HeapItem]) -> bool {
+    if items.len() > u32::MAX as usize { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= items@.len() <= u32::MAX,
+            items@.len() == old(items)@.len(),
+            forall|i: int| 0 <= i < at ==> {
+                let item = #[trigger] items@[i];
+                item.batch == 0 && item.row == i && item.seq == old(items)@[i].seq && item.word == old(items)@[i].word
+            },
+            forall|i: int| at <= i < items@.len() ==> #[trigger] items@[i] == old(items)@[i],
+        decreases items@.len() - at,
+    ))]
+    while at < items.len() {
+        let item = items[at];
+        items[at] = HeapItem { batch: 0, row: at as u32, seq: item.seq, word: item.word };
+        at += 1;
+    }
+    true
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -199,6 +293,34 @@ pub(crate) fn needs_compaction(bytes: usize, budget: usize, sources: usize, rows
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_foreign_eviction_releases_a_source_reference() {
+        let item = HeapItem { batch: 2, row: 5, seq: 42, word: Some(0) };
+        assert_eq!(account_offer(1, 2, Offer::Replaced(item)), Some((1, None)));
+        assert_eq!(account_offer(1, 3, Offer::Replaced(item)), Some((2, Some(2))));
+        assert_eq!(account_offer(1, 3, Offer::Kept), Some((2, None)));
+        assert_eq!(account_offer(1, 3, Offer::Refused), Some((1, None)));
+        assert_eq!(account_offer(usize::MAX, 2, Offer::Replaced(item)), Some((usize::MAX, None)));
+        assert_eq!(account_offer(usize::MAX, 3, Offer::Replaced(item)), None);
+        assert_eq!(evict(2), Eviction::Keep(1));
+        assert_eq!(evict(1), Eviction::Release);
+        assert_eq!(evict(0), Eviction::Vacant);
+    }
+
+    #[test]
+    fn compacting_in_heap_order_retains_arrivals_nulls_and_zero_words() {
+        let mut items = [
+            HeapItem { batch: 2, row: 5, seq: 42, word: Some(0) },
+            HeapItem { batch: 1, row: 7, seq: 12, word: None },
+        ];
+        assert!(compact_positions(&mut items));
+        assert_eq!(items, [
+            HeapItem { batch: 0, row: 0, seq: 42, word: Some(0) },
+            HeapItem { batch: 0, row: 1, seq: 12, word: None },
+        ]);
+        assert!(compact_positions(&mut []));
+    }
 
     #[test]
     fn heap_layout_reserves_an_incoming_slot_and_charges_every_key() {
