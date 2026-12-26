@@ -13,6 +13,12 @@
     "silent"
   ],
   "required_functions": {
+    "proof::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::live_ancestor": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::laws::no_backwards_ancestry": "verification/verus/family_member/laws.rs",
     "proof::family_step::scan_budget": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -67,6 +73,31 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "family_reuses_retired_identity": {
+      "defect": "A new child reuses the identity of a retired database.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "!(live || retired)", "replace": "!live"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "fresh_member", "category": "postcondition not satisfied"}]
+    },
+    "family_birth_at_zero": {
+      "defect": "A restored member claims the pre-birth intake position.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "born != 0 && born <= epoch && unique", "replace": "born <= epoch && unique"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "birth_slot", "category": "postcondition not satisfied"}]
+    },
+    "family_future_observation": {
+      "defect": "A member head names a turn beyond the recorded epoch.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "observed >= born && observed <= epoch", "replace": "observed >= born"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "observed_at", "category": "postcondition not satisfied"}]
+    },
+    "family_duplicate_ancestors": {
+      "defect": "A duplicate ancestor disappears while decoding a path into a set.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if includes_self || distinct != encoded", "replace": "if includes_self"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "ancestry_shape", "category": "postcondition not satisfied"}]
+    },
+    "family_loses_grandparent": {
+      "defect": "A child omits an ancestor of its still-live parent.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ancestor < born && same_root && inherited", "replace": "ancestor < born && same_root"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "live_ancestor", "category": "postcondition not satisfied"}]
+    },
     "a_lone_child_without_an_explicit_source": {
       "defect": "A split at the current cut accepts a single child.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "if explicit_source { 1 } else { 2 }", "replace": "if explicit_source { 1 } else { 1 }"}],

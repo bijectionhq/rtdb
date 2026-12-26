@@ -6,6 +6,17 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_poi
 
 verus! {
 
+/// An observation of a child cannot be followed by the birth of its ancestor.
+fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
+    let birth = crate::family_step::birth_slot(born, epoch, true);
+    let head = crate::family_step::observed_at(born, observed, epoch);
+    let edge = crate::family_step::live_ancestor(true, ancestor, born, true);
+    if birth && head && edge {
+        let back = crate::family_step::live_ancestor(true, born, ancestor, true);
+        assert(!back && observed > 0 && ancestor < observed && observed <= epoch);
+    }
+}
+
 /// One child is possible only for a reserved replacement at an explicit inherited cut.
 fn one_child_needs_a_source(
     explicit_source: bool, closing: u64, closing_timed: bool, source: u64, source_timed: bool,

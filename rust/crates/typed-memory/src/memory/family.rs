@@ -75,6 +75,10 @@ impl Families {
 
     pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
 
+    fn fresh(&self, id: Id) -> bool {
+        family_step::fresh_member(self.members.contains_key(&id), self.retired.contains_key(&id))
+    }
+
     pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
         self.members.get(&id).is_some_and(|member| member.ancestors.contains(&ancestor))
     }
@@ -193,10 +197,11 @@ impl Families {
         let mut births = BTreeSet::new();
         for (id, root, born, ancestry, heads) in members {
             let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
-            if born == 0 || born > epoch || !births.insert(born) || index.members.contains_key(&id) || index.retired.contains_key(&id)
-                || ancestors.len() != ancestry.len() || ancestors.contains(&id)
-                || (id == root && !ancestors.is_empty()) || (id != root && !ancestors.contains(&root))
-                || heads.is_empty() || heads.iter().any(|&(at, _)| at < born || at > epoch)
+            if !family_step::birth_slot(born, epoch, births.insert(born)) || !index.fresh(id)
+                || !family_step::ancestry_shape(
+                    ancestors.len(), ancestry.len(), ancestors.contains(&id), id == root, ancestors.contains(&root),
+                )
+                || heads.is_empty() || heads.iter().any(|&(at, _)| !family_step::observed_at(born, at, epoch))
                 || !heads.iter().is_sorted_by(|a, b| family_step::increasing_heads(a.0, a.1, b.0, b.1))
             {
                 return Err(bad());
@@ -209,7 +214,9 @@ impl Families {
                 !index.members.contains_key(id) && index.retired.get(id) != Some(&member.root)
             }) { return Err(bad()); }
             if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
-                parent.root != member.root || parent.born >= member.born || !parent.ancestors.is_subset(&member.ancestors)
+                !family_step::live_ancestor(
+                    parent.root == member.root, parent.born, member.born, parent.ancestors.is_subset(&member.ancestors),
+                )
             }) { return Err(bad()); }
         }
         Ok(index)
@@ -228,9 +235,7 @@ impl Turn<'_> {
                 (prior.root, ancestors)
             }
         };
-        if self.families.members.contains_key(&id) || self.families.retired.contains_key(&id) {
-            return Err(invalid("Reused family member"));
-        }
+        self.families.check_child(id)?;
         if self.added { return Err(invalid("Repeated birth in a family turn")); }
         let roster = self.families.roots.entry(root).or_default();
         self.added = true;
@@ -459,6 +464,28 @@ impl Families {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopened_heads_stay_in_their_birth_window_and_descendants_inherit_the_path() {
+        let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
+        let reopen = |born, at, ancestors| {
+            let image: Snapshot = (5, BTreeMap::new(), vec![
+                (root, root, 1, vec![], Heads::from([(1, 0)])),
+                (parent, root, 3, vec![root], Heads::from([(3, 1)])),
+                (child, root, born, ancestors, Heads::from([(at, 2)])),
+            ]);
+            Families::reopen(&bincode::serialize(&image).unwrap())
+        };
+        assert!(reopen(4, 5, vec![root, parent]).is_ok());
+        assert!(reopen(0, 5, vec![root]).is_err());
+        assert!(reopen(3, 3, vec![root]).is_err());
+        assert!(reopen(2, 5, vec![root, parent]).is_err());
+        assert!(reopen(4, 3, vec![root, parent]).is_err());
+        assert!(reopen(4, 6, vec![root, parent]).is_err());
+        assert!(reopen(4, 5, vec![parent]).is_err());
+        assert!(reopen(4, 5, vec![root, root]).is_err());
+        assert!(reopen(4, 5, vec![root, child]).is_err());
+    }
 
     #[test]
     fn family_cursor_coordinates_end_at_the_exact_member_position_boundary() {

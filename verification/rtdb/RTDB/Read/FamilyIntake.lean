@@ -2,6 +2,28 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+/-- One turn can add at most one member. -/
+def birthSlot (born epoch : Nat) (unique : Bool) : Prop :=
+  0 < born ∧ born ≤ epoch ∧ unique = true
+
+def observation (born observed epoch : Nat) : Prop :=
+  born ≤ observed ∧ observed ≤ epoch
+
+def liveAncestor (sameRoot : Bool) (ancestor born : Nat) (inherited : Bool) : Prop :=
+  sameRoot = true ∧ ancestor < born ∧ inherited = true
+
+/-- Every retained observation follows the births of all its live ancestors,
+and those births cannot depend on the observed member in return. -/
+theorem ancestor_precedes_observation {born epoch observed ancestor : Nat}
+    {unique sameRoot inherited : Bool}
+    (birth : birthSlot born epoch unique)
+    (head : observation born observed epoch)
+    (edge : liveAncestor sameRoot ancestor born inherited) :
+    0 < observed ∧ ancestor < observed ∧ observed ≤ epoch ∧
+      ¬ liveAncestor sameRoot born ancestor inherited := by
+  refine ⟨Nat.lt_of_lt_of_le birth.1 head.1, Nat.lt_of_lt_of_le edge.2.1 head.1, head.2, ?_⟩
+  exact fun back => Nat.lt_asymm edge.2.1 back.2.1
+
 /-- Visits, examined candidates, member bytes and returned hits have independent allowances. -/
 def funded (visits rows bytes limit : Nat) : Prop :=
   0 < visits ∧ 0 < rows ∧ 0 < bytes ∧ 0 < limit

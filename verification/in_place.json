@@ -83990,9 +83990,14 @@
         "rtdb_typed_memory::memory::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
         "rtdb_typed_memory::memory::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::live_ancestor": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::observed_at": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::retired_head": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -84173,6 +84178,36 @@
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
           "find": "else if last == epoch {",
           "replace": "else if last != epoch {"
+        },
+        "family_birth_at_zero": {
+          "function": "rtdb_typed_memory::memory::family_step::birth_slot",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "born != 0 && born <= epoch && unique",
+          "replace": "born <= epoch && unique"
+        },
+        "family_duplicate_ancestors": {
+          "function": "rtdb_typed_memory::memory::family_step::ancestry_shape",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "if includes_self || distinct != encoded",
+          "replace": "if includes_self"
+        },
+        "family_future_observation": {
+          "function": "rtdb_typed_memory::memory::family_step::observed_at",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "observed >= born && observed <= epoch",
+          "replace": "observed >= born"
+        },
+        "family_loses_grandparent": {
+          "function": "rtdb_typed_memory::memory::family_step::live_ancestor",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ancestor < born && same_root && inherited",
+          "replace": "ancestor < born && same_root"
+        },
+        "family_reuses_retired_identity": {
+          "function": "rtdb_typed_memory::memory::family_step::fresh_member",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "!(live || retired)",
+          "replace": "!live"
         },
         "journal_control_with_collection": {
           "function": "rtdb_typed_memory::durable::stored::checked_kind",

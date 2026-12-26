@@ -10,6 +10,50 @@ pub(super) fn successor(epoch: u64) -> Option<u64> {
     if epoch == u64::MAX { None } else { Some(epoch + 1) }
 }
 
+/// Retirement reserves the identity even when no descendant remains.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!live && !retired),
+))]
+pub(super) fn fresh_member(live: bool, retired: bool) -> bool {
+    !(live || retired)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (0 < born && born <= epoch && unique),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.birthSlot
+pub(super) fn birth_slot(born: u64, epoch: u64, unique: bool) -> bool {
+    born != 0 && born <= epoch && unique
+}
+
+/// A trimmed history may start after birth, but never before it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (born <= observed && observed <= epoch),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.observation
+pub(super) fn observed_at(born: u64, observed: u64, epoch: u64) -> bool {
+    observed >= born && observed <= epoch
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (distinct == encoded && !includes_self &&
+        ((root && distinct == 0) || (!root && includes_root))),
+))]
+pub(super) fn ancestry_shape(
+    distinct: usize, encoded: usize, includes_self: bool, root: bool, includes_root: bool,
+) -> bool {
+    if includes_self || distinct != encoded { return false; }
+    if root { distinct == 0 } else { includes_root }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_root && ancestor < born && inherited),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.liveAncestor
+pub(super) fn live_ancestor(same_root: bool, ancestor: u64, born: u64, inherited: bool) -> bool {
+    ancestor < born && same_root && inherited
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum HeadEdit { Invalid, Keep, Append, Replace }
 

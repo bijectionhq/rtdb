@@ -1,5 +1,26 @@
 [
   {
+    "name": "reuse_a_birth_slot",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "0 < born && born <= epoch && unique",
+    "replace": "0 < born && born <= epoch",
+    "theorem": "link_birth_slot"
+  },
+  {
+    "name": "observe_before_birth",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "born <= observed && observed <= epoch",
+    "replace": "observed <= epoch",
+    "theorem": "link_observed_at"
+  },
+  {
+    "name": "cycles_at_a_shared_birth",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "same_root && ancestor < born && inherited",
+    "replace": "same_root && ancestor <= born && inherited",
+    "theorem": "link_live_ancestor"
+  },
+  {
     "name": "finish_with_no_visits_left",
     "file": "rust/crates/typed/src/erase/member_reply.rs",
     "find": "out == (drained && visits > 0 && rows > 0)",

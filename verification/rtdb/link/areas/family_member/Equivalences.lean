@@ -3,6 +3,19 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_birth_slot (born epoch : Nat) (unique : Bool) :
+    birth_slot born epoch unique ↔ RTDB.Read.FamilyIntake.birthSlot born epoch unique := by
+  simp [birth_slot, RTDB.Read.FamilyIntake.birthSlot, and_assoc]
+
+theorem link_observed_at (born observed epoch : Nat) :
+    observed_at born observed epoch ↔ RTDB.Read.FamilyIntake.observation born observed epoch := by
+  simp [observed_at, RTDB.Read.FamilyIntake.observation]
+
+theorem link_live_ancestor (sameRoot : Bool) (ancestor born : Nat) (inherited : Bool) :
+    live_ancestor sameRoot ancestor born inherited ↔
+      RTDB.Read.FamilyIntake.liveAncestor sameRoot ancestor born inherited := by
+  simp [live_ancestor, RTDB.Read.FamilyIntake.liveAncestor, and_assoc]
+
 theorem link_completes (drained : Bool) (visits rows : Nat) :
     completes drained visits rows ↔ RTDB.Read.FamilyIntake.completed drained visits rows := by
   cases drained <;> simp [completes, RTDB.Read.FamilyIntake.completed, and_assoc]
@@ -17,6 +30,10 @@ theorem link_resume_allowed (sameRequest : Bool) (issued revision intake epoch m
   cases sameRequest <;> cases positioned <;>
     simp [resume_allowed, RTDB.Read.FamilyIntake.admitted, and_assoc]
 
+#print axioms link_birth_slot
+#print axioms link_observed_at
+#print axioms link_live_ancestor
+#print axioms RTDB.Read.FamilyIntake.ancestor_precedes_observation
 #print axioms link_completes
 #print axioms RTDB.Read.FamilyIntake.completed_after_work
 #print axioms link_scan_budget

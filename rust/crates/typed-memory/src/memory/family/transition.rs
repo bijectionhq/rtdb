@@ -46,8 +46,8 @@ impl Families {
         Ok(())
     }
 
-    fn check_child(&self, id: Id) -> Result<(), Anomaly> {
-        if self.members.contains_key(&id) || self.retired.contains_key(&id) {
+    pub(super) fn check_child(&self, id: Id) -> Result<(), Anomaly> {
+        if !self.fresh(id) {
             return Err(invalid("Reused family member"));
         }
         Ok(())
