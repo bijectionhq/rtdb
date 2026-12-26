@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/database/src/feeds/feed/change_step.rs"]
+mod change_step;
 #[path = "../../../rust/crates/flight-sql/src/upload_step.rs"]
 mod upload_step;
 #[path = "../../../rust/crates/host/src/metrics/rollover_step.rs"]

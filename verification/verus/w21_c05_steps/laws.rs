@@ -1,12 +1,53 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{change_step, rollover_step, unit_set_step, upload_step, witness_step};
 use vstd::prelude::*;
 
 verus! {
 
+fn the_cut_of_an_image_ignores_the_order_of_drops(
+    through: u64, written: Option<u64>, a: u64, b: u64, gen_a: u64, gen_b: u64,
+) {
+    let first = change_step::image_limit(through, gen_a, a, written);
+    let second = change_step::image_limit(through, gen_b, b, written);
+    let ab = change_step::image_limit(first, gen_b, b, written);
+    let ba = change_step::image_limit(second, gen_a, a, written);
+    assert(ab == ba);
+    assert(ab <= first && ab <= second);
+}
 
+fn an_image_is_shown_before_every_drop(through: u64, written: u64, at: u64)
+    requires written < at, written <= through,
+{
+    let cut = change_step::image_limit(through, at, at, Some(written));
+    assert(written <= cut && cut < at && cut <= through);
+    let same = change_step::image_limit(through, at, at, Some(at));
+    assert(same == through);
+}
 
+fn the_end_of_a_feed_ignores_the_order_of_tables(first: Option<u64>, a: u64, b: u64) {
+    let x = change_step::earliest(first, a);
+    let y = change_step::earliest(first, b);
+    let ab = change_step::earliest(Some(x), b);
+    let ba = change_step::earliest(Some(y), a);
+    assert(ab == ba);
+    let stop = change_step::is_past(Some(ab), a);
+    assert(stop);
+}
 
+fn a_position_is_passed_by_one_page(start: u64, last: u64, next: u64, upper: u64, at: u64)
+    requires start < last, last < next, next <= upper, start < at, at <= upper,
+{
+    let forward = change_step::resumes_at(false, Some(next), Some(last), true);
+    let backward = change_step::resumes_at(true, Some(next), Some(last), true);
+    assert(forward == Some(last) && backward == Some(next));
+    let left = change_step::drops_within(at, at, start, last);
+    let right = change_step::drops_within(at, at, last, upper);
+    assert(left != right);
+    let low = change_step::drops_within(at, at, start, next);
+    let high = change_step::drops_within(at, at, next, upper);
+    assert(low != high);
+}
 
 /// The memory for a decoded command is never less than that for a frame of the same length.
 proof fn a_command_takes_no_less_than_its_frame(length: nat)

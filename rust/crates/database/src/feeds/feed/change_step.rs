@@ -16,6 +16,24 @@ pub enum ChangeImages {
     Both,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (limit > 0)))]
+pub(super) fn admits_groups(limit: usize) -> bool {
+    limit != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(!before && !after)))]
+pub(super) fn has_image(before: bool, after: bool) -> bool {
+    before || after
+}
+
+/// At the erase position, only an erase of the very same row tells the reader to forget it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (erase && same_table && requested == written),
+))]
+pub(super) fn reports_erase(same_table: bool, written: u128, requested: u128, erase: bool) -> bool {
+    same_table && written == requested && erase
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (images is Before || images is Both)))]
 pub(super) fn shows_before(images: ChangeImages) -> bool {
     matches!(images, ChangeImages::Before | ChangeImages::Both)
@@ -182,6 +200,15 @@ fn an_empty_reader_must_have_seen_a_put_before_the_drop() {
 #[cfg(test)]
 #[test]
 fn a_reader_stops_on_the_first_erase_and_resumes_in_its_own_order() {
+    assert!(!admits_groups(0));
+    assert!(admits_groups(1));
+    assert!(!has_image(false, false));
+    assert!(has_image(true, false));
+    assert!(has_image(false, true));
+    assert!(reports_erase(true, 7, 7, true));
+    assert!(!reports_erase(false, 7, 7, true));
+    assert!(!reports_erase(true, 7, 8, true));
+    assert!(!reports_erase(true, 7, 7, false));
     assert_eq!(earliest(Some(8), 6), 6);
     assert!(is_past(Some(6), 6));
     assert!(!is_past(None, 6));

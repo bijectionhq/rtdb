@@ -18333,6 +18333,9 @@
       "required": {
         "rtdb_database::feeds::feed::change_step::image_limit": "rust/crates/database/src/feeds/feed/change_step.rs",
         "rtdb_database::feeds::feed::change_step::drops_image": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::admits_groups": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::has_image": "rust/crates/database/src/feeds/feed/change_step.rs",
+        "rtdb_database::feeds::feed::change_step::reports_erase": "rust/crates/database/src/feeds/feed/change_step.rs",
         "rtdb_database::feeds::feed::change_step::shows_before": "rust/crates/database/src/feeds/feed/change_step.rs",
         "rtdb_database::feeds::feed::change_step::shows_after": "rust/crates/database/src/feeds/feed/change_step.rs",
         "rtdb_database::feeds::feed::change_step::starts_after": "rust/crates/database/src/feeds/feed/change_step.rs",
@@ -18646,6 +18649,24 @@
           "file": "rust/crates/database/src/feeds/feed/change_step.rs",
           "find": "matches!(images, ChangeImages::Before | ChangeImages::Both)",
           "replace": "matches!(images, ChangeImages::Before)"
+        },
+        "change_page_admits_groups": {
+          "function": "rtdb_database::feeds::feed::change_step::admits_groups",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    limit != 0",
+          "replace": "    limit > 1"
+        },
+        "change_page_has_image": {
+          "function": "rtdb_database::feeds::feed::change_step::has_image",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    before || after",
+          "replace": "    before && after"
+        },
+        "change_page_reports_erase": {
+          "function": "rtdb_database::feeds::feed::change_step::reports_erase",
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "same_table && written == requested && erase",
+          "replace": "same_table && erase"
         },
         "change_page_shows_after": {
           "function": "rtdb_database::feeds::feed::change_step::shows_after",

@@ -7529,6 +7529,8 @@ rust/crates/database/src/feeds/definitions.rs	read_applied_feed_definition	shell
 rust/crates/database/src/feeds/feed.rs	batches	shell	passes the call to read_applied_batches; open callees: read_applied_batches (database/src/retained_batches.rs)
 rust/crates/database/src/feeds/feed.rs	cursor_expired	shell	Constructs the fixed cursor expiry anomaly
 rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
+rust/crates/database/src/feeds/feed.rs	images_typed_rows	shell	Visits the page rows and checks table metadata only for images identified by has_image.
+rust/crates/database/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
 rust/crates/database/src/feeds/feed.rs	table_dropped	shell	Formats the fixed cursor expiry anomaly using the version and optional table name already supplied by the caller.
 rust/crates/database/src/held_read.rs	catalog_capture	shell	passes the call to unloaded
 rust/crates/database/src/held_read.rs	floor_held	shell	delegates the floor check to the held view

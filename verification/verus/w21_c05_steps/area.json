@@ -16,20 +16,28 @@
     "silent"
   ],
   "required_functions": {
-    "proof::feed_step::admits_groups": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::shows_before": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::shows_after": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::has_image": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::outlives_image": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::cut_below": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::follows_table": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::ends_rows": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::passes_no_erase": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::earliest": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::ended_by": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::starts_empty": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::resumes_at": "rust/crates/database/src/feeds/feed_step.rs",
-    "proof::feed_step::image_cut": "rust/crates/database/src/feeds/feed_step.rs",
+    "proof::change_step::admits_groups": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::reports_erase": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_after": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::asked": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::is_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::before_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::put_for_table": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::told_of_drop": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::is_past": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::shows_before": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::shows_after": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::has_image": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::drops_image": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::image_limit": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::follows": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::drops_within": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::tells_no_erase": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::earliest": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::has_ended": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::starts_empty": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::resumes_at": "rust/crates/database/src/feeds/feed/change_step.rs",
+    "proof::change_step::images_through": "rust/crates/database/src/feeds/feed/change_step.rs",
     "proof::upload_step::transport_charge": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::command_charge": "rust/crates/flight-sql/src/upload_step.rs",
     "proof::upload_step::query_charge": "rust/crates/flight-sql/src/upload_step.rs",
@@ -81,6 +89,57 @@
     "proof::laws::a_read_fingerprint_moves_the_bound": "verification/verus/w21_c05_steps/laws.rs"
   },
   "controls": {
+    "change_page_admits_groups": {
+      "defect": "Refuses a one-group page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    limit != 0",
+          "replace": "    limit > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "function": "admits_groups",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_page_has_image": {
+      "defect": "Skips backfills on changes with only one image.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "    before || after",
+          "replace": "    before && after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "function": "has_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_page_reports_erase": {
+      "defect": "An erase of another row in the same table lets the feed continue.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "find": "same_table && written == requested && erase",
+          "replace": "same_table && erase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/feed/change_step.rs",
+          "function": "reports_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w21_c05_upload_transport_charge": {
       "defect": "Reserves half of the fixed part of a frame.",
       "mutate": [

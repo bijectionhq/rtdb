@@ -45,7 +45,7 @@ pub struct Changes {
 
 impl Changes {
     pub fn require_limit(&self) -> Result<()> {
-        if self.limit == 0 {
+        if !change_step::admits_groups(self.limit) {
             return Err(Anomaly::from_code(crate::errors::CHANGE_LIMIT, "Changes requires a positive group limit"));
         }
         Ok(())
@@ -348,7 +348,7 @@ impl ChangeSource<'_> {
     /// Whether an image of `groups` is of a table that can have a typed definition.
     pub fn images_typed_rows(&self, groups: &[ChangeGroup]) -> bool {
         groups.iter().flat_map(|group| &group.rows).any(|row| {
-            (row.before.is_some() || row.after.is_some()) && may_define(self.head.fold().snapshot(), &row.table)
+            change_step::has_image(row.before.is_some(), row.after.is_some()) && may_define(self.head.fold().snapshot(), &row.table)
         })
     }
 
@@ -493,7 +493,10 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
     let starts_empty = change_step::starts_empty(cursor);
     let ends = source.erase_end(&request.tables, scope, starts_empty, after, upper, |at, table, iid| {
         applied.iter().filter(|batch| batch.cut.basis.position() == at).flat_map(|batch| &batch.writes)
-            .any(|write| write.table == *table && write.event.iid == iid && matches!(write.event.operation, StoredOperation::Erase))
+            .any(|write| change_step::reports_erase(
+                write.table == *table, u128::from_be_bytes(write.event.iid.0), u128::from_be_bytes(iid.0),
+                matches!(write.event.operation, StoredOperation::Erase),
+            ))
     }).await?;
     if change_step::has_ended(descending, ends) { return Err(cursor_expired()); }
     // A descending page lists what was written and keeps no copy, and a drop takes no group from it.
