@@ -994,7 +994,10 @@ Under the host's exclusive lock, obtain a `WritePermit` from the member's
 active register and pass it to `transact_registered` or `control_registered`.
 The native transaction checks the member before routing the retry and checks
 the authority again at fresh execution. An admitted retained answer needs
-no new decision position. A control grant ends with its callback. Inherited
+no new decision position. A control grant ends with its callback.
+For a stationary deadline firing, `firing_permit` checks the published member
+and scopes `fire_registered` to that writer without reserving a head change.
+A suspended reader may inspect pending slots without firing them. Inherited
 settlement has separate authority and cannot submit an application order.
 The unregistered `transact` and `control` entry points belong to standalone families.
 Returning an error discards the detached candidate.

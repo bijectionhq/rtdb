@@ -417,9 +417,19 @@ impl MemoryDatabase {
         Ok(Some((hash, ChangeCursor::Event { version: Version(version), ordinal })))
     }
 
+    /// This stationary change consumes no family epoch. Require the current
+    /// register before folding the witness or modifying slots.
+    pub fn fire_registered(
+        &mut self, permit: super::family::register::FiringPermit, witnessed: Timestamp,
+    ) -> Result<()> {
+        let _grant = permit.activate(self)?;
+        self.fire_due_deadlines(witnessed)
+    }
+
     /// Fire due slots and convert superseded due or pending keyed wakes at the current head.
     /// The slot changes take effect together without writing a transaction.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> Result<()> {
+        self.publication.require_control()?;
         self.require_live()?;
         if self.is_terminal() { return Err(Anomaly::gone("Sealed deadlines are frozen")); }
         self.witness_time(witnessed);

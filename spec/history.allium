@@ -1663,6 +1663,8 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A fresh managed submission checks the current active grant before the host callback and again on the publishing member.
     -- Raw submission cannot order for managed members. Only the replay fold installs an already decided record.
     -- A managed pin, cursor or expiry order requires an active control turn. Its private journal candidate loses the loan on callback exit.
+    -- Deadline firing checks publication and the active register before changing slots. Its stationary turn needs no new head or family epoch.
+    -- A suspended reader can inspect pending deadlines without firing. Recovery installs the recorded slots without planning a second firing.
     -- Clock witnessing, expiry of old evidence, inherited erase settlement, collection and retained reply comparison do not issue fresh user writes.
     -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
     -- A registered member cannot freeze, rewind or retire itself through raw standalone operations.

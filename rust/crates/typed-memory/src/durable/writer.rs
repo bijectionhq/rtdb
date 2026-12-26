@@ -726,6 +726,18 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         }
     }
 
+    /// Only the current writer may publish deadline changes. Replaying a
+    /// committed firing installs its recorded slots without planning again.
+    pub fn fire_registered(
+        &mut self, permit: crate::memory::family::register::FiringPermit,
+    ) -> io::Result<Result<(), Anomaly>> {
+        let _grant = match permit.activate(&self.database) {
+            Ok(grant) => grant,
+            Err(error) => return Ok(Err(error)),
+        };
+        self.fire()
+    }
+
     pub fn fire(&mut self) -> io::Result<Result<(), Anomaly>> {
         require!(!self.stopped(), "stopped WAL writer");
         match self.database.journal_firing() {

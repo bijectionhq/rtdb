@@ -202,6 +202,7 @@ impl MemoryDatabase {
 
     /// Select due slots once at the already folded witness. Persist their post-images before installation.
     pub fn journal_firing(&self) -> Result<Option<Vec<u8>>> {
+        self.publication.require_control()?;
         self.require_live()?;
         if !may_fire(self.is_terminal()) { return Err(invalid()); }
         let changes = self.due_changes()?;

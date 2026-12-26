@@ -113,8 +113,16 @@ mod managed_writers {
         let permit = live.write_permit(&db, writer).unwrap();
         directory.control_registered(permit, &mut db, |db| db.volatile_register(|_| Ok(())).unwrap().0).unwrap().unwrap();
         assert!(db.volatile_register(|_| Ok(())).is_err());
+        assert!(db.journal_firing().is_err());
+        assert!(db.fire_due_deadlines(Timestamp(2)).is_err());
+        let firing = directory.firing_permit(&db, live.write_permit(&db, writer).unwrap()).unwrap();
+        db.fire_registered(firing, Timestamp(2)).unwrap();
+        let witness = db.storage_witness();
+        let parked = directory.firing_permit(&db, live.write_permit(&db, writer).unwrap()).unwrap();
         let prior = live.write_permit(&db, writer).unwrap();
         live.suspend(&mut db, writer, 42).unwrap();
+        assert!(db.fire_registered(parked, Timestamp(3)).is_err());
+        assert_eq!(db.storage_witness(), witness);
         assert!(directory.control_registered(prior, &mut db, |_| panic!("retired control")).is_err());
         assert!(live.write_permit(&db, writer).is_err());
         let bytes = directory.export_full_snapshot_bytes([&db]).unwrap();
