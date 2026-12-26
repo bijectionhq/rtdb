@@ -42511,6 +42511,7 @@
     "rust/crates/net": {
       "required": {
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::capacity": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs",
@@ -42629,8 +42630,14 @@
         "w16_c03_net_names_endpoint": {
           "function": "rtdb_net::net_step::names_endpoint",
           "file": "rust/crates/net/src/net_step.rs",
-          "find": "    port != 0 && host_len > 0 && !malformed",
-          "replace": "    host_len > 0 && !malformed"
+          "find": "if port == 0 || host.is_empty() || blank_or_control {",
+          "replace": "if port == 0 { return true; }\n    if host.is_empty() || blank_or_control {"
+        },
+        "w16_c03_net_trailing_delimiter": {
+          "function": "rtdb_net::net_step::names_endpoint",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "if reserved(host[at]) {\n            return false;",
+          "replace": "if reserved(host[at]) {\n            return at > 0;"
         },
         "w16_c03_net_names_memory": {
           "function": "rtdb_net::net_step::names_memory",
