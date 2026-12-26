@@ -61,9 +61,10 @@ impl Answer {
             }
             Some(Wire::SectionPage(page)) => match &page.fragment {
                 Some(Fragment::Rows(rows)) => rows.footprint.as_ref(),
-                _ => None,
+                Some(Fragment::Count(_) | Fragment::Groups(_)) | None => None,
             },
-            _ => None,
+            Some(Wire::Count(_) | Wire::Groups(_) | Wire::Total(_) | Wire::Described(_) | Wire::EmptyRange(_)
+                | Wire::FamilySubjects(_) | Wire::FirstExpiry(_)) | None => None,
         };
         self.summary_footprint.iter().chain(primary)
             .chain(components.iter().filter_map(|component| component.footprint.as_ref()))

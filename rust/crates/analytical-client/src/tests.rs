@@ -257,6 +257,32 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
 }
 
 #[test]
+fn the_summary_precedes_every_present_join_fusion_or_section_footprint() {
+    let stated = |n| footprint(evidence(Base(n)));
+    let rows = |n| Rows { footprint: stated(n), ..Default::default() };
+    let component = |n| wire::answer::fused::Component { footprint: stated(n), ..Default::default() };
+    let answer = |arm| wire::Answer { summary_footprint: stated(1), answer: Some(arm), ..Default::default() };
+    let joined = answer(Answer::Joined(wire::answer::Joined {
+        left: Some(rows(2)),
+        right: vec![rows(3), Rows::default(), rows(4)],
+        ..Default::default()
+    }));
+    let fused = answer(Answer::Fused(wire::answer::Fused {
+        footprint: stated(2),
+        components: vec![component(3), Default::default(), component(4)],
+        ..Default::default()
+    }));
+    let section = answer(Answer::SectionPage(wire::answer::SectionPage {
+        fragment: Some(wire::answer::section_page::Fragment::Rows(rows(2))),
+        ..Default::default()
+    }));
+    for (reply, count) in [(joined, 4), (fused, 4), (section, 2), (answer(Answer::Count(7)), 1)] {
+        let expected = (1..=count).filter_map(stated).collect::<Vec<_>>();
+        assert!(reply.stated_footprints().eq(expected.iter()));
+    }
+}
+
+#[test]
 fn unwitnessed_answers_cannot_hide_a_recipe_in_a_fusion_component() {
     let mut answer = wire::Answer::default();
     assert!(answer.agrees_on_witness(true));

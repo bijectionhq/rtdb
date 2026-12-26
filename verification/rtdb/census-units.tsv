@@ -5,7 +5,7 @@ lang/rust	test	9	0	0	0	0	0	0	0	9	0	-	0	-	0
 rust/crates/acceptance	out-of-scope	160	0	0	0	0	0	0	0	160	0	-	0	-	0
 rust/crates/adapter-api	kernel	1471	245	0	23	0	228	4	669	260	42	22.93	245	20.96	0
 rust/crates/adapter-server	kernel	3713	508	8	104	0	324	26	1337	1212	194	26.87	515	22.32	0
-rust/crates/analytical-client	kernel	60	12	1	0	0	4	0	13	21	9	43.33	13	43.33	0
+rust/crates/analytical-client	kernel	61	12	1	0	0	4	0	13	22	9	43.33	13	43.33	0
 rust/crates/auth	kernel	426	58	0	25	0	3	2	191	123	24	29.75	58	20.79	0
 rust/crates/azure	out-of-scope	124	0	0	0	0	0	0	0	124	0	-	0	-	0
 rust/crates/blob	kernel+out-of-scope	748	119	0	71	0	63	3	279	177	36	35.51	118	22.06	0
@@ -87,7 +87,7 @@ rust/crates/typed	kernel	7284	1547	181	549	0	614	4	2664	1187	538	40.96	1724	31.0
 rust/crates/typed-memory	kernel	1595	179	0	46	0	51	2	704	567	46	22.91	179	18.23	2
 rust/crates/unit-store	kernel	1312	166	7	93	0	122	0	451	393	80	31.70	167	19.90	0
 rust/crates/value	kernel	3076	865	142	255	0	382	0	742	507	183	52.89	1005	42.12	14
-rust/crates/wire	kernel	204	62	2	1	0	3	0	63	50	23	49.62	57	43.51	0
+rust/crates/wire	kernel	204	62	2	1	0	2	0	64	50	23	49.62	57	43.51	0
 rust/crates/writer	kernel	6667	852	48	255	0	482	27	1754	2879	370	33.79	868	25.39	0
 rust/crates/xtdb-wire	out-of-scope	203	0	0	0	0	0	0	0	203	0	-	0	-	0
 rust/crates/xtql	kernel	546	44	0	0	0	19	0	200	264	19	16.73	44	16.73	0
