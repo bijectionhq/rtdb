@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/pipeline/admission.rs"],
+      "require": {
+        "admission refuses the quarantined database with its own identity": "fn require_clear\\(state: &AdmissionState, db: Db\\) -> Result<\\(\\)> \\{\\s*if let Some\\(database\\) = admission_step::refused_database\\(state\\.quarantined, db\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::WRITER_QUARANTINED,\\s*admission_step::quarantine_message\\(&database\\.to_string\\(\\)\\),\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/quarantine.rs"],
+      "require": {
+        "the withdrawn writer bounds the held seal by the last acknowledgement before reporting": "let acknowledged = self\\.seat\\.phase\\.occupant\\(\\)\\.map\\(\\|occupant\\| occupant\\.writer\\.acknowledged\\.0\\);\\s*self\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*let held = quarantine_step::reportable\\(held, bound::bounds\\(acknowledged, sent\\.previous_last\\.0\\)\\);\\s*self\\.clear_exact_mirror\\(\\);\\s*#\\[allow\\([^\\]]*\\]\\s*let seat = self\\.db_log\\.seat\\(\\)\\.expect\\(\"an equivocated append has a seat\"\\)\\.clone\\(\\);\\s*if quarantine_step::first_report\\(self\\.seat\\.admission\\.quarantined\\) \\{\\s*let \\(quarantined, recorded\\) = quarantine_step::new_incident\\(\\);\\s*let bytes = \\|seal: BatchSeal\\| \\{\\s*let mut bytes = Vec::new\\(\\);\\s*seal\\.put\\(&mut bytes\\);\\s*bytes\\s*\\};\\s*self\\.seat\\.equivocation\\.report\\(super::EquivocationReport \\{\\s*genesis: seat\\.segment\\(\\)\\.genesis\\.bytes\\(\\),\\s*held: held\\.map\\(bytes\\),\\s*sent: bytes\\(sent\\),\\s*recorded,\\s*\\}\\);\\s*self\\.seat\\.phase\\.fail\\(Health::Unavailable\\);\\s*self\\.seat\\.admission\\.quarantined = quarantined;\\s*\\}\\s*self\\.seat\\.phase\\.hand_off\\(\\);\\s*self\\.record_equivocation\\(\\)\\.await;\\s*drop\\(seat\\.writer\\.withdraw\\(\\)\\.await\\);",
+        "only a successful record of the pending incident marks it recorded": "let Some\\(\\(report, recorder\\)\\) = quarantine_step::recording\\(\\s*self\\.seat\\.equivocation\\.unrecorded\\(\\), self\\.options\\.equivocations\\.as_ref\\(\\),\\s*\\) else \\{ return \\};\\s*match recorder\\.record\\(Db\\(self\\.options\\.database\\), &report\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => self\\.seat\\.equivocation\\.recorded\\(\\),\\s*Err\\(error\\) => tracing::error!\\(target: \"rtdb::incident\", database = %self\\.options\\.database, code = %error\\.code\\.name,\\s*\"[^\"]*\"\\),\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/segment_log/commitment.rs"],
       "require": {
         "the two representations share a single encoded opening": "(?s)fn opened\\(bytes: &'a \\[u8\\]\\).*?let \\(retained, opening, ciphertext\\) = charge::accepted\\(bytes\\).ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(Self \\{ opening: FrameOpening::decode\\(opening\\)\\?, ciphertext \\}, retained\\)\\).*?fn reopen\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*charge::reopen\\(retained, &opening, plain, self\\.max_overhead\\(\\)\\).*?fn encode_pair\\(.*?let opening = self\\.opening\\.encode\\(\\)\\?;\\s*if !rtdb_value::canonical::decodes_to\\(\\s*&self\\.opening, &opening, \\|bytes\\| FrameOpening::decode\\(bytes\\)\\.ok\\(\\), \\|read, sealed\\| read == sealed,\\s*\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let \\(sealed, opened\\) = charge::pair\\(&opening, self\\.ciphertext, plain, self\\.max_overhead\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(sealed\\.into\\(\\), opened\\.into\\(\\)\\)\\)"

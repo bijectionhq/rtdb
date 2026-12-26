@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/parked_floor.rs"],
+      "require": {
+        "the parked floor respects the move and suspension fences on its checked cold head": "let \\(state, buffers\\) = self\\.committed\\(log, head\\)\\.await\\?;\\s*let moving = log\\.move_control\\(head\\)\\.await\\.map_err\\(log_error\\)\\?\\.is_some\\(\\);\\s*let witnessed = match step::floor\\(moving, witnessed\\) \\{\\s*step::Floor::InForce => return RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\),\\s*step::Floor::Project\\(lower\\) => step::projection_witness\\(lower\\),\\s*\\};\\s*let fence = log\\.suspension_fence\\(head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let committed_head = state\\.transactions\\.head\\(\\);\\s*let after = self\\.reaction_history_after\\(log, head, committed_head\\)\\.await\\?;\\s*let snapshot = RetentionSnapshot \\{ head: committed_head\\.clone\\(\\), buffers, stream: state\\.stream, end: state\\.head, fence \\};\\s*let \\(through, window\\) = \\(committed_head\\.cut\\(\\)\\.system_time, committed_head\\.meta\\.readable_window\\(\\)\\);\\s*let lane = snapshot\\.lane\\(snapshot\\.held_lane\\(after, through, window\\)\\.await\\?\\)\\.await\\?;\\s*snapshot\\.project\\(through, window, witnessed, lane\\)\\.await",
+        "the parked hold checks both retained deadline roots on the observed lineage and version window": "let Some\\(objects\\) = step::deadline_source\\(head\\.meta\\.placed\\(\\), self\\.row_deadline_store\\.as_ref\\(\\)\\) else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*let retained = log\\.retained_deadline_slots\\(observed\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let Some\\(\\(slots, fired\\)\\) = step::retained_roots\\(retained\\) else \\{ return Ok\\(None\\); \\};\\s*let index = RowDeadlineIndex::new\\(objects, &self\\.memory, log\\.db\\.cell\\.as_str\\(\\), Db\\(log\\.database\\(\\)\\)\\)\\s*\\.with_lineage\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*let \\(basis, floor\\) = step::history_versions\\(head\\.cut\\(\\)\\.basis\\.version\\(\\), head\\.meta\\.floor_version\\(\\)\\);\\s*index\\.reaction_history_after\\(RowDeadlineRoots \\{ slots, fired \\}, basis, floor\\)\\.await"
+      }
+    },
+    {
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],

@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/pipeline/fork/import.rs"],
+      "require": {
+        "the import checks every unit against one closure at the erase issuer and position": "fn require_sealed_erase\\(image: &CertifiedImage, erase: &rtdb_catalog::OwedNotice\\) -> Result<\\(\\)> \\{\\s*let need = import_step::obligation\\(erase\\.resolves\\(\\)\\.len\\(\\), erase\\.part_of\\(\\)\\.is_some\\(\\)\\);\\s*let found = import_step::search\\(need, erase\\.units\\(\\)\\.len\\(\\)\\) && image\\.closures\\(\\)\\.iter\\(\\)\\.any\\(\\|closure\\| \\{\\s*let source = import_step::issuer\\(image\\.database\\(\\)\\.as_u128\\(\\), closure\\.issuer\\.as_u128\\(\\)\\);\\s*let position = import_step::at_erase\\(erase\\.at\\(\\)\\.0, closure\\.position\\);\\s*import_step::candidate\\(source, position\\)\\s*&& import_step::complete\\(erase\\.units\\(\\)\\.iter\\(\\)\\.position\\(\\|unit\\| !closure\\.erase\\.units\\.contains\\(unit\\)\\)\\)\\s*\\}\\);\\s*if import_step::accept\\(need, found\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(crate::errors::RECOVERY_ERASE_UNSEALED,"
+      }
+    },
+    {
       "paths": [
         "rust/crates/keys/src/family_head/recovery/cell.rs"
       ],

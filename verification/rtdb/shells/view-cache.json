@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/exact_mirror.rs"],
+      "require": {
+        "the mirror checks the requested database and cut under the same guard as the retained head": "fn probe\\(&self, basis: Basis\\) -> Option<ExactMirrorView> \\{\\s*let fresh = step::fresh_probe\\(self\\.fresh\\.clone\\(\\)\\)\\.ok\\(\\)\\?;\\s*let guard = self\\.snapshot\\.read\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\);\\s*let state = step::installed_head\\(guard\\.as_ref\\(\\)\\)\\.ok\\(\\)\\?;\\s*if step::check_database\\(u128::from_be_bytes\\(basis\\.database_id\\(\\)\\), u128::from_be_bytes\\(state\\.database_id\\)\\)\\.is_err\\(\\)\\s*\\|\\| step::check_basis\\(basis\\.order\\(state\\.head\\.applied\\.cut\\(\\)\\.basis\\)\\)\\.is_err\\(\\)\\s*\\{\\s*return None;\\s*\\}\\s*let committed_lsn = state\\.committed_lsn;\\s*let head = Arc::clone\\(&state\\.head\\);\\s*drop\\(guard\\);\\s*Some\\(ExactMirrorView \\{\\s*head: head\\.projected\\(\\)\\.clone\\(\\),\\s*committed_lsn,\\s*probe: fresh,\\s*masking: Arc::clone\\(&head\\.masks\\.evidence\\),\\s*\\}\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/resolve/src/resolver/writer_batch.rs"
       ],

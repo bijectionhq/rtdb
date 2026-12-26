@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/pipeline/erasure/adoption.rs"],
+      "require": {
+        "a required adoption path checks live child links and projects only inherited cuts": "let mut path = BTreeMap::from\\(\\[\\(database, through\\)\\]\\);\\s*let mut pending = adoption_step::start_path\\(\\s*required\\.map\\(\\|id\\| id\\.uuid\\(\\)\\.as_u128\\(\\)\\), database\\.uuid\\(\\)\\.as_u128\\(\\),\\s*\\);\\s*let mut ancestry = lineage::Ancestry::of\\(store, database\\.uuid\\(\\)\\);\\s*while let Some\\(inherited\\) = ancestry\\.parent\\(\\)\\.await\\? \\{\\s*let child = if adoption_step::needs_child\\(pending\\) \\{\\s*Some\\(lineage::has_child\\(store, inherited\\.birth\\.database, inherited\\.child\\)\\.await\\?\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*let parent = inherited\\.birth\\.database;\\s*let Some\\(\\(remaining, cut\\)\\) = adoption_step::parent_step\\(\\s*pending, child, parent\\.as_u128\\(\\), through\\.0, inherited\\.through,\\s*\\) else \\{ return Ok\\(None\\); \\};\\s*path\\.insert\\(DatabaseId::from_uuid\\(parent\\), Version\\(cut\\)\\);\\s*pending = remaining;\\s*\\}\\s*Ok\\(adoption_step::finish_path\\(pending, path\\)\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-api/src/typed/append.rs"
       ],

@@ -10,6 +10,67 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_exact_mirror_adoption_and_import_keep_their_own_evidence(self):
+        mirror = "the mirror checks the requested database and cut under the same guard as the retained head"
+        adoption = "a required adoption path checks live child links and projects only inherited cuts"
+        sealed = "the import checks every unit against one closure at the erase issuer and position"
+        for shell, law, original, mutant in (
+            ("view-cache", mirror, "u128::from_be_bytes(state.database_id)", "u128::from_be_bytes(basis.database_id())"),
+            ("view-cache", mirror, "basis.order(state.head.applied.cut().basis)", "basis.order(basis)"),
+            ("view-cache", mirror, "committed_lsn = state.committed_lsn", "committed_lsn = Lsn(0)"),
+            ("unit-binding-retirement", adoption, "lineage::has_child(store, inherited.birth.database, inherited.child).await?", "true"),
+            ("unit-binding-retirement", adoption, "parent.as_u128(), through.0, inherited.through", "parent.as_u128(), through.0, through.0"),
+            ("unit-binding-retirement", adoption, "pending = remaining;", "pending = None;"),
+            ("unit-binding-retirement", adoption, "adoption_step::finish_path(pending, path)", "Some(path)"),
+            ("recovery-certificate", sealed, "import_step::search(need, erase.units().len())", "need"),
+            ("recovery-certificate", sealed, "image.database().as_u128(), closure.issuer.as_u128()", "closure.issuer.as_u128(), closure.issuer.as_u128()"),
+            ("recovery-certificate", sealed, "erase.at().0, closure.position", "closure.position, closure.position"),
+            ("recovery-certificate", sealed, "erase.units().iter().position(|unit| !closure.erase.units.contains(unit))", "None"),
+            ("recovery-certificate", sealed, "import_step::accept(need, found)", "true"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_receipt_opening_precedes_an_unappended_answer(self):
+        waits = "only pending original receipts consult the acknowledged end of this writer"
+        opens = "a judged receipt must open before the unappended answer checks the acknowledged end"
+        for law, original, mutant in (
+            (waits, "stages_step::check_prefix(receipt.replayed)", "true"),
+            (waits, "end.awaits(receipt.basis)", "false"),
+            (opens, "database.open_judged(receipt).await", "Ok(Self::Waiting(receipt))"),
+            (opens, "match self.opened(database).await?", "match self"),
+            (opens, "Answer::unappended(receipt, &AcknowledgedEnd::of(database)?)", "None"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
+    def test_quarantine_withdraws_before_reporting_and_marks_only_recorded_incidents(self):
+        refusal = "admission refuses the quarantined database with its own identity"
+        withdraw = "the withdrawn writer bounds the held seal by the last acknowledgement before reporting"
+        record = "only a successful record of the pending incident marks it recorded"
+        for law, original, mutant in (
+            (refusal, "admission_step::refused_database(state.quarantined, db)", "admission_step::refused_database(false, db)"),
+            (withdraw, "self.writes().withdraw_writer();", ""),
+            (withdraw, "bound::bounds(acknowledged, sent.previous_last.0)", "true"),
+            (withdraw, "self.clear_exact_mirror();", ""),
+            (withdraw, "held: held.map(bytes)", "held: Some(bytes(sent))"),
+            (withdraw, "self.seat.admission.quarantined = quarantined;", "self.seat.admission.quarantined = false;"),
+            (record, "Ok(()) => self.seat.equivocation.recorded()", "Ok(()) => ()"),
+            (record, "Err(error) => tracing::error!", "Err(error) => self.seat.equivocation.recorded(), _ => tracing::error!"),
+        ):
+            self.check_rejected_replacements("standing", law, original, (mutant,))
+
+    def test_parked_projection_uses_the_movement_fence_and_checked_deadlines(self):
+        floor = "the parked floor respects the move and suspension fences on its checked cold head"
+        holds = "the parked hold checks both retained deadline roots on the observed lineage and version window"
+        for law, original, mutant in (
+            (floor, "step::floor(moving, witnessed)", "step::floor(false, witnessed)"),
+            (floor, "log.suspension_fence(head).await.map_err(log_error)?", "None"),
+            (floor, "snapshot.held_lane(after, through, window)", "snapshot.held_lane(None, through, window)"),
+            (holds, "retained_deadline_slots(observed).await.map_err(log_error)?", "retained_deadline_slots(observed).await.ok().flatten()"),
+            (holds, "head.cut().basis.version(), head.meta.floor_version()", "head.meta.floor_version(), head.meta.floor_version()"),
+            (holds, "RowDeadlineRoots { slots, fired }, basis, floor", "RowDeadlineRoots { slots, fired }, floor, basis"),
+        ):
+            self.check_rejected_replacements("floor-raise", law, original, (mutant,))
+
     def test_record_openings_and_split_evidence_are_bound_to_their_original_inputs(self):
         seal = "the writer binds public frame metadata to the payload digest and leaf"
         read = "the read adapter releases only plaintext that agrees with the header"
