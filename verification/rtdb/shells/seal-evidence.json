@@ -438,7 +438,7 @@
         "rust/crates/log/src/fence_backed.rs"
       ],
       "require": {
-        "fence-backed evidence verifies the bound checkpoint under trusted keeper identities": "let\\s+checkpoint\\s+=\\s+self\\.checkpoint_for\\(database,\\s+writer_epoch,\\s+through,\\s+chain\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.ok\\(\\)\\?;",
+        "fence-backed evidence verifies the bound checkpoint under trusted keeper identities": "pub fn verify\\([^\\n]*\\{\\s*let\\s+checkpoint\\s+=\\s+self\\.checkpoint_for\\(database,\\s+writer_epoch,\\s+through,\\s+chain\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.ok\\(\\)\\?;\\s*Some\\(checkpoint\\)\\s*\\}",
         "native fence-backed evidence passes all coordinates to the shared checkpoint binder": "pub fn checkpoint_for\\([^\\n]*\\{\\s*let claim = FenceClaim \\{ database: database\\.0\\.to_be_bytes\\(\\), writer_epoch, through: through\\.0, chain \\};\\s*Some\\(FencedCheckpoint::bind\\(claim, self\\.writer_epoch, &self\\.checkpoint\\)\\.ok\\(\\)\\?\\.into_checkpoint\\(\\)\\)"
       }
     },
@@ -583,7 +583,9 @@
     {
       "paths": ["rust/crates/log/src/writer_seal.rs"],
       "require": {
-        "a kept checkpoint seal binds the same header and signed cut": "(?s)pub fn opens_checkpoint\\(.*?if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}\\s+VerifiedSeal::for_checkpoint\\(seal, checkpoint, at\\)"
+        "a kept checkpoint seal binds the same header and signed cut": "pub fn opens_checkpoint\\([^\\n]*\\{\\s*let Some\\(seal\\) = &self\\.seal else \\{ return false \\};\\s*if &self\\.genesis\\.header\\(\\) != checkpoint\\.genesis\\(\\) \\{ return false; \\}\\s+VerifiedSeal::for_checkpoint\\(seal, checkpoint, at\\)\\s*\\}",
+        "only a present seal is appended to the complete genesis": "pub fn bytes\\(&self\\) -> Option<Vec<u8>> \\{\\s*let seal = self\\.seal\\.as_ref\\(\\)\\?;\\s*codec::finish\\(self\\.genesis\\.bytes\\(\\), seal\\)\\s*\\}",
+        "writer seal readback retains both decoded parts": "pub fn decode\\(bytes: &\\[u8\\]\\) -> Option<Self> \\{\\s*let \\(genesis, seal\\) = codec::decode\\(bytes, SegmentGenesis::decode\\)\\?;\\s*Some\\(Self \\{ genesis, seal: Some\\(seal\\) \\}\\)\\s*\\}"
       }
     },
     {

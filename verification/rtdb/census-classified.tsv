@@ -20124,6 +20124,8 @@ rust/crates/log/src/ended_node.rs	end_probe	shell	reads the probe head version a
 rust/crates/log/src/ended_node.rs	seal	shell	retries a definite silence refusal only through served_step::waits_again and silent_wait_ms
 rust/crates/log/src/ended_node.rs	spend	shell	sends the domain-separated unborn retirement request and translates its two outcomes
 rust/crates/log/src/ended_node.rs	standing	shell	maps the head register response to its standing and propagates other refusals
+rust/crates/log/src/fence_backed.rs	checkpoint_for	shell	packs the requested database, epoch, cut and chain as a FenceClaim and delegates the stored epoch and bytes to FencedCheckpoint::bind
+rust/crates/log/src/fence_backed.rs	verify	shell	passes the bound checkpoint to keeper evidence verification and propagates both failures before returning it
 rust/crates/log/src/fresh.rs	cut	shell	Checks settled heads and translates the cut admission verdicts to log anomalies.
 rust/crates/log/src/fresh.rs	drop	shell	Clears only registrations that still hold this landing identity.
 rust/crates/log/src/fresh.rs	new	shell	Creates the monitor with the database log and an empty rounds mutex.
@@ -20889,6 +20891,9 @@ rust/crates/log/src/wall_gap.rs	reading	shell	loads both counters and delegates 
 rust/crates/log/src/wall_gap.rs	take	shell	records the round or reports the refusal selected by witness_step::reference and taken under the lock
 rust/crates/log/src/wall_gap.rs	told	shell	selects diagnostic wording for the first or a later round
 rust/crates/log/src/wall_gap.rs	vouched	shell	reads the last round and passes elapsed bounds to witness_step::vouched
+rust/crates/log/src/writer_seal.rs	bytes	shell	projects the present batch and passes the complete genesis to codec::finish
+rust/crates/log/src/writer_seal.rs	decode	shell	supplies SegmentGenesis::decode to codec::decode and wraps both returned fields
+rust/crates/log/src/writer_seal.rs	opens_checkpoint	shell	rejects an absent seal or mismatched genesis header and delegates the signed cut to VerifiedSeal::for_checkpoint
 rust/crates/maintenance/src/compact/cold_tier.rs	cold_data_key	shell	wraps the canonical table data path in an object key
 rust/crates/maintenance/src/compact/cold_tier.rs	default	shell	assembles the published cold policy defaults
 rust/crates/maintenance/src/compact/cold_tier.rs	parquet_write_options	shell	maps canonical group sizes to the format presets and forwards custom sizes

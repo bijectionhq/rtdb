@@ -10,6 +10,26 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_kept_evidence_preserves_the_submitted_seal_and_checked_checkpoint(self):
+        for law, original, replacement in (
+            ("only a present seal is appended to the complete genesis",
+             "let seal = self.seal.as_ref()?;", "let Some(seal) = &self.seal else { return Some(self.genesis.bytes()) };"),
+            ("only a present seal is appended to the complete genesis",
+             "codec::finish(self.genesis.bytes(), seal)", "codec::finish(Vec::new(), seal)"),
+            ("writer seal readback retains both decoded parts",
+             "codec::decode(bytes, SegmentGenesis::decode)?", "codec::decode(&bytes[1..], SegmentGenesis::decode)?"),
+            ("writer seal readback retains both decoded parts",
+             "Some(Self { genesis, seal: Some(seal) })", "Some(Self { genesis, seal: None })"),
+            ("a kept checkpoint seal binds the same header and signed cut",
+             "let Some(seal) = &self.seal else { return false };", "let Some(seal) = &self.seal else { return true };"),
+            ("native fence-backed evidence passes all coordinates to the shared checkpoint binder",
+             "FencedCheckpoint::bind(claim, self.writer_epoch,", "FencedCheckpoint::bind(claim, writer_epoch,"),
+            ("fence-backed evidence verifies the bound checkpoint under trusted keeper identities",
+             "self.checkpoint_for(database, writer_epoch, through, chain)?",
+             "self.checkpoint_for(database, self.writer_epoch, through, chain)?"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_a_nodes_handle_reaches_only_its_own_logs(self):
         for law, original, replacement in (
             ("a node's handle reaches only the two logs of that node", "self.require(db, Act::Birth)?;", ""),

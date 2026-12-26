@@ -2941,7 +2941,7 @@ rust/crates/log/src/ended_node/covered_end.rs	rust/crates/log	kernel+test	2	1	0	
 rust/crates/log/src/ends.rs	rust/crates/log	kernel	9	9	0	0	0	0	0	0	0	0	9	0	fold;receipt_evidence;restore_spans;seat_serving;segment_boundary;system_time
 rust/crates/log/src/feed_key.rs	rust/crates/log	kernel+test	11	0	0	9	0	0	0	0	2	0	0	0	-
 rust/crates/log/src/feed_key/selection.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	range_change
-rust/crates/log/src/fence_backed.rs	rust/crates/log	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
+rust/crates/log/src/fence_backed.rs	rust/crates/log	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
 rust/crates/log/src/fresh.rs	rust/crates/log	kernel+test	32	0	0	3	0	1	0	8	19	1	0	0	-
 rust/crates/log/src/fresh/joining.rs	rust/crates/log	kernel	2	1	0	0	0	0	0	0	0	1	1	0	fresh_cut
 rust/crates/log/src/fresh_step.rs	rust/crates/log	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w22_c15_steps
@@ -3097,7 +3097,7 @@ rust/crates/log/src/unread/walk.rs	rust/crates/log	kernel	14	5	0	5	0	0	0	0	0	4	5
 rust/crates/log/src/version_ceiling.rs	rust/crates/log	kernel+test	8	0	0	2	0	2	0	3	1	0	0	0	-
 rust/crates/log/src/version_ceiling/stride.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	ceiling_stride
 rust/crates/log/src/wall_gap.rs	rust/crates/log	kernel+test	16	0	0	0	0	1	0	10	5	0	0	0	-
-rust/crates/log/src/writer_seal.rs	rust/crates/log	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
+rust/crates/log/src/writer_seal.rs	rust/crates/log	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/log/src/writer_seal/codec.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	packet_cover
 rust/crates/log/tests/r88.rs	rust/crates/log	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/log/tests/recording_keeper.rs	rust/crates/log	test	8	0	0	0	0	0	0	0	8	0	0	0	-

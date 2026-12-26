@@ -49,7 +49,7 @@ rust/crates/keys	kernel+out-of-scope	1853	306	16	210	0	53	20	682	436	130	41.34	3
 rust/crates/lang	kernel	1575	403	5	36	0	39	0	837	124	131	33.64	408	30.91	0
 rust/crates/layout	kernel	14	4	0	2	0	0	0	6	1	1	50.00	4	33.33	0
 rust/crates/lineage	kernel	704	90	16	27	0	48	4	296	154	69	27.65	105	21.83	0
-rust/crates/log	kernel+out-of-scope	3640	713	51	287	0	142	33	1077	1043	294	45.64	756	32.83	0
+rust/crates/log	kernel+out-of-scope	3640	713	51	287	0	137	33	1082	1043	294	45.64	756	32.83	0
 rust/crates/log-release	kernel	11	4	1	5	0	0	0	1	0	0	90.91	4	36.36	0
 rust/crates/maintenance	kernel	1163	163	11	80	0	129	6	337	397	40	34.99	173	23.83	0
 rust/crates/native-api	kernel	212	27	0	16	0	39	1	82	35	12	26.06	27	16.36	0
