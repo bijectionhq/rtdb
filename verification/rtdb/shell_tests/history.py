@@ -2714,19 +2714,20 @@ class HistoryShellTests(ShellCase):
 
     def test_restored_puncture_exemption_requires_decoded_record_kind(self):
         decoded_check = (
-            "if opening.header.restore_digest()?.is_some() {\n"
+            "let evidence = if opening.header.restore_digest()?.is_some() {\n"
             "            let commit = opening.commitment()?;\n"
             "            match self.open_payload(at, opening, &commit, sealed, OpeningPurpose::Read).await {\n"
-            "                Ok(None) => return Ok(()),\n"
+            "                Ok(None) => Evidence::Gone,\n"
             "                Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
-            "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),\n"
-            "                Ok(Some(_)) => {}\n"
-            "                // The record disagrees with what its header signed, so it is no restore marker.\n"
-            "                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => {}\n"
-            "                // Any other error leaves open whether the record is a marker, whose key stays.\n"
-            "                Err(error) => return Err(error),\n"
+            "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,\n"
+            "                Ok(Some(_)) => Evidence::Other,\n"
+            "                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Evidence::Disagrees,\n"
+            "                Err(error) => Evidence::Unknown(error),\n"
             "            }\n"
-            "        }"
+            "        } else {\n"
+            "            Evidence::NoDigest\n"
+            "        };\n"
+            "        if !record_protection_step::may_puncture(evidence)? { return Ok(()); }"
         )
         self.check_rejected_replacements(
             "frame-commitment", "puncture names the unit at the frame's address",
@@ -2735,10 +2736,13 @@ class HistoryShellTests(ShellCase):
                 "if opening.header.restore_digest()?.is_some() {\n            return Ok(());\n        }",
                 decoded_check.replace(
                     "Ok(Some((_, OpenedBody::Sections(sections), _)))\n"
-                    "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),",
-                    "Ok(Some(_)) => return Ok(()),",
+                    "                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,",
+                    "Ok(Some(_)) => Evidence::Restored,",
                 ),
-                decoded_check.replace("Err(error) => return Err(error),", "Err(_) => {}"),
+                decoded_check.replace("Err(error) => Evidence::Unknown(error),", "Err(_) => Evidence::Disagrees,"),
+                decoded_check.replace("Evidence::Gone", "Evidence::Other"),
+                decoded_check.replace("!record_protection_step::may_puncture", "record_protection_step::may_puncture"),
+                decoded_check.replace("may_puncture(evidence)?", "may_puncture(evidence).unwrap_or(true)"),
             ),
         )
         self.check_rejected_replacements(
@@ -2820,6 +2824,9 @@ class HistoryShellTests(ShellCase):
              "Ok(self.fields.valid() && self.digest()? == digest)", "Ok(self.fields.valid())"),
             ("the writer binds public frame metadata to the payload digest and leaf",
              "record_leaf: payload.leaf()", "record_leaf: [0; 32]"),
+            ("the writer binds public frame metadata to the payload digest and leaf",
+             "fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0",
+             "at.0, address.version.0, at.0, address.stream, address.version.0"),
             ("the appender derives the header at the addressed position and supplies it to the record sealer",
              "if birth.filter_digest() != derived {", "if false {"),
             ("a keyless restore opening matches its signed fields and the committed header digest",
@@ -2857,8 +2864,8 @@ class HistoryShellTests(ShellCase):
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("puncture names the unit at the frame's address",
-             "Ok(Some((_, OpenedBody::Sections(sections), _)))\n                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),", ""),
-            ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
+             "Ok(Some((_, OpenedBody::Sections(sections), _)))\n                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,", ""),
+            ("puncture names the unit at the frame's address", "Ok(Some(_)) => Evidence::Other,", "Ok(Some(_)) => Evidence::Restored,"),
             ("restored control fields bind the shared restore cap time",
              "rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())", "Some(restored.cap)"),
             ("one restore cap time function", "crate::basis::restored_at::cap_time(cap_micros, scope_change.map(|scope| scope.cut_time_micros))", "Some(cap_micros)"),

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_marker_can_move_to_another_version",
+    "file": "rust/crates/writer/src/record_protection_step.rs",
+    "find": "position == at && version == addressed && stream == 0",
+    "replace": "position == at && stream == 0",
+    "theorem": "link_placed"
+  },
+  {
+    "name": "an_unreadable_record_is_exempted",
+    "file": "rust/crates/writer/src/record_protection_step.rs",
+    "find": "Evidence::Unknown(error) => Err(error),",
+    "replace": "Evidence::Unknown(error) => Ok(false),",
+    "theorem": "link_release"
+  },
+  {
+    "name": "the_false_claim_keeps_the_key",
+    "file": "rust/crates/writer/src/record_protection_step.rs",
+    "find": "        Evidence::Disagrees => Ok(true),",
+    "replace": "        Evidence::Disagrees => Ok(false),",
+    "theorem": "link_release"
+  }
+]

@@ -16,6 +16,8 @@ use {rtdb_value::error::{Anomaly, FaultKind, Kind, Result}, rtdb_history::frame_
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_protection_step;
 
+use record_protection_step::Evidence;
+
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
 #[derive(Clone)]
@@ -188,7 +190,7 @@ impl RecordProtection for LogRecordProtection {
             }
             SealHeader::Continuing(encode) => (encode(digest)?, None),
             SealHeader::Restored { fields, encode } => {
-                if fields.marker_position != at || address.stream != 0 || fields.marker_version != address.version {
+                if !record_protection_step::marker_fits(fields.marker_position.0, fields.marker_version.0, at.0, address.stream, address.version.0) {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 let restored = payload.restored_opening(fields)?;
@@ -217,19 +219,20 @@ impl RecordProtection for LogRecordProtection {
     async fn puncture(&self, released: rtdb_log::ReleasedRecord, opening: &FrameOpening, sealed: &[u8], _: &dyn RecordFacts) -> Result<()> {
         let at = released.at();
         let address = opening.header.coordinates()?.address(at)?;
-        if opening.header.restore_digest()?.is_some() {
+        let evidence = if opening.header.restore_digest()?.is_some() {
             let commit = opening.commitment()?;
             match self.open_payload(at, opening, &commit, sealed, OpeningPurpose::Read).await {
-                Ok(None) => return Ok(()),
+                Ok(None) => Evidence::Gone,
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
-                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),
-                Ok(Some(_)) => {}
-                // The record disagrees with what its header signed, so it is no restore marker.
-                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => {}
-                // Any other error leaves open whether the record is a marker, whose key stays.
-                Err(error) => return Err(error),
+                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => Evidence::Restored,
+                Ok(Some(_)) => Evidence::Other,
+                Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Evidence::Disagrees,
+                Err(error) => Evidence::Unknown(error),
             }
-        }
+        } else {
+            Evidence::NoDigest
+        };
+        if !record_protection_step::may_puncture(evidence)? { return Ok(()); }
         self.keys.puncture(address, sealed).await
     }
 

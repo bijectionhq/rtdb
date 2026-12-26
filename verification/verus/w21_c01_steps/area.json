@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes.",
+  "summary": "Pure decisions for stored column types, settlement of index entries, parks, kept votes, restore marker placement and record key release.",
   "caller_sources": [
     "rust/crates/format/src/columns.rs",
     "rust/crates/tx/src/index_settlement.rs",
@@ -39,6 +39,11 @@
     "proof::park_step::is_undated": "rust/crates/writer/src/pipeline/park_step.rs",
     "proof::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
     "proof::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
+    "proof::laws::one_marker_has_one_location": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::an_unresolved_claim_stays_open": "verification/verus/w21_c01_steps/laws.rs",
+    "proof::laws::a_released_key_has_no_marker": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_numbered_type_reads_back": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_unit_reads_back": "verification/verus/w21_c01_steps/laws.rs",
     "proof::laws::a_retired_number_names_nothing": "verification/verus/w21_c01_steps/laws.rs",
@@ -435,6 +440,57 @@
         {
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
           "function": "is_undated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_release_off_home": {
+      "defect": "The marker is accepted on a shard with the same version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "    position == at && stream == 0 && version == addressed",
+          "replace": "    position == at && version == addressed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "function": "marker_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_release_unreadable": {
+      "defect": "A failed read destroys the key before a restore marker can be ruled out.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "Evidence::Unknown(why) => Err(why),",
+          "replace": "Evidence::Unknown(_) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "function": "may_puncture",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_release_restored": {
+      "defect": "The key of a confirmed restore marker is punctured.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "Evidence::Gone | Evidence::Restored => Ok(false),",
+          "replace": "Evidence::Gone => Ok(false), Evidence::Restored => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "function": "may_puncture",
           "category": "postcondition not satisfied"
         }
       ]

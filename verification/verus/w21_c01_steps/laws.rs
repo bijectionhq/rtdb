@@ -1,9 +1,32 @@
 //! What the steps of the four production callers give together.
 
 use crate::{columns_step, index_settlement_step, logical::{ScalarType, TimeUnit}, park_step, record_protection_step};
+use crate::record_protection_step::Evidence;
 use vstd::prelude::*;
 
 verus! {
+
+/// Each restore marker accepted by two sealers names one position and one version, both on Home.
+pub fn one_marker_has_one_location(position: u64, version: u64, a: u64, b: u64, s: u32, t: u32, x: u64, y: u64)
+{
+    let first = record_protection_step::marker_fits(position, version, a, s, x);
+    let second = record_protection_step::marker_fits(position, version, b, t, y);
+    assert(first && second ==> a == b && x == y && s == 0 && t == 0);
+}
+
+/// A claim that was not decided never counts as a successful puncture or a successful exemption.
+pub fn an_unresolved_claim_stays_open<E>(error: E)
+{
+    let result = record_protection_step::may_puncture(Evidence::Unknown(error));
+    assert(result == Err(error));
+}
+
+/// The only evidence that permits key release rules out a valid restore marker.
+pub fn a_released_key_has_no_marker<E>(evidence: Evidence<E>)
+{
+    let result = record_protection_step::may_puncture(evidence);
+    assert(result == Ok(true) <==> (evidence is NoDigest || evidence is Other || evidence is Disagrees));
+}
 
 /// A scalar type that its number names whole is read back as itself.
 proof fn a_numbered_type_reads_back(value: ScalarType)

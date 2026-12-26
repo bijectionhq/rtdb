@@ -3049,3 +3049,9 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | --- | --- |
 | The part of `a range proof verifies only when ...` that names the size and the length of the run | The contract of `opens` in `history/src/merkle/opening.rs`. |
 | `the trail's peaks merge once per trailing set bit of its size` and `an edited left path keeps the untouched right branch` | Nothing: `Peaks` and `MerkleTree` had no caller and are gone. |
+
+## Restore marker placement and record key release
+
+`frame-commitment` binds the sealer's coordinates to `marker_fits` and the read of a released record to each variant of `Evidence`.
+The contracts of `marker_fits` and `may_puncture` in `w21_c01_steps` now decide placement and key release.
+The shell still requires the actual key operation to follow a positive verdict and every unresolved error to propagate.

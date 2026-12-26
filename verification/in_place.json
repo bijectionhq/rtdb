@@ -93573,6 +93573,8 @@
         "rtdb_writer::publication::stock::part_charge": "rust/crates/writer/src/publication/stock.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_pair": "rust/crates/writer/src/record_protection_step.rs",
+        "rtdb_writer::record_protection::record_protection_step::marker_fits": "rust/crates/writer/src/record_protection_step.rs",
+        "rtdb_writer::record_protection::record_protection_step::may_puncture": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::recovery::older_run::OlderRun::a_tail_has_no_gap": "rust/crates/writer/src/recovery/older_run.rs",
         "rtdb_writer::recovery::older_run::OlderRun::step": "rust/crates/writer/src/recovery/older_run.rs",
         "rtdb_writer::recovery::older_run::begin": "rust/crates/writer/src/recovery/older_run.rs",
@@ -95985,6 +95987,24 @@
           "file": "rust/crates/writer/src/pipeline/park_step.rs",
           "find": "    named && seat == writer\n",
           "replace": "    named\n"
+        },
+        "record_release_off_home": {
+          "function": "rtdb_writer::record_protection::record_protection_step::marker_fits",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "    position == at && stream == 0 && version == addressed",
+          "replace": "    position == at && version == addressed"
+        },
+        "record_release_unreadable": {
+          "function": "rtdb_writer::record_protection::record_protection_step::may_puncture",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "Evidence::Unknown(why) => Err(why),",
+          "replace": "Evidence::Unknown(_) => Ok(true),"
+        },
+        "record_release_restored": {
+          "function": "rtdb_writer::record_protection::record_protection_step::may_puncture",
+          "file": "rust/crates/writer/src/record_protection_step.rs",
+          "find": "Evidence::Gone | Evidence::Restored => Ok(false),",
+          "replace": "Evidence::Gone => Ok(false), Evidence::Restored => Ok(true),"
         },
         "w21_c01_vote_text_hex_digit": {
           "function": "rtdb_writer::record_protection::record_protection_step::hex_digit",
