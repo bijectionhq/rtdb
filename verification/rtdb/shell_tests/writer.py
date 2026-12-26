@@ -2148,9 +2148,15 @@ class WriterShellTests(ShellCase):
     def test_prepared_time_is_private_and_bound_to_the_live_stand(self):
         for law, original, replacement in (
             ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "(witnessed, None)", "(witnessed, Some(witnessed))"),
+             "member_step::Challenge::Prepared(witnessed)", "member_step::Challenge::Ordered(witnessed)"),
             ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
              "*generation == writer.pipeline.generation()", "true"),
+            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
+             "stand.same_opening(&time.stand).then", "true.then"),
+            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
+             "seat.stand().same_opening(&stand).then", "true.then"),
+            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
+             "rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),", "false,"),
             ("prepared time is checked against its live stand and retained clock",
              "!stand.matches_opening(&sample.opening)", "false"),
         ):

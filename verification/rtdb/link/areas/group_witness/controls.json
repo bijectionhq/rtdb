@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_prepared_stamp_is_shared",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "find": "Challenge::Prepared(value) => (value, None)",
+    "replace": "Challenge::Prepared(value) => (value, Some(value))",
+    "theorem": "link_distribute_spec"
+  },
+  {
+    "name": "a_generation_match_excuses_a_lower_bound",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "find": "same_generation && !request_lower && !effective_lower",
+    "replace": "same_generation && !request_lower",
+    "theorem": "link_may_consume"
+  },
+  {
+    "name": "a_newer_floor_is_ignored",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "find": "out == (coverage == Some(true))",
+    "replace": "out == (coverage != None)",
+    "theorem": "link_current_witness"
+  }
+]

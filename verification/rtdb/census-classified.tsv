@@ -37171,6 +37171,7 @@ rust/crates/writer/src/pipeline/writer/append.rs	room	shell	waits for room in th
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
 rust/crates/writer/src/pipeline/writer/append.rs	settle	shell	forwards the claim, settlement and failure to the sending seat or its waiter
 rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinates writer authority, log preparation and expiry invitations
+rust/crates/writer/src/pipeline/writer/decisions.rs	acquire	shell	Spends the reservation before looking in the cache. Calls may_consume, current_witness and distribute around the keeper read, with epoch and opening checks bound by window-pending.
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_prepared	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/decisions.rs	admit_resolution	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step

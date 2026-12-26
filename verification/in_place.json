@@ -113445,6 +113445,9 @@
         "rtdb_writer::pipeline::writer::decisions::member_step::append_may_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::ceiling_before": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::current_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::distribute": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::member_step::may_consume": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
         "rtdb_writer::pipeline::writer::decisions::member_step::holds_to_horizon": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -113982,6 +113985,24 @@
         "rtdb_writer::pipeline::writer::revocations::revocations_step::warning_due": "rust/crates/writer/src/pipeline/writer/revocations_step.rs"
       },
       "controls": {
+        "group_stale_opening": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::current_witness",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "match coverage { Some(fits) => fits, None => false }",
+          "replace": "match coverage { Some(fits) => fits, None => true }"
+        },
+        "group_consumed_stamp_shared": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::distribute",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "Challenge::Prepared(stamp) => (stamp, None)",
+          "replace": "Challenge::Prepared(stamp) => (stamp, Some(stamp))"
+        },
+        "group_prepared_ignores_request": {
+          "function": "rtdb_writer::pipeline::writer::decisions::member_step::may_consume",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "same_generation && !(request_lower || effective_lower)",
+          "replace": "same_generation && !effective_lower"
+        },
         "acknowledged_frame_new_zeroes_charge": {
           "function": "rtdb_writer::acknowledged::Frame::new",
           "file": "rust/crates/writer/src/acknowledged.rs",

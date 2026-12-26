@@ -154,38 +154,44 @@ impl GroupTime {
         if let Some(time) = sample.as_ref() {
             if time.epoch != epoch { return Err(no_writer()); }
             if let Some(witnessed) = time.ordered
-                && stand.same_opening(&time.stand)
-                && witnessed.policy_floor().covers(seat.log.policy_floor())
+                && member_step::current_witness(
+                    stand.same_opening(&time.stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor())),
+                )
             {
                 return Ok((witnessed, time.census_moment));
             }
         }
         let writer = database.seat.phase.serving().ok_or_else(no_writer)?;
         let evidence = reservation.filter(|(generation, _)| {
-            *generation == writer.pipeline.generation()
-                && request.window.not_before.is_none()
-                && rtdb_tx::time_window::TimeWindow::of(request).not_before.is_none()
+            member_step::may_consume(
+                *generation == writer.pipeline.generation(),
+                request.window.not_before.is_some(),
+                rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),
+            )
         }).and_then(|(_, stamp)| writer.keeper_time.consume(stamp));
-        let (witnessed, ordered) = match evidence {
+        let challenge = match evidence {
             Some(witnessed) => {
                 tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
-                (witnessed, None)
+                member_step::Challenge::Prepared(witnessed)
             }
             None => {
                 let clock = database.monotonic();
                 let start = clock.now();
                 let witnessed = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
                 tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
-                (witnessed, Some(witnessed))
+                member_step::Challenge::Ordered(witnessed)
             }
         };
+        let (witnessed, ordered) = member_step::distribute(challenge);
         let census_moment = match sample.as_ref() {
             Some(time) => time.census_moment.max(witnessed.upper()),
             None => database.census_moment_at(witnessed.upper())?,
         };
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
         database.require_live_seat()?;
-        if !seat.stand().same_opening(&stand) || !witnessed.policy_floor().covers(seat.log.policy_floor()) {
+        if !member_step::current_witness(
+            seat.stand().same_opening(&stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor())),
+        ) {
             return Err(no_writer());
         }
         *sample = Some(Self { stand, epoch, ordered, census_moment });
@@ -1974,6 +1980,20 @@ pub(super) mod tests {
         let clock = reader.keeper_time_source().unwrap();
         assert!(clock.consume(sample).is_none());
         assert!(clock.witness().await.unwrap().is_online());
+    }
+
+    #[test]
+    fn only_a_current_ordered_round_can_supply_another_member() {
+        use member_step::{Challenge, current_witness, distribute, may_consume};
+        assert_eq!(distribute(Challenge::Prepared(17)), (17, None));
+        assert_eq!(distribute(Challenge::Ordered(23)), (23, Some(23)));
+        assert!(may_consume(true, false, false));
+        assert!(!may_consume(false, false, false));
+        assert!(!may_consume(true, true, false));
+        assert!(!may_consume(true, false, true));
+        assert!(current_witness(Some(true)));
+        assert!(!current_witness(Some(false)));
+        assert!(!current_witness(None));
     }
 
     #[tokio::test]

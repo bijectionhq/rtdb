@@ -29,6 +29,46 @@ def usable (now : Live) (sent : Origin) : Bool :=
 def consume (now : Live) (sent : Origin) : Bool :=
   usable now sent && decide (sent = now.owner)
 
+/-- A reservation belongs to its request.
+Only the ordered challenge starts after all members have arrived. -/
+inductive Challenge (T : Type) where
+  | prepared (stamp : T)
+  | ordered (round : T)
+
+def deliver {T : Type} : Challenge T → T × Option T
+  | .prepared stamp => (stamp, none)
+  | .ordered round => (round, some round)
+
+def MayConsume (same raw effective : Bool) : Prop :=
+  same = true ∧ raw = false ∧ effective = false
+
+def Current (coverage : Option Bool) : Prop := coverage = some true
+
+/-- A cache hit at the live seat preserves the exact challenge and its opening.
+The epoch check and the projection of opening identity are the caller's. -/
+theorem only_ordered_rounds_are_shared {T : Type} {challenge : Challenge T} {value : T}
+    {coverage : Option Bool} (live : Current coverage)
+    (hit : (deliver challenge).2 = some value) :
+    challenge = .ordered value ∧ (deliver challenge).1 = value ∧
+      coverage = some true := by
+  cases challenge with
+  | prepared => simp [deliver] at hit
+  | ordered round =>
+    have same : round = value := Option.some.inj hit
+    subst value
+    exact ⟨rfl, rfl, live⟩
+
+theorem a_prepared_stamp_is_private {T : Type} (stamp : T) {same raw effective : Bool}
+    (eligible : MayConsume same raw effective) (now : Live) (sent : Origin)
+    (accepted : consume now sent = true) :
+    sent = now.owner ∧ same = true ∧ raw = false ∧ effective = false ∧
+      deliver (.prepared stamp) = (stamp, none) := by
+  exact ⟨of_decide_eq_true (Bool.and_eq_true_iff.mp accepted).2,
+    eligible.1, eligible.2.1, eligible.2.2, rfl⟩
+
+#print axioms only_ordered_rounds_are_shared
+#print axioms a_prepared_stamp_is_private
+
 inductive Authority where
   | current | rolled | historical
   deriving DecidableEq

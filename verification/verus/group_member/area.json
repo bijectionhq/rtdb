@@ -13,6 +13,9 @@
     "proof::member_step::append_ceiling": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::ceiling_before": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::brings_forward": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::current_witness": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::distribute": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+    "proof::member_step::may_consume": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::evidence_charge": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::smaller_part": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
     "proof::member_step::fewer_rows": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
@@ -24,6 +27,57 @@
     "proof::laws::every_try_is_smaller": "verification/verus/group_member/laws.rs"
   },
   "controls": {
+    "group_stale_opening": {
+      "defect": "The prior opening can authorize a different seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "match coverage { Some(fits) => fits, None => false }",
+          "replace": "match coverage { Some(fits) => fits, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "current_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_consumed_stamp_shared": {
+      "defect": "A member consumes the stamp of an earlier request.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "Challenge::Prepared(stamp) => (stamp, None)",
+          "replace": "Challenge::Prepared(stamp) => (stamp, Some(stamp))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "distribute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_prepared_ignores_request": {
+      "defect": "An ordered request with its own lower bound can use a prepared stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "find": "same_generation && !(request_lower || effective_lower)",
+          "replace": "same_generation && !effective_lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs",
+          "function": "may_consume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_is_not_stamped": {
       "defect": "A request that may erase takes the append-bound path, which has no ceiling for its stamp.",
       "mutate": [

@@ -5512,9 +5512,9 @@ rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs	rust/crates/writ
 rust/crates/writer/src/pipeline/writer/cut_action.rs	rust/crates/writer	kernel	6	0	2	0	0	0	0	0	0	4	2	0	-
 rust/crates/writer/src/pipeline/writer/cut_attempt.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	2	0	cut_attempt
 rust/crates/writer/src/pipeline/writer/cut_slot.rs	rust/crates/writer	kernel	9	6	1	0	0	0	0	0	0	2	7	0	cut_attempt
-rust/crates/writer/src/pipeline/writer/decisions.rs	rust/crates/writer	kernel+test	102	0	0	1	0	11	2	46	39	3	0	0	-
+rust/crates/writer/src/pipeline/writer/decisions.rs	rust/crates/writer	kernel+test	103	0	0	1	0	10	2	47	40	3	0	0	-
 rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs	rust/crates/writer	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w9_we_steps
-rust/crates/writer/src/pipeline/writer/decisions/member_step.rs	rust/crates/writer	kernel	10	9	0	0	0	0	0	0	0	1	9	0	group_member
+rust/crates/writer/src/pipeline/writer/decisions/member_step.rs	rust/crates/writer	kernel	14	9	3	0	0	0	0	0	0	2	12	0	group_member
 rust/crates/writer/src/pipeline/writer/desk_step.rs	rust/crates/writer	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w15_c09_steps
 rust/crates/writer/src/pipeline/writer/duty_step.rs	rust/crates/writer	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w17_c06_steps
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	rust/crates/writer	kernel+test	8	0	0	0	0	3	0	0	5	0	0	0	-
