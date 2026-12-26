@@ -42,6 +42,8 @@
     "proof::cow_page::open_allocation": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::Reference::encode": "rust/crates/format/src/cow_page/reference.rs",
     "proof::cow_page::decode": "rust/crates/format/src/cow_page/reference.rs",
+    "proof::branch_allocation_round_trip": "verification/verus/staged_payload/proof.rs",
+    "proof::branch_allocation_width": "verification/verus/staged_payload/proof.rs",
     "proof::reference_round_trip": "verification/verus/staged_payload/proof.rs",
     "proof::canonical_reference": "verification/verus/staged_payload/proof.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
@@ -235,6 +237,32 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "branch_address_overlaps_digest": {
+      "defect": "The branch reader starts one byte late and takes the first byte of the digest as part of the sequence.",
+      "mutate": [{
+        "file": "verification/verus/staged_payload/proof.rs",
+        "find": "let address = &whole[8..32];",
+        "replace": "let address = &whole[9..33];"
+      }],
+      "expect": [{
+        "file": "verification/verus/staged_payload/proof.rs",
+        "function": "branch_allocation_round_trip",
+        "category": "assertion failed"
+      }]
+    },
+    "branch_address_accepts_tail": {
+      "defect": "The allocation reader ignores bytes following the address.",
+      "mutate": [{
+        "file": "verification/verus/staged_payload/proof.rs",
+        "find": "if let Ok(read) = cow_page::open_allocation(bytes) {",
+        "replace": "if bytes.len() < 24 { return; }\n    if let Ok(read) = cow_page::open_allocation(&bytes[0..24]) {"
+      }],
+      "expect": [{
+        "file": "verification/verus/staged_payload/proof.rs",
+        "function": "branch_allocation_width",
+        "category": "assertion failed"
+      }]
     },
     "reset_sequence": {
       "defect": "Root reopening silently selects allocation zero.",

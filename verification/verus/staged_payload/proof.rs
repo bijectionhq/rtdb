@@ -31,7 +31,7 @@ mod extensions;
 mod balance;
 
 use balance::{amount, nonnegative};
-use codec::Image;
+use codec::{Image, Pair, image, image_spec};
 use vstd::prelude::*;
 
 verus! {
@@ -100,6 +100,45 @@ fn extension_presence() {
     assert(absent == Some(0) && empty == Some(2));
     assert(varint::bytes(1).len() == 1);
     assert(short == Some(129) && longer == Some(131));
+}
+
+/// The branch column and the reference contain the identical 24-byte allocation.
+/// The branch reader can open that span in isolation, regardless of the summary.
+fn branch_allocation_round_trip(root: &cow_page::Reference)
+    requires root.valid(),
+{
+    let bytes = root.encode();
+    let row = image(&root.header.allocation);
+    proof {
+        reveal(stored::Header::__codec_pack);
+        reveal(stored::Allocation::__codec_pack);
+        reveal(Pair::__ahead);
+        assert(row@.len() == cow_page::ALLOCATION_BYTES);
+        assert(bytes@.subrange(8, 32) =~= row@);
+    }
+    let whole = bytes.as_slice();
+    let address = &whole[8..32];
+    assert(address@ == image_spec(&root.header.allocation));
+    match cow_page::open_allocation(address) {
+        Ok(read) => {
+            proof { cow_page::one_allocation(root.header.allocation, read); }
+            assert(read.database@ == root.header.allocation.database@);
+            assert(read.sequence == root.header.allocation.sequence);
+        },
+        Err(_) => { assert(false); },
+    }
+}
+
+/// No prefix or extension of a branch address is another branch address.
+fn branch_allocation_width(bytes: &[u8]) {
+    if let Ok(read) = cow_page::open_allocation(bytes) {
+        proof {
+            reveal(stored::Allocation::__codec_pack);
+            reveal(Pair::__ahead);
+            assert(image_spec(&read).len() == cow_page::ALLOCATION_BYTES);
+        }
+        assert(bytes@.len() == 24);
+    }
 }
 
 /// What was written opens, field by field, with the entire summary.
