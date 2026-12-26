@@ -4,6 +4,7 @@ use crate::{
     CellRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
     id::Place, interval::{end_of, top}, record_step,
 };
+use crate::step::{self, Head, Recovery, Stop};
 use vstd::prelude::*;
 
 verus! {
@@ -108,6 +109,49 @@ proof fn two_allocations_have_two_names(one: Seq<u8>, other: Seq<u8>)
 {
     assert(coord_step::produced(one).subrange(16, 32) =~= one);
     assert(coord_step::produced(other).subrange(16, 32) =~= other);
+}
+
+/// Both read entry points must return the original sticky error.
+fn a_latched_fault_stays(error: u64) {
+    let head = step::permit(Some(error));
+    let through = step::permit(Some(error));
+    assert(head == Err::<(), u64>(error));
+    assert(through == head);
+}
+
+/// Whether regression or equivocation arrives first, a second read is blocked.
+fn the_order_of_two_faults_does_not_matter(regression: u64, equivocation: u64, resume: Option<u64>) {
+    let lost = step::recovery(Stop::<u64>::Regressed);
+    let fork = step::recovery(Stop::Failed { equivocated: true, resume });
+    assert(lost == Recovery::<u64>::Latch(None));
+    assert(fork == Recovery::Latch(resume));
+    let after_loss = step::permit(match lost { Recovery::Latch(_) => Some(regression), Recovery::Retry(_) => None });
+    let after_fork = step::permit(match fork { Recovery::Latch(_) => Some(equivocation), Recovery::Retry(_) => None });
+    assert(after_loss is Err && after_fork is Err);
+}
+
+/// A plain read failure preserves the safe prefix and the exact coordinates visible on retry.
+fn a_plain_failure_is_not_latched(resume: Option<(u64, u64)>, seated: bool) {
+    let result = step::recovery(Stop::Failed { equivocated: false, resume });
+    assert(result == Recovery::Retry(resume));
+    if let Recovery::Retry(prefix) = result {
+        let state = step::head(prefix, seated);
+        assert(state is Stay <==> resume is Some && !seated);
+        assert(state matches Head::Read(held) ==> held == resume);
+        let reported = step::progress(prefix);
+        assert(resume matches Some(pair) ==> reported == pair);
+        assert(resume is None ==> reported == (0u64, 0u64));
+    }
+}
+
+/// A failed extension always leaves the last safe position and epoch visible together.
+fn an_extension_keeps_both_coordinates(at: u64, epoch: u64) {
+    let result = step::recovery(Stop::Extension((at, epoch)));
+    assert(result is Retry);
+    if let Recovery::Retry(prefix) = result {
+        let reported = step::progress(prefix);
+        assert(reported == (at, epoch));
+    }
 }
 
 }

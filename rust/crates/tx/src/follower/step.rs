@@ -15,6 +15,19 @@ pub(super) fn permit<E>(fault: Option<E>) -> Result<(), E> {
     }
 }
 
+/// Both observations come from the same loaded prefix.
+/// A follower without a prefix reports the origin in both coordinates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    prefix is None ==> out == (0u64, 0u64),
+    prefix matches Some(pair) ==> out == pair,
+))]
+pub(super) fn progress(prefix: Option<(u64, u64)>) -> (u64, u64) {
+    match prefix {
+        Some(pair) => pair,
+        None => (0, 0),
+    }
+}
+
 pub(super) enum Head<T> {
     Stay(T),
     Read(Option<T>),
@@ -67,6 +80,15 @@ pub(super) fn recovery<T>(stop: Stop<T>) -> Recovery<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resumed_prefix_reports_its_own_position_and_epoch() {
+        let Recovery::Retry(prefix) = recovery(Stop::Extension((19, 3))) else {
+            panic!("an extension refusal must retain the prefix");
+        };
+        assert_eq!(progress(prefix), (19, 3));
+        assert_eq!(progress(None), (0, 0));
+    }
 
     #[test]
     fn only_a_loaded_unseated_follower_skips_the_read() {

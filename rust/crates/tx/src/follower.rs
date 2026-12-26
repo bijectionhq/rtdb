@@ -118,14 +118,18 @@ impl Follower {
         self.committed.as_ref().map(|committed| committed.transactions.head())
     }
 
+    fn progress(&self) -> (u64, u64) {
+        step::progress(self.committed.as_ref().map(|state| (state.head.0, state.epoch.0)))
+    }
+
     /// The highest applied log position (`Lsn(0)` before any record or root is loaded).
     pub fn position(&self) -> Lsn {
-        self.committed.as_ref().map_or(Lsn(0), |committed| committed.head)
+        Lsn(self.progress().0)
     }
 
     /// The highest writer epoch observed in the folded log.
     pub fn epoch(&self) -> WriterEpoch {
-        self.committed.as_ref().map_or(WriterEpoch(0), |committed| committed.epoch)
+        WriterEpoch(self.progress().1)
     }
 
     /// Sticky log-regression or equivocation fault, if observed.

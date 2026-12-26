@@ -66359,6 +66359,7 @@
         "rtdb_tx::family::typed_step::union_selector_verdict": "rust/crates/tx/src/family/typed_step.rs",
         "rtdb_tx::follower::step::head": "rust/crates/tx/src/follower/step.rs",
         "rtdb_tx::follower::step::permit": "rust/crates/tx/src/follower/step.rs",
+        "rtdb_tx::follower::step::progress": "rust/crates/tx/src/follower/step.rs",
         "rtdb_tx::follower::step::recovery": "rust/crates/tx/src/follower/step.rs",
         "rtdb_tx::founder_authority::raise::raise": "rust/crates/tx/src/founder_authority/raise.rs",
         "rtdb_tx::index_derive::derive_step::add_bytes": "rust/crates/tx/src/index_derive/derive_step.rs",
@@ -67535,6 +67536,12 @@
           "file": "rust/crates/tx/src/follower/step.rs",
           "find": "Some(error) => Err(error),",
           "replace": "Some(_) => Ok(()),"
+        },
+        "follower_transposes_coordinates": {
+          "function": "rtdb_tx::follower::step::progress",
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(pair) => pair,",
+          "replace": "Some(pair) => (pair.1, pair.0),"
         },
         "follower_retries_equivocation": {
           "function": "rtdb_tx::follower::step::recovery",

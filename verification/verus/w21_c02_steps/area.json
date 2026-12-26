@@ -57,13 +57,10 @@
     "proof::clock_bounds_step::seals": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
     "proof::clock_bounds_step::binds": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
     "proof::clock_bounds_step::unsealed": "rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs",
-    "proof::follower_step::clear": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::is_at_head": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::failed": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::latches": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::takes_prefix": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::applied_position": "rust/crates/tx/src/follower/follower_step.rs",
-    "proof::follower_step::observed_epoch": "rust/crates/tx/src/follower/follower_step.rs",
+    "proof::step::permit": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::head": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::recovery": "rust/crates/tx/src/follower/step.rs",
+    "proof::step::progress": "rust/crates/tx/src/follower/step.rs",
     "proof::laws::a_place_ends_where_the_next_one_starts": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::a_cell_lies_in_the_place_that_names_it": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::ranges_that_share_a_cell_cross": "verification/verus/w21_c02_steps/laws.rs",
@@ -73,7 +70,8 @@
     "proof::laws::two_allocations_have_two_names": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::a_latched_fault_stays": "verification/verus/w21_c02_steps/laws.rs",
     "proof::laws::the_order_of_two_faults_does_not_matter": "verification/verus/w21_c02_steps/laws.rs",
-    "proof::laws::a_plain_failure_is_not_latched": "verification/verus/w21_c02_steps/laws.rs"
+    "proof::laws::a_plain_failure_is_not_latched": "verification/verus/w21_c02_steps/laws.rs",
+    "proof::laws::an_extension_keeps_both_coordinates": "verification/verus/w21_c02_steps/laws.rs"
   },
   "controls": {
     "w21_c02_anchor_starts_at_one": {
@@ -120,6 +118,108 @@
       "defect": "Every place loses its final coordinate.",
       "mutate": [{"file":"rust/crates/domain/src/cell/ownership.rs","find":"u128::from(start) + u128::from(PLACE_CELLS)","replace":"u128::from(start) + u128::from(PLACE_CELLS - 1)"}],
       "expect": [{"file":"rust/crates/domain/src/cell/ownership.rs","function":"of_place","category":"postcondition not satisfied"}]
+    },
+    "w21_c02_a_latched_follower_reads_again": {
+      "defect": "A later catch-up proceeds after a sticky fault.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(error) => Err(error),",
+          "replace": "Some(_) => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "permit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_a_seated_follower_skips_the_head": {
+      "defect": "The follower keeps an older prefix without consulting its seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(held) if !seated => Head::Stay(held),",
+          "replace": "Some(held) if seated => Head::Stay(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_an_equivocation_is_retried": {
+      "defect": "An equivocating writer is treated like a transient read failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "equivocated: true, resume } => Recovery::Latch(resume)",
+          "replace": "equivocated: true, resume } => Recovery::Retry(resume)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_a_transient_failure_forgets_the_safe_prefix": {
+      "defect": "A retry loses the state replay had already applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "equivocated: false, resume } => Recovery::Retry(resume)",
+          "replace": "equivocated: false, .. } => Recovery::Retry(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_follower_coordinates": {
+      "defect": "A loaded prefix reports its epoch as its position and its position as its epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Some(pair) => pair,",
+          "replace": "Some(pair) => (pair.1, pair.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c02_follower_lost_extension": {
+      "defect": "A refused extension clears the prefix that replay supplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "find": "Stop::Extension(prefix) => Recovery::Retry(Some(prefix)),\n    }\n}",
+          "replace": "Stop::Extension(_) => Recovery::Retry(None),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/follower/step.rs",
+          "function": "recovery",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w21_c02_carriers_visited_bytes": {
       "defect": "Forgets what was visited once the count is full.",

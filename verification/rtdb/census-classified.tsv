@@ -26138,8 +26138,11 @@ rust/crates/tx/src/family/typed.rs	write	shell	thin typed wire-codec shell deleg
 rust/crates/tx/src/family/typed.rs	write_of	shell	thin typed wire-codec shell delegating pure validation and classification to verified family_typed_step
 rust/crates/tx/src/follower.rs	catch_up_head	shell	Checks step::permit before taking the prefix, follows step::head and passes the read result to finish_step.
 rust/crates/tx/src/follower.rs	catch_up_to	shell	Checks step::permit before taking the prefix and forwards the requested end to Committed::read_through.
+rust/crates/tx/src/follower.rs	epoch	shell	Wraps the epoch coordinate returned by progress.
 rust/crates/tx/src/follower.rs	finish_step	shell	Installs the successful prefix or projects the replay error into step::recovery, retaining exactly its prefix and latching only on Latch.
 rust/crates/tx/src/follower.rs	from_cold	shell	Forwards the opened root to Committed::from_cold and wraps its result with from_committed.
+rust/crates/tx/src/follower.rs	position	shell	Wraps the position coordinate returned by progress.
+rust/crates/tx/src/follower.rs	progress	shell	Projects both coordinates of the loaded prefix into step::progress.
 rust/crates/tx/src/follower.rs	set_recorded_cut	shell	Forwards the recorded cut to the loaded prefix when present.
 rust/crates/tx/src/hold_copies.rs	hold_copy_namespace	shell	Hashes the fixed hold-copy receipt domain with SHA-256
 rust/crates/tx/src/index_derive.rs	add_uncounted	shell	keeps_held and term_bytes of the verified derive_step decide

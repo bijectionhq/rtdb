@@ -3880,8 +3880,8 @@ rust/crates/tx/src/family/stored_values.rs	rust/crates/tx	kernel+test	12	11	0	0	
 rust/crates/tx/src/family/typed.rs	rust/crates/tx	kernel+test	160	0	0	3	0	0	0	130	27	0	0	0	-
 rust/crates/tx/src/family/typed_step.rs	rust/crates/tx	kernel	21	18	0	0	0	0	0	0	0	3	18	0	w8_tx_steps
 rust/crates/tx/src/family/words.rs	rust/crates/tx	kernel	29	29	0	0	0	0	0	0	0	0	29	0	stored_words
-rust/crates/tx/src/follower.rs	rust/crates/tx	kernel+test	17	0	0	6	0	3	0	5	3	0	0	0	-
-rust/crates/tx/src/follower/step.rs	rust/crates/tx	kernel+test	8	3	0	0	0	0	0	0	2	3	3	0	control_order
+rust/crates/tx/src/follower.rs	rust/crates/tx	kernel+test	18	0	0	6	0	1	0	8	3	0	0	0	-
+rust/crates/tx/src/follower/step.rs	rust/crates/tx	kernel+test	10	4	0	0	0	0	0	0	3	3	4	0	control_order;w21_c02_steps
 rust/crates/tx/src/founder_authority.rs	rust/crates/tx	kernel+test	16	0	0	4	0	6	0	0	3	3	0	0	-
 rust/crates/tx/src/founder_authority/raise.rs	rust/crates/tx	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	founder_raise
 rust/crates/tx/src/hold_copies.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-

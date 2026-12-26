@@ -27,6 +27,8 @@ mod record_step;
 mod coord_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/clock_bounds/clock_bounds_step.rs"]
 mod clock_bounds_step;
+#[path = "../../../rust/crates/tx/src/follower/step.rs"]
+mod step;
 
 mod laws;
 
