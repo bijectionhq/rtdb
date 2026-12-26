@@ -6,13 +6,7 @@ use rtdb_value::{
     value::Value,
 };
 
-#[derive(Clone, Copy)]
-pub(crate) enum JsonAccess {
-    Field,
-    FieldText,
-    Path,
-    PathText,
-}
+use crate::json_step::JsonAccess;
 
 enum PathStep {
     Field(String),
@@ -20,16 +14,6 @@ enum PathStep {
 }
 
 impl JsonAccess {
-    pub(crate) fn operator(operator: ast::BinaryOp) -> Option<Self> {
-        Some(match operator {
-            ast::BinaryOp::JsonArrow => Self::Field,
-            ast::BinaryOp::JsonArrowText => Self::FieldText,
-            ast::BinaryOp::JsonPath => Self::Path,
-            ast::BinaryOp::JsonPathText => Self::PathText,
-            _ => return None,
-        })
-    }
-
     pub(crate) fn lower(self, mut object: Expr, argument: &ast::Expr) -> Result<Expr> {
         for step in self.steps(argument)? {
             object = match step {
@@ -43,7 +27,7 @@ impl JsonAccess {
                 }
             };
         }
-        Ok(if matches!(self, Self::FieldText | Self::PathText) {
+        Ok(if self.returns_text() {
             Expr::cast_target(object, CastTarget::sql(LogicalType::Scalar(ScalarType::Utf8)))
         } else {
             object
@@ -51,7 +35,7 @@ impl JsonAccess {
     }
 
     fn steps(self, argument: &ast::Expr) -> Result<Vec<PathStep>> {
-        if matches!(self, Self::Field | Self::FieldText) {
+        if !self.takes_path() {
             return Ok(vec![step(argument)?]);
         }
         let ast::ExprKind::Array(elements) = &unwrap(argument).kind else {
@@ -92,8 +76,7 @@ fn integer(expression: &ast::Expr) -> Result<Option<i64>> {
         }
         return integer(expr)?
             .map(|value| {
-                value
-                    .checked_neg()
+                crate::sql_step::negate_i64_literal(value)
                     .ok_or_else(|| crate::bind::error("Integer literal exceeds signed 64 bits"))
             })
             .transpose();

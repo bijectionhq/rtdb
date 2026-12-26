@@ -45521,6 +45521,9 @@
         "rtdb_sql::sql_step::report_bypassed": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::sql_cast_decimal_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::json_step::JsonAccess::operator": "rust/crates/sql/src/json_step.rs",
+        "rtdb_sql::json_step::JsonAccess::takes_path": "rust/crates/sql/src/json_step.rs",
+        "rtdb_sql::json_step::JsonAccess::returns_text": "rust/crates/sql/src/json_step.rs",
         "rtdb_sql::sql_step::sql_decimal_spec": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::temporal_precision_unit": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
@@ -45619,6 +45622,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "        Some(p) if p > 6 => TemporalUnit::Nanosecond,",
           "replace": "        Some(p) if p >= 6 => TemporalUnit::Nanosecond,"
+        },
+        "sql_infix_operator": {
+          "function": "rtdb_sql::json_step::JsonAccess::operator",
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "BinaryOp::JsonPathText => Some(Self::PathText)",
+          "replace": "BinaryOp::JsonPathText => Some(Self::FieldText)"
+        },
+        "sql_infix_takes_path": {
+          "function": "rtdb_sql::json_step::JsonAccess::takes_path",
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "matches!(self, Self::Path | Self::PathText)",
+          "replace": "matches!(self, Self::Path)"
+        },
+        "sql_infix_returns_text": {
+          "function": "rtdb_sql::json_step::JsonAccess::returns_text",
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "matches!(self, Self::FieldText | Self::PathText)",
+          "replace": "matches!(self, Self::Field | Self::FieldText | Self::PathText)"
         },
         "sql_decimal_spec_allows_negative_scale": {
           "function": "rtdb_sql::sql_step::sql_decimal_spec",
@@ -46425,6 +46446,8 @@
         "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
+        "rtdb_sql_syntax::infix::level": "rust/crates/sql-syntax/src/infix.rs",
         "rtdb_sql_syntax::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::between_lhs_admitted": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::binary_string_spans_valid": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -46512,6 +46535,18 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "if used > limit || units > limit - used { None } else { Some(used + units) }",
           "replace": "if used.saturating_add(units) > limit { None } else { Some(used.saturating_add(units)) }"
+        },
+        "sql_infix_infix": {
+          "function": "rtdb_sql_syntax::infix::infix",
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "find": "Punct::Lt => Some(BinaryOp::Lt),",
+          "replace": "Punct::Lt => Some(BinaryOp::LtEq),"
+        },
+        "sql_infix_level": {
+          "function": "rtdb_sql_syntax::infix::level",
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "find": "BinaryOp::Mod => Level::Multiplicative",
+          "replace": "BinaryOp::Mod => Level::Additive"
         },
         "parser_array_dim_allows_max_plus_one": {
           "function": "rtdb_sql_syntax::parser_step::advance_level",

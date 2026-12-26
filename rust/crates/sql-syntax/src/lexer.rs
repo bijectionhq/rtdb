@@ -10,48 +10,7 @@ mod lexer_step;
 
 use lexer_step::{Lead, Quoted};
 
-/// One punctuation or operator symbol.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Punct {
-    Comma,
-    Dot,
-    Semi,
-    Colon,
-    Question,
-    LParen,
-    RParen,
-    LBracket,
-    RBracket,
-    LBrace,
-    RBrace,
-    Concat,
-    Tilde,
-    Ampersand,
-    Plus,
-    Minus,
-    Asterisk,
-    Solidus,
-    Percent,
-    BitwiseOr,
-    BitwiseXor,
-    ShiftLeft,
-    ShiftRight,
-    Equal,
-    NotEqual,
-    LtGt,
-    Lt,
-    Gt,
-    Le,
-    Ge,
-    PgCast,
-    PgRegexI,
-    PgNotRegex,
-    PgNotRegexI,
-    JsonArrow,
-    JsonArrowText,
-    JsonPath,
-    JsonPathText,
-}
+pub use crate::infix::Punct;
 
 impl Punct {
     pub const fn as_str(self) -> &'static str {

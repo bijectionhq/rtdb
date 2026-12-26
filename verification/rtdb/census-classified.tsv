@@ -21904,12 +21904,7 @@ rust/crates/sql-syntax/src/parser.rs	parse_update_assignments	shell	thin recursi
 rust/crates/sql-syntax/src/parser.rs	parse_window_frame	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_window_partition_by	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	parse_window_spec	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	peek_arith_infix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	peek_bit_infix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	peek_cmp_infix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	peek_infix_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	peek_json_infix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
-rust/crates/sql-syntax/src/parser.rs	peek_regex_infix	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	period_base_from_kw	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	period_immediate_kind_from_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step
 rust/crates/sql-syntax/src/parser.rs	period_kind_from_op	shell	thin recursive-descent syntax wrapper delegating pure decisions to parser_step

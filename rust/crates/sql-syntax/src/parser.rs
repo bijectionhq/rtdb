@@ -1563,10 +1563,11 @@ impl<'b> Parser<'b> {
     }
 
     fn step_infix_tail(&mut self, lhs: Expr, min_bp: u8) -> Result<Result<Expr, Expr>, ParseError> {
-        let Some((op, level)) = self.peek_infix_op() else { return Ok(Err(lhs)); };
+        let Some(op) = self.peek_infix_op() else { return Ok(Err(lhs)); };
+        let level = crate::infix::level(op);
         if !binds_at(level, min_bp) { return Ok(Err(lhs)); }
         self.advance();
-        let is_cmp = matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq);
+        let is_cmp = matches!(level, Level::Comparison);
         let has_quant = matches!(self.canonical_kw(), Some("ANY" | "SOME" | "ALL"));
         if step::quantified_comparison_admitted(is_cmp, has_quant) {
             return Ok(Ok(self.parse_quantified_rhs(lhs, op)?));
@@ -1593,15 +1594,11 @@ impl<'b> Parser<'b> {
         Ok(Expr { kind: ExprKind::Quantified { left: Box::new(lhs), op, all, right: Box::new(right) }, span })
     }
 
-    fn peek_infix_op(&self) -> Option<(BinaryOp, Level)> {
-        if self.is_kw("OR") { return Some((BinaryOp::Or, Level::Or)); }
-        if self.is_kw("AND") { return Some((BinaryOp::And, Level::And)); }
+    fn peek_infix_op(&self) -> Option<BinaryOp> {
+        if self.is_kw("OR") { return Some(BinaryOp::Or); }
+        if self.is_kw("AND") { return Some(BinaryOp::And); }
         let TokenKind::Punct(punct) = self.current().kind else { return None; };
-        peek_cmp_infix(punct)
-            .or_else(|| peek_regex_infix(punct))
-            .or_else(|| peek_bit_infix(punct))
-            .or_else(|| peek_arith_infix(punct))
-            .or_else(|| peek_json_infix(punct))
+        crate::infix::infix(punct)
     }
 
     fn try_parse_period_predicate_op(&mut self) -> Option<PeriodPredicateKind> {
@@ -2701,60 +2698,6 @@ fn is_predicate_expr(kind: &ExprKind) -> bool {
     )
 }
 
-fn peek_cmp_infix(punct: Punct) -> Option<(BinaryOp, Level)> {
-    match punct {
-        Punct::Equal => Some((BinaryOp::Eq, Level::Comparison)),
-        Punct::NotEqual | Punct::LtGt => Some((BinaryOp::NotEq, Level::Comparison)),
-        Punct::Lt => Some((BinaryOp::Lt, Level::Comparison)),
-        Punct::Le => Some((BinaryOp::LtEq, Level::Comparison)),
-        Punct::Gt => Some((BinaryOp::Gt, Level::Comparison)),
-        Punct::Ge => Some((BinaryOp::GtEq, Level::Comparison)),
-        _ => None,
-    }
-}
-
-fn peek_regex_infix(punct: Punct) -> Option<(BinaryOp, Level)> {
-    match punct {
-        Punct::Tilde => Some((BinaryOp::RegexMatch, Level::Pattern)),
-        Punct::PgRegexI => Some((BinaryOp::RegexIMatch, Level::Pattern)),
-        Punct::PgNotRegex => Some((BinaryOp::RegexNotMatch, Level::Pattern)),
-        Punct::PgNotRegexI => Some((BinaryOp::RegexNotIMatch, Level::Pattern)),
-        _ => None,
-    }
-}
-
-fn peek_bit_infix(punct: Punct) -> Option<(BinaryOp, Level)> {
-    match punct {
-        Punct::Concat => Some((BinaryOp::Concat, Level::Bitwise)),
-        Punct::BitwiseOr => Some((BinaryOp::BitOr, Level::Bitwise)),
-        Punct::BitwiseXor => Some((BinaryOp::BitXor, Level::Bitwise)),
-        Punct::Ampersand => Some((BinaryOp::BitAnd, Level::Bitwise)),
-        Punct::ShiftLeft => Some((BinaryOp::ShiftLeft, Level::Bitwise)),
-        Punct::ShiftRight => Some((BinaryOp::ShiftRight, Level::Bitwise)),
-        _ => None,
-    }
-}
-
-fn peek_arith_infix(punct: Punct) -> Option<(BinaryOp, Level)> {
-    match punct {
-        Punct::Plus => Some((BinaryOp::Add, Level::Additive)),
-        Punct::Minus => Some((BinaryOp::Sub, Level::Additive)),
-        Punct::Asterisk => Some((BinaryOp::Mul, Level::Multiplicative)),
-        Punct::Solidus => Some((BinaryOp::Div, Level::Multiplicative)),
-        Punct::Percent => Some((BinaryOp::Mod, Level::Multiplicative)),
-        _ => None,
-    }
-}
-
-fn peek_json_infix(punct: Punct) -> Option<(BinaryOp, Level)> {
-    match punct {
-        Punct::JsonArrow => Some((BinaryOp::JsonArrow, Level::Json)),
-        Punct::JsonArrowText => Some((BinaryOp::JsonArrowText, Level::Json)),
-        Punct::JsonPath => Some((BinaryOp::JsonPath, Level::Json)),
-        Punct::JsonPathText => Some((BinaryOp::JsonPathText, Level::Json)),
-        _ => None,
-    }
-}
 
 fn match_leading_dot_number(first: &Token, second: &Token) -> Option<String> {
     match (&first.kind, &second.kind) {

@@ -386,7 +386,7 @@ impl ExpressionBinder<'_, '_> {
                 }
             }
             ast::ExprKind::Binary { left, op, right } => {
-                if let Some(access) = crate::json_access::JsonAccess::operator(*op) {
+                if let Some(access) = crate::json_step::JsonAccess::operator(*op) {
                     let object = self.expr_bound(left, input, replacements)?;
                     self.expr_bound(right, input, replacements)?;
                     return access.lower(object, right);

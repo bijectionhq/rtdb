@@ -1,0 +1,109 @@
+{
+  "summary": "SQL infix symbols determine their operator, precedence, JSON path shape and result conversion",
+  "caller_sources": [
+    "rust/crates/sql-syntax/src/parser.rs",
+    "rust/crates/sql/src/json_access.rs",
+    "rust/crates/sql/src/expression.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "infix",
+    "--verify-module",
+    "json_step"
+  ],
+  "required_functions": {
+    "proof::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
+    "proof::infix::level": "rust/crates/sql-syntax/src/infix.rs",
+    "proof::json_step::JsonAccess::operator": "rust/crates/sql/src/json_step.rs",
+    "proof::json_step::JsonAccess::takes_path": "rust/crates/sql/src/json_step.rs",
+    "proof::json_step::JsonAccess::returns_text": "rust/crates/sql/src/json_step.rs"
+  },
+  "controls": {
+    "wrong_infix": {
+      "defect": "Read a strict lower bound as inclusive.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "find": "Punct::Lt => Some(BinaryOp::Lt),",
+          "replace": "Punct::Lt => Some(BinaryOp::LtEq),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "function": "infix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_level": {
+      "defect": "Give multiplication the same precedence as addition.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "find": "BinaryOp::Mod => Level::Multiplicative",
+          "replace": "BinaryOp::Mod => Level::Additive"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/infix.rs",
+          "function": "level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_operator": {
+      "defect": "Interpret the JSON path text operator as a single field.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "BinaryOp::JsonPathText => Some(Self::PathText)",
+          "replace": "BinaryOp::JsonPathText => Some(Self::FieldText)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "function": "operator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_takes_path": {
+      "defect": "Reject arrays for a text path.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "matches!(self, Self::Path | Self::PathText)",
+          "replace": "matches!(self, Self::Path)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "function": "takes_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_returns_text": {
+      "defect": "Convert a typed field to text.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "find": "matches!(self, Self::FieldText | Self::PathText)",
+          "replace": "matches!(self, Self::Field | Self::FieldText | Self::PathText)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/json_step.rs",
+          "function": "returns_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -12,6 +12,8 @@
 pub mod ast;
 pub mod budget;
 pub mod diagnostic;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod infix;
 pub mod lexer;
 pub mod parser;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
