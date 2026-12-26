@@ -8,9 +8,27 @@
   ],
   "required_functions": {
     "proof::bits::combined": "rust/crates/lang/src/bits.rs",
+    "proof::bits::complemented": "rust/crates/lang/src/bits.rs",
     "proof::bits::shifted": "rust/crates/lang/src/bits.rs"
   },
   "controls": {
+    "not_preserves_input": {
+      "defect": "NOT leaves each bit unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "    !value\n}",
+          "replace": "    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/bits.rs",
+          "function": "complemented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "or_is_read_as_xor": {
       "defect": "1 | 1 is 0.",
       "mutate": [

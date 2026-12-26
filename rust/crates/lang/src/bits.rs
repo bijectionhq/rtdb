@@ -59,6 +59,26 @@ pub open spec fn brought(left: bool, value: i64, by: i64, at: i64) -> bool {
 
 }
 
+/// Complementing a sign-extended integer preserves every signed width that held it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|at: i64| 0 <= at < 64 ==> #[trigger] bit_of(out, at) == !bit_of(value, at),
+    forall|width: Width| #[trigger] fits(value as int, width) ==> fits(out as int, width),
+))]
+pub(crate) fn complemented(value: i64) -> i64 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: i64| 0 <= at < 64 implies
+            #[trigger] bit_of(!value, at) == !bit_of(value, at) by {
+            let u = at as u64;
+            assert(((!value >> u) & 1 == 1) == !((value >> u) & 1 == 1)) by (bit_vector) requires u < 64;
+        }
+        assert(-0x80 <= value <= 0x7f ==> -0x80 <= !value <= 0x7f) by (bit_vector);
+        assert(-0x8000 <= value <= 0x7fff ==> -0x8000 <= !value <= 0x7fff) by (bit_vector);
+        assert(-0x8000_0000 <= value <= 0x7fff_ffff ==> -0x8000_0000 <= !value <= 0x7fff_ffff) by (bit_vector);
+    }
+    !value
+}
+
 /// `left op right`, bit by bit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|at: i128| 0 <= at < 128 ==> #[trigger] bit(out, at) == joined(op, bit(left, at), bit(right, at)),
@@ -157,6 +177,9 @@ pub fn shifted(left: bool, value: i64, width: Width, count: i64) -> Option<i64> 
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn bits_stay_in_the_type_and_shifts_drop_what_leaves_it() {
+    assert_eq!(complemented(i64::MIN), i64::MAX);
+    assert_eq!(complemented(127), -128);
+    assert_eq!(complemented(-1), 0);
     let high = 1i128 << 63;
     assert_eq!(combined(BitOp::And, high | 1, u64::MAX.into()), high | 1);
     assert_eq!(combined(BitOp::Or, high, 1), high | 1);

@@ -33316,6 +33316,7 @@
         "rtdb_lang::arithmetic_step::shift_direction_sign": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::sql_power_zero_neg_domain_error": "rust/crates/lang/src/arithmetic_step.rs",
         "rtdb_lang::arithmetic_step::timestamp_shift_uses_fixed_day": "rust/crates/lang/src/arithmetic_step.rs",
+        "rtdb_lang::bits::complemented": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::combined": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::bits::shifted": "rust/crates/lang/src/bits.rs",
         "rtdb_lang::calendar_fields::age_of": "rust/crates/lang/src/calendar_fields.rs",
@@ -33805,6 +33806,12 @@
           "file": "rust/crates/lang/src/row_failure.rs",
           "find": "        Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)) => false,\n",
           "replace": ""
+        },
+        "bits_complemented": {
+          "function": "rtdb_lang::bits::complemented",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "    !value\n}",
+          "replace": "    value\n}"
         },
         "or_is_read_as_xor": {
           "function": "rtdb_lang::bits::combined",

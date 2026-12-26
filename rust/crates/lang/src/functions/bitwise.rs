@@ -53,10 +53,10 @@ fn eval_bit_not(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     match a {
-        Value::I8(v) => Ok(Value::I8(!v)),
-        Value::I16(v) => Ok(Value::I16(!v)),
-        Value::I32(v) => Ok(Value::I32(!v)),
-        Value::I64(v) => Ok(Value::I64(!v)),
+        Value::I8(v) => Ok(Value::I8(bits::complemented(i64::from(*v)) as i8)),
+        Value::I16(v) => Ok(Value::I16(bits::complemented(i64::from(*v)) as i16)),
+        Value::I32(v) => Ok(Value::I32(bits::complemented(i64::from(*v)) as i32)),
+        Value::I64(v) => Ok(Value::I64(bits::complemented(*v))),
         _ => Err(bit_err("Bitwise NOT requires integer operand")),
     }
 }
