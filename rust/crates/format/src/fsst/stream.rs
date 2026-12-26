@@ -9,6 +9,17 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const ESC: u8 = 255;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) const WIDTH: usize = 8;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, Ord, PartialOrd))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct Symbol {
+    bytes: [u8; WIDTH],
+    len: u8,
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Piece<'a> {
     Literal(&'a [u8]),
@@ -17,6 +28,33 @@ pub(super) enum Piece<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+impl Symbol {
+    pub(super) closed spec fn contents(self) -> Seq<u8> { self.bytes@.take(self.len as int) }
+
+    pub(super) closed spec fn canonical(self) -> bool {
+        &&& 1 <= self.len <= WIDTH
+        &&& forall|i: int| self.len <= i < WIDTH ==> #[trigger] self.bytes@[i] == 0
+    }
+
+    #[verifier::type_invariant]
+    closed spec fn formed(self) -> bool { self.canonical() }
+
+    /// Two occurrences of the same bytes give identical dictionary keys, including all padding.
+    pub(super) proof fn one_key(&self, other: &Self)
+        requires self.canonical(), other.canonical(), self.contents() == other.contents(),
+        ensures *self == *other,
+    {
+        assert(self.len == other.len);
+        assert forall|i: int| 0 <= i < WIDTH implies self.bytes@[i] == other.bytes@[i] by {
+            if i < self.len {
+                assert(self.contents()[i] == self.bytes@[i]);
+                assert(other.contents()[i] == other.bytes@[i]);
+            }
+        }
+        assert(self.bytes =~= other.bytes);
+    }
+}
 
 pub(super) open spec fn token(code: u8, first: u8) -> Seq<u8> {
     if code == 255 { seq![255u8, first] } else { seq![code] }
@@ -30,6 +68,52 @@ pub(super) open spec fn compared(literal: Seq<u8>, piece: Seq<u8>, prefix: bool)
     if prefix && literal.len() < piece.len() { literal.len() as int } else { piece.len() as int }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Symbol {
+    /// Take a training candidate or a dictionary probe, with the exact bytes that follow it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Some <==> 1 <= len <= WIDTH && start + len <= input@.len(),
+        out matches Some((symbol, rest)) ==> symbol.canonical()
+            && symbol.contents() == input@.subrange(start as int, start + len) && rest@ == input@.skip(start + len),
+    ))]
+    pub(super) fn take(input: &[u8], start: usize, len: usize) -> Option<(Self, &[u8])> {
+        if len == 0 || len > WIDTH || start > input.len() || len > input.len() - start { return None; }
+        let mut bytes = [0u8; WIDTH];
+        let mut at = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= len, 1 <= len <= WIDTH, start + len <= input@.len(),
+                forall|i: int| 0 <= i < at ==> #[trigger] bytes@[i] == input@[start + i],
+                forall|i: int| at <= i < WIDTH ==> #[trigger] bytes@[i] == 0,
+            decreases len - at,
+        ))]
+        while at < len {
+            bytes[at] = input[start + at];
+            at += 1;
+        }
+        let (_, rest) = input.split_at(start + len);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(bytes@.take(len as int) =~= input@.subrange(start as int, start + len));
+            assert(rest@ =~= input@.skip(start + len));
+        }
+        Some((Self { bytes, len: len as u8 }, rest))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out@ == self.contents(), 1 <= out@.len() <= WIDTH,
+    ))]
+    pub(super) fn slice(&self) -> &[u8] {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            use_type_invariant(self);
+            assert(self.bytes@.subrange(0, self.len as int) =~= self.contents());
+        }
+        let all: &[u8] = &self.bytes;
+        &all[0..self.len as usize]
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
@@ -116,6 +200,25 @@ pub(super) fn finished(remaining: Option<&[u8]>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictionary_keys_depend_on_the_width_and_just_the_bytes_taken() {
+        let sample = b"!12345678?";
+        for width in 1..=WIDTH {
+            let (trained, tail) = Symbol::take(sample, 1, width).unwrap();
+            let bytes = &sample[1..1 + width];
+            let (probe, rest) = Symbol::take(bytes, 0, width).unwrap();
+            assert_eq!(trained, probe);
+            assert_eq!(trained.slice(), bytes);
+            assert_eq!(tail, &sample[1 + width..]);
+            assert!(rest.is_empty());
+        }
+        assert!(Symbol::take(sample, 0, 0).is_none());
+        assert!(Symbol::take(sample, 0, WIDTH + 1).is_none());
+        assert!(Symbol::take(sample, 3, WIDTH).is_none());
+        assert!(Symbol::take(sample, usize::MAX, 1).is_none());
+        assert_ne!(Symbol::take(b"x", 0, 1).unwrap().0, Symbol::take(b"x\0", 0, 2).unwrap().0);
+    }
 
     #[test]
     fn a_prefix_can_end_inside_a_symbol_but_equality_cannot() {

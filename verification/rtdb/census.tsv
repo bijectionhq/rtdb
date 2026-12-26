@@ -1856,8 +1856,8 @@ rust/crates/format/src/float_xor/bit_stream.rs	rust/crates/format	kernel+test	11
 rust/crates/format/src/float_xor/value_stream.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	xor_window
 rust/crates/format/src/float_xor/window_step.rs	rust/crates/format	kernel	8	7	0	0	0	0	0	0	0	1	7	0	xor_window
 rust/crates/format/src/frame_step.rs	rust/crates/format	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	event_page
-rust/crates/format/src/fsst.rs	rust/crates/format	kernel+test	18	0	0	2	0	7	0	5	4	0	0	0	-
-rust/crates/format/src/fsst/stream.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	fsst_stream
+rust/crates/format/src/fsst.rs	rust/crates/format	kernel+test	16	0	0	2	0	5	0	5	4	0	0	0	-
+rust/crates/format/src/fsst/stream.rs	rust/crates/format	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	fsst_stream
 rust/crates/format/src/held.rs	rust/crates/format	kernel+test	4	0	0	0	0	1	0	0	2	1	0	0	-
 rust/crates/format/src/hll.rs	rust/crates/format	kernel+test	27	0	0	2	0	0	0	21	4	0	0	0	-
 rust/crates/format/src/hll/hll_step.rs	rust/crates/format	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w18_c05_steps

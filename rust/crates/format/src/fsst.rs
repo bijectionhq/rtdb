@@ -7,27 +7,9 @@ use std::collections::HashMap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stream;
-use stream::{ESC, Piece};
+use stream::{ESC, Piece, Symbol, WIDTH};
 
-const WIDTH: usize = 8;
 const SAMPLE: usize = 2048;
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash, Ord, PartialOrd)]
-struct Symbol {
-    bytes: [u8; WIDTH],
-    len: u8,
-}
-
-impl Symbol {
-    fn new(bytes: &[u8]) -> Self {
-        let mut symbol = Self { bytes: [0; WIDTH], len: bytes.len() as u8 };
-        for (to, from) in symbol.bytes.iter_mut().zip(bytes) { *to = *from; }
-        symbol
-    }
-
-    #[allow(clippy::indexing_slicing, reason = "A symbol is cut from a row with a length of 1 to WIDTH.")]
-    fn slice(&self) -> &[u8] { &self.bytes[..self.len as usize] }
-}
 
 #[derive(Debug)]
 pub struct FsstSymbolTable {
@@ -47,22 +29,23 @@ impl FsstSymbolTable {
             let bytes = row.as_ref();
             let sample = bytes.get(..budget).unwrap_or(bytes);
             for start in 0..sample.len() {
-                for symbol in (1..=WIDTH).map_while(|len| sample.get(start..start + len)) {
-                    *counts.entry(Symbol::new(symbol)).or_default() += 1;
+                for (symbol, _) in (1..=WIDTH).map_while(|len| Symbol::take(sample, start, len)) {
+                    *counts.entry(symbol).or_default() += 1;
                 }
             }
             budget -= sample.len();
             if budget == 0 { break; }
         }
         let mut ranked: Vec<_> = counts.into_iter().filter(|(_, n)| *n > 1)
-            .map(|(s, n)| ((2 * s.len as usize - 1) * (n - 1), s)).collect();
+            .map(|(s, n)| ((2 * s.slice().len() - 1) * (n - 1), s)).collect();
         ranked.sort_unstable_by(|a, b| b.cmp(a));
         let symbols: Vec<_> = ranked.into_iter().take(ESC as usize).map(|(_, s)| s).collect();
         let mut lengths = [0; 256];
         let mut codes = HashMap::new();
         for (code, &symbol) in symbols.iter().enumerate() {
             codes.insert(symbol, code as u8);
-            lengths[symbol.bytes[0] as usize] |= 1 << (symbol.len - 1);
+            let bytes = symbol.slice();
+            lengths[bytes[0] as usize] |= 1 << (bytes.len() - 1);
         }
         Self { symbols, codes, lengths }
     }
@@ -73,10 +56,10 @@ impl FsstSymbolTable {
             let mut lengths = self.lengths[first as usize];
             let mut code = ESC;
             while lengths != 0 {
-                let n = 8 - lengths.leading_zeros() as usize;
+                let n = WIDTH - lengths.leading_zeros() as usize;
                 lengths ^= 1 << (n - 1);
-                if let Some((symbol, after)) = bytes.split_at_checked(n)
-                    && let Some(&id) = self.codes.get(&Symbol::new(symbol)) {
+                if let Some((symbol, after)) = Symbol::take(bytes, 0, n)
+                    && let Some(&id) = self.codes.get(&symbol) {
                     rest = after;
                     code = id;
                     break;

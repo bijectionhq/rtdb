@@ -3,6 +3,10 @@
   "caller_sources": ["rust/crates/format/src/fsst.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
+    "proof::stream::Symbol::take": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::Symbol::one_key": "rust/crates/format/src/fsst/stream.rs",
+    "proof::laws::dictionary_key_reads_back": "verification/verus/fsst_stream/laws.rs",
     "proof::stream::advance": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
     "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
@@ -13,6 +17,24 @@
     "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
   },
   "controls": {
+    "full_symbol_refused": {
+      "defect": "The dictionary cannot form an eight-byte symbol.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "len == 0 || len > WIDTH",
+        "replace": "len == 0 || len >= WIDTH"
+      }],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "padding_becomes_data": {
+      "defect": "The reader emits the padding of a short dictionary symbol.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "&all[0..self.len as usize]",
+        "replace": "&all[0..WIDTH]"
+      }],
+      "expect": [{"file": "rust/crates/format/src/fsst/stream.rs", "function": "slice", "category": "postcondition not satisfied"}]
+    },
     "exact_match_ends_inside_symbol": {
       "defect": "An exact comparison accepts a literal ending inside a dictionary symbol.",
       "mutate": [{

@@ -27725,6 +27725,9 @@
         "rtdb_format::float_xor::window_step::own_is_sized": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::float_xor::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
+        "rtdb_format::fsst::stream::Symbol::one_key": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::Symbol::slice": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::Symbol::take": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::advance": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::finished": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::fsst::stream::read": "rust/crates/format/src/fsst/stream.rs",
@@ -28960,6 +28963,18 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "\n    remaining == 0 &&",
           "replace": "\n    remaining <= 1 &&"
+        },
+        "fsst_full_symbol_refused": {
+          "function": "rtdb_format::fsst::stream::Symbol::take",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "len == 0 || len > WIDTH",
+          "replace": "len == 0 || len >= WIDTH"
+        },
+        "fsst_padding_becomes_data": {
+          "function": "rtdb_format::fsst::stream::Symbol::slice",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "&all[0..self.len as usize]",
+          "replace": "&all[0..WIDTH]"
         },
         "family_padding_ignored": {
           "function": "rtdb_format::ordered_index_key::family::Family::of_code",

@@ -1,7 +1,23 @@
-use crate::stream::{Piece, advance, compared, finished, read, token, write};
+use crate::stream::{Piece, Symbol, advance, compared, finished, read, token, write};
 use vstd::prelude::*;
 
 verus! {
+
+/// A symbol taken from a training sample can be looked up by its own bytes.
+fn dictionary_key_reads_back(sample: &[u8], start: usize, width: usize) {
+    if let Some((trained, _)) = Symbol::take(sample, start, width) {
+        let literal = trained.slice();
+        assert(literal@ == sample@.subrange(start as int, start + width));
+        match Symbol::take(literal, 0, width) {
+            Some((probe, rest)) => {
+                assert(literal@.subrange(0, width as int) =~= literal@);
+                proof { trained.one_key(&probe); }
+                assert(trained == probe && rest@.len() == 0);
+            },
+            None => { assert(false); },
+        }
+    }
+}
 
 spec fn accepts(literal: Seq<u8>, row: Seq<u8>, prefix: bool) -> bool {
     &&& literal.len() <= row.len()
