@@ -79,6 +79,9 @@
     "proof::parser_step::script_has_single_statement": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::tied_detail": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::diagnostic": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::expectation_separator": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::span_hull": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -110,6 +113,57 @@
     "proof::laws::sql_parser_position_scan_depth_sound": "verification/verus/w7_db_cell_sql_steps/laws.rs"
   },
   "controls": {
+    "parser_singleton_separator": {
+      "defect": "Prefix a singleton expectation with or.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if index == 0 {",
+          "replace": "if index == 0 && count != 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "expectation_separator",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_empty_expectations": {
+      "defect": "Show an empty list of alternatives after failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "None if count == 0 => Diagnostic::Unexpected,",
+          "replace": "None if count > 0 => Diagnostic::Unexpected,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "diagnostic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_overwrite_detail": {
+      "defect": "Discard an earlier explanation on tied failures.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "Some(detail) => Some(detail),",
+          "replace": "Some(detail) => incoming,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "tied_detail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serving_strict_scan_shape_allows_globals": {
       "defect": "Strict scan admission ignores non-empty globals.",
       "mutate": [

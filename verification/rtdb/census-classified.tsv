@@ -23153,6 +23153,7 @@ rust/crates/sql-syntax/src/budget.rs	charge_bytes	shell	Retains the reservation 
 rust/crates/sql-syntax/src/budget.rs	charge_work	shell	Installs the parser_step::charge_work total or translates refusal into PARSE_WORK_LIMIT
 rust/crates/sql-syntax/src/budget.rs	enter	shell	Commits the advance_level result only after charge_work succeeds
 rust/crates/sql-syntax/src/budget.rs	grow_tree	shell	Installs the advance_level result or translates refusal into PARSE_DEPTH_LIMIT
+rust/crates/sql-syntax/src/diagnostic.rs	fmt	shell	Renders Expected and Found variants, forwards ParseError payloads and writes the message and separators selected by diagnostic and expectation_separator
 rust/crates/sql-syntax/src/lexer.rs	describe	shell	one text for each kind of token
 rust/crates/sql-syntax/src/lexer.rs	dollar_opened	shell	splits a tag that `is_tag` admits from the text behind it
 rust/crates/sql-syntax/src/lexer.rs	lex_dollar	shell	reads a parameter or a string as `lead` says, and refuses a dollar sign alone

@@ -1,7 +1,7 @@
 //! Spans and furthest-failure syntax diagnostics (`SyntaxError`) for `rtdb-sql-syntax` (Pass I §3.1).
 
 use std::fmt;
-use crate::parser_step::{FailureChoice, failure_choice};
+use crate::parser_step::{Diagnostic, FailureChoice, Separator, diagnostic, expectation_separator, failure_choice, tied_detail};
 use rtdb_value::error::Anomaly;
 
 /// Byte-offset span `[start, end)` in the original SQL source text.
@@ -98,21 +98,26 @@ impl SyntaxError {
 
 impl fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Some(detail) = &self.detail {
-            return write!(f, "{detail} at byte {}..{} (found {})", self.span.start, self.span.end, self.found);
-        }
-        write!(f, "Syntax error at byte {}..{}: ", self.span.start, self.span.end)?;
-        if !self.expected.is_empty() {
-            f.write_str("expected ")?;
-            for (idx, item) in self.expected.iter().enumerate() {
-                if idx > 0 {
-                    f.write_str(if idx + 1 == self.expected.len() { " or " } else { ", " })?;
-                }
-                write!(f, "{item}")?;
+        let count = self.expected.len();
+        match diagnostic(self.detail.as_deref(), count) {
+            Diagnostic::Detail(detail) => {
+                write!(f, "{detail} at byte {}..{} (found {})", self.span.start, self.span.end, self.found)
             }
-            write!(f, ", found {}", self.found)
-        } else {
-            write!(f, "unexpected {}", self.found)
+            Diagnostic::Unexpected => {
+                write!(f, "Syntax error at byte {}..{}: unexpected {}", self.span.start, self.span.end, self.found)
+            }
+            Diagnostic::Expectations => {
+                write!(f, "Syntax error at byte {}..{}: expected ", self.span.start, self.span.end)?;
+                for (idx, item) in self.expected.iter().enumerate() {
+                    match expectation_separator(idx, count) {
+                        Separator::First => {}
+                        Separator::Comma => f.write_str(", ")?,
+                        Separator::Or => f.write_str(" or ")?,
+                    }
+                    write!(f, "{item}")?;
+                }
+                write!(f, ", found {}", self.found)
+            }
         }
     }
 }
@@ -143,9 +148,7 @@ impl FurthestError {
                 current.expected.push(exp);
             }
         }
-        if current.detail.is_none() {
-            current.detail = fallback.detail;
-        }
+        current.detail = tied_detail(current.detail, fallback.detail);
         current
     }
 }
@@ -214,4 +217,21 @@ fn span_hull_keeps_both_extremes_in_either_order() {
     assert_eq!(left.merge(right), all);
     assert_eq!(right.merge(left), all);
     assert_eq!(all.merge(Span::new(2, 4)), all);
+}
+
+#[cfg(test)]
+#[test]
+fn a_specific_detail_survives_tied_expectations_and_later_explanations() {
+    let mut failures = FurthestError::default();
+    let mut error = SyntaxError::new(Span::empty(7), vec![], Found::EndOfInput);
+    assert_eq!(error.to_string(), "Syntax error at byte 7..7: unexpected end of input");
+    error.expected.push(Expected::Rule("a"));
+    assert_eq!(error.to_string(), "Syntax error at byte 7..7: expected a, found end of input");
+    error.expected.extend([Expected::Rule("b"), Expected::Rule("c")]);
+    assert_eq!(error.to_string(), "Syntax error at byte 7..7: expected a, b or c, found end of input");
+    failures.record(error.clone());
+    error.detail = Some("first".into());
+    failures.record(error.clone());
+    error.detail = Some("second".into());
+    assert_eq!(failures.merge_with(error).to_string(), "first at byte 7..7 (found end of input)");
 }

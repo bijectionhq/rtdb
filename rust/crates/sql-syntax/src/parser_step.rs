@@ -490,3 +490,59 @@ pub(crate) const fn span_hull(a: usize, x: usize, b: usize, y: usize) -> (usize,
     let end = if x >= y { x } else { y };
     (start, end)
 }
+
+/// Where alternatives fail at the same byte, preserve the first available explanation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if recorded is Some { recorded } else { incoming },
+))]
+pub(crate) fn tied_detail<T>(recorded: Option<T>, incoming: Option<T>) -> Option<T> {
+    match recorded {
+        Some(detail) => Some(detail),
+        None => incoming,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Diagnostic<T> {
+    Detail(T),
+    Expectations,
+    Unexpected,
+}
+
+/// A specific explanation takes precedence even after another alternative adds expectations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Detail <==> detail is Some,
+    out matches Diagnostic::Detail(text) ==> detail == Some(text),
+    out is Expectations <==> (detail is None && count > 0),
+    out is Unexpected <==> (detail is None && count == 0),
+))]
+pub(crate) fn diagnostic<T>(detail: Option<T>, count: usize) -> Diagnostic<T> {
+    match detail {
+        Some(text) => Diagnostic::Detail(text),
+        None if count == 0 => Diagnostic::Unexpected,
+        None => Diagnostic::Expectations,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Separator {
+    First,
+    Comma,
+    Or,
+}
+
+/// The first expectation never has a separator, including in a singleton list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is First <==> index == 0,
+    out is Or <==> (index > 0 && index + 1 == count),
+    out is Comma <==> (index > 0 && index + 1 != count),
+))]
+pub(crate) fn expectation_separator(index: usize, count: usize) -> Separator {
+    if index == 0 {
+        Separator::First
+    } else if count > 0 && index == count - 1 {
+        Separator::Or
+    } else {
+        Separator::Comma
+    }
+}
