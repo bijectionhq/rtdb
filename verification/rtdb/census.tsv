@@ -4399,7 +4399,7 @@ rust/crates/typed/src/count_contributors_step.rs	rust/crates/typed	kernel	9	8	0	
 rust/crates/typed/src/digest_step.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c11_steps
 rust/crates/typed/src/duty.rs	rust/crates/typed	kernel	10	0	0	2	0	0	0	8	0	0	0	0	-
 rust/crates/typed/src/duty_step.rs	rust/crates/typed	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w22_c07_steps
-rust/crates/typed/src/erase.rs	rust/crates/typed	kernel+test	14	0	0	0	0	13	0	0	1	0	0	0	-
+rust/crates/typed/src/erase.rs	rust/crates/typed	kernel+test	17	0	0	0	0	9	0	4	4	0	0	0	-
 rust/crates/typed/src/erase/binding.rs	rust/crates/typed	kernel+test	58	0	0	9	0	3	0	32	12	2	0	0	-
 rust/crates/typed/src/erase/binding/binding_step.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c06_steps
 rust/crates/typed/src/erase/binding/probe.rs	rust/crates/typed	kernel	13	7	0	0	0	0	0	0	0	6	7	0	binding_probe
@@ -4408,7 +4408,7 @@ rust/crates/typed/src/erase/binding/verdict.rs	rust/crates/typed	kernel+test	18	
 rust/crates/typed/src/erase/binding/verdict_step.rs	rust/crates/typed	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w21_c10_steps
 rust/crates/typed/src/erase/dated_work.rs	rust/crates/typed	kernel+test	17	0	0	6	0	3	0	0	6	2	0	0	-
 rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	typed_steps
-rust/crates/typed/src/erase/hold_cover.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	hold_cover
+rust/crates/typed/src/erase/hold_cover.rs	rust/crates/typed	kernel+test	7	1	5	0	0	0	0	0	1	0	6	0	hold_cover
 rust/crates/typed/src/erase/member_reply.rs	rust/crates/typed	kernel+test	7	4	1	0	0	0	0	0	1	1	5	0	family_member
 rust/crates/typed/src/erase/open_units.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	2	1	2	0	-
 rust/crates/typed/src/erase/parts.rs	rust/crates/typed	kernel+test	12	0	0	1	0	0	0	6	5	0	0	0	-

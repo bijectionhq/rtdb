@@ -4669,11 +4669,14 @@ class TransactionShellTests(ShellCase):
             "|| !crate::erase::names_its_held_units(erase)", ("",))
         self.check_rejected_replacements(
             shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
-            "erase.hold.is_none() && held.all(|unit| named.contains(unit))",
-            ("held.all(|unit| named.contains(unit))", "erase.hold.is_none()"))
+            "erase.hold.is_some(), paired",
+            ("false, paired", "erase.hold.is_some(), None"))
         self.check_rejected_replacements(
             shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
-            "is_held_preparation(unit) || is_held_source(unit)", ("is_held_preparation(unit)", "is_held_source(unit)"))
+            "is_held_preparation(unit), is_held_source(unit)", ("false, is_held_source(unit)", "is_held_preparation(unit), false"))
+        self.check_rejected_replacements(
+            shell, "an erase names each held unit beside its own unit, none under a hold, and no mark of a preparation and no record",
+            "is_held_unit(unit).then(|| companions.contains(unit))", ("None", "is_held_unit(unit).then_some(true)"))
         self.check_rejected_replacements(
             shell, "the evidence of a held erase covers every unit its copies would carry",
             ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
@@ -4735,9 +4738,10 @@ class TransactionShellTests(ShellCase):
              " || self.rows.iter().any(|(named, id)| named == table && *id == image.id)", ("",)),
             ("a hold covers a version by the units of its image, or because it names the record in that table",
              "named == table && *id == image.id", ("*id == image.id", "named == table")),
-            ("the records that a hold names are of tables that an erase copies", "!table.is_legal_hold() && !binding::is_system_table(table)", ("true",)),
-            ("a hold is on ordinary units alone and on at least one", "!hold.on.is_empty() && hold.on", ("hold.on",)),
-            ("a hold is on ordinary units alone and on at least one", " && GenerationUnit::from_unit(unit).is_none()\n    })", ("\n    })",)),
+            ("the records that a hold names are of tables that an erase copies", "table.is_legal_hold(), binding::is_system_table(table)", ("false, false",)),
+            ("a hold is on ordinary units alone and on at least one", "MAX_KEY_BYTES, hold.on.len()", ("MAX_KEY_BYTES, 1",)),
+            ("a hold is on ordinary units alone and on at least one", "is_shown_on_a_copy(unit), GenerationUnit::from_unit(unit).is_some()", ("is_shown_on_a_copy(unit), false",)),
+            ("the copy membership rule sees the record tag and the exact hold suffix", 'unit.strip_prefix(b"hold:").map(<[u8]>::len)', ("Some(32)", "None")),
             ("the judge refuses a hold that names no unit or a unit of another kind",
              "!crate::erase::names_what_it_is_on(hold)", ("hold.id.is_empty()",)),
             ("an erase whose hold names a standing unit that no closed version carries is refused before anything is counted or written, and any other such unit is told by its place",

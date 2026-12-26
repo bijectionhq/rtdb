@@ -1,9 +1,22 @@
 // What a hold gets of an erase (Lean `RTDB.Erase.HeldCopy`).
 
-use crate::hold_cover::under;
+use crate::hold_cover::{erasable, ordinary, shown, under};
 use vstd::prelude::*;
 
 verus! {
+
+/// A subject cannot be an attachment visible through the held row.
+pub proof fn no_copy_member_is_a_subject(held: bool, preparation: bool, source: bool, suffix: Option<usize>, generation: bool)
+    requires ordinary(held, preparation, shown(source, suffix), generation),
+    ensures !source, suffix != Some(32usize), !held, !preparation, !generation,
+{
+}
+
+pub proof fn a_held_erase_always_names_its_companion(preparation: bool, source: bool, keeping: bool, named: bool)
+    requires erasable(preparation, source, keeping, Some(named)),
+    ensures named, !keeping, !preparation, !source,
+{
+}
 
 proof fn pushed_holds_both<V>(versions: Seq<V>, last: V, version: V)
     ensures versions.push(last).contains(version) <==> versions.contains(version) || version == last,

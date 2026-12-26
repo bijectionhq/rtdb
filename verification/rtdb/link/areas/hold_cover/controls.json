@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_truncated_digest_is_public",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "suffix == Some(32usize)",
+    "replace": "suffix == Some(31usize)",
+    "theorem": "link_shown"
+  },
+  {
+    "name": "a_generation_is_a_subject",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "!visible && !generation",
+    "replace": "!visible",
+    "theorem": "link_ordinary"
+  },
+  {
+    "name": "a_record_alone_suffices",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "width <= limit && 0 < subjects",
+    "replace": "width <= limit",
+    "theorem": "link_header"
+  },
+  {
+    "name": "a_binding_is_a_source_record",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "!copies && !bindings",
+    "replace": "!copies",
+    "theorem": "link_record"
+  },
+  {
+    "name": "a_held_digest_can_stand_alone",
+    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "find": "paired == Some(true) && !keeping",
+    "replace": "!keeping",
+    "theorem": "link_erasable"
+  }
+]

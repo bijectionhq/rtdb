@@ -12,6 +12,31 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.shown
+pub open spec fn shown(source: bool, suffix: Option<usize>) -> bool {
+    source || suffix == Some(32usize)
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.ordinary
+pub open spec fn ordinary(held: bool, preparation: bool, visible: bool, generation: bool) -> bool {
+    !held && !preparation && !visible && !generation
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.header
+pub open spec fn header(width: usize, limit: usize, subjects: usize) -> bool {
+    0 < width && width <= limit && 0 < subjects
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.record
+pub open spec fn record(width: usize, limit: usize, copies: bool, bindings: bool) -> bool {
+    0 < width && width <= limit && !copies && !bindings
+}
+
+// lean-link: hold_cover = RTDB.Erase.HeldCopy.erasable
+pub open spec fn erasable(preparation: bool, source: bool, keeping: bool, paired: Option<bool>) -> bool {
+    !preparation && !source && (paired == None || (paired == Some(true) && !keeping))
+}
+
 pub type Held<V> = spec_fn(V) -> bool;
 
 /// The versions that `covers` holds for, each as often as it stands in `versions` and in the same order.
@@ -50,6 +75,38 @@ proof fn total_covers_projects<V, C: Fn(&V) -> bool>(covers: C)
     }
 }
 
+}
+
+/// Only a record marker or the complete digest following the hold tag is public.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shown(source, suffix)))]
+pub(crate) fn copy_member(source: bool, suffix: Option<usize>) -> bool {
+    source || matches!(suffix, Some(32))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ordinary(held, preparation, visible, generation)))]
+pub(crate) fn hold_subject(held: bool, preparation: bool, visible: bool, generation: bool) -> bool {
+    !(held || preparation || visible || generation)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == header(width, limit, subjects)))]
+pub(crate) fn hold_header(width: usize, limit: usize, subjects: usize) -> bool {
+    width != 0 && width <= limit && subjects != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == record(width, limit, copies, bindings)))]
+pub(crate) fn hold_record(width: usize, limit: usize, copies: bool, bindings: bool) -> bool {
+    width != 0 && width <= limit && !(copies || bindings)
+}
+
+/// A held digest needs its own companion in the erase and excludes keeping copies.
+/// A direct unit has no companion question.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == erasable(preparation, source, keeping, paired)))]
+pub(crate) fn erase_target(preparation: bool, source: bool, keeping: bool, paired: Option<bool>) -> bool {
+    if preparation || source { return false; }
+    match paired {
+        None => true,
+        Some(named) => !keeping && named,
+    }
 }
 
 /// The versions that `covers` answers for, in order.

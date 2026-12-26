@@ -44,7 +44,7 @@ pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
 
 /// Whether `unit` has the form of a unit that a filter sees on a copy under a hold ([`row_units`]).
 pub(crate) fn is_shown_on_a_copy(unit: &[u8]) -> bool {
-    is_held_source(unit) || unit.strip_prefix(b"hold:").is_some_and(|digest| digest.len() == 32)
+    hold_cover::copy_member(is_held_source(unit), unit.strip_prefix(b"hold:").map(<[u8]>::len))
 }
 
 /// The public unit membership of a row. A held copy belongs to its hold and to the record that it is a copy of. What closes a
@@ -94,20 +94,24 @@ pub(crate) fn valid_held_attachments(row: &Row) -> bool {
 /// from every hold, so no erase asks for both. The mark of a preparation belongs to the writer alone, and the unit of a
 /// record serves its search alone: an erase that named one would take copies that a hold keeps.
 pub(crate) fn names_its_held_units(erase: &crate::submit::EraseUnits) -> bool {
-    if erase.units.iter().any(|unit| is_held_preparation(unit) || is_held_source(unit)) { return false; }
-    let mut held = erase.units.iter().filter(|unit| is_held_unit(unit)).peekable();
-    if held.peek().is_none() { return true; }
-    let named: BTreeSet<_> = erase.units.iter().filter(|unit| !is_held_unit(unit)).map(|unit| held_unit(unit)).collect();
-    erase.hold.is_none() && held.all(|unit| named.contains(unit))
+    let companions = std::cell::LazyCell::new(|| {
+        erase.units.iter().filter(|u| !is_held_unit(u)).map(|u| held_unit(u)).collect::<BTreeSet<_>>()
+    });
+    erase.units.iter().all(|unit| {
+        let paired = is_held_unit(unit).then(|| companions.contains(unit));
+        hold_cover::erase_target(is_held_preparation(unit), is_held_source(unit), erase.hold.is_some(), paired)
+    })
 }
 
 /// Whether `hold` names its id, the ordinary units that it is on, and records of tables that an erase copies. Every other kind of unit says nothing of what is held: a key
 /// generation belongs to all that one key wraps, and the units of holds, copies and preparations stand on copies alone.
 pub(crate) fn names_what_it_is_on(hold: &crate::submit::Hold) -> bool {
-    !hold.id.is_empty() && hold.id.len() <= MAX_KEY_BYTES && !hold.on.is_empty() && hold.on.keys().all(|unit| {
-        !is_held_unit(unit) && !is_held_preparation(unit) && !is_shown_on_a_copy(unit) && GenerationUnit::from_unit(unit).is_none()
+    hold_cover::hold_header(hold.id.len(), MAX_KEY_BYTES, hold.on.len()) && hold.on.keys().all(|unit| {
+        hold_cover::hold_subject(
+            is_held_unit(unit), is_held_preparation(unit), is_shown_on_a_copy(unit), GenerationUnit::from_unit(unit).is_some(),
+        )
     }) && hold.rows.iter().all(|(table, id)| {
-        !id.is_empty() && id.len() <= MAX_KEY_BYTES && !table.is_legal_hold() && !binding::is_system_table(table)
+        hold_cover::hold_record(id.len(), MAX_KEY_BYTES, table.is_legal_hold(), binding::is_system_table(table))
     })
 }
 
@@ -156,6 +160,59 @@ fn image_encoding() -> impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
+    use rtdb_value::unit_digest::held_preparation;
+
+    fn hold_on(subject: Vec<u8>) -> Hold {
+        Hold {
+            id: vec![1], at: HoldAt::Source, on: [(subject, HeldUnit::Stands)].into(), rows: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn the_hold_must_name_an_ordinary_subject_even_when_it_names_a_record() {
+        let mut hold = hold_on(vec![3]);
+        hold.id = vec![1; MAX_KEY_BYTES];
+        hold.rows.insert((TableName::new("app", "records").unwrap(), vec![2; MAX_KEY_BYTES]));
+        assert!(names_what_it_is_on(&hold));
+        hold.on.clear();
+        assert!(!names_what_it_is_on(&hold));
+        for unit in [
+            held_unit(b"record"), held_preparation(&[1; 32]), held_source(b"record"), hold_unit(b"order"),
+            GenerationUnit { protection: [3; 32], generation: 1 }.to_unit(),
+        ] {
+            assert!(!names_what_it_is_on(&hold_on(unit)));
+        }
+        let mut mark = hold_unit(b"order");
+        assert!(is_shown_on_a_copy(&mark));
+        mark.push(1);
+        assert!(!is_shown_on_a_copy(&mark));
+        for table in [TableName::new("sys", "held").unwrap(), binding::attachment_table()] {
+            let mut hold = hold_on(vec![3]);
+            hold.rows.insert((table, vec![2]));
+            assert!(!names_what_it_is_on(&hold));
+        }
+    }
+
+    #[test]
+    fn every_held_digest_needs_its_own_companion_and_excludes_a_hold() {
+        let mut erase = EraseUnits {
+            units: [vec![1], held_unit(&[1]), held_unit(&[2])].into(),
+            hold: None, permit: [0; 32], requested_at: None,
+        };
+        assert!(!names_its_held_units(&erase));
+        erase.units.insert(vec![2]);
+        assert!(names_its_held_units(&erase));
+        erase.hold = Some(hold_on(vec![1]));
+        assert!(!names_its_held_units(&erase));
+        erase.units = [vec![1]].into();
+        assert!(names_its_held_units(&erase));
+        erase.hold = None;
+        for private in [held_source(&[1]), held_preparation(&[1; 32])] {
+            erase.units = [vec![1], private].into();
+            assert!(!names_its_held_units(&erase));
+        }
+    }
 
     #[test]
     fn held_image_round_trips_exact_typed_values_and_refuses_another_layout() {

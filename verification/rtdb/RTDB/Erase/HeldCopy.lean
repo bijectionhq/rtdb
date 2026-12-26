@@ -31,6 +31,39 @@ fork is the start of another database, which holds what its parent held at the c
 
 namespace RTDB.Erase.HeldCopy
 
+/-- A record marker or an entire hold digest is visible on the public row. -/
+def shown (source : Bool) (suffix : Option Nat) : Prop :=
+  source = true ∨ suffix = some 32
+
+def ordinary (held preparation visible generation : Bool) : Prop :=
+  held = false ∧ preparation = false ∧ visible = false ∧ generation = false
+
+def header (width limit subjects : Nat) : Prop :=
+  0 < width ∧ width ≤ limit ∧ 0 < subjects
+
+def record (width limit : Nat) (copies bindings : Bool) : Prop :=
+  0 < width ∧ width ≤ limit ∧ copies = false ∧ bindings = false
+
+/-- Every held digest carries a companion check, including when its companion is absent. -/
+def erasable (preparation source keeping : Bool) (paired : Option Bool) : Prop :=
+  preparation = false ∧ source = false ∧
+    ∀ named, paired = some named → named = true ∧ keeping = false
+
+theorem named_record_requires_subjects (holdWidth rowWidth limit subjects : Nat) (copies bindings : Bool)
+    (h : header holdWidth limit subjects) (r : record rowWidth limit copies bindings) :
+    0 < subjects ∧ copies = false ∧ bindings = false ∧ holdWidth + rowWidth ≤ limit + limit :=
+  ⟨h.2.2, r.2.2.1, r.2.2.2, Nat.add_le_add h.2.1 r.2.1⟩
+
+theorem ordinary_excludes_copy (held preparation visible generation source : Bool) (suffix : Option Nat)
+    (seen : visible = true ↔ shown source suffix)
+    (admitted : ordinary held preparation visible generation) : ¬ shown source suffix := by
+  rw [← seen, admitted.2.2.1]
+  simp
+
+theorem companion_without_hold (preparation source keeping named : Bool)
+    (admitted : erasable preparation source keeping (some named)) : named = true ∧ keeping = false :=
+  admitted.2.2 named rfl
+
 /-- A cap over each file the catalog admitted at or before `through`: it hides what was written after `position`. -/
 structure Cap where
   through : Nat
