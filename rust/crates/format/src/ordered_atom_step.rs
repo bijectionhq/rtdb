@@ -99,6 +99,41 @@ pub(super) fn decimal<'a>(width: u16, precision: i32, scale: i32, coefficient: i
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Scalar<String, Vec<u8>> {
+    /// Borrowing a decoded field preserves its SQL family and its payload.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
+        Scalar::Bool(value) => out == Scalar::Bool(value),
+        Scalar::Integer(value) => out == Scalar::Integer(value),
+        Scalar::Text(value) => out matches Scalar::Text(text) && text@ == value@,
+        Scalar::Binary(value) => out matches Scalar::Binary(bytes) && bytes@ == value@,
+        Scalar::Uuid(value) => out == Scalar::Uuid(value),
+        Scalar::Day(value) => out == Scalar::Day(value),
+        Scalar::InstantMicros(value) => out == Scalar::InstantMicros(value),
+        Scalar::FloatOrder(value) => out == Scalar::FloatOrder(value),
+        Scalar::Decimal128(p, s, value) => out == Scalar::Decimal128(p, s, value),
+        Scalar::Unordered => out == Scalar::Unordered,
+        Scalar::Null => out == Scalar::Null,
+    }))]
+    pub fn borrowed(&self) -> AtomRef<'_> {
+        match self {
+            Self::Bool(value) => Scalar::Bool(*value),
+            Self::Integer(value) => Scalar::Integer(*value),
+            Self::Text(value) => Scalar::Text(value.as_str()),
+            Self::Binary(value) => Scalar::Binary(value.as_slice()),
+            Self::Uuid(value) => Scalar::Uuid(*value),
+            Self::Day(value) => Scalar::Day(*value),
+            Self::InstantMicros(value) => Scalar::InstantMicros(*value),
+            Self::FloatOrder(value) => Scalar::FloatOrder(*value),
+            Self::Decimal128(precision, scale, value) => {
+                Scalar::Decimal128(*precision, *scale, *value)
+            }
+            Self::Unordered => Scalar::Unordered,
+            Self::Null => Scalar::Null,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Scalar<&'a str, &'a [u8]> {
     /// The value as the shared key encoder writes it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {

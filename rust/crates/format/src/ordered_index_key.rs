@@ -36,24 +36,6 @@ impl Atom {
         AtomRef::of(value).map(AtomRef::owned)
     }
 
-    pub fn borrowed(&self) -> AtomRef<'_> {
-        match self {
-            Self::Bool(value) => Scalar::Bool(*value),
-            Self::Integer(value) => Scalar::Integer(*value),
-            Self::Text(value) => Scalar::Text(value),
-            Self::Binary(value) => Scalar::Binary(value),
-            Self::Uuid(value) => Scalar::Uuid(*value),
-            Self::Day(value) => Scalar::Day(*value),
-            Self::InstantMicros(value) => Scalar::InstantMicros(*value),
-            Self::FloatOrder(value) => Scalar::FloatOrder(*value),
-            Self::Decimal128(precision, scale, value) => {
-                Scalar::Decimal128(*precision, *scale, *value)
-            }
-            Self::Unordered => Scalar::Unordered,
-            Self::Null => Scalar::Null,
-        }
-    }
-
     /// The value's place in SQL order, or `None` for a value whose key says nothing about its order.
     pub fn to_order_key(&self) -> Option<OwnedOrderKey> {
         Some(match self {
@@ -233,6 +215,9 @@ mod tests {
         for atom in [
             Atom::Integer(i128::MIN), Atom::Decimal128(38, i8::MIN, i128::MAX),
             Atom::Day(i64::MAX), Atom::Unordered, Atom::Uuid([0; 16]),
+            Atom::Bool(false), Atom::Null, Atom::InstantMicros(i64::MIN),
+            Atom::Text("x\0é".into()), Atom::Binary(vec![0, 0xff, 0]),
+            Atom::FloatOrder(float_order(f64::NEG_INFINITY)),
         ] {
             let mut key = encode(&atom);
             for end in 0..key.len() {
@@ -242,8 +227,12 @@ mod tests {
             }
             key.extend_from_slice(&suffix);
             let mut input = key.as_slice();
-            assert_eq!(KeyCodec::decode_atom(&mut input).unwrap(), atom);
+            let restored = KeyCodec::decode_atom(&mut input).unwrap();
+            assert_eq!(restored, atom);
             assert_eq!(input, suffix.as_slice());
+            let mut rewritten = encode(&restored);
+            rewritten.extend_from_slice(input);
+            assert_eq!(rewritten, key);
         }
         use rtdb_value::index_key::Scalar as KeyScalar;
         for field in [KeyScalar::Id(&[3; 15]), KeyScalar::Id(&[3; 17]), KeyScalar::Int64(-1)] {

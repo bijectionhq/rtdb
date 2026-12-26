@@ -2,7 +2,7 @@
 
 use crate::{dml_step, family::Family, field::Scalar as KeyScalar, ordered_atom_step, pg_catalog_step, resources_step,
     runtime_step, scan_parts_step, step};
-use crate::{field::{append_scalar, code, key, tag}, fields::{field_read_back, split_held, split_wide_field, wide_key},
+use crate::{field::{append_scalar, code, key, tag}, fields::{field_is_its_code, field_read_back, held_key, split_held, split_wide_field, wide_key},
     ordered_atom_step::{AtomRef, Scalar, read_shared, read_wide}, value::OrderedField};
 use vstd::prelude::*;
 
@@ -45,6 +45,46 @@ fn wide_atom_keeps_its_suffix(atom: AtomRef<'_>, suffix: &[u8])
             }
         },
         None => assert(false),
+    }
+}
+
+/// M59. Shared keys preserve the held bytes of text and binary fields, the float order word and every following field.
+fn shared_atom_keeps_its_suffix(atom: AtomRef<'_>, tail: &[u8])
+    requires atom is Null || atom is Bool || atom is FloatOrder || atom is Text ||
+        atom is Binary || atom is Uuid || atom is InstantMicros,
+{
+    let scalar = atom.scalar();
+    let mut encoded = Vec::<u8>::new();
+    append_scalar(scalar, &mut encoded);
+    encoded.extend_from_slice(tail);
+    proof {
+        assert(encoded@ =~= code(key(scalar)) + tail@);
+        assert(tag(key(scalar)) <= 8);
+        field_read_back(key(scalar), tail@);
+    }
+    let wide = split_wide_field(encoded.as_slice());
+    assert(wide is None);
+    match split_held(encoded.as_slice()) {
+        Some((held, rest)) => {
+            assert(held_key(held) == key(scalar));
+            assert(rest@ == tail@);
+        },
+        None => assert(false),
+    }
+}
+
+/// M59. An arbitrary accepted wide prefix rewrites byte for byte, including the signed decimal scale.
+fn wide_prefix_is_canonical(input: &[u8]) {
+    if let Some((field, tail)) = split_wide_field(input) {
+        proof { field_is_its_code(input@); }
+        let restored = read_wide(field);
+        let borrowed = restored.borrowed();
+        let scalar = borrowed.scalar();
+        assert(key(scalar) == wide_key(field));
+        let mut rewritten = Vec::<u8>::new();
+        append_scalar(scalar, &mut rewritten);
+        rewritten.extend_from_slice(tail);
+        assert(rewritten@ =~= input@);
     }
 }
 

@@ -26,6 +26,9 @@
     "proof::record_field::fixed": "rust/crates/value/src/record_field.rs",
     "proof::ordered_atom_step::read_shared": "rust/crates/format/src/ordered_atom_step.rs",
     "proof::ordered_atom_step::read_wide": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::ordered_atom_step::Scalar::borrowed": "rust/crates/format/src/ordered_atom_step.rs",
+    "proof::laws::shared_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
+    "proof::laws::wide_prefix_is_canonical": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::wide_atom_keeps_its_suffix": "verification/verus/w20_c16_steps/laws.rs",
     "proof::laws::shared_fields_respect_sql_width": "verification/verus/w20_c16_steps/laws.rs",
     "proof::ordered_atom_step::Scalar::scalar": "rust/crates/format/src/ordered_atom_step.rs",
@@ -103,6 +106,21 @@
       "defect": "Read the constant scale byte zero in place of the emitted byte.",
       "mutate": [{"file": "verification/verus/w20_c16_steps/laws.rs", "find": "let read = step::decode_scale(byte);", "replace": "let read = step::decode_scale(0);"}],
       "expect": [{"file": "verification/verus/w20_c16_steps/laws.rs", "function": "admitted_decimal_fields_round_trip", "category": "assertion failed"}]
+    },
+    "w20_c16_borrowed_day_becomes_an_instant": {
+      "defect": "A date changes family while borrowing an owned SQL atom.",
+      "mutate": [{"file":"rust/crates/format/src/ordered_atom_step.rs","find":"Self::Day(value) => Scalar::Day(*value),","replace":"Self::Day(value) => Scalar::InstantMicros(*value),"}],
+      "expect": [{"file":"rust/crates/format/src/ordered_atom_step.rs","function":"borrowed","category":"postcondition not satisfied"}]
+    },
+    "w20_c16_shared_atom_drops_suffix": {
+      "defect": "A shared atom is read back without its supplied tail.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"encoded.extend_from_slice(tail);","replace":"encoded.extend_from_slice(&[]);"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"shared_atom_keeps_its_suffix","category":"assertion failed"}]
+    },
+    "w20_c16_wide_prefix_duplicates_the_input": {
+      "defect": "The original prefix is repeated when rewriting an accepted wide key.",
+      "mutate": [{"file":"verification/verus/w20_c16_steps/laws.rs","find":"rewritten.extend_from_slice(tail);","replace":"rewritten.extend_from_slice(input);"}],
+      "expect": [{"file":"verification/verus/w20_c16_steps/laws.rs","function":"wide_prefix_is_canonical","category":"assertion failed"}]
     },
     "w20_c16_wide_atom_drops_suffix": {
       "defect": "The encoder discards all following fields before reading back the SQL atom.",
