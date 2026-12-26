@@ -29111,9 +29111,14 @@ rust/crates/tx/src/values.rs	translate	shell	from_field decides each type; reser
 rust/crates/tx/src/values.rs	width	shell	reads the number of columns of a row
 rust/crates/typed-memory/src/durable.rs	install	shell	delegates checkpoint serialization to Checkpoint::write inside Directory::replace
 rust/crates/typed-memory/src/durable.rs	write	shell	streams the derived checkpoint prefix, metadata and image in order and appends their incremental CRC
+rust/crates/typed-memory/src/durable/checkpoint.rs	checkpoint	shell	Stops the idle writer before saving and opens the new WAL only after replacement, in the order checked by embedded-wal.
 rust/crates/typed-memory/src/durable/checkpoint.rs	finish_rotation	shell	Installs the checkpoint returned by complete_publication or reports the required reopen.
+rust/crates/typed-memory/src/durable/checkpoint.rs	initialize	shell	Exports the host image and forwards the initial sequence and host metadata to save.
+rust/crates/typed-memory/src/durable/checkpoint.rs	install	shell	Applies may_install and records uncertainty at the directory switch until publication returns.
+rust/crates/typed-memory/src/durable/checkpoint.rs	read	shell	Restores the derived sequence and dispatches by opening profile, using local_checkpoint and same_database for admission.
 rust/crates/typed-memory/src/durable/checkpoint.rs	save	shell	Prefixes host metadata with the WAL sequence and passes the checkpoint to the directory.
 rust/crates/typed-memory/src/durable/checkpoint.rs	save_full	shell	Exports a full snapshot and delegates standalone checkpoint encoding to save.
+rust/crates/typed-memory/src/durable/checkpoint.rs	start_rotation	shell	Checks idle and require_collected before attaching the mirror and returning the captured sequence and roots.
 rust/crates/typed-memory/src/durable/local.rs	acquire	shell	canonicalizes the directory and takes the exclusive writer file lock
 rust/crates/typed-memory/src/durable/local.rs	advance_cursor_pin	shell	stages the advance through register and keeps the caller's pin when it is refused; open callees: advance_cursor_pin (typed-memory/src/memory)
 rust/crates/typed-memory/src/durable/local.rs	checkpoint	shell	Checks readiness and forwards a durable database and its directory to the single writer, rejecting the in-memory case.

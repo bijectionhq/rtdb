@@ -17,6 +17,7 @@ use crate::{
 };
 use crate::member_cursor::{Coordinate, Header as MemberHeader};
 use crate::family_cursor::CursorHeader as FamilyCursor;
+use crate::durable_headers::CheckpointSequence;
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -238,6 +239,21 @@ pub fn each_tree_record_reads_back(tree: &TreeRoot, row: &RowLeaf, page: &PageLe
 
 pub fn a_restored_arming_reads_back(arming: &RestoredArming) {
     a_written_record_reads_back(arming);
+}
+
+/// A checkpoint reader consumes exactly the sequence before returning the host metadata.
+pub fn checkpoint_sequence_preserves_host(
+    stamp: &CheckpointSequence, stored: &[u8], Ghost(host): Ghost<Seq<u8>>,
+)
+    requires stored@ == stamp.ahead(host),
+{
+    proof {
+        reveal(CheckpointSequence::__codec_pack);
+        assert(stamp.fits());
+        assert(stamp.ahead(host) == stamp.sequence@ + host);
+    }
+    a_written_record_reads_back(stamp);
+    a_header_ends_where_it_was_written(stamp, stored, Ghost(host));
 }
 
 /// The checksum and sequence follow the WAL fields.

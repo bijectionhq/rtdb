@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs"]
+mod checkpoint_step;
 #[path = "../../../rust/crates/format/src/parquet/pages/pages_step.rs"]
 mod pages_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/pool_step.rs"]

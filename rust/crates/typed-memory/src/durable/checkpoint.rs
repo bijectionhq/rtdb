@@ -2,7 +2,11 @@
 //! and copy a materialized image without blocking subsequent decisions.
 use std::io;
 use crate::memory::{MaterializedSnapshot, MemoryDatabase};
-use super::{Checkpoint, Directory, SingleWriter, invalid, wal::{self, Log, Medium, Publication}};
+use rtdb_value::codec::CanonicalCodec;
+use super::{
+    Checkpoint, Directory, SingleWriter, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
+    wal::{self, Log, Medium},
+};
 
 /// Full history uses an external key. An installation supplies its own private directory and retains the key in it.
 pub enum Opening {
@@ -20,7 +24,8 @@ pub struct Restored<'a> {
 impl<'a> Restored<'a> {
     pub fn read(format: &[u8; 8], bytes: &'a [u8], opening: Opening) -> io::Result<Self> {
         let checkpoint = Checkpoint::read(format, bytes)?;
-        let (sequence, metadata) = checkpoint.metadata.split_first_chunk::<8>().ok_or_else(|| invalid("missing checkpoint sequence"))?;
+        let (stamp, metadata) = CheckpointSequence::restore(checkpoint.metadata)
+            .map_err(|_| invalid("missing checkpoint sequence"))?;
         let database = match opening {
             Opening::Independent { id, key } => {
                 require!(
@@ -32,7 +37,7 @@ impl<'a> Restored<'a> {
             Opening::Installation => MemoryDatabase::from_snapshot_bytes(checkpoint.host_key, checkpoint.image),
         }.map_err(io::Error::other)?;
         require!(wal::same_database(database.cut().basis.database_id(), checkpoint.database), "wrong database image");
-        Ok(Self { database, sequence: u64::from_le_bytes(*sequence), metadata, host_key: checkpoint.host_key })
+        Ok(Self { database, sequence: checkpoint_step::unstamped(stamp.sequence), metadata, host_key: checkpoint.host_key })
     }
 }
 
@@ -40,7 +45,7 @@ fn save(
     directory: &impl Directory, format: &[u8; 8], database: [u8; 16], host_key: [u8; 32],
     sequence: u64, host: &[u8], image: &[u8],
 ) -> io::Result<()> {
-    let mut metadata = sequence.to_le_bytes().to_vec();
+    let mut metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(sequence) });
     metadata.extend_from_slice(host);
     directory.install(format, Checkpoint { database, host_key, metadata: &metadata, image })
 }
@@ -49,7 +54,7 @@ pub(super) fn save_full(
     directory: &impl Directory, format: &[u8; 8], database: &MemoryDatabase, sequence: u64,
 ) -> io::Result<()> {
     let image = database.export_full_snapshot_bytes().map_err(io::Error::other)?;
-    save(directory, format, database.cut().basis.database_id(), [0; 32], sequence, &[], &image)
+    save(directory, format, database.cut().basis.database_id(), checkpoint_step::standalone_key(), sequence, &[], &image)
 }
 
 /// Initialize only after the installation has acquired exclusive ownership and checked for missing files.
@@ -81,7 +86,7 @@ impl Rotation {
     pub fn install(
         &mut self, directory: &impl MirrorDirectory, format: &[u8; 8], key: [u8; 32], host: &[u8],
     ) -> io::Result<()> {
-        require!(matches!(self.publication, Publication::Copying), "checkpoint already published");
+        require!(checkpoint_step::may_install(self.publication), "checkpoint already published");
         let image = self.snapshot.to_bytes().map_err(io::Error::other)?;
         save(directory, format, self.database, key, self.sequence, host, &image)?;
         directory.publish_mirror(|| self.publication = Publication::Uncertain)?;

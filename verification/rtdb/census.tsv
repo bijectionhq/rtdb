@@ -4180,12 +4180,13 @@ rust/crates/typed-memory/examples/family.rs	rust/crates/typed-memory	test	1	0	0	
 rust/crates/typed-memory/examples/family_image.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/examples/local.rs	rust/crates/typed-memory	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/durable.rs	rust/crates/typed-memory	kernel+test	15	0	0	1	0	6	0	2	6	0	0	0	-
-rust/crates/typed-memory/src/durable/checkpoint.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	5	0	3	0	1	0	0	-
+rust/crates/typed-memory/src/durable/checkpoint.rs	rust/crates/typed-memory	kernel	9	0	0	0	0	0	0	8	0	1	0	0	-
+rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs	rust/crates/typed-memory	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	embedded_wal;w22_c09_steps
 rust/crates/typed-memory/src/durable/local.rs	rust/crates/typed-memory	kernel+test	44	0	0	0	0	4	0	26	14	0	0	2	-
 rust/crates/typed-memory/src/durable/local_step.rs	rust/crates/typed-memory	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w22_c04_steps
 rust/crates/typed-memory/src/durable/maintenance.rs	rust/crates/typed-memory	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
 rust/crates/typed-memory/src/durable/stored.rs	rust/crates/typed-memory	kernel	3	1	0	0	0	0	0	0	0	2	1	0	canonical_codec
-rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel+test	33	24	2	0	0	0	0	0	3	4	26	0	embedded_wal
+rust/crates/typed-memory/src/durable/wal.rs	rust/crates/typed-memory	kernel+test	32	24	2	0	0	0	0	0	3	3	26	0	embedded_wal
 rust/crates/typed-memory/src/durable/writer.rs	rust/crates/typed-memory	kernel+test	41	0	0	12	0	0	0	21	6	2	0	0	-
 rust/crates/typed-memory/src/durable/writer/writer_step.rs	rust/crates/typed-memory	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	w22_c02_steps
 rust/crates/typed-memory/src/memory.rs	rust/crates/typed-memory	kernel+test	227	0	0	11	0	6	0	195	3	12	0	0	-

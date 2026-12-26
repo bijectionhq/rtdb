@@ -84375,6 +84375,14 @@
     },
     "rust/crates/typed-memory": {
       "required": {
+        "rtdb_typed_memory::durable::checkpoint_step::after": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::stamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+        "rtdb_typed_memory::durable::checkpoint_step::unstamped": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
         "rtdb_typed_memory::durable::local::local_step::directory_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
         "rtdb_typed_memory::durable::local::local_step::file_mode": "rust/crates/typed-memory/src/durable/local_step.rs",
         "rtdb_typed_memory::durable::local::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
@@ -84640,14 +84648,62 @@
         "cancelled_rotation_advances_checkpoint": {
           "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "Some(if switch { captured } else { previous })",
+          "find": "Some(checkpoint_step::covered(publication, previous, captured))",
           "replace": "Some(captured)"
+        },
+        "checkpoint_absent_mirror": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::must_stop",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "matches!(publication, Publication::Uncertain) || !mirrored",
+          "replace": "matches!(publication, Publication::Uncertain)"
+        },
+        "checkpoint_lost_sequence": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::unstamped",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "u64::from_le_bytes(bytes)",
+          "replace": "0"
+        },
+        "checkpoint_lost_switch": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::switches",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "!may_install(publication)",
+          "replace": "matches!(publication, Publication::Settled)"
+        },
+        "checkpoint_premature_coverage": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::covered",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "if matches!(publication, Publication::Settled) { captured } else { previous }",
+          "replace": "captured"
+        },
+        "checkpoint_repeated_install": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::may_install",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "matches!(publication, Publication::Copying)",
+          "replace": "true"
+        },
+        "checkpoint_standalone_host": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::standalone_key",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "    [0; 32]\n}",
+          "replace": "    [1; 32]\n}"
+        },
+        "checkpoint_truncated_header": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::after",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "if size < 68",
+          "replace": "if size < 67"
         },
         "checkpoint_with_an_unrecorded_clock": {
           "function": "rtdb_typed_memory::durable::wal::Log::between_turns",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
           "find": "self.idle() && clock.is_none()",
           "replace": "self.idle()"
+        },
+        "checkpoint_zero_sequence": {
+          "function": "rtdb_typed_memory::durable::checkpoint_step::stamped",
+          "file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    [0; 8]\n}"
         },
         "control_changed_clamp": {
           "function": "rtdb_typed_memory::memory::control_step::collection_admitted",
@@ -85024,7 +85080,7 @@
         "uncertain_rename_answers": {
           "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",
-          "find": "if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {",
+          "find": "if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {",
           "replace": "if !self.end_mirror(switch) {"
         },
         "unordered_member_versions": {

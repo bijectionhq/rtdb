@@ -2,6 +2,7 @@
   "summary": "A record whose codec is derived has one form: what was written reads back field by field, no two values share their bytes, and every other byte string is refused, one with an unknown tag, an earlier version, a missing byte or a byte too many included. The trait, the forms of the fields and the packing of any number of fields are proved once, and the derive expands to proofs that the verifier checks for each record.",
   "caller_sources": [
     "rust/crates/format/src/vector_index_spec.rs",
+    "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/writer.rs",
     "rust/crates/typed-memory/src/memory/family.rs"
   ],
@@ -87,6 +88,7 @@
     "proof::vector_declaration::read_checked": "rust/crates/format/src/vector_index_spec/stored.rs",
     "proof::laws::vector_declaration_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::durable_headers::checked_kind": "rust/crates/typed-memory/src/durable/stored.rs",
+    "proof::laws::checkpoint_sequence_preserves_host": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::wal_prefix_is_not_a_whole_frame": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::family_cursor_preserves_position": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::member_prefix_preserves_tail": "verification/verus/canonical_codec/laws.rs",
@@ -166,6 +168,19 @@
         "replace": "!body.is_empty()"
       }],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_sequence_loses_host": {
+      "defect": "The checkpoint sequence consumes the host metadata that follows it.",
+      "mutate": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "find": "assert(stamp.ahead(host) == stamp.sequence@ + host);",
+        "replace": "assert(stamp.ahead(host) == stamp.sequence@);"
+      }],
+      "expect": [{
+        "file": "verification/verus/canonical_codec/laws.rs",
+        "function": "checkpoint_sequence_preserves_host",
+        "category": "assertion failed"
+      }]
     },
     "wal_header_consumes_the_suffix": {
       "defect": "The reader treats the complete buffer as the header and loses the trailing checksum and sequence.",

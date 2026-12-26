@@ -3,7 +3,9 @@
   "caller_sources": [
     "rust/crates/format/src/parquet/pages.rs",
     "rust/crates/adapter-api/src/evidence/read_selection.rs",
+    "rust/crates/typed-memory/src/durable.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
+    "rust/crates/typed-memory/src/durable/wal.rs",
     "rust/crates/identity/src/issuance.rs",
     "rust/crates/columnar/src/memory.rs",
     "rust/crates/adapter-server/src/admin/mod.rs"
@@ -92,6 +94,46 @@
       "defect": "A single table receives two different OIDs.",
       "mutate": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","find":"    distinct_oids == distinct_names\n","replace":"    distinct_oids >= distinct_names\n"}],
       "expect": [{"file":"rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs","function":"one_oid_each","category":"postcondition not satisfied"}]
+    },
+    "checkpoint_zero_sequence": {
+      "defect": "The stored sequence drops every nonzero decision number.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    bytes\n}", "replace": "    [0; 8]\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "stamped", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_lost_sequence": {
+      "defect": "Reopening an existing checkpoint discards its WAL coverage.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "u64::from_le_bytes(bytes)", "replace": "0"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "unstamped", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_standalone_host": {
+      "defect": "A standalone checkpoint encodes an installation key.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "    [0; 32]\n}", "replace": "    [1; 32]\n}"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "standalone_key", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_truncated_header": {
+      "defect": "A checksum displaces the last byte of the header.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "if size < 68", "replace": "if size < 67"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "after", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_repeated_install": {
+      "defect": "A second install is allowed after publication has begun.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "matches!(publication, Publication::Copying)", "replace": "true"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "may_install", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_lost_switch": {
+      "defect": "A rename whose return was lost leaves writes on the old file.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "!may_install(publication)", "replace": "matches!(publication, Publication::Settled)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "switches", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_absent_mirror": {
+      "defect": "A writer without its required mirror continues to answer.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "matches!(publication, Publication::Uncertain) || !mirrored", "replace": "matches!(publication, Publication::Uncertain)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "must_stop", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_premature_coverage": {
+      "defect": "A cancelled copy advances WAL coverage.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "find": "if matches!(publication, Publication::Settled) { captured } else { previous }", "replace": "captured"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs", "function": "covered", "category": "postcondition not satisfied"}]
     },
     "w22_c09_pages_columns_fit": {
       "defect": "Takes a row group without columns.",

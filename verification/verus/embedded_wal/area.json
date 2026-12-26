@@ -4,6 +4,8 @@
   "flags": [
     "--no-external-by-default",
     "--verify-module",
+    "checkpoint_step",
+    "--verify-module",
     "wal",
     "--verify-module",
     "control_step",
@@ -11,6 +13,11 @@
     "laws"
   ],
   "required_functions": {
+    "proof::checkpoint_step::standalone_key": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::may_install": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::switches": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::must_stop": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
+    "proof::checkpoint_step::covered": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs",
     "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
@@ -69,12 +76,12 @@
     },
     "uncertain_rename_answers": {
       "defect": "The writer keeps serving after publication may have replaced the recovery file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {", "replace": "if !self.end_mirror(switch) {"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {", "replace": "if !self.end_mirror(switch) {"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
     },
     "cancelled_rotation_advances_checkpoint": {
       "defect": "A failed copy retires decisions that still belong to the primary file.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(if switch { captured } else { previous })", "replace": "Some(captured)"}],
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(checkpoint_step::covered(publication, previous, captured))", "replace": "Some(captured)"}],
       "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "complete_publication", "category": "postcondition not satisfied"}]
     },
     "checkpoint_with_an_unrecorded_clock": {

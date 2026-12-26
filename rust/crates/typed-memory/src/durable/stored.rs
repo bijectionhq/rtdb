@@ -15,6 +15,11 @@ pub struct CheckpointHeader {
 }
 
 #[derive(CanonicalCodec)]
+pub struct CheckpointSequence {
+    pub sequence: [u8; 8],
+}
+
+#[derive(CanonicalCodec)]
 pub struct FrameHeader {
     pub size: [u8; 8],
     pub position: [u8; 8],

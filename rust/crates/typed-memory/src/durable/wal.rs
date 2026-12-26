@@ -3,6 +3,8 @@
 //! can read, and after one uncertain write it answers nothing more.
 #![allow(unexpected_cfgs)]
 
+use super::checkpoint_step::{self, Publication};
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -98,10 +100,6 @@ pub enum Stop<E> {
 
 /// A group has ended and its replies may leave.
 pub struct Ended(());
-
-/// Once a rename can take effect the mirror owns subsequent writes.
-/// Only successful publication changes the checkpoint sequence.
-pub(super) enum Publication { Copying, Uncertain, Settled }
 
 pub(super) enum FinishError<E> {
     UnfinishedClock,
@@ -443,12 +441,12 @@ impl<F: Medium> Log<F> {
             final(self).has_stopped() == (old(self).has_stopped() || (out is None)),
     ))]
     pub(super) fn complete_publication(&mut self, publication: Publication, previous: u64, captured: u64) -> Option<u64> {
-        let switch = !matches!(publication, Publication::Copying);
-        if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {
+        let switch = checkpoint_step::switches(publication);
+        if checkpoint_step::must_stop(publication, self.end_mirror(switch)) {
             self.stop();
             return None;
         }
-        Some(if switch { captured } else { previous })
+        Some(checkpoint_step::covered(publication, previous, captured))
     }
 }
 
@@ -604,7 +602,7 @@ pub(super) fn same_database(stored: [u8; 16], requested: [u8; 16]) -> bool {
     out == (stored@ == requested@ && host_key@ == [0u8; 32usize]@ && metadata == 0),
 ))]
 pub(super) fn local_checkpoint(stored: [u8; 16], requested: [u8; 16], host_key: [u8; 32], metadata: usize) -> bool {
-    let local = host_key == [0; 32];
+    let local = host_key == checkpoint_step::standalone_key();
     #[cfg(verus_keep_ghost)]
     proof! { if local { assert(host_key@ =~= [0u8; 32usize]@); } }
     same_database(stored, requested) && local && metadata == 0

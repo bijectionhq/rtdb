@@ -2,6 +2,9 @@
 #![allow(unexpected_cfgs)]
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/typed-memory/src/durable/checkpoint/checkpoint_step.rs"]
+mod checkpoint_step;
+
 #[path = "../../../rust/crates/typed-memory/src/durable/wal.rs"]
 mod wal;
 

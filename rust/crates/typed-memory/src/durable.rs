@@ -4,6 +4,9 @@ use std::io::{self, Read, Write};
 
 use rtdb_value::codec::{CanonicalCodec, image, read_image};
 
+#[path = "durable/checkpoint/checkpoint_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod checkpoint_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -200,8 +203,9 @@ impl<'a> Checkpoint<'a> {
     }
 
     pub fn read(format: &[u8; 8], bytes: &'a [u8]) -> io::Result<Self> {
-        require!(bytes.len() >= 68 && bytes.starts_with(format), "invalid durable checkpoint");
-        let (body, footer) = bytes.split_at(bytes.len() - 4);
+        let end = checkpoint_step::after(bytes.len(), bytes.starts_with(format))
+            .ok_or_else(|| invalid("invalid durable checkpoint"))?;
+        let (body, footer) = bytes.split_at(end);
         require!(crc(0, body).to_le_bytes() == footer, "invalid checkpoint CRC");
         let (header, body) = stored::CheckpointHeader::restore(body).map_err(|_| invalid("invalid checkpoint header"))?;
         let stored::CheckpointHeader { database, host_key, metadata_size, .. } = header;
@@ -223,6 +227,17 @@ mod tests {
 
     #[test]
     fn durable_prefixes_have_exact_width_and_preserve_the_tail() -> io::Result<()> {
+        let stamp = stored::CheckpointSequence { sequence: checkpoint_step::stamped(0x8877_6655_4433_2211) };
+        let mut metadata = image(&stamp);
+        assert_eq!(metadata, 0x8877_6655_4433_2211_u64.to_le_bytes());
+        for n in 0..8 {
+            assert!(stored::CheckpointSequence::restore(&metadata[..n]).is_err());
+        }
+        metadata.extend_from_slice(&[42, 43]);
+        let (sequence, tail) = stored::CheckpointSequence::restore(&metadata).unwrap();
+        assert_eq!(checkpoint_step::unstamped(sequence.sequence), 0x8877_6655_4433_2211);
+        assert_eq!(tail, &[42, 43]);
+
         let checkpoint = Checkpoint { database: [2; 16], host_key: [3; 32], metadata: &[4, 5], image: &[6] };
         let mut bytes = Vec::new();
         checkpoint.write(&[1; 8], &mut bytes)?;
