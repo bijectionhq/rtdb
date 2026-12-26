@@ -98,6 +98,18 @@ fn transfer_database_round_trip(id: [u8; 16]) -> (out: Option<[u8; 16]>)
     read
 }
 
+/// M59. A database named by either admin service reaches a transfer unchanged.
+fn named_database_round_trip(id: [u8; 16]) {
+    let named = maintenance::named_database(id.as_slice());
+    if let Some(decoded) = named {
+        assert(decoded =~= id);
+        let transferred = transfer_database_round_trip(decoded);
+        assert(transferred == Some(id));
+    } else {
+        assert(forall|i: int| 0 <= i < 16 ==> #[trigger] id@[i] == 0);
+    }
+}
+
 /// Neither parking nor moving can report a flush.
 fn transfer_preserves_its_successor(successor: Option<u64>) {
     let target = maintenance::transfer(successor);

@@ -58,6 +58,35 @@ pub(super) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
     Some(id)
 }
 
+/// Installation and operator requests must name a database, even when the field is present.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> bytes@.len() == 16 && (exists|i: int| 0 <= i < 16 && #[trigger] bytes@[i] != 0),
+    out matches Some(id) ==> id@ == bytes@,
+))]
+pub(crate) fn named_database(bytes: &[u8]) -> Option<[u8; 16]> {
+    let Some(id) = database_bytes(bytes) else { return None; };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(id@ =~= bytes@); }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= 16,
+            bytes@.len() == 16,
+            id@ == bytes@,
+            forall|i: int| 0 <= i < at ==> #[trigger] bytes@[i] == 0,
+        decreases 16 - at,
+    ))]
+    while at < 16 {
+        if id[at] != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@[at as int] != 0); }
+            return Some(id);
+        }
+        at += 1;
+    }
+    None
+}
+
 /// `flush` is what a flush answered, and absent where the order asked for none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> flushes(flush)))]
 pub(super) fn reports_flush(flush: Option<bool>) -> bool {

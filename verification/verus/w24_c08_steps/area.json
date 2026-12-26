@@ -6,6 +6,8 @@
     "rust/crates/cell/src/lifecycle/move_fence.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
     "rust/crates/adapter-server/src/admin/maintenance.rs",
+    "rust/crates/adapter-server/src/admin/installation.rs",
+    "rust/crates/adapter-server/src/admin/operator.rs",
     "rust/crates/adapter-server/src/ingress.rs"
   ],
   "flags": [
@@ -41,6 +43,8 @@
     "proof::held_answers_step::ends_any": "rust/crates/reclaim-ledger/src/held_answers_step.rs",
     "proof::maintenance_step::transfer": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
     "proof::maintenance_step::database_bytes": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::maintenance_step::named_database": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+    "proof::laws::named_database_round_trip": "verification/verus/w24_c08_steps/laws.rs",
     "proof::maintenance_step::reports_flush": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
     "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
     "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
@@ -57,6 +61,16 @@
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
   },
   "controls": {
+    "drop_a_named_database": {
+      "defect": "Admission rejects even a database with a nonzero byte.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/admin/maintenance_step.rs","find":"            return Some(id);","replace":"            return None;"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/admin/maintenance_step.rs","function":"named_database","category":"postcondition not satisfied"}]
+    },
+    "transfer_another_database": {
+      "defect": "Transfer receives the nil UUID in place of the admitted database.",
+      "mutate": [{"file":"verification/verus/w24_c08_steps/laws.rs","find":"transfer_database_round_trip(decoded)","replace":"transfer_database_round_trip([0u8; 16])"}],
+      "expect": [{"file":"verification/verus/w24_c08_steps/laws.rs","function":"named_database_round_trip","category":"assertion failed"}]
+    },
     "transfer_reads_a_zero_id": {
       "defect": "A transfer decodes a zero database id regardless of the id on the wire.",
       "mutate": [{"file":"verification/verus/w24_c08_steps/laws.rs","find":"maintenance::database_bytes(id.as_slice())","replace":"maintenance::database_bytes([0u8; 16].as_slice())"}],

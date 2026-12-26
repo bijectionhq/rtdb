@@ -13,6 +13,7 @@ use super::root_admin::{Connection, channel};
 #[path = "maintenance_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod maintenance_step;
+pub(super) use maintenance_step::named_database;
 use maintenance_step::Transfer;
 
 const APPLY: &str = "/rtdb.maintenance.v1.Maintenance/Apply";

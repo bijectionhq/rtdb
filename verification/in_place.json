@@ -3480,6 +3480,7 @@
         "rtdb_adapter_server::admin::grant_roots::grant_roots_step::remove": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::admin::grant_roots::grant_roots_step::widen": "rust/crates/adapter-server/src/admin/grant_roots_step.rs",
         "rtdb_adapter_server::admin::maintenance::maintenance_step::database_bytes": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+        "rtdb_adapter_server::admin::maintenance::maintenance_step::named_database": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
         "rtdb_adapter_server::admin::maintenance::maintenance_step::reports_flush": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
         "rtdb_adapter_server::admin::maintenance::maintenance_step::transfer": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
         "rtdb_adapter_server::admin::operator::operator_step::begin_drain": "rust/crates/adapter-server/src/admin/operator_step.rs",
@@ -8011,6 +8012,12 @@
           "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
           "find": "    Some(id)\n}\n",
           "replace": "    Some([0u8; 16])\n}\n"
+        },
+        "w24_c08_maintenance_named_database": {
+          "function": "rtdb_adapter_server::admin::maintenance::maintenance_step::named_database",
+          "file": "rust/crates/adapter-server/src/admin/maintenance_step.rs",
+          "find": "            return Some(id);",
+          "replace": "            return None;"
         },
         "w24_c08_maintenance_reports_flush": {
           "function": "rtdb_adapter_server::admin::maintenance::maintenance_step::reports_flush",

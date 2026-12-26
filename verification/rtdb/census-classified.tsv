@@ -988,6 +988,7 @@ rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	read_fence_r
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_fence_registers	shell	decodes the operator request and sends the admitted identity to the control plane
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_id	shell	parses the UUID and uses named_rebuild to reject nil
 rust/crates/adapter-server/src/admin/cell_operator/fence_rebuild.rs	rebuild_reply	shell	encodes the control plane page using census_totals for the frozen counts
+rust/crates/adapter-server/src/admin/installation.rs	database_id	shell	maps named_database rejection to the installation RPC status
 rust/crates/adapter-server/src/admin/mod.rs	admit	shell	configured_account checks the principal before lifecycle actor lookup, host authorization and the additional erasure check on delete
 rust/crates/adapter-server/src/admin/mod.rs	call_at	shell	compares the path with the two served paths and hands them to call_named
 rust/crates/adapter-server/src/admin/mod.rs	create_installation	shell	admits the call, runs the lifecycle route until cancelled and maps its answer
@@ -1002,7 +1003,7 @@ rust/crates/adapter-server/src/admin/mod.rs	unserved	shell	one text for each abs
 rust/crates/adapter-server/src/admin/mod.rs	write_state	shell	write_of decides
 rust/crates/adapter-server/src/admin/mod.rs	written	shell	ending decides; gives each ending its status
 rust/crates/adapter-server/src/admin/operator.rs	admit_stores	shell	validates the revision set and reports the store admission edit
-rust/crates/adapter-server/src/admin/operator.rs	database_id	shell	converts the database bytes and checks the nonzero id
+rust/crates/adapter-server/src/admin/operator.rs	database_id	shell	maps named_database rejection to the operator RPC status
 rust/crates/adapter-server/src/admin/operator.rs	digest	shell	hashes the message name and encoded request in the operator domain
 rust/crates/adapter-server/src/admin/operator.rs	limits	shell	converts nonzero charging limits and projects the recorded edit
 rust/crates/adapter-server/src/admin/operator.rs	node	shell	parses a UUID and checks its canonical representation before binding the node

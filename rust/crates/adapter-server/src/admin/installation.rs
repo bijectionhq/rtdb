@@ -23,10 +23,7 @@ pub trait InstallationAdminAuthority: std::fmt::Debug + Send + Sync {
 }
 
 pub fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
-    uuid::Uuid::from_slice(bytes)
-        .ok()
-        .filter(|database_id| !database_id.is_nil())
-        .map(uuid::Uuid::into_bytes)
+    super::maintenance::named_database(bytes)
         .ok_or_else(|| status::incorrect("A nonzero database id UUID is required"))
 }
 
@@ -39,5 +36,11 @@ mod tests {
         assert_eq!(database_id(&[3; 16]).unwrap(), [3; 16]);
         assert!(database_id(&[0; 16]).is_err());
         assert!(database_id(&[3; 15]).is_err());
+        assert!(database_id(&[3; 17]).is_err());
+        for at in 0..16 {
+            let mut id = [0; 16];
+            id[at] = 1;
+            assert_eq!(database_id(&id).unwrap(), id);
+        }
     }
 }

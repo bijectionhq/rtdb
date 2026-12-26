@@ -47,7 +47,7 @@ fn node(target: &Option<proto::NodeTarget>) -> Result<Target, Status> {
 }
 
 fn database_id(bytes: &[u8]) -> Result<[u8; 16], Status> {
-    bytes.try_into().ok().filter(|id| step::database(u128::from_be_bytes(*id))).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
+    maintenance::named_database(bytes).ok_or_else(|| invalid_request_status("Expected a nonzero database UUID"))
 }
 
 fn store_admission(cell: &str, record: Option<StoreAdmissionRecord>) -> proto::StoreAdmission {
