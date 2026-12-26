@@ -8,6 +8,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use crate::{charge_step, size_error, values::layout_error};
+use crate::union_places::{FloatNull, float_null};
 
 pub struct PackedFloatColumn {
     pub array: ArrayRef,
@@ -142,6 +143,7 @@ fn dense_child(
     let f64_id = id(&DataType::Float64).ok_or_else(layout_error)?;
     let null_id = id(&DataType::Null);
     let padding_id = fields.iter().next().ok_or_else(layout_error)?.0;
+    let null = float_null(null_id, padding_id == f32_id);
     let mut f32s = Float32Builder::with_capacity(count);
     let mut f64s = Float64Builder::with_capacity(count);
     let mut nulls = 0;
@@ -158,17 +160,17 @@ fn dense_child(
                 f64s.append_value(value);
                 f64_id
             }
-            FloatComponent::Null => match null_id {
-                Some(null_id) => {
+            FloatComponent::Null => match null {
+                FloatNull::Leg(null_id) => {
                     nulls += 1;
                     null_id
                 }
                 // A null fixed-size row still occupies child slots in the first union leg.
-                None if padding_id == f32_id => {
+                FloatNull::Pad32 => {
                     f32s.append_null();
                     f32_id
                 }
-                None => {
+                FloatNull::Pad64 => {
                     f64s.append_null();
                     f64_id
                 }

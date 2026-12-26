@@ -1,11 +1,18 @@
 //! What a column of values says of a row, read back.
 
 use super::run_ends::{opened, opened_grows, opens, run_of, separates, RunEnds};
-use super::union_places::UnionPlaces;
+use super::union_places::{UnionPlaces, float_null, offset_room_spec};
 use rtdb_value::sequence::rank;
 use vstd::prelude::*;
 
 verus! {
+
+/// A separate null tag wins regardless of which float type happens to come first.
+fn null_leg_precedes_float_padding(id: i8) {
+    let first = float_null(Some(id), true);
+    let second = float_null(Some(id), false);
+    assert(first is Leg && first == second);
+}
 
 /// The cells a union's writer handed `leg` from the first `count` rows, in order.
 pub open spec fn child<V>(legs: Seq<int>, values: Seq<V>, leg: int, count: int) -> Seq<V>
@@ -37,6 +44,10 @@ proof fn a_child_is_as_long_as_its_rank<V>(legs: Seq<int>, values: Seq<V>, leg: 
 
 pub open spec fn legs_of(legs: Seq<usize>) -> Seq<int> { Seq::new(legs.len(), |row: int| legs[row] as int) }
 
+pub open spec fn addressable(legs: Seq<int>, count: usize, row: int) -> bool {
+    0 <= legs[row] < count && offset_room_spec(rank(legs, legs[row], row) as int)
+}
+
 pub open spec fn reads_its_own<V>(offsets: Seq<i32>, legs: Seq<int>, values: Seq<V>, row: int) -> bool {
     let cells = child(legs, values, legs[row], legs.len() as int);
     0 <= offsets[row] < cells.len() && cells[offsets[row] as int] == values[row]
@@ -46,6 +57,8 @@ pub open spec fn reads_its_own<V>(offsets: Seq<i32>, legs: Seq<int>, values: Seq
 fn a_union_row_reads_its_own_value<V>(legs: Vec<usize>, count: usize, Ghost(values): Ghost<Seq<V>>) -> (out: Option<Vec<i32>>)
     requires legs.len() == values.len(),
     ensures
+        out is Some <==> (forall|row: int| 0 <= row < legs.len() ==>
+            #[trigger] addressable(legs_of(legs@), count, row)),
         out matches Some(offsets) ==> offsets.len() == legs.len() && forall|row: int| 0 <= row < legs.len() ==>
             #[trigger] reads_its_own(offsets@, legs_of(legs@), values, row),
 {
@@ -58,18 +71,27 @@ fn a_union_row_reads_its_own_value<V>(legs: Vec<usize>, count: usize, Ghost(valu
         invariant
             row <= legs.len(),
             taken == legs_of(legs@),
+            places.legs() == count,
             places.holds(taken.take(row as int)),
             offsets.len() == row,
+            forall|i: int| 0 <= i < row ==> #[trigger] addressable(taken, count, i),
             forall|i: int| 0 <= i < row ==> #[trigger] offsets@[i] == rank(taken, taken[i], i),
         decreases legs.len() - row,
     {
-        proof { assert(taken.take(row as int).push(taken[row as int]) =~= taken.take(row + 1)); }
-        match places.place(legs[row]) {
+        proof {
+            assert(taken.take(row as int).push(taken[row as int]) =~= taken.take(row + 1));
+            a_prefix_ranks_the_same(taken, taken[row as int], row as int, row as int);
+        }
+        let next = places.place(legs[row]);
+        assert(next is Some <==> addressable(taken, count, row as int));
+        match next {
             Some(at) => {
-                proof { a_prefix_ranks_the_same(taken, taken[row as int], row as int, row as int); }
                 offsets.push(at);
             }
-            None => return None,
+            None => {
+                assert(!addressable(taken, count, row as int));
+                return None;
+            }
         }
         row += 1;
     }

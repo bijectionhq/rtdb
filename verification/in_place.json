@@ -19919,6 +19919,8 @@
         "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
+        "rtdb_columnar::union_places::float_null": "rust/crates/columnar/src/union_places.rs",
+        "rtdb_columnar::union_places::offset_room": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::unnest_runs::UnnestPiece::fits": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::at": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::count": "rust/crates/columnar/src/unnest_runs.rs",
@@ -20324,6 +20326,24 @@
           "file": "rust/crates/columnar/src/union_legs.rs",
           "find": "if picks[at].1 != at { return false; }",
           "replace": "if picks[at].1 != at { return true; }"
+        },
+        "discard_null_tag": {
+          "function": "rtdb_columnar::union_places::float_null",
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "Some(id) => FloatNull::Leg(id)",
+          "replace": "Some(id) => FloatNull::Pad32"
+        },
+        "premature_offset_refusal": {
+          "function": "rtdb_columnar::union_places::offset_room",
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "used != i32::MAX",
+          "replace": "used < i32::MAX - 1"
+        },
+        "first_leg_cannot_take_a_row": {
+          "function": "rtdb_columnar::union_places::UnionPlaces::place",
+          "file": "rust/crates/columnar/src/union_places.rs",
+          "find": "if leg >= self.held.len() { return None; }",
+          "replace": "if leg == 0 || leg >= self.held.len() { return None; }"
         },
         "duplicate_null_keeps_tag": {
           "function": "rtdb_columnar::union_legs::keeps_leg",

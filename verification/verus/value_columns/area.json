@@ -1,6 +1,7 @@
 {
   "summary": "A column of values reads back as it was written: a row of a dense union finds its own cell in the leg its tag names, and a row of a run-end column finds the value of its own run.",
   "caller_sources": [
+    "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/columnar/src/values_funded.rs",
     "rust/crates/columnar/src/interleave.rs",
@@ -18,12 +19,30 @@
     "proof::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::ends": "rust/crates/columnar/src/run_ends.rs",
     "proof::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
+    "proof::union_places::float_null": "rust/crates/columnar/src/union_places.rs",
+    "proof::union_places::offset_room": "rust/crates/columnar/src/union_places.rs",
+    "proof::laws::null_leg_precedes_float_padding": "verification/verus/value_columns/laws.rs",
     "proof::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
     "proof::laws::a_union_row_reads_its_own_value": "verification/verus/value_columns/laws.rs",
     "proof::laws::a_row_reads_its_runs_value": "verification/verus/value_columns/laws.rs",
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "discard_null_tag": {
+      "defect": "A real null routes to the padding leg, losing the declared null tag.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "Some(id) => FloatNull::Leg(id)", "replace": "Some(id) => FloatNull::Pad32"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_places.rs", "function": "float_null", "category": "postcondition not satisfied"}]
+    },
+    "premature_offset_refusal": {
+      "defect": "A dense child refuses its last addressable row.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "used != i32::MAX", "replace": "used < i32::MAX - 1"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_places.rs", "function": "offset_room", "category": "postcondition not satisfied"}]
+    },
+    "first_leg_cannot_take_a_row": {
+      "defect": "Every placement in the first leg fails, even when it has room.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_places.rs", "find": "if leg >= self.held.len() { return None; }", "replace": "if leg == 0 || leg >= self.held.len() { return None; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_places.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
     "two_rows_share_a_cell": {
       "defect": "A row does not advance its leg, so the next row of the leg reads its cell.",
       "mutate": [

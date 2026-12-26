@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_full_dense_child_accepts_another_offset",
+    "file": "rust/crates/columnar/src/union_places.rs",
+    "find": "used < 2147483647",
+    "replace": "used <= 2147483647",
+    "theorem": "link_offset_room_spec"
+  },
+  {
     "name": "a_bottom_copy_demands_a_value",
     "file": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "find": "empty_type && !nullable && !copied",

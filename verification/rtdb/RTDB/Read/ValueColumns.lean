@@ -165,6 +165,14 @@ theorem field_reads {F G : Type} (c : Column F G C) (fits : F → Prop) (norm : 
 /-- How many rows before `i` take the leg: a row's offset in it. Verus `UnionPlaces::place` computes it. -/
 def offset (takes : V → Bool) (vs : List V) (i : Nat) : Nat := ((vs.take i).filter takes).length
 
+/-- The next child count must still fit a signed 32-bit offset. -/
+def denseRoom (used : Int) : Prop := used + 1 ≤ 2147483647
+
+theorem dense_offset_fits {takes : V → Bool} {vs : List V} {i : Nat}
+    (room : denseRoom (offset takes vs i)) : offset takes vs i < 2147483647 := by
+  unfold denseRoom at room
+  omega
+
 theorem offset_finds (takes : V → Bool) (vs : List V) (i : Nat) (v : V) (at_i : vs[i]? = some v)
     (mine : takes v = true) : (vs.filter takes)[offset takes vs i]? = some v := by
   induction vs generalizing i with

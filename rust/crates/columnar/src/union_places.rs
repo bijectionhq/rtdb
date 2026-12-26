@@ -10,6 +10,30 @@ use rtdb_value::sequence::{rank, rank_of_prefix};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A real null leg takes precedence over padding a fixed-size float row.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FloatNull {
+    Leg(i8),
+    Pad32,
+    Pad64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Leg <==> null_id is Some,
+    out matches FloatNull::Leg(id) ==> null_id == Some(id),
+    out is Pad32 <==> null_id is None && first_is_32,
+    out is Pad64 <==> null_id is None && !first_is_32,
+))]
+pub(crate) fn float_null(null_id: Option<i8>, first_is_32: bool) -> FloatNull {
+    match null_id {
+        Some(id) => FloatNull::Leg(id),
+        None if first_is_32 => FloatNull::Pad32,
+        None => FloatNull::Pad64,
+    }
+}
+
 pub struct UnionPlaces {
     /// How many rows each leg holds.
     held: Vec<i32>,
@@ -17,6 +41,11 @@ pub struct UnionPlaces {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: column_cell = RTDB.Read.ValueColumns.denseRoom
+pub open spec fn offset_room_spec(used: int) -> bool {
+    used < 2147483647
+}
 
 impl UnionPlaces {
     pub closed spec fn legs(self) -> int { self.held.len() as int }
@@ -27,6 +56,13 @@ impl UnionPlaces {
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == offset_room_spec(used as int),
+))]
+fn offset_room(used: i32) -> bool {
+    used != i32::MAX
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -48,6 +84,10 @@ impl UnionPlaces {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             final(self).legs() == old(self).legs(),
+            out is None ==> *final(self) == *old(self),
+            forall|legs: Seq<int>| #[trigger] old(self).holds(legs) ==>
+                (out is Some <==> leg < old(self).legs()
+                    && offset_room_spec(rank(legs, leg as int, legs.len() as int) as int)),
             out matches Some(at) ==> leg < old(self).legs()
                 && forall|legs: Seq<int>| #[trigger] old(self).holds(legs) ==>
                     at == rank(legs, leg as int, legs.len() as int) && final(self).holds(legs.push(leg as int)),
@@ -55,7 +95,14 @@ impl UnionPlaces {
     pub fn place(&mut self, leg: usize) -> Option<i32> {
         if leg >= self.held.len() { return None; }
         let at = self.held[leg];
-        if at == i32::MAX { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|legs: Seq<int>| #[trigger] old(self).holds(legs) implies
+                at == rank(legs, leg as int, legs.len() as int) by {
+                assert(old(self).held@[leg as int] == rank(legs, leg as int, legs.len() as int));
+            }
+        }
+        if !offset_room(at) { return None; }
         self.held[leg] = at + 1;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -77,6 +124,24 @@ impl UnionPlaces {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_ids_win_over_both_padding_widths() {
+        assert_eq!(float_null(Some(17), true), FloatNull::Leg(17));
+        assert_eq!(float_null(Some(0), false), FloatNull::Leg(0));
+        assert_eq!(float_null(None, true), FloatNull::Pad32);
+        assert_eq!(float_null(None, false), FloatNull::Pad64);
+    }
+
+    #[test]
+    fn refusing_a_full_or_unknown_leg_preserves_every_offset() {
+        let mut places = UnionPlaces { held: vec![i32::MAX - 1, 0] };
+        assert_eq!(places.place(0), Some(i32::MAX - 1));
+        assert_eq!(places.place(0), None);
+        assert_eq!(places.place(2), None);
+        assert_eq!(places.place(1), Some(0));
+        assert_eq!(places.held, [i32::MAX, 1]);
+    }
 
     #[test]
     fn a_rows_offset_is_the_place_of_its_own_cell() {
