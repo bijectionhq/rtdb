@@ -47,8 +47,18 @@ proof fn frameless_comparison_requires_retirement_at_the_same_seat(history: bool
 }
 
 proof fn assigned_census_time_survives_a_second_observation(grant: Option<i64>, at: i64, floor: i64)
-    ensures judgment_step::moment(grant, judgment_step::moment(grant, at, floor), floor)
-        == judgment_step::moment(grant, at, floor),
+    ensures judgment_step::census_time_spec(grant, judgment_step::census_time_spec(grant, at, floor), floor)
+        == judgment_step::census_time_spec(grant, at, floor),
+{
+}
+
+proof fn retirement_bounds_a_grant_without_rejudging_it(grant: i64, assigned: Option<i64>, head: i64, floor: i64, bound: i64)
+    ensures ({
+        let clock = judgment_step::binding_clock_spec(assigned, head);
+        let census = judgment_step::census_time_spec(Some(grant), clock, floor);
+        let mint = judgment_step::mint_clock_spec(census, Some(bound));
+        census == grant && mint >= grant && mint >= bound && (mint == grant || mint == bound)
+    }),
 {
 }
 

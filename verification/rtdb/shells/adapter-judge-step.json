@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
+      "require": {
+        "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter": "let binding_at = judgment_step::binding_clock\\(assigned\\.map\\(\\|time\\| time\\.0\\), view\\.cut\\.system_time\\.0\\);\\s*let binding_commit = judgment_step::census_time\\(\\s*census_moment\\.map\\(\\|time\\| time\\.0\\), binding_at, view\\.meta\\(\\)\\.census_fold\\(\\)\\.moment_time\\(\\)\\.0,\\s*\\);\\s*(?://[^\\n]*\\s*)?predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/decide/router.rs"],
       "require": {
         "a standalone erase checks each whole pair at the receipt position in strictly increasing order": "let \\(pairs, tail\\) = effects\\.as_chunks::<2>\\(\\);\\s*if !router_step::taint_batch\\(pairs\\.len\\(\\), tail\\.len\\(\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*let mut last = None;\\s*for pair in pairs \\{\\s*let \\[lifecycle, model\\] = pair;\\s*let generation = check_pair\\(lifecycle, model, written, None\\)\\?;\\s*if !router_step::taint_follows\\(last\\.as_ref\\(\\)\\.map\\(\\|prior\\| prior < generation\\.id\\(\\)\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}\\s*last = Some\\(generation\\.id\\(\\)\\.clone\\(\\)\\);",

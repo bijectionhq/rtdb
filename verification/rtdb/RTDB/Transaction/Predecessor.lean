@@ -2,6 +2,27 @@ import Std
 
 namespace RTDB.Transaction.Predecessor
 
+def bindingClock (assignment : Option Int) (head : Int) : Int :=
+  assignment.getD head
+
+def censusTime (grant : Option Int) (clock floor : Int) : Int :=
+  grant.getD (max clock floor)
+
+def mintClock (census : Int) (retired : Option Int) : Int :=
+  max census (retired.getD census)
+
+/-- Once a grant exists, retirement alone can raise the mint time. -/
+theorem mint_from_grant (assignment : Option Int) (head grant floor bound : Int) :
+    mintClock (censusTime (some grant) (bindingClock assignment head) floor) (some bound) =
+      max grant bound := by
+  simp [mintClock, censusTime]
+
+/-- Without a grant the least permissible clock covers all three observations. -/
+theorem mint_without_grant (assignment : Option Int) (head floor bound limit : Int) :
+    mintClock (censusTime none (bindingClock assignment head) floor) (some bound) ≤ limit ↔
+      assignment.getD head ≤ limit ∧ floor ≤ limit ∧ bound ≤ limit := by
+  simp [mintClock, censusTime, bindingClock, Int.max_def] <;> grind
+
 /-- A row that was live at the basis and has expired by the decision. -/
 def expired (expiry basis : Int) (through : Option Int) : Prop :=
   basis < expiry ∧ ∀ last, through = some last → expiry ≤ last

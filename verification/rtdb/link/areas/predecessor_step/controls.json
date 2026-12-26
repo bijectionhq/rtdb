@@ -1,5 +1,26 @@
 [
   {
+    "name": "ignore_an_assigned_clock",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "find": "match assignment { None => head, Some(given) => given }",
+    "replace": "match assignment { None => head, Some(given) => head }",
+    "theorem": "link_binding_clock_spec"
+  },
+  {
+    "name": "discard_the_observed_census_floor",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "find": "None => if floor > clock { floor } else { clock }",
+    "replace": "None => clock",
+    "theorem": "link_census_time_spec"
+  },
+  {
+    "name": "mint_before_retirement",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+    "find": "Some(bound) => if census < bound { bound } else { census }",
+    "replace": "Some(bound) => census",
+    "theorem": "link_mint_clock_spec"
+  },
+  {
     "name": "a_local_match_hides_a_family_conflict",
     "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
     "find": "if own == Some(false) || prior == Some(false) {",

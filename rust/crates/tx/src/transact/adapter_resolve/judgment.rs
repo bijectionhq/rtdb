@@ -126,13 +126,13 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
     )?;
     let binding_at = judgment_step::binding_clock(assigned.map(|time| time.0), view.cut.system_time.0);
-    let binding_commit = Timestamp(judgment_step::census_time(
+    let binding_commit = judgment_step::census_time(
         census_moment.map(|time| time.0), binding_at, view.meta().census_fold().moment_time().0,
-    ));
+    );
     // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
     predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
         adapter.binding_retirement.map(|retirement| {
-            let commit = binding_commit.max(retirement.retired_through.unwrap_or(Timestamp::MIN));
+            let commit = Timestamp(judgment_step::mint_clock(binding_commit, retirement.retired_through.map(|time| time.0)));
             (commit, retirement.windows.w_floor, retirement.windows.skew_ceil)
         }));
     predecessor.global_through = Version(position.saturating_sub(1));
@@ -481,4 +481,19 @@ pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
 
 fn index_building() -> Anomaly {
     Anomaly::from_code(crate::errors::INDEX_BUILDING, "A define names an index its table stages that is still being backfilled")
+}
+
+#[cfg(test)]
+#[test]
+fn a_binding_uses_the_grant_before_applying_the_retirement_bound() {
+    use judgment_step::{binding_clock, census_time, mint_clock};
+    let clock = binding_clock(Some(-8), 3);
+    assert_eq!(clock, -8);
+    assert_eq!(binding_clock(None, 3), 3);
+    assert_eq!(census_time(None, clock, 1), 1);
+    let granted = census_time(Some(-3), clock, 1);
+    assert_eq!(granted, -3);
+    assert_eq!(mint_clock(granted, Some(-2)), -2);
+    assert_eq!(mint_clock(granted, Some(-4)), -3);
+    assert_eq!(mint_clock(i64::MIN, None), i64::MIN);
 }

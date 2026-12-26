@@ -45,7 +45,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = binding_commit\\.max\\(retirement\\.retired_through\\.unwrap_or\\(Timestamp::MIN\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)\\s*\\}\\)\\);"
+        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)\\s*\\}\\)\\);"
       }
     },
     {

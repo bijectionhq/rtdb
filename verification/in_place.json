@@ -77672,6 +77672,7 @@
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::binding_clock": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::census_time": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::invalid_counter_context": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+        "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::mint_clock": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::missing_settlement": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::needs_actor": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::read_through": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
@@ -81250,6 +81251,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
           "find": "    publication || !incarnation\n",
           "replace": "    publication && !incarnation\n"
+        },
+        "w23_c18_judgment_mint_clock": {
+          "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::mint_clock",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+          "find": "Some(through) if through > moment => through,",
+          "replace": "Some(through) if through > moment => moment,"
         },
         "w23_c18_judgment_missing_settlement": {
           "function": "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::missing_settlement",

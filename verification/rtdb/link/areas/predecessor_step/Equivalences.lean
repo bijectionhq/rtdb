@@ -5,6 +5,18 @@ namespace RTDB.Link.predecessor_step
 
 open RTDB.Transaction
 
+theorem link_binding_clock_spec (assignment : Option Int) (head : Int) :
+    binding_clock_spec assignment head = Predecessor.bindingClock assignment head := by
+  cases assignment <;> simp [binding_clock_spec, Predecessor.bindingClock]
+
+theorem link_census_time_spec (grant : Option Int) (clock floor : Int) :
+    census_time_spec grant clock floor = Predecessor.censusTime grant clock floor := by
+  cases grant <;> simp [census_time_spec, Predecessor.censusTime, Int.max_def] <;> grind
+
+theorem link_mint_clock_spec (census : Int) (retired : Option Int) :
+    mint_clock_spec census retired = Predecessor.mintClock census retired := by
+  cases retired <;> simp [mint_clock_spec, Predecessor.mintClock, Int.max_def] <;> grind
+
 theorem link_ends_in_spec (expiry basis : Int) (through : Option Int) :
     ends_in_spec expiry basis through ↔ Predecessor.expired expiry basis through := by
   cases through <;> simp [ends_in_spec, Predecessor.expired]
@@ -59,6 +71,9 @@ theorem link_copied_spec (own prior : Option Bool) (absent : Bool) :
     cases absent <;> simp [copied_spec, copiedOf, Predecessor.copyAction]
 
 #print axioms link_copied_spec
+#print axioms link_binding_clock_spec
+#print axioms link_census_time_spec
+#print axioms link_mint_clock_spec
 #print axioms link_is_closed_spec
 #print axioms link_closed_unit_spec
 #print axioms link_edit_at_spec

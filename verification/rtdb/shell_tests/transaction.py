@@ -7,6 +7,17 @@ from shell_tests.base import ShellCase
 
 
 class TransactionShellTests(ShellCase):
+    def test_binding_clock_carries_census_and_retirement_evidence(self):
+        law = "a binding takes the assigned clock, observed census floor, keeper witness and retirement of this adapter"
+        for original, mutant in (
+            ("binding_clock(assigned.map(|time| time.0),", "binding_clock(None,"),
+            ("binding_at, view.meta().census_fold().moment_time().0", "binding_at, i64::MIN"),
+            ("BindingTime::new(witnessed_lower,", "BindingTime::new(None,"),
+            ("mint_clock(binding_commit, retirement.retired_through.map(|time| time.0))", "mint_clock(binding_commit, None)"),
+        ):
+            with self.subTest(original=original):
+                self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
     def test_adapter_receipt_seat_uses_the_caller_and_observed_history(self):
         law = "a retry compares only at the principal's own seat and reports the observed head for foreign history"
         for original, mutant in (

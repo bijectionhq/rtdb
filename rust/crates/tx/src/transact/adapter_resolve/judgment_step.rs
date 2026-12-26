@@ -12,10 +12,24 @@ pub open spec fn prior(position: u64) -> u64 {
     if position == 0 { 0 } else { (position - 1) as u64 }
 }
 
-pub open spec fn moment(grant: Option<i64>, at: i64, floor: i64) -> i64 {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.bindingClock
+pub open spec fn binding_clock_spec(assignment: Option<i64>, head: i64) -> i64 {
+    match assignment { None => head, Some(given) => given }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.censusTime
+pub open spec fn census_time_spec(grant: Option<i64>, clock: i64, floor: i64) -> i64 {
     match grant {
         Some(time) => time,
-        None => if floor > at { floor } else { at },
+        None => if floor > clock { floor } else { clock },
+    }
+}
+
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.mintClock
+pub open spec fn mint_clock_spec(census: i64, retired: Option<i64>) -> i64 {
+    match retired {
+        None => census,
+        Some(bound) => if census < bound { bound } else { census },
     }
 }
 }
@@ -42,19 +56,29 @@ pub(crate) fn read_through(validation: bool, position: u64) -> Option<u64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match assigned { Some(time) => time, None => head },
+    ensures out == binding_clock_spec(assigned, head),
 ))]
 pub(crate) fn binding_clock(assigned: Option<i64>, head: i64) -> i64 {
     match assigned { Some(time) => time, None => head }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == moment(grant, at, floor),
+    ensures out == census_time_spec(grant, at, floor),
 ))]
 pub(crate) fn census_time(grant: Option<i64>, at: i64, floor: i64) -> i64 {
     match grant {
         Some(time) => time,
         None => if at < floor { floor } else { at },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == mint_clock_spec(moment, retired),
+))]
+pub(crate) fn mint_clock(moment: i64, retired: Option<i64>) -> i64 {
+    match retired {
+        Some(through) if through > moment => through,
+        Some(_) | None => moment,
     }
 }
 
