@@ -30,6 +30,10 @@ theorem link_lease_held (expires : Option Int) (now : Int) :
     lease_held expires now ↔ expires.any (Membership.liveMatch (fun _ : Int => true) id now) = true := by
   cases expires <;> simp [lease_held, Membership.liveMatch, Option.any]
 
+theorem link_settled_for_node {Node : Type} [DecidableEq Node] (row : Option Node) (asked : Node) :
+    settled_for_node (row.map fun held => decide (held = asked)) ↔ Membership.logAuthority row asked := by
+  cases row <;> simp [settled_for_node, Membership.logAuthority]
+
 theorem link_last_acceptance (upper : Int) (term behind : Nat) :
     last_acceptance upper term behind = StoreAdmission.acceptanceEnd upper term behind := by
   unfold last_acceptance StoreAdmission.acceptanceEnd
@@ -53,5 +57,6 @@ theorem admission_excludes_older_appends (upper lower allowed : Int) (term behin
 #print axioms link_seat_admitted
 #print axioms link_stays
 #print axioms link_lease_held
+#print axioms link_settled_for_node
 
 end RTDB.Link.control_words

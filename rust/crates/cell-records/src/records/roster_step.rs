@@ -62,6 +62,16 @@ pub(super) fn lease_held(expires: Option<i64>, now: i64) -> bool {
     }
 }
 
+/// The settled exit or operator statement must name this node.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match named {
+    Some(own) => own,
+    None => false,
+}))]
+// lean-link: control_words = RTDB.Cell.Membership.logAuthority
+pub(super) fn settled_for_node(named: Option<bool>) -> bool {
+    matches!(named, Some(true))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

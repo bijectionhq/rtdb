@@ -52,6 +52,15 @@ inductive Outcome (Tag : Type) where
 otherwise. A record an operator settled as ended is not the process's own any more. -/
 def holdsRecord (sameNode sameInstance ended : Bool) : Bool := sameNode && sameInstance && !ended
 
+/-- The node named by a settled pool exit or a recorded operator statement. -/
+def logAuthority {Node : Type} (settled : Option Node) (asked : Node) : Prop :=
+  settled = some asked
+
+theorem a_settled_exit_names_one_node {Node : Type} {settled : Option Node} {left right : Node}
+    (first : logAuthority settled left) (second : logAuthority settled right) : left = right := by
+  unfold logAuthority at first second
+  exact Option.some.inj (first.symm.trans second)
+
 /-- The tag a renewal's conditional write expects: the agent's own last observed tag, or the key's absence. -/
 def Presence.observed {Tag : Type} : Presence Tag → Option Tag
   | .starting => none

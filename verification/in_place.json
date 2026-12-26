@@ -16836,6 +16836,7 @@
         "rtdb_cell_records::records::restore_step::undoes": "rust/crates/cell-records/src/records/restore_step.rs",
         "rtdb_cell_records::records::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
+        "rtdb_cell_records::records::roster_step::settled_for_node": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::acquisition": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::append_intent": "rust/crates/cell-records/src/records/routes/appender_step.rs",
@@ -17172,6 +17173,12 @@
           "file": "rust/crates/cell-records/src/registers_step.rs",
           "find": "HeadProof::Unborn | HeadProof::Ended { told: true } => RegistersNext::Dispose,",
           "replace": "HeadProof::Absent | HeadProof::Unborn | HeadProof::Ended { told: true } => RegistersNext::Dispose,"
+        },
+        "any_settled_exit_wins": {
+          "function": "rtdb_cell_records::records::roster_step::settled_for_node",
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "matches!(named, Some(true))",
+          "replace": "matches!(named, Some(_))"
         },
         "an_absent_member_blocks_log_release": {
           "function": "rtdb_cell_records::records::roster_step::lease_held",

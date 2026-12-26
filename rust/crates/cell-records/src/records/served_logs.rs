@@ -2,7 +2,7 @@
 
 use super::*;
 use super::exit_limit::{Exit, LastExit, exit};
-use super::roster_step::lease_held;
+use super::roster_step::{lease_held, settled_for_node};
 
 /// Written before the first of a node's own two logs is born: its served log and its probe log
 /// (`ControlFamily::ServedLog`). Both IDs follow from the node's, and no register lists them. The row stays when the node
@@ -79,7 +79,7 @@ impl ControlRecords {
     pub async fn node_logs_given_up(&self, cell: &Cell, pool: &Pool, node: &NodeId) -> Result<bool> {
         let rows: Register<ServedLogGivenUp> = self.store.family(ControlFamily::ServedLogGivenUp.declaration());
         let row = rows.read(&ControlFamily::ServedLogGivenUp.key(cell.as_str(), &[pool.as_str(), node.as_str()])?).await?;
-        Ok(row.is_some_and(|row| row.value.node == *node))
+        Ok(settled_for_node(row.map(|row| row.value.node == *node)))
     }
 
     /// Records that `node` is about to have logs of its own. One row stands per node, whoever wrote it.
@@ -95,14 +95,14 @@ impl ControlRecords {
     pub async fn win_served_exit(&self, pool: &Pool, node: &NodeId, now: i64) -> Result<bool> {
         let key = ControlFamily::ServedExit.key(pool.as_str(), &[])?;
         let rows: Register<ServedExit> = self.store.family(ControlFamily::ServedExit.declaration());
-        let mut won = false;
-        rows.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |row| {
+        let settled = rows.exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |row| {
             let last = row.map(|row| LastExit { own: row.node == *node, at: row.at_millis });
-            let ruled = exit(last, now);
-            won = ruled != Exit::TooSoon;
-            if ruled == Exit::Claim { Ruling::Write(ServedExit { node: node.clone(), at_millis: now }) } else { Ruling::Keep }
+            match exit(last, now) {
+                Exit::Claim => Ruling::Write(ServedExit { node: node.clone(), at_millis: now }),
+                Exit::Won | Exit::TooSoon => Ruling::Keep,
+            }
         }).await?.into_update(&key)?.or_contended(&key)?;
-        Ok(won)
+        Ok(settled_for_node(settled.map(|row| row.value.node == *node)))
     }
 }
 
@@ -122,6 +122,18 @@ mod tests {
         assert!(!records.win_served_exit(&pool, &second, 0).await.unwrap(), "a clock behind the row waits");
         assert!(records.win_served_exit(&other, &second, 1_000).await.unwrap());
         assert!(records.win_served_exit(&pool, &second, 1_000 + EXIT_EVERY_MILLIS).await.unwrap());
+        assert!(!records.win_served_exit(&pool, &first, 1_001 + EXIT_EVERY_MILLIS).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_statement_naming_another_node_does_not_release_the_logs() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let (cell, pool, node) = (Cell::new("c1"), Pool::new("p1"), NodeId::new("n1"));
+        let rows: Register<ServedLogGivenUp> = records.store.family(ControlFamily::ServedLogGivenUp.declaration());
+        let key = ControlFamily::ServedLogGivenUp.key("c1", &["p1", "n1"]).unwrap();
+        let row = ServedLogGivenUp { node: NodeId::new("n2"), statement: "one claim".to_owned() };
+        assert!(rows.create(&key, &row).await.unwrap().applied().is_some());
+        assert!(!records.node_logs_given_up(&cell, &pool, &node).await.unwrap());
     }
 
     #[tokio::test]

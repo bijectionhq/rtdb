@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_foreign_exit_releases_the_node",
+    "file": "rust/crates/cell-records/src/records/roster_step.rs",
+    "find": "    Some(own) => own,",
+    "replace": "    Some(own) => true,",
+    "theorem": "link_settled_for_node"
+  },
+  {
     "name": "admission_discards_keeper_delay",
     "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "find": "    else { hi_micros + term_micros + behind_micros }\n",

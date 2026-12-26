@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-records/src/records/served_logs.rs"
+      ],
+      "require": {
+        "the pool exit answers from the final exchange row": "let settled = rows\\.exchange\\(&key, Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\), \\|row\\| \\{\\s*let last = row\\.map\\(\\|row\\| LastExit \\{ own: row\\.node == \\*node, at: row\\.at_millis \\}\\);\\s*match exit\\(last, now\\) \\{\\s*Exit::Claim => Ruling::Write\\(ServedExit \\{ node: node\\.clone\\(\\), at_millis: now \\}\\),\\s*Exit::Won \\| Exit::TooSoon => Ruling::Keep,\\s*\\}\\s*\\}\\)\\.await\\?\\.into_update\\(&key\\)\\?\\.or_contended\\(&key\\)\\?;\\s*Ok\\(settled_for_node\\(settled\\.map\\(\\|row\\| row\\.value\\.node == \\*node\\)\\)\\)",
+        "operator release requires a statement naming the requested node at its exact key": "let row = rows\\.read\\(&ControlFamily::ServedLogGivenUp\\.key\\(cell\\.as_str\\(\\), &\\[pool\\.as_str\\(\\), node\\.as_str\\(\\)\\]\\)\\?\\)\\.await\\?;\\s*Ok\\(settled_for_node\\(row\\.map\\(\\|row\\| row\\.value\\.node == \\*node\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-membership/src/membership/renew_step.rs"
       ],
       "require": {

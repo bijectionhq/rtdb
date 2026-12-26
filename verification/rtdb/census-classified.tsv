@@ -4516,9 +4516,13 @@ rust/crates/cell-records/src/records/routes/transition.rs	leave_route_act	shell	
 rust/crates/cell-records/src/records/routes/transition.rs	reserve_birth_act	shell	Projects the prepared fork flag for birth admission.
 rust/crates/cell-records/src/records/routes/transition.rs	withdraw_act	shell	Projects the destination admission flag for move withdrawal.
 rust/crates/cell-records/src/records/served_logs.rs	forget_served_log	shell	deletes the served log row at the supplied pool and node key
+rust/crates/cell-records/src/records/served_logs.rs	give_up_node_logs	shell	statement_allowed and holds_lease gate the exact served log lookup then a create preserves the first statement
 rust/crates/cell-records/src/records/served_logs.rs	holds_lease	shell	one member read at the requested key passes the optional expiry to lease_held
+rust/crates/cell-records/src/records/served_logs.rs	node_logs_given_up	shell	passes the node comparison from the cell pool and node key to settled_for_node
 rust/crates/cell-records/src/records/served_logs.rs	record_served_log	shell	creates the node row once and propagates register errors
+rust/crates/cell-records/src/records/served_logs.rs	served_log_nodes	shell	strips the served log family prefix from the pool listing and wraps its suffixes as node identifiers
 rust/crates/cell-records/src/records/served_logs.rs	served_logs	shell	binds the removable served log register family
+rust/crates/cell-records/src/records/served_logs.rs	win_served_exit	shell	translates exit into a conditional write or keep then passes the settled node comparison to settled_for_node
 rust/crates/cell-records/src/records/store_admission.rs	contended	shell	constructs CONTENDED for the admission edit
 rust/crates/cell-records/src/records/store_admission.rs	key	shell	names the current admission in the cell's StoreAdmission family
 rust/crates/cell-records/src/records/store_admission.rs	read_store_admission	shell	one read of the admission

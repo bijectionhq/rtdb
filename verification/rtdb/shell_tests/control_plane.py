@@ -4107,6 +4107,18 @@ class ControlPlaneShellTests(ShellCase):
              "        let subscription = self.registers.timer_notices().subscribe(&self.pool, &shard);",),
         )
 
+    def test_served_log_authority_uses_the_settled_node(self):
+        for law, original, mutant in (
+            ("the pool exit answers from the final exchange row",
+             "settled_for_node(settled.map(|row| row.value.node == *node))", "settled.is_some()"),
+            ("the pool exit answers from the final exchange row",
+             "Exit::Won | Exit::TooSoon => Ruling::Keep,",
+             "Exit::Won | Exit::TooSoon => Ruling::Write(ServedExit { node: node.clone(), at_millis: now }),"),
+            ("operator release requires a statement naming the requested node at its exact key",
+             "settled_for_node(row.map(|row| row.value.node == *node))", "row.is_some()"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (mutant,))
+
     def test_membership_displaces_only_on_conflict_and_answers_unknown_when_stale(self):
         shell = "membership"
         writer = "pub fn lookup_by_writer_key<N, M: Clone>(\n    snapshot: Option<SnapshotView<'_, N, M>>,\n    writer_key: [u8; 32],\n    now_millis: i64,\n) -> LookupStatus<M> {\n    let snap = match snapshot {\n        Some(s) => {\n            if !is_snapshot_fresh(s.refresh_by_millis, now_millis) {\n                return LookupStatus::Unknown;"

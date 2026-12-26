@@ -21,6 +21,7 @@
     "proof::roster_step::seating": "rust/crates/cell-records/src/records/roster_step.rs",
     "proof::roster_step::stays": "rust/crates/cell-records/src/records/roster_step.rs",
     "proof::roster_step::lease_held": "rust/crates/cell-records/src/records/roster_step.rs",
+    "proof::roster_step::settled_for_node": "rust/crates/cell-records/src/records/roster_step.rs",
     "proof::admission_floor_step::generation_available": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::admission_floor_step::opening_floor": "rust/crates/cell-records/src/records/admission_floor_step.rs",
     "proof::admission_floor_step::replay_candidate": "rust/crates/cell-records/src/records/admission_floor_step.rs",
@@ -37,6 +38,23 @@
     "proof::laws::the_first_order_and_the_first_word_stay": "verification/verus/control_words/laws.rs"
   },
   "controls": {
+    "any_settled_exit_wins": {
+      "defect": "The caller wins even when the settled register names another node.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "matches!(named, Some(true))",
+          "replace": "matches!(named, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "function": "settled_for_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_absent_member_blocks_log_release": {
       "defect": "A missing member row protects a node's logs indefinitely.",
       "mutate": [

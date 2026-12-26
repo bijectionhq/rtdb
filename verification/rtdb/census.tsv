@@ -600,7 +600,7 @@ rust/crates/cell-records/src/records/reservation_limits.rs	rust/crates/cell-reco
 rust/crates/cell-records/src/records/restore.rs	rust/crates/cell-records	kernel+test	18	0	0	0	0	4	0	0	13	1	0	0	-
 rust/crates/cell-records/src/records/restore_step.rs	rust/crates/cell-records	kernel	20	13	0	0	0	0	0	0	0	7	13	0	restore_step
 rust/crates/cell-records/src/records/revocations_step.rs	rust/crates/cell-records	kernel	5	1	3	0	0	0	0	0	0	1	4	0	w21_c09_steps
-rust/crates/cell-records/src/records/roster_step.rs	rust/crates/cell-records	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-
+rust/crates/cell-records/src/records/roster_step.rs	rust/crates/cell-records	kernel+test	5	0	4	0	0	0	0	0	1	0	4	0	-
 rust/crates/cell-records/src/records/routes.rs	rust/crates/cell-records	kernel+test	96	0	0	12	0	1	0	70	1	12	0	0	-
 rust/crates/cell-records/src/records/routes/appender.rs	rust/crates/cell-records	kernel+test	23	0	0	0	0	0	4	12	4	3	0	0	-
 rust/crates/cell-records/src/records/routes/appender_step.rs	rust/crates/cell-records	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w22_c13_steps
@@ -610,7 +610,7 @@ rust/crates/cell-records/src/records/routes/routes_step.rs	rust/crates/cell-reco
 rust/crates/cell-records/src/records/routes/tests.rs	rust/crates/cell-records	test	51	0	0	0	0	0	0	0	51	0	0	0	-
 rust/crates/cell-records/src/records/routes/transition.rs	rust/crates/cell-records	kernel	12	0	0	1	0	3	0	7	0	1	0	0	-
 rust/crates/cell-records/src/records/routes/transition_step.rs	rust/crates/cell-records	kernel+test	9	8	0	0	0	0	0	0	1	0	8	0	w23_c13_steps
-rust/crates/cell-records/src/records/served_logs.rs	rust/crates/cell-records	kernel+test	11	0	0	0	0	4	0	4	3	0	0	0	-
+rust/crates/cell-records/src/records/served_logs.rs	rust/crates/cell-records	kernel+test	12	0	0	0	0	0	0	8	4	0	0	0	-
 rust/crates/cell-records/src/records/store_admission.rs	rust/crates/cell-records	kernel+test	13	0	0	1	0	1	0	5	5	1	0	0	-
 rust/crates/cell-records/src/records/sweep_step.rs	rust/crates/cell-records	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sweep_tenure
 rust/crates/cell-records/src/records/terminal_evidence_cutover.rs	rust/crates/cell-records	kernel+test	7	0	0	0	0	2	0	0	5	0	0	0	-
