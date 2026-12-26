@@ -41,6 +41,13 @@ theorem link_stored_payload (d i m : Bool) :
     stored_payload d i m ↔ RTDB.Query.Aggregates.storedPayload d i m = true := by
   cases d <;> cases i <;> cases m <;> simp [stored_payload, RTDB.Query.Aggregates.storedPayload]
 
+theorem link_scan_presence (r p d i m : Bool) :
+    scan_presence r p d i m ↔ RTDB.Query.Aggregates.scanPresence r p d i m = true := by
+  cases r <;> cases p <;> cases d <;> cases i <;> cases m <;>
+    simp [scan_presence, RTDB.Query.Aggregates.scanPresence, RTDB.Query.Aggregates.presenceServes,
+      RTDB.Query.Aggregates.storedPayload]
+
+#print axioms link_scan_presence
 #print axioms link_counts_presence
 #print axioms link_stored_payload
 #print axioms link_presence_serves

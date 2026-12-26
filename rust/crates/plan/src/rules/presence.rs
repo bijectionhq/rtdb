@@ -24,10 +24,10 @@ fn of_counted_columns(
     let mut valued: BTreeSet<ColumnId> = groups.iter().flat_map(|group| group.expr.referenced_columns()).collect();
     let mut counted = BTreeSet::new();
     for aggregate in aggregates {
-        if row_need::counts_presence(aggregate.function == AggregateFunction::Count, aggregate.distinct)
-            && let Some(Expr::Column { id, .. }) = &aggregate.argument
-        {
-            counted.insert(*id);
+        let requested = row_need::counts_presence(aggregate.function == AggregateFunction::Count, aggregate.distinct);
+        let direct = aggregate.argument.as_ref().and_then(Expr::direct_column_id);
+        if let Some(id) = row_need::presence_source(requested, direct) {
+            counted.insert(id);
         } else {
             valued.extend(aggregate.argument.iter().flat_map(Expr::referenced_columns));
         }
@@ -60,11 +60,10 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
             let predicate_values: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
             let mut lowered = BTreeSet::new();
             for field in &mut scan.columns {
-                if row_need::presence_serves(required.contains(&field.id), predicate_values.contains(&field.id))
-                    && row_need::stored_payload(
-                        scan.table.columns.contains_key(&field.name), field.name.starts_with('_'), field.name == "user_metadata",
-                    )
-                {
+                if row_need::scan_presence(
+                    required.contains(&field.id), predicate_values.contains(&field.id),
+                    scan.table.columns.contains_key(&field.name), field.name.starts_with('_'), field.name == "user_metadata",
+                ) {
                     field.data_type = nullness_type();
                     lowered.insert(field.id);
                     scan.nullness.insert(field.id);
@@ -82,7 +81,8 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
             let mut sources = BTreeSet::new();
             let mut values = BTreeSet::new();
             for expression in expressions {
-                if required.contains(&expression.field.id) && let Expr::Column { id, .. } = expression.expr {
+                let requested = required.contains(&expression.field.id);
+                if let Some(id) = row_need::presence_source(requested, expression.expr.direct_column_id()) {
                     sources.insert(id);
                 } else {
                     values.extend(expression.expr.referenced_columns());

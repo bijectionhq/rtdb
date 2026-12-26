@@ -12,12 +12,40 @@
     "proof::row_need::counts_presence": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
+    "proof::row_need::presence_source": "rust/crates/plan/src/row_need.rs",
+    "proof::row_need::scan_presence": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
+    "an_unrequested_copy_reads_presence": {
+      "defect": "A direct column read as a value is included among the presence requests.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/row_need.rs",
+        "find": "    if requested { direct } else { None }",
+        "replace": "    direct"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/row_need.rs",
+        "function": "presence_source",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_scan_forgets_its_predicate": {
+      "defect": "The scan loses the original value required by a local predicate.",
+      "mutate": [{
+        "file": "rust/crates/plan/src/row_need.rs",
+        "find": "presence_serves(requested, predicate)",
+        "replace": "presence_serves(requested, false)"
+      }],
+      "expect": [{
+        "file": "rust/crates/plan/src/row_need.rs",
+        "function": "scan_presence",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "distinct_loses_values": {
       "defect": "COUNT DISTINCT sees only the presence bit.",
       "mutate": [

@@ -109,6 +109,14 @@ def countsPresence (isCount distinct : Bool) : Bool := isCount && !distinct
 def storedPayload (declared internal metadata : Bool) : Bool :=
   declared && !(internal || metadata)
 
+def scanPresence (requested predicate declared internal metadata : Bool) : Bool :=
+  presenceServes requested predicate && storedPayload declared internal metadata
+
+theorem scan_presence_iff (requested predicate declared internal metadata : Bool) :
+    scanPresence requested predicate declared internal metadata = true ↔
+      requested = true ∧ predicate = false ∧ storedPayload declared internal metadata = true := by
+  simp [scanPresence, presenceServes, and_assoc]
+
 /-- Lowering a stored column preserves COUNT and leaves no consumer of its original values. -/
 theorem lowered_count (xs : List (Option α)) (isCount distinct valued declared internal metadata : Bool)
     (needed : presenceServes (countsPresence isCount distinct) valued = true)
@@ -118,6 +126,17 @@ theorem lowered_count (xs : List (Option α)) (isCount distinct valued declared 
   simp only [presenceServes, countsPresence, Bool.and_eq_true, Bool.not_eq_true'] at needed
   simp only [storedPayload, Bool.and_eq_true, Bool.not_eq_true', Bool.or_eq_false_iff] at stored
   exact ⟨needed.1.1, needed.1.2, needed.2, stored.1, stored.2.1, stored.2.2, count_reads_presence (fun _ => true) xs⟩
+
+/-- A scan honors the demand only if neither the reader nor its own predicates use the payload. -/
+theorem scanned_count (xs : List (Option α)) (isCount distinct valued predicate declared internal metadata : Bool)
+    (accepted : scanPresence (presenceServes (countsPresence isCount distinct) valued)
+      predicate declared internal metadata = true) :
+    predicate = false ∧ isCount = true ∧ distinct = false ∧ valued = false ∧ declared = true ∧
+      internal = false ∧ metadata = false ∧ count (xs.map (Option.map fun _ => true)) = count xs := by
+  obtain ⟨needed, unread, stored⟩ := (scan_presence_iff _ _ _ _ _).mp accepted
+  exact ⟨unread, lowered_count xs isCount distinct valued declared internal metadata needed stored⟩
+
+#print axioms scanned_count
 
 theorem count_perm {xs ys : List (Option α)} (h : xs.Perm ys) : count xs = count ys :=
   (present_perm h).length_eq

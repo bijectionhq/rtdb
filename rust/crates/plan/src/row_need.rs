@@ -42,6 +42,24 @@ pub fn stored_payload(declared: bool, internal: bool, metadata: bool) -> bool {
     declared && !(internal || metadata)
 }
 
+/// Demand for presence follows a direct column through a projection or a plain COUNT.
+/// A computed expression still needs the values of its inputs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if requested { direct } else { None },
+))]
+pub(crate) fn presence_source<T>(requested: bool, direct: Option<T>) -> Option<T> {
+    if requested { direct } else { None }
+}
+
+/// A scan's own predicates can still need values after every reader above has accepted presence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (requested && !predicate && declared && !internal && !metadata),
+))]
+// lean-link: row_need = RTDB.Query.Aggregates.scanPresence
+pub(crate) fn scan_presence(requested: bool, predicate: bool, declared: bool, internal: bool, metadata: bool) -> bool {
+    presence_serves(requested, predicate) && stored_payload(declared, internal, metadata)
+}
+
 /// What the reader of a subplan needs of its rows.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
@@ -108,6 +126,19 @@ pub fn bounds_fuse(outer: bool, inner: bool, counted: bool) -> bool {
 mod tests {
     use super::*;
     use super::Needed::{Existence, RowSet, Rows};
+
+    #[test]
+    fn a_presence_request_follows_only_a_direct_column_that_the_scan_does_not_test() {
+        assert_eq!(presence_source(true, Some(11)), Some(11));
+        assert_eq!(presence_source(false, Some(11)), None);
+        assert_eq!(presence_source::<u32>(true, None), None);
+        assert!(scan_presence(true, false, true, false, false));
+        assert!(!scan_presence(true, true, true, false, false));
+        assert!(!scan_presence(false, false, true, false, false));
+        assert!(!scan_presence(true, false, false, false, false));
+        assert!(!scan_presence(true, false, true, true, false));
+        assert!(!scan_presence(true, false, true, false, true));
+    }
 
     #[test]
     fn only_a_plain_count_can_use_a_stored_payloads_presence() {

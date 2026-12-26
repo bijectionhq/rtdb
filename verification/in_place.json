@@ -61229,6 +61229,8 @@
         "rtdb_plan::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::presence_source": "rust/crates/plan/src/row_need.rs",
+        "rtdb_plan::row_need::scan_presence": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::row_need::stored_payload": "rust/crates/plan/src/row_need.rs",
         "rtdb_plan::rule_shapes::bound_below_projection": "rust/crates/plan/src/rule_shapes.rs",
         "rtdb_plan::rule_shapes::bound_with_no_sort": "rust/crates/plan/src/rule_shapes.rs",
@@ -61713,6 +61715,18 @@
           "file": "rust/crates/plan/src/access_step.rs",
           "find": "if !matches!(kind, Ordering::Equal) { return kind; }",
           "replace": "if !matches!(kind, Ordering::Equal) { return name; }"
+        },
+        "plan_count_forgets_scan_predicate": {
+          "function": "rtdb_plan::row_need::scan_presence",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "presence_serves(requested, predicate)",
+          "replace": "presence_serves(requested, false)"
+        },
+        "plan_count_unrequested_copy": {
+          "function": "rtdb_plan::row_need::presence_source",
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "    if requested { direct } else { None }",
+          "replace": "    direct"
         },
         "plan_count_distinct_loses_values": {
           "function": "rtdb_plan::row_need::counts_presence",

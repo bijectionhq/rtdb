@@ -3287,7 +3287,7 @@ rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	107	0	0	7	0	2	0	89	0	9	
 rust/crates/plan/src/relation_step.rs	rust/crates/plan	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w10_plsx_steps
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	5	5	0	0	0	0	0	0	0	0	5	0	row_estimate
-rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	12	0	7	0	0	0	0	0	4	1	7	0	-
+rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	15	1	8	0	0	0	0	0	5	1	9	0	row_need
 rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	24	19	5	0	0	0	0	0	0	0	24	0	rule_shapes
 rust/crates/plan/src/rules.rs	rust/crates/plan	kernel	61	0	0	2	0	0	0	59	0	0	0	0	-
 rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	8	0	0	0	0	6	0	2	0	0	0	0	-

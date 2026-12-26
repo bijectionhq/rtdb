@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_scan_loses_the_predicate_payload",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "out == (requested && !predicate && declared && !internal && !metadata)",
+    "replace": "out == (requested && declared && !internal && !metadata)",
+    "theorem": "link_scan_presence"
+  },
+  {
     "name": "count_distinct_reads_presence",
     "file": "rust/crates/plan/src/row_need.rs",
     "find": "out == (is_count && !distinct)",
