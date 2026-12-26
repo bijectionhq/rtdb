@@ -13,7 +13,8 @@
     "proof::format_tag::body": "rust/crates/value/src/format_tag.rs",
     "proof::laws::a_stored_body_is_read_back": "verification/verus/format_tag/laws.rs",
     "proof::laws::another_version_is_refused": "verification/verus/format_tag/laws.rs",
-    "proof::laws::a_short_object_is_refused": "verification/verus/format_tag/laws.rs"
+    "proof::laws::a_short_object_is_refused": "verification/verus/format_tag/laws.rs",
+    "proof::format_tag::check": "rust/crates/value/src/format_tag.rs"
   },
   "controls": {
     "any_version_is_read": {
@@ -74,6 +75,23 @@
           "file": "verification/verus/format_tag/laws.rs",
           "function": "a_short_object_is_refused",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "missing_terminator_accepted": {
+      "defect": "A nonempty tag without a terminal NUL passes declaration checks.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "find": "if tag[last] == 0 { Ok(()) }",
+          "replace": "if tag[last] != 0 { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/format_tag.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
         }
       ]
     }

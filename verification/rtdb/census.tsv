@@ -4509,7 +4509,7 @@ rust/crates/value/src/float_as_decimal.rs	rust/crates/value	kernel+test	4	0	0	0	
 rust/crates/value/src/float_bits.rs	rust/crates/value	kernel	9	2	7	0	0	0	0	0	0	0	9	0	adapter_submit_judge;cell_scan;change_reach;decimal_coefficient;equal_keys;flat_truth;interval_order;key_reading;native_order;order_key;ordered_selection;primary_walk;ranked_window;scalar_order;settled_keys;shown_sum;sql_key_order;time_order;value_bytes
 rust/crates/value/src/float_order.rs	rust/crates/value	kernel+test	7	0	0	6	0	0	0	0	1	0	0	0	-
 rust/crates/value/src/float_text.rs	rust/crates/value	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/value/src/format_tag.rs	rust/crates/value	kernel+test	3	1	0	0	0	1	0	0	1	0	1	0	format_tag;generation_floor;pool_envelope;stored_key
+rust/crates/value/src/format_tag.rs	rust/crates/value	kernel+test	6	2	0	0	0	1	0	0	2	1	2	0	format_tag;generation_floor;pool_envelope;stored_key
 rust/crates/value/src/framing.rs	rust/crates/value	kernel	9	6	3	0	0	0	0	0	0	0	9	0	decision_encoding;generation_floor;header_image;ranked_answer;reply_inputs;sealed_place;staged_payload;timeline_tree
 rust/crates/value/src/gather.rs	rust/crates/value	kernel+test	7	0	0	0	0	1	0	0	5	1	0	0	-
 rust/crates/value/src/hash.rs	rust/crates/value	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
