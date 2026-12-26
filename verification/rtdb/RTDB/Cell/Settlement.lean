@@ -9,6 +9,24 @@ set_option autoImplicit false
 
 namespace RTDB.Cell.Settlement
 
+def ownsDrain (compared : Option Bool) : Prop := compared = some true
+
+theorem a_missing_or_foreign_drain_refuses (held : Option Bool) :
+    ¬ ownsDrain held ↔ held = none ∨ held = some false := by
+  cases held with
+  | none => simp [ownsDrain]
+  | some same => cases same <;> simp [ownsDrain]
+
+def appliedReport (ended written : Bool) : Prop := ended = false ∧ written = true
+
+theorem withdrawal_precludes_an_applied_report (earlier later written : Bool)
+    (permanent : earlier = true → later = true) (reported : appliedReport later written) :
+    earlier = false ∧ written = true := by
+  cases earlier
+  · exact ⟨rfl, reported.2⟩
+  · have gone := permanent rfl
+    simp [appliedReport, gone] at reported
+
 /-- The outer option records a successful read, the inner option a recorded birth. -/
 def useDatabaseId {Key : Type} (read : Option (Option Key)) : Prop :=
   read = some none
@@ -93,6 +111,8 @@ theorem overtaken_entry_does_not_settle {signed current : Nat} (overtaken : sign
   decide_eq_false (Nat.ne_of_lt overtaken)
 
 #print axioms registered_lineage_is_kept
+#print axioms a_missing_or_foreign_drain_refuses
+#print axioms withdrawal_precludes_an_applied_report
 #print axioms a_recorded_feed_key_excludes_the_database_id
 #print axioms a_denied_feed_key_is_neither_supplied_nor_busy
 #print axioms a_confirmation_changes_only_a_pending_order

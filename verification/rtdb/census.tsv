@@ -545,7 +545,8 @@ rust/crates/cell-records/src/fences/census/census_step.rs	rust/crates/cell-recor
 rust/crates/cell-records/src/fences/disposal_step.rs	rust/crates/cell-records	kernel	4	1	0	0	0	0	0	0	0	3	1	0	census_disposal
 rust/crates/cell-records/src/fences/fences_step.rs	rust/crates/cell-records	kernel	21	15	0	0	0	0	0	0	0	6	15	0	w11_cchb_steps
 rust/crates/cell-records/src/fences/mark_step.rs	rust/crates/cell-records	kernel+test	12	7	0	0	0	0	0	0	2	3	7	0	fence_marks
-rust/crates/cell-records/src/fences/rebuild.rs	rust/crates/cell-records	kernel	15	0	0	0	0	3	0	10	0	2	0	0	-
+rust/crates/cell-records/src/fences/rebuild.rs	rust/crates/cell-records	kernel	18	0	0	0	0	0	0	16	0	2	0	0	-
+rust/crates/cell-records/src/fences/rebuild/drain_step.rs	rust/crates/cell-records	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	w25_c06_steps
 rust/crates/cell-records/src/fences/set_aside.rs	rust/crates/cell-records	kernel	6	3	0	0	0	0	0	0	0	3	3	0	set_aside
 rust/crates/cell-records/src/fences/step.rs	rust/crates/cell-records	kernel+test	7	2	0	0	0	0	0	0	2	3	2	0	fence_step
 rust/crates/cell-records/src/floor_evidence.rs	rust/crates/cell-records	kernel	4	0	0	0	0	1	0	2	0	1	0	0	-
@@ -575,7 +576,8 @@ rust/crates/cell-records/src/records/domain_media_step.rs	rust/crates/cell-recor
 rust/crates/cell-records/src/records/drop.rs	rust/crates/cell-records	kernel	14	0	0	1	0	2	0	10	0	1	0	0	-
 rust/crates/cell-records/src/records/drop/drop_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w21_c07_steps
 rust/crates/cell-records/src/records/drop_row_run.rs	rust/crates/cell-records	kernel	10	5	0	0	0	0	0	0	0	5	4	0	drop_row_run
-rust/crates/cell-records/src/records/due_reports.rs	rust/crates/cell-records	kernel	7	0	0	0	0	3	0	2	0	2	0	0	-
+rust/crates/cell-records/src/records/due_reports.rs	rust/crates/cell-records	kernel	11	0	0	0	0	0	0	9	0	2	0	0	-
+rust/crates/cell-records/src/records/due_reports_step.rs	rust/crates/cell-records	kernel+test	5	1	1	0	0	0	0	0	1	2	2	0	w25_c05_steps
 rust/crates/cell-records/src/records/ended.rs	rust/crates/cell-records	kernel+test	25	0	0	2	0	0	0	17	4	2	0	0	-
 rust/crates/cell-records/src/records/ended/ended_step.rs	rust/crates/cell-records	kernel	8	6	0	0	0	0	0	0	0	2	6	0	w19_c06_steps
 rust/crates/cell-records/src/records/exit_limit.rs	rust/crates/cell-records	kernel	2	1	0	0	0	0	0	0	0	1	1	0	served_exit

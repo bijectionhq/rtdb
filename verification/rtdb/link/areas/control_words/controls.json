@@ -96,5 +96,19 @@
     "find": "Some(expiry) => now < expiry,",
     "replace": "Some(expiry) => now <= expiry,",
     "theorem": "link_lease_held"
+  },
+  {
+    "name": "missing_drain_authorizes_rebuild",
+    "file": "rust/crates/cell-records/src/fences/rebuild/drain_step.rs",
+    "find": "out == (compared == Some(true))",
+    "replace": "out == (compared != Some(false))",
+    "theorem": "link_is_own"
+  },
+  {
+    "name": "withdrawn_write_is_applied",
+    "file": "rust/crates/cell-records/src/records/due_reports_step.rs",
+    "find": "written && !ended",
+    "replace": "written || !ended",
+    "theorem": "link_told_spec"
   }
 ]

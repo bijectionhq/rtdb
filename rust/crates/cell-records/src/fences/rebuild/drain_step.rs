@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// Whether what stands is what this drain wrote. `compared` is the comparison with it, and `None` where nothing stands or what
 /// stands cannot be read. That proves nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> compared == Some(true)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (compared == Some(true))))]
+// lean-link: control_words = RTDB.Cell.Settlement.ownsDrain
 pub(super) fn is_own(compared: Option<bool>) -> bool {
     match compared { Some(same) => same, None => false }
 }
