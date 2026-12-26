@@ -1812,10 +1812,23 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("disposal-tombstone", judged, original, (replacement,))
         self.check_rejected_replacements(
-            "reclaim-wiring", "an unsealed ending must match the position stored in lineage",
-            "CheckedEnding::unsealed_fork(db, end, parent.source_through)",
-            ("CheckedEnding::unsealed_fork(db, end, end)",),
+            "terminal-disposal", "an unsealed fork can only inherit a plain drop without a hold",
+            "if ended.end != inherited { return Err(not_ended(db)); }",
+            ("if ended.end < inherited { return Err(not_ended(db)); }",),
         )
+        for original, replacement in (
+            ("let end = ended.end().0;", "let end = manifest.born_of.unwrap().source_through;"),
+            ("CheckedEnding::unsealed_fork(db, end, parent.source_through)",
+             "CheckedEnding::unsealed_fork(db, end, end)"),
+            ("EndKind::UnsealedFork => manifest.born_of",
+             "EndKind::UnsealedFork => manifest.born_of.map(|mut parent| { parent.source_through = end; parent })"),
+            (".and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through))",
+             ".and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through)).or_else(|| CheckedEnding::unsealed_fork(db, end, end))"),
+        ):
+            self.check_rejected_replacements(
+                "reclaim-wiring", "an unsealed ending must match the position stored in lineage",
+                original, (replacement,),
+            )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
         # Law (5): only Known-unreachable is reclaimed; uncertified ranges project to Unknown and Unknown is Keep.

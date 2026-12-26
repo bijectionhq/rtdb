@@ -123,7 +123,7 @@
       ],
       "require": {
         "unborn disposal carries no hold": "pub fn retired_unborn\\([^\\n]*\\n\\s*let db = crate::log_address::database\\(&request\\.child\\);\\s*if \\*receipt != request\\.receipt\\(\\) \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ db, end: Lsn\\(0\\), last_masking: Lsn\\(0\\), kind: EndKind::Unborn, certified_from: None, retain_until: None \\}\\)",
-        "an unsealed fork can only inherit a plain drop without a hold": "pub fn unsealed_fork\\([^\\n]*\\n\\s*let ended = Self::checked\\(db, EndWitness::Drop\\(head\\)\\)\\?;\\s*if ended\\.end != inherited \\{ return Err\\(not_ended\\(db\\)\\); \\}\\s*Ok\\(Self \\{ kind: EndKind::UnsealedFork, \\.\\.ended \\}\\)"
+        "an unsealed fork can only inherit a plain drop without a hold": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}"
       }
     },
     {
