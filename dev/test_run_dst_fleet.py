@@ -64,20 +64,37 @@ class FleetTests(unittest.TestCase):
 
     def test_build_environment(self):
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim"}, "executable": "/sim"}
+
+        def fake_popen_factory(stdout_text):
+            class _FakeProc:
+                def __init__(self):
+                    self.stdout = io.StringIO(stdout_text)
+
+                def wait(self):
+                    return 0
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+            return lambda *a, **k: _FakeProc()
+
         for initial, detect, expected in [({}, True, "/bin/sccache"), ({}, False, None),
                                           ({"RUSTC_WRAPPER": "custom"}, True, "custom"),
                                           ({"RUSTC_WRAPPER": ""}, True, "")]:
             with patch.dict(os.environ, initial, clear=True), \
-                    patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
-                    patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
-                run.return_value.returncode = 0
-                run.return_value.stdout = json.dumps(artifact)
+                    patch.object(fleet.shutil, "which", side_effect=lambda name: "/bin/sccache" if name == "sccache" else None), \
+                    patch.object(fleet.subprocess, "Popen", side_effect=fake_popen_factory(json.dumps(artifact) + "\n")) as popen, \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=detect)
-                env = run.call_args.kwargs["env"]
+                env = popen.call_args.kwargs["env"]
                 self.assertEqual(env.get("RUSTC_WRAPPER"), expected)
-                self.assertEqual(run.call_args.args[0][-2:], ["--features", "rtdb-effects/buggify"])
+                self.assertEqual(env.get("CARGO_INCREMENTAL"), "0")
+                self.assertEqual(popen.call_args.args[0][-2:], ["--features", "rtdb-effects/buggify"])
+                self.assertIn("--message-format=json-render-diagnostics", popen.call_args.args[0])
                 if expected and "sccache" in expected:
-                    self.assertEqual(env.get("CARGO_INCREMENTAL"), "0")
                     rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
                     self.assertNotIn(str(fleet.ROOT.resolve()), rustflags)
 
@@ -88,12 +105,11 @@ class FleetTests(unittest.TestCase):
             "CARGO_HOME": "/tmp/cargo-home",
         }
         with patch.dict(os.environ, passthrough, clear=True), \
-                patch.object(fleet.shutil, "which", return_value="/bin/sccache"), \
-                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
-            run.return_value.returncode = 0
-            run.return_value.stdout = json.dumps(artifact)
+                patch.object(fleet.shutil, "which", side_effect=lambda name: "/bin/sccache" if name == "sccache" else None), \
+                patch.object(fleet.subprocess, "Popen", side_effect=fake_popen_factory(json.dumps(artifact) + "\n")) as popen, \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             fleet.build_test_binaries("dst", True, 2, ("sim",), use_sccache=True)
-            env = run.call_args.kwargs["env"]
+            env = popen.call_args.kwargs["env"]
             for key, value in passthrough.items():
                 self.assertEqual(env.get(key), value)
 
@@ -174,19 +190,32 @@ class FleetTests(unittest.TestCase):
         self.assertEqual(env["RUSTFLAGS"], "-C target-cpu=native")
 
         artifact = {"reason": "compiler-artifact", "target": {"name": "sim_tree"}, "executable": "/sim_tree"}
+
+        class _FakeProc:
+            def __init__(self):
+                self.stdout = io.StringIO(json.dumps(artifact) + "\n")
+
+            def wait(self):
+                return 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
         with patch.dict(os.environ, {}, clear=True), \
                 patch.object(fleet.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/sccache" if name == "sccache" else None), \
-                patch.object(fleet.subprocess, "run") as run, redirect_stdout(io.StringIO()):
-            run.return_value.returncode = 0
-            run.return_value.stdout = json.dumps(artifact)
+                patch.object(fleet.subprocess, "Popen", side_effect=lambda *a, **k: _FakeProc()) as popen, \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             fleet.build_test_binaries("dst", True, 2, ("sim_tree",), use_sccache=True, sancov=True, use_fast_linker=False)
-            cmd = run.call_args.args[0]
+            cmd = popen.call_args.args[0]
             self.assertIn("-p", cmd)
             self.assertEqual(cmd[cmd.index("-p") + 1], "rtdb-sim")
             self.assertIn("--test", cmd)
             self.assertEqual(cmd[cmd.index("--test") + 1], "sim_tree")
             self.assertNotIn("--target", cmd)
-            build_env = run.call_args.kwargs["env"]
+            build_env = popen.call_args.kwargs["env"]
             self.assertEqual(build_env["RUSTC_WRAPPER"], str(fleet.SANCOV_WRAPPER))
             self.assertEqual(build_env["DST_INNER_RUSTC_WRAPPER"], "/opt/homebrew/bin/sccache")
             self.assertNotIn("sancov-module", build_env.get("RUSTFLAGS", ""))

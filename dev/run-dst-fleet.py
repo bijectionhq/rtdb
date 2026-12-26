@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -191,13 +191,195 @@ def apply_fast_linker_env(env: dict[str, str], *, platform: str | None = None) -
     return None
 
 
-def apply_sccache_env(env: dict[str, str], *, use_sccache: bool) -> None:
+DARWIN_COMMAND_LINE_TOOLS_DIR = "/Library/Developer/CommandLineTools"
+CARGO_PROGRESS_INTERVAL_SECONDS = 5.0
+CARGO_PROGRESS_ARTIFACT_INTERVAL = 25
+CARGO_MAX_ERROR_DIAGNOSTICS = 5
+_CARGO_STDERR_ERROR_RE = re.compile(r"^error(?:\[[^\]]+\])?:")
+
+
+def apply_sccache_env(env: dict[str, str], *, use_sccache: bool, which_fn: Any = None) -> None:
     if use_sccache and "RUSTC_WRAPPER" not in env:
-        wrapper = shutil.which("sccache")
+        finder = shutil.which if which_fn is None else which_fn
+        wrapper = finder("sccache")
         if wrapper:
             env["RUSTC_WRAPPER"] = wrapper
     if "sccache" in os.path.basename(env.get("RUSTC_WRAPPER", "")):
         env["CARGO_INCREMENTAL"] = "0"
+    elif "CARGO_INCREMENTAL" not in env:
+        env["CARGO_INCREMENTAL"] = "0"
+
+
+def cache_safe_cargo_env(
+    base_env: dict[str, str] | None = None,
+    *,
+    use_sccache: bool = True,
+    system: str | None = None,
+    which_fn: Any = None,
+    clt_dir: str = DARWIN_COMMAND_LINE_TOOLS_DIR,
+) -> dict[str, str]:
+    """Return a copy of base_env with cache-safe Cargo defaults when absent.
+
+    - On macOS (Darwin), sets DEVELOPER_DIR=/Library/Developer/CommandLineTools
+      when DEVELOPER_DIR is absent and that directory exists.
+    - Sets RUSTC_WRAPPER=<path-to-sccache> when RUSTC_WRAPPER is absent,
+      use_sccache is True, and sccache is on PATH. Explicit overrides
+      (including RUSTC_WRAPPER="") are preserved.
+    - Defaults CARGO_INCREMENTAL=0 when absent (and forces 0 when sccache is active).
+    - Never sets CARGO_TARGET_DIR or modifies RUSTFLAGS.
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    sys_name = platform.system() if system is None else system
+    if sys_name.lower() == "darwin" and "DEVELOPER_DIR" not in env and os.path.isdir(clt_dir):
+        env["DEVELOPER_DIR"] = clt_dir
+    apply_sccache_env(env, use_sccache=use_sccache, which_fn=which_fn)
+    return env
+
+
+def _format_build_progress(label: str, elapsed_s: float, artifacts: int, latest: str | None = None) -> str:
+    suffix = f" (latest: {latest})" if latest else ""
+    crate_word = "crate" if artifacts == 1 else "crates"
+    return f"[build {label}] {int(round(elapsed_s))}s: {artifacts} {crate_word} built{suffix}"
+
+
+def stream_cargo_build_lines(
+    lines: Any,
+    *,
+    label: str = "cargo",
+    progress_out: Any = None,
+    progress_interval: float = CARGO_PROGRESS_INTERVAL_SECONDS,
+    artifact_interval: int = CARGO_PROGRESS_ARTIFACT_INTERVAL,
+    max_errors: int = CARGO_MAX_ERROR_DIAGNOSTICS,
+    clock: Any = time.monotonic,
+    quiet: bool = False,
+) -> dict[str, Any]:
+    """Stream Cargo JSON+stderr lines, emitting throttled progress and capturing errors + executables."""
+    out = sys.stderr if progress_out is None else progress_out
+    started = clock()
+    last_report = started
+    artifacts = 0
+    artifacts_since_report = 0
+    latest: str | None = None
+    executables: dict[str, Path] = {}
+    json_errors: list[str] = []
+    json_error_total = 0
+    stderr_errors: list[str] = []
+    stderr_error_total = 0
+    stderr_tail: deque[str] = deque(maxlen=40)
+
+    def emit(now: float) -> None:
+        if quiet or out is None:
+            return
+        print(
+            _format_build_progress(label, max(0.0, now - started), artifacts, latest),
+            file=out,
+            flush=True,
+        )
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        parsed: dict[str, Any] | None = None
+        if stripped.startswith("{"):
+            try:
+                candidate = json.loads(stripped)
+                if isinstance(candidate, dict):
+                    parsed = candidate
+            except json.JSONDecodeError:
+                parsed = None
+        if parsed is not None:
+            reason = parsed.get("reason")
+            if reason == "compiler-artifact":
+                artifacts += 1
+                artifacts_since_report += 1
+                target = parsed.get("target")
+                target_name = target.get("name") if isinstance(target, dict) else None
+                if isinstance(target_name, str) and target_name:
+                    latest = target_name
+                    exe = parsed.get("executable")
+                    if exe:
+                        executables[target_name] = Path(exe)
+                now = clock()
+                if artifacts_since_report >= artifact_interval or (now - last_report) >= progress_interval:
+                    emit(now)
+                    last_report = now
+                    artifacts_since_report = 0
+            elif reason == "compiler-message":
+                message = parsed.get("message")
+                if isinstance(message, dict) and message.get("level") == "error":
+                    rendered = (message.get("rendered") or message.get("message") or "").rstrip()
+                    if rendered:
+                        json_error_total += 1
+                        if len(json_errors) < max_errors:
+                            json_errors.append(rendered)
+            elif parsed.get("executable") and isinstance(parsed.get("target"), dict):
+                target_name = parsed["target"].get("name")
+                if isinstance(target_name, str) and target_name:
+                    executables[target_name] = Path(parsed["executable"])
+        else:
+            stderr_tail.append(raw_line.rstrip("\n"))
+            if _CARGO_STDERR_ERROR_RE.match(stripped):
+                stderr_error_total += 1
+                if len(stderr_errors) < max_errors:
+                    stderr_errors.append(stripped)
+
+    elapsed = max(0.0, clock() - started)
+    if json_errors:
+        errors, total_errors = json_errors, json_error_total
+    else:
+        errors, total_errors = stderr_errors, stderr_error_total
+    return {
+        "artifacts": artifacts,
+        "latest": latest,
+        "elapsed_seconds": elapsed,
+        "executables": executables,
+        "errors": errors,
+        "total_errors": total_errors,
+        "stderr_tail": list(stderr_tail),
+    }
+
+
+def _emit_cargo_build_result(
+    code: int,
+    label: str,
+    summary: dict[str, Any],
+    *,
+    progress_out: Any = None,
+    quiet: bool = False,
+) -> None:
+    out = sys.stderr if progress_out is None else progress_out
+    if out is None:
+        return
+    if code == 0:
+        if not quiet:
+            print(
+                _format_build_progress(
+                    label,
+                    summary["elapsed_seconds"],
+                    summary["artifacts"],
+                    summary["latest"],
+                ),
+                file=out,
+                flush=True,
+            )
+        return
+    print(
+        f"[build {label}] failed (exit {code}) after "
+        f"{int(round(summary['elapsed_seconds']))}s "
+        f"({summary['artifacts']} crates built)",
+        file=out,
+        flush=True,
+    )
+    if summary["errors"]:
+        for diag in summary["errors"]:
+            print(diag, file=out, flush=True)
+        omitted = summary["total_errors"] - len(summary["errors"])
+        if omitted > 0:
+            print(f"... and {omitted} more error(s)", file=out, flush=True)
+    elif summary["stderr_tail"]:
+        for line in summary["stderr_tail"]:
+            print(line, file=out, flush=True)
 
 
 def _s3_bin_cache_config(env: dict[str, str]):
@@ -345,11 +527,8 @@ def build_test_binaries(
     for target in targets:
         by_package.setdefault(target_package(target), []).append(target)
 
-    env = os.environ.copy()
+    env = cache_safe_cargo_env(os.environ, use_sccache=use_sccache)
     env.setdefault("CARGO_NET_GIT_FETCH_WITH_CLI", "true")
-    if sys.platform == "darwin":
-        env.setdefault("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
-    apply_sccache_env(env, use_sccache=use_sccache)
     apply_sancov_env(env, sancov=sancov)
     if use_fast_linker:
         linker = apply_fast_linker_env(env)
@@ -376,7 +555,7 @@ def build_test_binaries(
             "--locked",
             "--profile",
             profile,
-            "--message-format=json",
+            "--message-format=json-render-diagnostics",
             "-p",
             package,
         ]
@@ -384,31 +563,29 @@ def build_test_binaries(
             cmd.extend(["--test", target])
         cmd.extend(feature_args(buggify, fast_crypto, sancov))
 
+        label = ",".join(pkg_targets) if len(pkg_targets) <= 3 else f"{pkg_targets[0]}+{len(pkg_targets) - 1}"
         print(f"[dst-fleet] building binaries: {' '.join(cmd)}", flush=True)
-        proc = subprocess.run(
+        with subprocess.Popen(
             cmd,
             cwd=ROOT,
             env=env,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
-        )
-        if proc.returncode != 0:
-            sys.stderr.write(proc.stderr)
-            raise SystemExit(proc.returncode)
+            errors="replace",
+            bufsize=1,
+        ) as proc:
+            assert proc.stdout is not None
+            summary = stream_cargo_build_lines(proc.stdout, label=label)
+            code = proc.wait()
+        _emit_cargo_build_result(code, label, summary)
+        if code != 0:
+            raise SystemExit(code)
 
         wanted_pkg = set(pkg_targets)
-        for line in proc.stdout.splitlines():
-            if not line.startswith("{"):
-                continue
-            msg = json.loads(line)
-            if msg.get("reason") != "compiler-artifact":
-                continue
-            target = msg.get("target", {})
-            name = target.get("name")
-            exe = msg.get("executable")
-            if name in wanted_pkg and exe:
-                binaries[name] = Path(exe)
+        for name, exe in summary["executables"].items():
+            if name in wanted_pkg:
+                binaries[name] = exe
 
     missing = set(targets) - binaries.keys()
     if missing:
