@@ -952,6 +952,8 @@ class LogShellTests(ShellCase):
 
     def test_collection_requires_the_settled_physical_prefix(self):
         for original, mutant in (
+            ("let Some(required) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
+             "let Some(required) = history_floor_step::collection_target(raised.position, raised.position, history.collected_before)"),
             ("candidate.0, already_collected.0, settled.0, bound.0", "candidate.0, already_collected.0, settled.0, candidate.0"),
             ("Version(required), Version(history.collected_before), settled_lsn, archive_bound,",
              "Version(required), Version(history.collected_before), settled_lsn, settled_lsn,"),
