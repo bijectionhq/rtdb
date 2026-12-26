@@ -26,6 +26,21 @@ pub enum ScopeVerdict {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: scope_verdict = RTDB.Writer.Suspension.PoolAllowed
+pub open spec fn pool_applies(named_pool: Option<bool>) -> bool {
+    match named_pool { Some(same) => same, None => true }
+}
+
+// lean-link: scope_verdict = RTDB.Writer.Suspension.LiveSeat
+pub open spec fn unfenced(owned_fence: Option<bool>) -> bool {
+    match owned_fence { Some(fenced) => !fenced, None => false }
+}
+
+// lean-link: scope_verdict = RTDB.Writer.Suspension.requestedEpoch
+pub open spec fn requested_epoch(named: Option<u64>, current: u64) -> u64 {
+    match named { Some(epoch) => epoch, None => current }
+}
+
 /// A suspension never blocks the right to erasure and blocks everything else.
 // lean-link: scope_verdict = RTDB.Writer.SuspensionKind.admits
 pub open spec fn clears(suspended: bool, erasure: bool) -> bool { erasure || !suspended }
@@ -50,6 +65,27 @@ pub open spec fn judged(named: u64, current: u64, retired: u64, suspended: bool,
 }
 
 } // verus!
+
+/// An unnamed pool imposes no restriction. A named one has to match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == pool_applies(named_pool)))]
+pub fn pool_allowed(named_pool: Option<bool>) -> bool {
+    !matches!(named_pool, Some(false))
+}
+
+/// Only an owner can supply a fence observation. A missing observation never admits the read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unfenced(owned_fence)))]
+pub fn seat_live(owned_fence: Option<bool>) -> bool {
+    matches!(owned_fence, Some(false))
+}
+
+/// A speculative read defaults to the current epoch only when the caller supplied none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == requested_epoch(named, current)))]
+pub fn snapshot_epoch(named: Option<u64>, current: u64) -> u64 {
+    match named {
+        Some(epoch) => epoch,
+        None => current,
+    }
+}
 
 /// Whether a request may run under the admission, `erasure` when it only erases.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == clears(suspended, erasure)))]

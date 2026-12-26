@@ -4,8 +4,8 @@ import RTDB.Writer.SuspensionKind
 
 /-! `writer/src/pipeline/grant/scope_step.rs` `clears` and `judged`, the contracts of `admits` and `scope_verdict` in Verus
 area `scope_verdict`, are Lean `SuspensionKind.admits` and, at the epoch in force, `Suspension.scopeDecision`. `covered`, the contract of
-`grant_covers`, is when `SuspensionKind.grantedKind` answers a kind. Lean models
-no other epoch: Rust refuses it as stale. -/
+`grant_covers`, is when `SuspensionKind.grantedKind` answers a kind.
+`snapshot_read` also compares the caller's epoch to the head, including a stale request. -/
 
 namespace RTDB.Link.scope_verdict
 
@@ -39,6 +39,35 @@ theorem link_judged (record : Suspension.Record) (epoch : Nat) (live : 0 < epoch
     simp [gone, some_retired, verdictOf]
   · cases blocks : record.blocksCommits <;> simp [gone, set, clears, verdictOf]
 
+theorem link_pool_applies (namedPool : Option Bool) :
+    pool_applies namedPool ↔ Suspension.PoolAllowed namedPool := by
+  cases namedPool with
+  | none => simp [pool_applies, Suspension.PoolAllowed]
+  | some same => cases same <;> simp [pool_applies, Suspension.PoolAllowed]
+
+theorem link_unfenced (ownedFence : Option Bool) :
+    unfenced ownedFence ↔ Suspension.LiveSeat ownedFence := by
+  cases ownedFence with
+  | none => simp [unfenced, Suspension.LiveSeat]
+  | some fenced => cases fenced <;> simp [unfenced, Suspension.LiveSeat]
+
+theorem link_requested_epoch (named : Option Nat) (current : Nat) :
+    requested_epoch named current = Suspension.requestedEpoch named current := by
+  cases named <;> simp [requested_epoch, Suspension.requestedEpoch]
+
+theorem snapshot_read (record : Suspension.Record) (pool ownedFence : Option Bool)
+    (named : Option Nat) (current : Nat) (live : 0 < current) :
+    (pool_applies pool ∧ unfenced ownedFence ∧
+      judged (requested_epoch named current) current record.retiredThrough record.blocksCommits false = .Admitted)
+      ↔ Suspension.ScopedRead record pool ownedFence named current := by
+  unfold Suspension.ScopedRead
+  rw [link_pool_applies, link_unfenced, link_requested_epoch]
+  by_cases same : Suspension.requestedEpoch named current = current
+  · rw [same, link_judged record current live]
+    cases Suspension.scopeDecision record (some current) <;> simp [verdictOf]
+  · by_cases gone : Suspension.requestedEpoch named current ≤ record.retiredThrough <;>
+      by_cases zero : record.retiredThrough = 0 <;> simp [judged, same, gone, zero]
+
 theorem link_needs_scan (coveredPos through : Nat) :
     needs_scan coveredPos through ↔ Suspension.needsScan coveredPos through := by
   simp [needs_scan, Suspension.needsScan]
@@ -47,6 +76,10 @@ theorem link_reads_all (read ending : Nat) :
     reads_all read ending ↔ Suspension.readsAll read ending := by
   simp [reads_all, Suspension.readsAll]
 
+#print axioms link_pool_applies
+#print axioms link_unfenced
+#print axioms link_requested_epoch
+#print axioms snapshot_read
 #print axioms link_needs_scan
 #print axioms link_reads_all
 #print axioms link_clears

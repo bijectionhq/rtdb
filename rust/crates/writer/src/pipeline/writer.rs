@@ -139,6 +139,7 @@ use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, Speculatio
 use crate::publication::PublicationAdmission;
 use rtdb_typed::submit::Decided;
 use super::adapter_submit::not_seat;
+use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
 use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
@@ -1376,15 +1377,15 @@ impl WriterHandle {
 
     async fn check_snapshot_scope(&self, snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<Arc<PublishedSnapshot>> {
         let seat = &snapshot.seat;
-        if pool.is_some_and(|pool| pool != seat.log.db.pool.name.as_str()) {
+        if !scope_step::pool_allowed(pool.map(|name| name == seat.log.db.pool.name.as_str())) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
         let (current, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
-        if !owns_head || seat.stand().fence_seen() { return Err(not_seat()); }
+        if !scope_step::seat_live(owns_head.then(|| seat.stand().fence_seen())) { return Err(not_seat()); }
         // A restriction can republish the grant while the remote head read is pending.
         // An ordinary append in the same generation need not invalidate the read.
         let latest = self.live_snapshot(snapshot.decision.mark.generation)?;
-        latest.admission.require_scope(&seat.log.db, current, epoch.unwrap_or(current))?;
+        latest.admission.require_scope(&seat.log.db, current, scope_step::snapshot_epoch(epoch, current))?;
         Ok(latest)
     }
 

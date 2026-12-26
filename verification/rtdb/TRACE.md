@@ -1714,7 +1714,7 @@ The table says what is registered. A run record says what passed.
 | [`scalar_order`](../verus/scalar_order/area.json) | 30 | 19 | `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/scalar_order.rs` |
 | [`scalar_table`](../verus/scalar_table/area.json) | 19 | 28 | `rust/crates/value/src/decimal_storage.rs`, `rust/crates/value/src/scalar_table.rs` |
 | [`schema_text`](../verus/schema_text/area.json) | 24 | 24 | `rust/crates/format/src/batch_ipc/schema_text.rs` |
-| [`scope_verdict`](../verus/scope_verdict/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
+| [`scope_verdict`](../verus/scope_verdict/area.json) | 18 | 15 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
 | [`seal_draft`](../verus/seal_draft/area.json) | 9 | 11 | `rust/crates/log/src/scoped_head/draft_step.rs` |
 | [`seal_index`](../verus/seal_index/area.json) | 8 | 10 | `rust/crates/reclaim-ledger/src/seal_archive/index_step.rs` |
 | [`sealed_boundary`](../verus/sealed_boundary/area.json) | 7 | 5 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |

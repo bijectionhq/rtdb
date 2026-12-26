@@ -92005,7 +92005,10 @@
         "rtdb_writer::pipeline::fresh::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::admits": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::grant_covers": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "rtdb_writer::pipeline::grant::scope_step::pool_allowed": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::scope_step::scope_verdict": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "rtdb_writer::pipeline::grant::scope_step::seat_live": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "rtdb_writer::pipeline::grant::scope_step::snapshot_epoch": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::from_admission": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::narrow": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
         "rtdb_writer::pipeline::grant::seat_grant::SeatGrant::to_admission": "rust/crates/writer/src/pipeline/grant/seat_grant.rs",
@@ -92977,6 +92980,24 @@
           "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
           "find": "relief(LoadFacts { cut: false, ..load })",
           "replace": "relief(LoadFacts { cut: false, flushed: true, ..load })"
+        },
+        "scope_allows_a_foreign_pool": {
+          "function": "rtdb_writer::pipeline::grant::scope_step::pool_allowed",
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "!matches!(named_pool, Some(false))",
+          "replace": "true"
+        },
+        "scope_allows_a_fenced_seat": {
+          "function": "rtdb_writer::pipeline::grant::scope_step::seat_live",
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "matches!(owned_fence, Some(false))",
+          "replace": "matches!(owned_fence, Some(_))"
+        },
+        "scope_replaces_the_requested_epoch": {
+          "function": "rtdb_writer::pipeline::grant::scope_step::snapshot_epoch",
+          "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+          "find": "        Some(epoch) => epoch,",
+          "replace": "        Some(epoch) => current,"
         },
         "log_relief_roll_ignores_deadline": {
           "function": "rtdb_writer::pipeline::log_pressure::relief_step::roll_ready",

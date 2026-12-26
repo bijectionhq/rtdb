@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::scope_step::pool_allowed": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::scope_step::seat_live": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::scope_step::snapshot_epoch": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+    "proof::laws::a_snapshot_preserves_the_callers_scope": "verification/verus/scope_verdict/laws.rs",
     "proof::scope_step::admits": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::grant_covers": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
     "proof::scope_step::scope_verdict": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
@@ -27,6 +31,62 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "different_pool_reads": {
+      "defect": "A named foreign pool can read from this seat.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "!matches!(named_pool, Some(false))",
+        "replace": "true"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "function": "pool_allowed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "no_head_is_treated_as_unfenced": {
+      "defect": "An unowned head supplies authority for a read.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "matches!(owned_fence, Some(false))",
+        "replace": "!matches!(owned_fence, Some(true))"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "function": "seat_live",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_current_epoch_replaces_a_named_epoch": {
+      "defect": "A speculative read silently replaces the epoch requested by the caller.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "        Some(epoch) => epoch,",
+        "replace": "        Some(epoch) => current,"
+      }],
+      "expect": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "function": "snapshot_epoch",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "both_epoch_rules_rebind_a_stale_request": {
+      "defect": "The caller's epoch is discarded by both the selection and its contract.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "        Some(epoch) => epoch,",
+        "replace": "        Some(epoch) => current,"
+      }, {
+        "file": "rust/crates/writer/src/pipeline/grant/scope_step.rs",
+        "find": "match named { Some(epoch) => epoch, None => current }",
+        "replace": "current"
+      }],
+      "expect": [{
+        "file": "verification/verus/scope_verdict/laws.rs",
+        "function": "a_snapshot_preserves_the_callers_scope",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_suspension_blocks_erasure": {
       "defect": "A suspension refuses an erasure too.",
       "mutate": [

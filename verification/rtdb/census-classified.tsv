@@ -34879,6 +34879,7 @@ rust/crates/writer/src/pipeline/suspension.rs	release_read_segments	shell	fetche
 rust/crates/writer/src/pipeline/suspension.rs	report_lapse_left	shell	reports the lapse to incidents and tracing
 rust/crates/writer/src/pipeline/suspension.rs	require_admitted	shell	delegates local and admission checks
 rust/crates/writer/src/pipeline/suspension.rs	require_scope	shell	forwards the scope without a named pool
+rust/crates/writer/src/pipeline/suspension.rs	require_scope_admitting	shell	Projects the pool comparison and the owned head's fence into scope_step, preserving the grant refusal before the final seat and authority checks
 rust/crates/writer/src/pipeline/suspension.rs	require_scope_in_pool	shell	forwards the write scope and pool
 rust/crates/writer/src/pipeline/suspension.rs	settled_frame	shell	requests seal evidence only at the position returned by frame_position
 rust/crates/writer/src/pipeline/suspension.rs	suspended_scan_error	shell	maps the log error variants to scan results
@@ -34940,7 +34941,7 @@ rust/crates/writer/src/pipeline/writer.rs	can_prepare_time	shell	thin delegation
 rust/crates/writer/src/pipeline/writer.rs	can_use_append_witness	shell	thin shell; verified plan_step::allows_append_witness decides
 rust/crates/writer/src/pipeline/writer.rs	carry_out	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	certify_read_index	shell	forwards one request or control to the writer actor
-rust/crates/writer/src/pipeline/writer.rs	check_snapshot_scope	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	check_snapshot_scope	shell	Uses pool_allowed and seat_live around the remote head read and passes snapshot_epoch to the grant refreshed by live_snapshot
 rust/crates/writer/src/pipeline/writer.rs	commit	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	commit_reserved	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)

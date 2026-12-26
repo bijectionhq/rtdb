@@ -8,7 +8,7 @@ mod suspension_step;
 use suspension_step as step;
 
 use logkeeper_contract::Lsn;
-use super::grant::WriterAdmission;
+use super::grant::{WriterAdmission, scope_step};
 use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, SegmentLog, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
@@ -90,14 +90,14 @@ impl WriterCore {
         self.require_locally_clear()?;
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
-        if pool.is_some_and(|pool| pool != log.db.pool.name.as_str()) {
+        if !scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str())) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant names a different writer pool"));
         }
         let admission = self.seat.admission.suspension;
         let (current_epoch, owns_head) = seat.head_epoch().await.map_err(rtdb_log::log_error)?;
         admission.require_scope_for(&log.db, current_epoch, writer_epoch, kind)?;
-        if !owns_head || seat.stand().fence_seen() {
+        if !scope_step::seat_live(owns_head.then(|| seat.stand().fence_seen())) {
             return Err(rtdb_log::no_writer());
         }
         self.authority().map(drop)
@@ -278,6 +278,19 @@ impl WriteView<'_> {
 #[cfg(test)]
 mod scan_tests {
     use super::*;
+
+    #[test]
+    fn a_read_requires_the_named_pool_an_owned_unfenced_head_and_the_requested_epoch() {
+        assert!(scope_step::pool_allowed(None));
+        assert!(scope_step::pool_allowed(Some(true)));
+        assert!(!scope_step::pool_allowed(Some(false)));
+        assert!(!scope_step::seat_live(None));
+        assert!(!scope_step::seat_live(Some(true)));
+        assert!(scope_step::seat_live(Some(false)));
+        for (named, expected) in [(None, 8), (Some(0), 0), (Some(7), 7), (Some(9), 9)] {
+            assert_eq!(scope_step::snapshot_epoch(named, 8), expected);
+        }
+    }
 
     #[test]
     fn a_suspended_scan_compares_versions_and_seals_log_positions() {

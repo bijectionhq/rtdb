@@ -165,6 +165,35 @@ theorem a_retired_call_is_gone (record : Record) (epoch : Nat) (retired : epoch 
     scopeDecision record (some epoch) = .gone := by
   simp [scopeDecision, retired]
 
+def PoolAllowed (namedPool : Option Bool) : Prop := namedPool ≠ some false
+
+def LiveSeat (ownedFence : Option Bool) : Prop := ownedFence = some false
+
+def requestedEpoch (named : Option Nat) (current : Nat) : Nat := named.getD current
+
+/-- The record is the grant sampled again after the head observation. -/
+def ScopedRead (record : Record) (pool ownedFence : Option Bool) (named : Option Nat) (current : Nat) : Prop :=
+  PoolAllowed pool ∧ LiveSeat ownedFence ∧ requestedEpoch named current = current ∧
+    scopeDecision record (some current) = .allowed
+
+theorem a_scoped_read_holds_the_requested_live_epoch
+    {record : Record} {pool ownedFence : Option Bool} {named : Option Nat} {current : Nat}
+    (read : ScopedRead record pool ownedFence named current) :
+    pool ≠ some false ∧ ownedFence = some false ∧ (named = none ∨ named = some current) ∧
+      record.retiredThrough < current ∧ record.blocksCommits = false := by
+  obtain ⟨same, owner, bound, allowed⟩ := read
+  refine ⟨same, owner, ?_, ?_, ?_⟩
+  · cases named with
+    | none => exact Or.inl rfl
+    | some epoch => exact Or.inr (congrArg some (show epoch = current from bound))
+  · apply Nat.lt_of_not_ge
+    intro behind
+    rw [a_retired_call_is_gone record current behind] at allowed
+    cases allowed
+  · cases blocked : record.blocksCommits with
+    | false => rfl
+    | true => exact False.elim (an_epoch_call_is_rejected_under_suspension record current blocked allowed)
+
 theorem a_writer_seen_at_clear_is_gone (resume : Resume) (observedVersion epoch : Nat)
     (visible : epoch ≤ observedVersion) :
     scopeDecision (.resuming resume observedVersion) (some epoch) = .gone :=

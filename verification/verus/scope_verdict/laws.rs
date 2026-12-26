@@ -1,10 +1,25 @@
 // What a scope check under a suspension keeps (Lean `RTDB.Writer.Suspension` and `RTDB.Writer.SuspensionKind`).
 use crate::Db;
-use crate::scope_step::{ScopeVerdict, clears, judged};
+use crate::scope_step::{ScopeVerdict, clears, judged, pool_allowed, scope_verdict, seat_live, snapshot_epoch};
 use crate::seat_grant::SeatGrant;
 use vstd::prelude::*;
 
 verus! {
+
+/// Checking the refreshed ordinary-read grant must not rebind a caller's stale epoch.
+fn a_snapshot_preserves_the_callers_scope(
+    pool: Option<bool>, owned_fence: Option<bool>, named: Option<u64>,
+    current: u64, retired: u64, suspended: bool,
+) -> (allowed: bool)
+    ensures allowed == (
+        pool != Some(false) && owned_fence == Some(false) && !suspended &&
+        retired < current && (named == None || named == Some(current))
+    ),
+{
+    if !pool_allowed(pool) || !seat_live(owned_fence) { return false; }
+    let epoch = snapshot_epoch(named, current);
+    matches!(scope_verdict(epoch, current, retired, suspended, false), ScopeVerdict::Admitted)
+}
 
 /// An admitted call names the epoch in force, which no resume retired.
 proof fn an_admitted_call_names_the_live_epoch(named: u64, current: u64, retired: u64, suspended: bool, erasure: bool)
