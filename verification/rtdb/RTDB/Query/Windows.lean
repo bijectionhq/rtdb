@@ -47,6 +47,40 @@ theorem overPartition_rows (value : List α → Nat → γ) (part : List α) :
 /-- `ROW_NUMBER()`. -/
 def rowNumberOf (_ : List α) (index : Nat) : Nat := rowNumber 0 index
 
+private theorem numbered_prefix_from (part : List α) (start count : Nat) (test : Nat → Truth)
+    (bound : ∀ place, admits (test (place + 1)) = true ↔ place < count) :
+    select (fun x : α × Nat => test x.2)
+        ((part.zipIdx start).map fun x => (x.1, x.2 + 1)) =
+      ((part.take (count - start)).zipIdx start).map fun x => (x.1, x.2 + 1) := by
+  induction part generalizing start with
+  | nil => simp [select]
+  | cons row rest ih =>
+    have tail := ih (start + 1)
+    unfold select at tail ⊢
+    rw [List.zipIdx_cons, List.map_cons, List.filter_cons]
+    by_cases inside : start < count
+    · have kept := (bound start).mpr inside
+      have more : count - start = (count - (start + 1)) + 1 := by omega
+      rw [ite_eq_left kept, tail, more, List.take_succ_cons, List.zipIdx_cons, List.map_cons]
+    · have dropped : ¬ admits (test (start + 1)) = true := fun h => inside ((bound start).mp h)
+      rw [ite_eq_right dropped, tail]
+      simp [show count - start = 0 by omega, show count - (start + 1) = 0 by omega]
+
+/-- NUMBER-BOUND-1 supplies `bound` for the written comparison whenever the planner returns a limit.
+Taking that many sorted rows before numbering preserves every retained occurrence and its number. -/
+theorem row_number_prefix (part : List α) (count : Nat) (test : Nat → Truth)
+    (bound : ∀ place, admits (test (place + 1)) = true ↔ place < count) :
+    select (fun x : α × Nat => test x.2) (overPartition rowNumberOf part) =
+      overPartition rowNumberOf (part.take count) := by
+  simpa only [overPartition, rowNumberOf, rowNumber, Nat.sub_zero] using
+    numbered_prefix_from part 0 count test bound
+
+/-- Keeping the same payload from the wrong side of a tie still changes its row number. -/
+theorem a_late_number_is_no_prefix :
+    select (fun x : Nat × Nat => some (x.2 == 2)) (overPartition rowNumberOf [7, 7]) ≠
+      overPartition rowNumberOf ([7, 7].take 1) := by
+  decide
+
 /-- `LEAD(column, offset)`: absent past the partition's end. -/
 def leadOf (column : α → Option β) (offset : Nat) (part : List α) (index : Nat) : Option β :=
   (leadTarget part.length index offset).bind fun target => part[target]?.bind column
@@ -115,6 +149,19 @@ variable {α κ γ : Type} [DecidableEq κ]
 /-- `OVER (PARTITION BY key ORDER BY order)`. -/
 def window (order : Order α) (key : α → κ) (value : List α → Nat → γ) (rows : List α) : List (α × γ) :=
   (distinct (rows.map key)).flatMap fun k => overPartition value ((rowsOf key rows k).mergeSort order.le)
+
+/-- A partitioned limit restarts at each key, using the same order as the unbounded window. -/
+theorem window_number_prefix (order : Order α) (key : α → κ) (rows : List α)
+    (count : Nat) (test : Nat → Truth)
+    (bound : ∀ place, admits (test (place + 1)) = true ↔ place < count) :
+    select (fun x : α × Nat => test x.2) (window order key rowNumberOf rows) =
+      (distinct (rows.map key)).flatMap fun k =>
+        overPartition rowNumberOf (((rowsOf key rows k).mergeSort order.le).take count) := by
+  unfold window select
+  rw [List.filter_flatMap]
+  refine congrArg (fun f : κ → List (α × Nat) => (distinct (rows.map key)).flatMap f) ?_
+  funext k
+  exact row_number_prefix ((rowsOf key rows k).mergeSort order.le) count test bound
 
 /-- The groups of some keys are together the rows that have one of them. -/
 private theorem partitions (key : α → κ) (rows : List α) : ∀ ks : List κ, ks.Nodup →
@@ -268,6 +315,9 @@ theorem window_where (order : Order α) (key : α → κ) (value : List α → N
 
 end Operator
 
+#print axioms row_number_prefix
+#print axioms a_late_number_is_no_prefix
+#print axioms window_number_prefix
 #print axioms lead_in_place
 #print axioms lag_in_place
 #print axioms a_row_selection_renumbers
