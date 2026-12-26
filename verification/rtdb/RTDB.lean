@@ -224,6 +224,7 @@ import RTDB.Transaction.ClaimPair
 import RTDB.Transaction.SeriesInstant
 import RTDB.Transaction.StagedPresent
 import RTDB.Transaction.GuardCorrespondence
+import RTDB.Transaction.Predecessor
 import RTDB.Transaction.UnchangedAnswer
 import RTDB.Transaction.WholeChange
 import RTDB.Transaction.RowHistory

@@ -11,7 +11,8 @@ use vstd::prelude::*;
 verus! {
 
 /// A row that ends at `expires` was live at `after` and has ended by `through`, or ends at all where nothing bounds it.
-pub open spec fn ends_between(expires: i64, after: i64, through: Option<i64>) -> bool {
+// lean-link: predecessor_step = RTDB.Transaction.Predecessor.expired
+pub open spec fn ends_in_spec(expires: i64, after: i64, through: Option<i64>) -> bool {
     after < expires && (through matches Some(last) ==> expires <= last)
 }
 
@@ -55,8 +56,8 @@ pub fn sought_until(commit: i64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out matches Some((from, to)) ==>
-            forall|expires: i64| #[trigger] ends_between(expires, after, through) ==> covers(from, to, expires),
-        out is None ==> forall|expires: i64| !(#[trigger] ends_between(expires, after, through)),
+            forall|expires: i64| #[trigger] ends_in_spec(expires, after, through) ==> covers(from, to, expires),
+        out is None ==> forall|expires: i64| !(#[trigger] ends_in_spec(expires, after, through)),
 ))]
 pub fn sought_ends(after: i64, through: Option<i64>) -> Option<(i64, Option<i64>)> {
     let Some(from) = after.checked_add(1) else { return None; };
@@ -67,7 +68,7 @@ pub fn sought_ends(after: i64, through: Option<i64>) -> Option<(i64, Option<i64>
 }
 
 /// Whether a row that ends at `expires` was live at `after` and has ended by `through`. A seek reads other ends too.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends_between(expires, after, through)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ends_in_spec(expires, after, through)))]
 pub fn ends_in(expires: i64, after: i64, through: Option<i64>) -> bool {
     after < expires && match through {
         Some(last) => expires <= last,

@@ -6,7 +6,7 @@ verus! {
 
 /// The seek and the filter over what it read find exactly the rows that ended in the window.
 pub(crate) fn a_row_that_ends_in_the_window_is_read(expires: i64, after: i64, through: Option<i64>) -> (found: bool)
-    ensures found == ends_between(expires, after, through),
+    ensures found == ends_in_spec(expires, after, through),
 {
     match sought_ends(after, through) {
         None => false,

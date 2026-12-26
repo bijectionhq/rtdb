@@ -49598,6 +49598,12 @@
           "find": "    version == position && owner == database",
           "replace": "    version == position"
         },
+        "predecessor_expiry_misses_commit": {
+          "function": "rtdb_tx::transact::adapter_resolve::predecessor_step::ends_in",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+          "find": "Some(last) => expires <= last,",
+          "replace": "Some(last) => expires < last,"
+        },
         "erase_part_wrong_row_complete": {
           "function": "rtdb_tx::transact::adapter_resolve::part_room::row_complete",
           "file": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs",

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "count_the_basis_twice",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+    "find": "after < expires && (through matches",
+    "replace": "after <= expires && (through matches",
+    "theorem": "link_ends_in_spec"
+  }
+]
