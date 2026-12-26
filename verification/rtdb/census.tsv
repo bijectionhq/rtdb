@@ -4612,7 +4612,7 @@ rust/crates/value/src/place/range.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0
 rust/crates/value/src/place/selector.rs	rust/crates/value	kernel	6	0	0	0	0	5	0	0	0	1	0	0	-
 rust/crates/value/src/position.rs	rust/crates/value	kernel	6	0	0	0	0	5	0	0	0	1	0	0	-
 rust/crates/value/src/position/key.rs	rust/crates/value	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	event_time;feed_delivery;own_cut;retained_watch_ack;segment_boundary;session_values;system_time
-rust/crates/value/src/proto_field.rs	rust/crates/value	kernel+test	13	2	7	0	0	1	0	0	2	1	9	0	birth_image;fork_wire;header_image;section_fields
+rust/crates/value/src/proto_field.rs	rust/crates/value	kernel+test	14	2	7	0	0	1	0	0	3	1	9	0	birth_image;fork_wire;header_image;section_fields
 rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;record_field;staged_payload;stored_words;timeline_tree
 rust/crates/value/src/record_reader.rs	rust/crates/value	kernel+test	8	0	0	1	0	6	0	0	1	0	0	0	-
 rust/crates/value/src/relay.rs	rust/crates/value	kernel+test	9	0	0	0	0	4	0	0	5	0	0	0	-

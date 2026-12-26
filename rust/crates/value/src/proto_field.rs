@@ -160,6 +160,7 @@ pub fn put_bytes(out: &mut Vec<u8>, key: u8, value: &[u8]) {
     out matches Ok((n, rest)) ==>
         input@ == number_spec(key, n) + rest@ && parse_number(input@, key) == Some((n, rest@)),
     out is Err ==> parse_number(input@, key) is None,
+    out matches Err(why) ==> why == (if starts(input@, key) { FieldError::Malformed(key) } else { FieldError::Absent(key) }),
 ))]
 pub fn take_number(input: &[u8], key: u8) -> Result<(u64, &[u8]), FieldError> {
     if !has(input, key) {
@@ -185,6 +186,7 @@ pub fn take_number(input: &[u8], key: u8) -> Result<(u64, &[u8]), FieldError> {
     out matches Ok((n, rest)) ==>
         input@ == signed_spec(key, n) + rest@ && parse_signed(input@, key) == Some((n, rest@)),
     out is Err ==> parse_signed(input@, key) is None,
+    out matches Err(why) ==> why == (if starts(input@, key) { FieldError::Malformed(key) } else { FieldError::Absent(key) }),
 ))]
 pub fn take_signed(input: &[u8], key: u8) -> Result<(i64, &[u8]), FieldError> {
     let (code, rest) = take_number(input, key)?;
@@ -194,8 +196,9 @@ pub fn take_signed(input: &[u8], key: u8) -> Result<(i64, &[u8]), FieldError> {
 /// The value stays borrowed, so a false length allocates nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok((value, rest)) ==>
-        input@ == bytes_spec(key, value@) + rest@ && parse_bytes(input@, key) == Some((value@, rest@)),
+        starts(input@, key) && input@ == bytes_spec(key, value@) + rest@ && parse_bytes(input@, key) == Some((value@, rest@)),
     out is Err ==> parse_bytes(input@, key) is None,
+    out matches Err(why) ==> why == (if starts(input@, key) { FieldError::Malformed(key) } else { FieldError::Absent(key) }),
 ))]
 pub fn take_bytes(input: &[u8], key: u8) -> Result<(&[u8], &[u8]), FieldError> {
     match submessage::split(input, key) {
@@ -209,6 +212,7 @@ pub fn take_bytes(input: &[u8], key: u8) -> Result<(&[u8], &[u8]), FieldError> {
     out matches Ok((value, rest)) ==>
         input@ == bytes_spec(key, value@) + rest@ && parse_fixed(input@, key, N as nat) == Some((value@, rest@)),
     out is Err ==> parse_fixed(input@, key, N as nat) is None,
+    out matches Err(why) ==> why == (if starts(input@, key) { FieldError::Malformed(key) } else { FieldError::Absent(key) }),
 ))]
 pub fn take_fixed<const N: usize>(input: &[u8], key: u8) -> Result<([u8; N], &[u8]), FieldError> {
     let (value, rest) = take_bytes(input, key)?;
@@ -221,7 +225,10 @@ pub fn take_fixed<const N: usize>(input: &[u8], key: u8) -> Result<([u8; N], &[u
 }
 
 /// Refuse the bytes after the last field.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok <==> rest@.len() == 0))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> rest@.len() == 0,
+    out matches Err(why) ==> why == FieldError::Trailing,
+))]
 pub fn end(rest: &[u8]) -> Result<(), FieldError> {
     if rest.is_empty() { Ok(()) } else { Err(FieldError::Trailing) }
 }
@@ -249,6 +256,17 @@ mod tests {
         assert_eq!(take_fixed::<32>(&out, 18), Ok(([7; 32], &[][..])));
         assert_eq!(take_fixed::<16>(&out, 18), Err(FieldError::Malformed(18)));
         assert_eq!(take_bytes(&out[..33], 18), Err(FieldError::Malformed(18)));
+    }
+
+    #[test]
+    fn refusal_preserves_the_requested_key_and_distinguishes_presence() {
+        for input in [&[][..], &[8, 0]] {
+            assert_eq!(take_signed(input, 24), Err(FieldError::Absent(24)));
+            assert_eq!(take_fixed::<1>(input, 18), Err(FieldError::Absent(18)));
+        }
+        assert_eq!(take_signed(&[24, 128], 24), Err(FieldError::Malformed(24)));
+        assert_eq!(take_fixed::<1>(&[18, 0], 18), Err(FieldError::Malformed(18)));
+        assert_eq!(end(&[0]), Err(FieldError::Trailing));
     }
 
     #[test]
