@@ -56257,6 +56257,7 @@
         "rtdb_lang::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs",
         "rtdb_lang::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
+        "rtdb_lang::series_args_step::member": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
@@ -58110,6 +58111,36 @@
           "file": "rust/crates/lang/src/scalar_id.rs",
           "find": "Self::BitXor | Self::BitNot",
           "replace": "Self::BitXor | Self::Not"
+        },
+        "w20_c11_steps_series_promote_year_month": {
+          "function": "rtdb_lang::series_args_step::member",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "I::YearMonth => Member::Date,",
+          "replace": "I::YearMonth => Member::Timestamp(stride, None),"
+        },
+        "w20_c11_steps_series_truncate_microseconds": {
+          "function": "rtdb_lang::series_args_step::member",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "I::MonthDayMicro => TimeUnit::Microsecond,",
+          "replace": "I::MonthDayMicro => TimeUnit::Millisecond,"
+        },
+        "w20_c11_steps_series_discard_end": {
+          "function": "rtdb_lang::series_args_step::member",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "series_unit(a, b, stride)",
+          "replace": "series_unit(a, a, stride)"
+        },
+        "w20_c11_steps_series_prefer_first_zone": {
+          "function": "rtdb_lang::series_args_step::member",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "ZoneChoice::Utc => Some(\"UTC\"),",
+          "replace": "ZoneChoice::Utc => x,"
+        },
+        "w20_c11_steps_series_mix_local_and_zoned": {
+          "function": "rtdb_lang::series_args_step::member",
+          "file": "rust/crates/lang/src/series_args_step.rs",
+          "find": "ZoneChoice::Incompatible => return Member::Mismatch,",
+          "replace": "ZoneChoice::Incompatible => None,"
         },
         "series_ignore_explicit_stride": {
           "function": "rtdb_lang::series_args_step::operands",

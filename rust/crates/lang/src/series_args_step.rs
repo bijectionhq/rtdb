@@ -3,6 +3,12 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::logical::TimeUnit;
+
+use crate::{date_shift::series_unit, series_step::{ZoneChoice, series_zone, signed_series}};
+
+#[cfg(verus_keep_ghost)]
+use crate::date_shift::tick;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -47,6 +53,94 @@ pub(crate) fn typed_operands<T>(
     }
 }
 
+/// The portions of a scalar type that determine the element of GENERATE_SERIES.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SeriesInput<'a> {
+    Signed,
+    Date,
+    Timestamp(TimeUnit, Option<&'a str>),
+    YearMonth,
+    DayTime,
+    MonthDayMicro,
+    MonthDayNano,
+    Other,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Member<'a> { Integer, Date, Timestamp(TimeUnit, Option<&'a str>), Mismatch }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn stride_resolution(step: SeriesInput<'_>) -> Option<TimeUnit> {
+    match step {
+        SeriesInput::YearMonth => Some(TimeUnit::Second),
+        SeriesInput::DayTime => Some(TimeUnit::Millisecond),
+        SeriesInput::MonthDayMicro => Some(TimeUnit::Microsecond),
+        SeriesInput::MonthDayNano => Some(TimeUnit::Nanosecond),
+        _ => None,
+    }
+}
+}
+
+use self::SeriesInput as I;
+
+/// Both type inference and the row evaluator use the same clock, zone and date promotion.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (start, end, stride_resolution(step)) {
+        (SeriesInput::Signed, SeriesInput::Signed, _) =>
+            if step is Signed { out is Integer } else { out is Mismatch },
+        (SeriesInput::Date, SeriesInput::Date, Some(unit)) =>
+            if step is YearMonth { out is Date } else { out == Member::Timestamp(unit, None) },
+        (SeriesInput::Timestamp(a, x), SeriesInput::Timestamp(b, y), Some(s)) =>
+            if (x is Some) != (y is Some) { out is Mismatch }
+            else {
+                out matches Member::Timestamp(unit, zone)
+                    && (unit == a || unit == b || unit == s)
+                    && tick(unit) <= tick(a) && tick(unit) <= tick(b) && tick(unit) <= tick(s)
+                    && match (x, y) {
+                        (Some(left), Some(right)) =>
+                            if left@ == right@ { zone == x } else { zone matches Some(name) && name@ == "UTC"@ },
+                        _ => zone is None,
+                    }
+            },
+        _ => out is Mismatch,
+    },
+))]
+pub(crate) fn member<'a>(start: SeriesInput<'a>, end: SeriesInput<'a>, step: SeriesInput<'a>) -> Member<'a> {
+    if signed_series(matches!(start, I::Signed), matches!(end, I::Signed), matches!(step, I::Signed)) {
+        return Member::Integer;
+    }
+    let stride = match step {
+        I::YearMonth => TimeUnit::Second,
+        I::DayTime => TimeUnit::Millisecond,
+        I::MonthDayMicro => TimeUnit::Microsecond,
+        I::MonthDayNano => TimeUnit::Nanosecond,
+        _ => return Member::Mismatch,
+    };
+    match (start, end) {
+        (I::Date, I::Date) => match step {
+            I::YearMonth => Member::Date,
+            _ => Member::Timestamp(stride, None),
+        },
+        (I::Timestamp(a, x), I::Timestamp(b, y)) => {
+            let same = match (x, y) {
+                (Some(left), Some(right)) => left == right,
+                _ => false,
+            };
+            let zone = match series_zone(x.is_some(), y.is_some(), same) {
+                ZoneChoice::Incompatible => return Member::Mismatch,
+                ZoneChoice::Keep => x,
+                ZoneChoice::Utc => Some("UTC"),
+            };
+            Member::Timestamp(series_unit(a, b, stride), zone)
+        }
+        _ => Member::Mismatch,
+    }
+}
+
 /// Execution validates the inclusive flag before propagating a missing endpoint or stride.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Mismatch <==> flag is Mismatch,
@@ -85,6 +179,23 @@ pub(crate) fn scratch_total(held: usize, retained: usize) -> Option<usize> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn series_members_preserve_calendar_dates_precision_and_zone_agreement() {
+        use TimeUnit::*;
+        assert_eq!(member(I::Signed, I::Signed, I::Signed), Member::Integer);
+        assert_eq!(member(I::Date, I::Date, I::YearMonth), Member::Date);
+        assert_eq!(member(I::Date, I::Date, I::DayTime), Member::Timestamp(Millisecond, None));
+        let local = I::Timestamp(Second, None);
+        let paris = I::Timestamp(Millisecond, Some("Europe/Paris"));
+        let tokyo = I::Timestamp(Nanosecond, Some("Asia/Tokyo"));
+        assert_eq!(member(local, local, I::MonthDayNano), Member::Timestamp(Nanosecond, None));
+        assert_eq!(member(paris, paris, I::MonthDayMicro), Member::Timestamp(Microsecond, Some("Europe/Paris")));
+        assert_eq!(member(paris, tokyo, I::YearMonth), Member::Timestamp(Nanosecond, Some("UTC")));
+        assert_eq!(member(tokyo, local, I::DayTime), Member::Mismatch);
+        assert_eq!(member(I::Date, local, I::DayTime), Member::Mismatch);
+        assert_eq!(member(I::Signed, I::Signed, I::Other), Member::Mismatch);
+    }
 
     #[test]
     fn only_omitted_operands_receive_defaults() {

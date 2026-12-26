@@ -1,5 +1,5 @@
 {
-  "summary": "Series operand selection, defaults, null and flag precedence, series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
+  "summary": "Integer triples yield BIGINT. A calendar step retains dates, other date strides promote to a local timestamp, and timestamp pairs require compatible zones and keep the finest resolution. Series operand selection, defaults, null and flag precedence, series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs",
     "rust/crates/typed/src/fence/authority.rs",
@@ -17,6 +17,7 @@
   ],
   "required_functions": {
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
+    "proof::series_args_step::member": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::operands": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::typed_operands": "rust/crates/lang/src/series_args_step.rs",
     "proof::series_args_step::inclusive_flag": "rust/crates/lang/src/series_args_step.rs",
@@ -82,6 +83,71 @@
     "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
   },
   "controls": {
+    "series_promote_year_month": {
+      "defect": "A monthly series between dates is widened to a timestamp.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "I::YearMonth => Member::Date,",
+        "replace": "I::YearMonth => Member::Timestamp(stride, None),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_truncate_microseconds": {
+      "defect": "Microsecond interval steps contribute only millisecond precision.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "I::MonthDayMicro => TimeUnit::Microsecond,",
+        "replace": "I::MonthDayMicro => TimeUnit::Millisecond,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_discard_end": {
+      "defect": "A precise end instant loses its subsecond resolution.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "series_unit(a, b, stride)",
+        "replace": "series_unit(a, a, stride)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_prefer_first_zone": {
+      "defect": "Two distinct zones select the first endpoint zone.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "ZoneChoice::Utc => Some(\"UTC\"),",
+        "replace": "ZoneChoice::Utc => x,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_mix_local_and_zoned": {
+      "defect": "A zoned end is admitted after a local start.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "find": "ZoneChoice::Incompatible => return Member::Mismatch,",
+        "replace": "ZoneChoice::Incompatible => None,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_args_step.rs",
+        "function": "member",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w20_c11_pipeline_length": {
       "defect": "Admits an all-whitespace coordinate map.",
       "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "bytes <= 16_384 && !blank", "replace": "bytes <= 16_384"}],

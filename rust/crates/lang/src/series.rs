@@ -11,9 +11,9 @@ use rtdb_value::{
     zone::ZoneId,
 };
 
-use crate::date_shift::{series_point, series_ticks, series_unit};
+use crate::date_shift::{series_point, series_ticks};
 use crate::series_args_step::{Argument, inclusive_flag, operands, scratch_total, typed_operands};
-use crate::series_step::{self, ZoneChoice};
+use crate::series_step;
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
     CalendarStep, ClockStep, Direction, Uncounted, calendar_step, clock_step, direction,
 }};
@@ -68,48 +68,23 @@ fn series_type(
 
 fn element(start: &ScalarType, end: &ScalarType, stride: &ScalarType) -> Result<ScalarType> {
     use ScalarType as S;
-
-    let signed = |ty: &S| matches!(ty, S::I8 | S::I16 | S::I32 | S::I64);
-    if series_step::signed_series(signed(start), signed(end), signed(stride)) {
-        return Ok(S::I64);
+    use crate::series_args_step::{Member, SeriesInput as I, member};
+    let [a, b, step] = [start, end, stride].map(|ty| match ty {
+        S::I8 | S::I16 | S::I32 | S::I64 => I::Signed,
+        S::DateDay => I::Date,
+        S::Timestamp { unit, timezone } => I::Timestamp(*unit, timezone.as_deref()),
+        S::Interval(IntervalUnit::YearMonth) => I::YearMonth,
+        S::Interval(IntervalUnit::DayTime) => I::DayTime,
+        S::IntervalMonthDayMicro => I::MonthDayMicro,
+        S::Interval(IntervalUnit::MonthDayNano) => I::MonthDayNano,
+        _ => I::Other,
+    });
+    match member(a, b, step) {
+        Member::Integer => Ok(S::I64),
+        Member::Date => Ok(S::DateDay),
+        Member::Timestamp(unit, zone) => Ok(S::Timestamp { unit, timezone: zone.map(str::to_owned) }),
+        Member::Mismatch => Err(mismatch()),
     }
-    let stride_unit = match stride {
-        S::Interval(IntervalUnit::YearMonth) => TimeUnit::Second,
-        S::Interval(IntervalUnit::DayTime) => TimeUnit::Millisecond,
-        S::IntervalMonthDayMicro => TimeUnit::Microsecond,
-        S::Interval(IntervalUnit::MonthDayNano) => TimeUnit::Nanosecond,
-        _ => return Err(mismatch()),
-    };
-    if matches!(start, S::DateDay) && matches!(end, S::DateDay) {
-        return Ok(if *stride == S::Interval(IntervalUnit::YearMonth) {
-            S::DateDay
-        } else {
-            S::Timestamp {
-                unit: stride_unit,
-                timezone: None,
-            }
-        });
-    }
-    let (
-        S::Timestamp {
-            unit: start_unit,
-            timezone: start_zone,
-        },
-        S::Timestamp {
-            unit: end_unit,
-            timezone: end_zone,
-        },
-    ) = (start, end)
-    else {
-        return Err(mismatch());
-    };
-    let timezone = match series_step::series_zone(start_zone.is_some(), end_zone.is_some(), start_zone == end_zone) {
-        ZoneChoice::Incompatible => return Err(mismatch()),
-        ZoneChoice::Utc => Some("UTC".into()),
-        ZoneChoice::Keep => start_zone.clone(),
-    };
-    let unit = series_unit(*start_unit, *end_unit, stride_unit);
-    Ok(S::Timestamp { unit, timezone })
 }
 
 pub use crate::series_members::IntegerSeries;

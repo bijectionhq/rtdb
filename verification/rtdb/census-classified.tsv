@@ -19594,11 +19594,12 @@ rust/crates/lang/src/regex.rs	pattern_limit	shell	Attaches PATTERN_LIMIT to the 
 rust/crates/lang/src/row_codes.rs	is_of_a_row	shell	Supplies the kind, code name and projected name list to failure_scope and checks for Row.
 rust/crates/lang/src/row_codes.rs	of_a_row	shell	Forwards successes and sends the original anomaly to place_failure with the result of failure_scope. The constant list projects names from the declared codes.
 rust/crates/lang/src/series.rs	cardinality	shell	Wraps IntegerSeries::cardinality as a SQL INTEGER and maps null or temporal results of prepare to NULL or a type refusal. Open callee prepare.
+rust/crates/lang/src/series.rs	element	shell	Projects the three scalar types into SeriesInput, calls member and wraps its element type or mismatch.
 rust/crates/lang/src/series.rs	materialize	shell	Reserves the slots selected by series_step and appends successive members under check_due. Open callees prepare and next_value.
 rust/crates/lang/src/series.rs	mismatch	shell	Attaches FUNCTION_TYPE_MISMATCH to the fixed GENERATE_SERIES argument diagnostic.
 rust/crates/lang/src/series.rs	nth	shell	Converts an integer operand to the subscript for IntegerSeries::lookup and wraps a missing cell as NULL. Open callee prepare.
 rust/crates/lang/src/series.rs	of	shell	Projects the fields of each interval value and uses millis_to_nanos for the day-time representation.
-rust/crates/lang/src/series.rs	series_type	shell	Projects scalar and Boolean type legs into typed_operands, wraps an admitted element as a list and translates null and mismatch. Open callee element.
+rust/crates/lang/src/series.rs	series_type	shell	Projects scalar and Boolean type legs into typed_operands, wraps an admitted element as a list and translates null and mismatch.
 rust/crates/lang/src/series.rs	timestamp	shell	Unpacks timestamp ticks or asks TimeUnit for midnight ticks, then delegates epoch splitting to date_shift::series_point.
 rust/crates/lang/src/text_kernel.rs	eval_column	shell	Passes the selected text operand to the funded text or integer builder, reserving text_scratch per present value. Unreadable operands use lift_elementwise_column, which remains open.
 rust/crates/lang/src/text_kernel.rs	eval_row	shell	Projects a single text or missing constant through constant_cell, invokes the declared callback and wraps counts through functions::count.
