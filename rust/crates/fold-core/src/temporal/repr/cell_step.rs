@@ -55,6 +55,18 @@ impl Cell {
     ))]
     pub(super) fn around(point: i64) -> Self { Self { point, left: i64::MIN, right: i64::MAX } }
 
+    /// Breakpoints apply only to older versions of the same row.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).wf(),
+        ensures
+            final(self).wf(), final(self).at() == old(self).at(),
+            forall|at: i64| #[trigger] final(self).free(at) ==
+                (if same_row { old(self).free(at) } else { at < i64::MAX }),
+    ))]
+    pub(super) fn begin_version(&mut self, same_row: bool) {
+        if !same_row { *self = Self::around(self.point); }
+    }
+
     /// Takes the next older version, which holds `valid` from the system time `from` on. An erase of the row ends the question at
     /// any time. A version at or above `cap` says nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -98,6 +110,14 @@ impl Cell {
     }
 }
 
+/// A point read can request just its chronon or the whole uncovered slice around it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if clamp { requested } else { shown },
+))]
+pub(super) fn shown_slice(clamp: bool, requested: (i64, i64), shown: (i64, i64)) -> (i64, i64) {
+    if clamp { requested } else { shown }
+}
+
 /// Whether a version hides every older one from a read of `asked` at system times from `lower` on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (op is Erase || (from <= lower && valid.0 <= asked.0 && asked.1 <= valid.1)),
@@ -105,4 +125,21 @@ impl Cell {
 pub(super) fn hides_older(op: EventOp, from: i64, valid: (i64, i64), lower: i64, asked: (i64, i64)) -> bool {
     if let EventOp::Erase = op { return true; }
     from <= lower && valid.0 <= asked.0 && asked.1 <= valid.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_row_starts_without_the_previous_rows_breakpoints() {
+        let mut cell = Cell::around(0);
+        assert!(matches!(cell.meet(EventOp::Put, 2, 3, (1, 7)), Met::Next));
+        cell.begin_version(true);
+        assert!(matches!(cell.meet(EventOp::Put, 1, 3, (-5, 6)), Met::Shown((-5, 1))));
+        cell.begin_version(false);
+        assert!(matches!(cell.meet(EventOp::Put, 1, 3, (-5, 6)), Met::Shown((-5, 6))));
+        assert_eq!(shown_slice(true, (0, 1), (-5, 6)), (0, 1));
+        assert_eq!(shown_slice(false, (0, 1), (-5, 6)), (-5, 6));
+    }
 }

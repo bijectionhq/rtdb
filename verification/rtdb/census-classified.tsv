@@ -10079,6 +10079,7 @@ rust/crates/fold-core/src/temporal/repr/coverage.rs	admit	shell	reserves and ins
 rust/crates/fold-core/src/temporal/repr/coverage.rs	visit	shell	advances calculator state and streams each_uncovered after adds_coverage and runs_after_join
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new	shell	initializes the resolver when single_cell admits both axes
 rust/crates/fold-core/src/temporal/repr/point_cell.rs	new_with_basis	shell	checks the cap and installs the supplied basis in a new resolver
+rust/crates/fold-core/src/temporal/repr/point_cell.rs	resolve	shell	advances admission and passes IID equality to Cell::begin_version, mapping Cell::meet and shown_slice to bounds or refusal
 rust/crates/fold-core/src/temporal/time_map.rs	anchored_receipt_id	shell	wraps address::encode output as a binary ID, open callee receipt_digest
 rust/crates/fold-core/src/temporal/time_map.rs	batches_columns	shell	materializes the fixed batch schema
 rust/crates/fold-core/src/temporal/time_map.rs	batches_table	shell	constructs the fixed batch table reference

@@ -2,7 +2,7 @@ use std::ops::ControlFlow;
 
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp};
 
-use super::cell_step::{Cell, Met, hides_older};
+use super::cell_step::{Cell, Met, hides_older, shown_slice};
 
 use crate::temporal::{CalculatorState, basis::Basis, validate_basis_cap};
 
@@ -48,18 +48,20 @@ impl PointCell {
                 return Ok(ControlFlow::Continue(()));
             }
         }
-        if self.iid != Some(header.iid) {
-            self.iid = Some(header.iid);
-            self.cell = Cell::around(self.bounds.valid_time.lower().0);
-        }
+        self.cell.begin_version(self.iid == Some(header.iid));
+        self.iid = Some(header.iid);
         let valid = (header.valid_time.lower().0, header.valid_time.upper().0);
         match self.cell.meet(header.op, header.system_from.0, self.bounds.system_time.upper().0, valid) {
             Met::Next => Ok(ControlFlow::Continue(())),
             Met::Ends => Ok(ControlFlow::Break(None)),
-            Met::Shown((lower, upper)) => Ok(ControlFlow::Break(Some(TemporalBounds {
-                valid_time: if self.clamp_valid_time { self.bounds.valid_time } else { Interval::from_micros(lower, upper)? },
-                system_time: Interval::new(header.system_from, Timestamp::MAX)?,
-            }))),
+            Met::Shown(part) => {
+                let asked = self.bounds.valid_time;
+                let (lower, upper) = shown_slice(self.clamp_valid_time, (asked.lower().0, asked.upper().0), part);
+                Ok(ControlFlow::Break(Some(TemporalBounds {
+                    valid_time: Interval::from_micros(lower, upper)?,
+                    system_time: Interval::new(header.system_from, Timestamp::MAX)?,
+                })))
+            }
             Met::Refused => Err(Anomaly::from_code(crate::errors::ERASED_ASSERTION, "A selected assertion was erased")),
         }
     }

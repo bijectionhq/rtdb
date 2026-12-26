@@ -75,6 +75,8 @@
     {
       "paths": ["rust/crates/fold-core/src/temporal/repr/point_cell.rs"],
       "require": {
+        "only consecutive versions of the same admitted row share breakpoints": "if !applies \\{\\s*return Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*self\\.cell\\.begin_version\\(self\\.iid == Some\\(header\\.iid\\)\\);\\s*self\\.iid = Some\\(header\\.iid\\);\\s*let valid = [^;]+;\\s*match self\\.cell\\.meet\\(header\\.op,",
+        "the shown interval respects the query clamp and valid bounds": "Met::Shown\\(part\\) => \\{\\s*let asked = self\\.bounds\\.valid_time;\\s*let \\(lower, upper\\) = shown_slice\\(self\\.clamp_valid_time, \\(asked\\.lower\\(\\)\\.0, asked\\.upper\\(\\)\\.0\\), part\\);\\s*Ok\\(ControlFlow::Break\\(Some\\(TemporalBounds \\{\\s*valid_time: Interval::from_micros\\(lower, upper\\)\\?,",
         "point lookup skips unadmitted erases before testing for a terminal erase": "(?s)let step = admitted\\.classify\\(&header\\)\\?;\\s*let applies = step\\.applies;\\s*admitted\\.advance\\(&header, step\\);\\s*if !applies \\{\\s*return Ok\\(ControlFlow::Continue\\(\\(\\)\\)\\);.*?self\\.cell\\.meet\\(header\\.op,"
       }
     }

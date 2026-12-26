@@ -1,6 +1,6 @@
 //! What a read of one point answers from the versions of a row, newest first.
 
-use crate::cell_step::{Cell, Met, hides_older};
+use crate::cell_step::{Cell, Met, hides_older, shown_slice};
 use crate::steps::contains;
 use crate::time::EventOp;
 use vstd::prelude::*;
@@ -31,6 +31,25 @@ fn a_version_that_hides_the_older_ones_answers(op: EventOp, from: i64, valid: (i
         let mut cell = Cell::around(point);
         let met = cell.meet(op, from, at + 1, valid);
         assert(!(met is Next));
+    }
+}
+
+/// POINT-CELL-3: switching rows drops every old breakpoint, and clamping preserves exactly the requested chronon.
+fn a_new_row_answers_without_previous_breakpoints(initial: Cell, point: i64, clamp: bool, from: i64, valid: (i64, i64))
+    requires initial.wf(), initial.at() == point, from < i64::MAX, contains(valid, point),
+{
+    let mut cell = initial;
+    cell.begin_version(false);
+    let ghost before = cell;
+    let met = cell.meet(EventOp::Put, from, i64::MAX, valid);
+    assert(met is Shown);
+    if let Met::Shown(part) = met {
+        let answer = shown_slice(clamp, (point, point + 1), part);
+        assert(contains(answer, point));
+        assert forall|at: i64| #[trigger] contains(answer, at) == (contains(valid, at) && (!clamp || at == point)) by {
+            assert(before.free(at) == (at < i64::MAX));
+            assert(contains(part, at) == contains(valid, at));
+        }
     }
 }
 

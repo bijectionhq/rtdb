@@ -17,7 +17,10 @@
     "proof::cell_step::hides_older": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
     "proof::steps::retain_uncovered": "rust/crates/fold-core/src/temporal/repr/steps.rs",
     "proof::laws::a_shown_slice_meets_no_newer_version": "verification/verus/point_cell/laws.rs",
-    "proof::laws::a_version_that_hides_the_older_ones_answers": "verification/verus/point_cell/laws.rs"
+    "proof::laws::a_version_that_hides_the_older_ones_answers": "verification/verus/point_cell/laws.rs",
+    "proof::cell_step::Cell::begin_version": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "proof::cell_step::shown_slice": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+    "proof::laws::a_new_row_answers_without_previous_breakpoints": "verification/verus/point_cell/laws.rs"
   },
   "controls": {
     "a_cell_begins_at_its_point": {
@@ -186,6 +189,57 @@
         {
           "file": "verification/verus/point_cell/laws.rs",
           "function": "a_version_that_hides_the_older_ones_answers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "new_row_keeps_previous_breakpoints": {
+      "defect": "A new row inherits breakpoints from the previous row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if !same_row { *self = Self::around(self.point); }",
+          "replace": "if same_row { *self = Self::around(self.point); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "begin_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_exposes_the_whole_slice": {
+      "defect": "A clamped read exposes every instant of the shown slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "find": "if clamp { requested } else { shown }",
+          "replace": "shown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
+          "function": "shown_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_old_cell_on_new_row": {
+      "defect": "The caller carries the clipped cell across a change of row.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "find": "cell.begin_version(false);",
+          "replace": "cell.begin_version(true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_cell/laws.rs",
+          "function": "a_new_row_answers_without_previous_breakpoints",
           "category": "assertion failed"
         }
       ]
