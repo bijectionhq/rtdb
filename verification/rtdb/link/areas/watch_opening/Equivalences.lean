@@ -20,6 +20,44 @@ theorem link_head_progress (floor : Nat) (observed : Option Nat) :
     · simp [head_progress, RTDB.Read.WatchOpening.headProgress, past, Nat.max_eq_right (Nat.le_of_lt past)]
     · simp [head_progress, RTDB.Read.WatchOpening.headProgress, past, Nat.max_eq_left (Nat.le_of_not_lt past)]
 
+theorem link_unheld_version (byId ended : Bool) (version : Nat) :
+    unheld_version byId ended version = RTDB.Read.WatchOpening.unheldVersion byId ended version := by
+  cases byId <;> cases ended <;> simp [unheld_version, RTDB.Read.WatchOpening.unheldVersion]
+
+theorem link_held_version (known : Option Nat) (unheld : Nat) :
+    held_version known unheld = RTDB.Read.WatchOpening.heldVersion known unheld := by
+  cases known <;> simp [held_version, RTDB.Read.WatchOpening.heldVersion]
+
+theorem link_can_advance (ended : Option Bool) :
+    can_advance ended ↔ RTDB.Read.WatchOpening.canAdvance ended := by
+  cases ended with
+  | none => simp [can_advance, RTDB.Read.WatchOpening.canAdvance]
+  | some flag => cases flag <;> simp [can_advance, RTDB.Read.WatchOpening.canAdvance]
+
+theorem link_needs_proof (admitted : Option Bool) :
+    needs_proof admitted ↔ RTDB.Read.WatchOpening.needsProof admitted := by
+  cases admitted with
+  | none => simp [needs_proof, RTDB.Read.WatchOpening.needsProof]
+  | some flag => cases flag <;> simp [needs_proof, RTDB.Read.WatchOpening.needsProof]
+
+theorem link_report_missing (absent requested : Bool) :
+    report_missing absent requested ↔ RTDB.Read.WatchOpening.reportMissing absent requested := by
+  simp [report_missing, RTDB.Read.WatchOpening.reportMissing]
+
+theorem first_version_and_repeat (byId ended : Bool) (version : Nat) (positive : 0 < version) :
+    (unreported (held_version none (unheld_version byId ended version)) version = some version ↔
+      byId = true ∨ ended = true) ∧
+    unreported (held_version (some version) (unheld_version byId ended version)) version = none := by
+  rw [link_unheld_version, link_unreported, link_unreported, link_held_version, link_held_version]
+  exact ⟨RTDB.Read.WatchOpening.first_version_owed byId ended version positive,
+    RTDB.Read.WatchOpening.held_version_not_repeated version _⟩
+
+theorem resumed_exclusion (ended : Option Bool) (absent requested : Bool) :
+    can_advance ended ∧ needs_proof (some false) ∧ report_missing absent requested ↔
+      ended ≠ some true ∧ absent = true ∧ requested = true := by
+  rw [link_can_advance, link_needs_proof, link_report_missing]
+  exact RTDB.Read.WatchOpening.resumed_exclusion ended absent requested
+
 theorem missing_commit_is_owed (start recorded commit : Nat) (cursor sealEnd : Option Nat)
     (afterStart : start < commit) (afterCursor : cursor.getD start < commit)
     (covered : commit ≤ recorded ∨ commit ≤ sealEnd.getD recorded) :
@@ -44,6 +82,13 @@ theorem follow_is_reported (held entry : Nat) (rest : List Nat) :
 
 #print axioms link_unreported
 #print axioms link_head_progress
+#print axioms link_unheld_version
+#print axioms link_held_version
+#print axioms link_can_advance
+#print axioms link_needs_proof
+#print axioms link_report_missing
+#print axioms first_version_and_repeat
+#print axioms resumed_exclusion
 #print axioms missing_commit_is_owed
 #print axioms follow_is_reported
 #print axioms opening_reaches

@@ -23,6 +23,37 @@ def unreported (held committed : Nat) : Option Nat :=
 def headProgress (floor : Nat) (observed : Option Nat) : Nat :=
   max floor (observed.getD floor)
 
+/-- Without a cursor, the reader starts at the current live version unless it asked for this id. -/
+def unheldVersion (byId ended : Bool) (version : Nat) : Nat :=
+  if byId || ended then 0 else version
+
+def heldVersion (known : Option Nat) (unheld : Nat) : Nat :=
+  known.getD unheld
+
+/-- This concerns only the version component of a head.
+An advance in committed position can independently require delivery. -/
+theorem first_version_owed (byId ended : Bool) (version : Nat) (positive : 0 < version) :
+    unreported (heldVersion none (unheldVersion byId ended version)) version = some version ↔
+      byId = true ∨ ended = true := by
+  cases byId <;> cases ended <;> simp [unreported, heldVersion, unheldVersion, positive]
+
+theorem held_version_not_repeated (version fallback : Nat) :
+    unreported (heldVersion (some version) fallback) version = none := by
+  simp [unreported, heldVersion]
+
+def canAdvance (ended : Option Bool) : Prop := ended ≠ some true
+
+def needsProof (admitted : Option Bool) : Prop := admitted = some false
+
+def reportMissing (absent requested : Bool) : Prop := absent = true ∧ requested = true
+
+/-- A cursor brought by the request carries no proof.
+After a checked read, only an explicit absence for a requested id can be disclosed. -/
+theorem resumed_exclusion (ended : Option Bool) (absent requested : Bool) :
+    canAdvance ended ∧ needsProof (some false) ∧ reportMissing absent requested ↔
+      ended ≠ some true ∧ absent = true ∧ requested = true := by
+  simp [canAdvance, needsProof, reportMissing]
+
 /-- A commit above both starting positions remains visible through either source of head progress. -/
 theorem head_read_reaches (start recorded commit : Nat) (cursor sealEnd : Option Nat)
     (afterStart : start < commit) (afterCursor : cursor.getD start < commit)

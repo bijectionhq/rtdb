@@ -77,8 +77,9 @@ pub(super) fn read_immediately(requested: usize) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (ended != Some(true)),
+    ensures out == (ended != Some(true)),
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.canAdvance
 pub(super) fn can_advance(ended: Option<bool>) -> bool {
     match ended {
         Some(terminal) => !terminal,
@@ -87,8 +88,9 @@ pub(super) fn can_advance(ended: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (admitted == Some(false)),
+    ensures out == (admitted == Some(false)),
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.needsProof
 pub(super) fn needs_proof(admitted: Option<bool>) -> bool {
     match admitted {
         Some(known) => !known,
@@ -97,8 +99,9 @@ pub(super) fn needs_proof(admitted: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (absent && requested),
+    ensures out == (absent && requested),
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.reportMissing
 pub(super) fn report_missing(absent: bool, requested: bool) -> bool {
     absent && requested
 }

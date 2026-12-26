@@ -1,5 +1,40 @@
 [
   {
+    "name": "a_first_read_ignores_an_end",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "ensures out == if by_id || ended { 0u64 } else { version },",
+    "replace": "ensures out == if by_id { 0u64 } else { version },",
+    "theorem": "link_unheld_version"
+  },
+  {
+    "name": "a_known_version_is_discarded",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "ensures out == match known { Some(version) => version, None => unheld },",
+    "replace": "ensures out == match known { Some(version) => unheld, None => unheld },",
+    "theorem": "link_held_version"
+  },
+  {
+    "name": "a_terminal_head_is_polled_again",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "find": "ensures out == (ended != Some(true)),",
+    "replace": "ensures out == (ended != Some(false)),",
+    "theorem": "link_can_advance"
+  },
+  {
+    "name": "an_unproved_cursor_skips_coverage",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "find": "ensures out == (admitted == Some(false)),",
+    "replace": "ensures out == (admitted == Some(true)),",
+    "theorem": "link_needs_proof"
+  },
+  {
+    "name": "absence_is_reported_without_a_request",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+    "find": "ensures out == (absent && requested),",
+    "replace": "ensures out == (absent || requested),",
+    "theorem": "link_report_missing"
+  },
+  {
     "name": "a_stale_cursor_lowers_the_cut",
     "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "find": "Some(position) => if floor < position { position } else { floor },",

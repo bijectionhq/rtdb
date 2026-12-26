@@ -95,6 +95,7 @@ pub(crate) fn head_progress(floor: u64, observed: Option<u64>) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if by_id || ended { 0u64 } else { version },
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.unheldVersion
 pub(crate) fn unheld_version(by_id: bool, ended: bool, version: u64) -> u64 {
     if ended || by_id { 0 } else { version }
 }
@@ -103,6 +104,7 @@ pub(crate) fn unheld_version(by_id: bool, ended: bool, version: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match known { Some(version) => version, None => unheld },
 ))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.heldVersion
 pub(crate) fn held_version(known: Option<u64>, unheld: u64) -> u64 {
     match known {
         Some(version) => version,
