@@ -30,9 +30,13 @@ theorem link_page_fits (requested capacity : Nat) :
 
 theorem link_names_place (length capacity : Nat) :
     names_place length capacity ↔ PlaceCensus.namesPlace length capacity := by
-  rw [PlaceCensus.namesPlace, ← link_page_fits]
-  simp only [names_place, page_fits]
-  omega
+  simp only [names_place, PlaceCensus.namesPlace, PlaceCensus.pageFits]
+  constructor
+  · rintro ⟨positive, bounded⟩
+    exact ⟨positive, fun i hi => Nat.lt_of_lt_of_le hi bounded⟩
+  · rintro ⟨positive, fits⟩
+    have bound := fits capacity
+    exact ⟨positive, by omega⟩
 
 theorem link_is_kept (lower floor : Nat) :
     is_kept lower floor ↔ PlaceCensus.kept lower floor := by

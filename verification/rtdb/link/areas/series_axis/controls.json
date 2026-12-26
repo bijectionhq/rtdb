@@ -2,29 +2,29 @@
   {
     "name": "zero_step_admitted",
     "file": "rust/crates/typed/src/series_axis.rs",
-    "find": "    every > 0 && from < to\n}",
-    "replace": "    every >= 0 && from < to\n}",
+    "find": "out == (from < to && every > 0)",
+    "replace": "out == (from < to && every >= 0)",
     "theorem": "link_grid_range"
   },
   {
     "name": "a_column_may_have_spare_slots",
     "file": "rust/crates/typed/src/series_axis.rs",
-    "find": "    entries == samples\n}",
-    "replace": "    entries >= samples\n}",
+    "find": "out == (entries == samples)",
+    "replace": "out == (entries >= samples)",
     "theorem": "link_column_aligned"
   },
   {
     "name": "a_duplicate_advances_the_fold",
     "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "find": "Some(before) => before < at,",
-    "replace": "Some(before) => before <= at,",
+    "find": "latest matches Some(before) ==> before < at",
+    "replace": "latest matches Some(before) ==> before <= at",
     "theorem": "link_follows"
   },
   {
     "name": "an_exact_reading_waits",
     "file": "rust/crates/typed/src/series_axis.rs",
-    "find": "    instant <= sample\n}",
-    "replace": "    instant < sample\n}",
+    "find": "out == (instant <= sample)",
+    "replace": "out == (instant < sample)",
     "theorem": "link_reading_due"
   }
 ]

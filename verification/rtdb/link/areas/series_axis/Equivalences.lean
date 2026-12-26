@@ -22,10 +22,10 @@ theorem link_grid_range (lo hi stride : Int) :
     grid_range lo hi stride ↔ Sampling.gridRange lo hi stride := by
   simp only [grid_range, Sampling.gridRange]
   constructor
-  · rintro ⟨step, nonempty⟩
+  · rintro ⟨nonempty, step⟩
     exact ⟨step, lo, Int.le_refl _, nonempty⟩
   · rintro ⟨step, t, left, right⟩
-    exact ⟨step, by omega⟩
+    exact ⟨by omega, step⟩
 
 #print axioms link_grid_range
 

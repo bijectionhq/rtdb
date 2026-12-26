@@ -2,8 +2,8 @@
   {
     "name": "replay_the_checkpoint",
     "file": "rust/crates/typed-memory/src/durable/wal.rs",
-    "find": "    number <= checkpoint\n}",
-    "replace": "    number < checkpoint\n}",
+    "find": "out == (number <= checkpoint)",
+    "replace": "out == (number < checkpoint)",
     "theorem": "link_covered"
   },
   {

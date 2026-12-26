@@ -2,43 +2,43 @@
   {
     "name": "retained_inventory_is_ignored",
     "file": "rust/crates/typed/src/place_census/admission.rs",
-    "find": "    same_context && same_cut",
-    "replace": "    same_cut",
+    "find": "out == (same_cut && same_context)",
+    "replace": "out == same_cut",
     "theorem": "link_retained_resume"
   },
   {
     "name": "a_held_cursor_crosses_databases",
     "file": "rust/crates/typed/src/place_census/admission.rs",
-    "find": "same_database && current >= previous && same_context",
-    "replace": "current >= previous && same_context",
+    "find": "same_database && previous <= current && same_context",
+    "replace": "previous <= current && same_context",
     "theorem": "link_held_resume"
   },
   {
     "name": "a_range_survives_reenrollment",
     "file": "rust/crates/typed/src/place_census/admission.rs",
-    "find": "same_hold && since >= floor",
-    "replace": "since >= floor",
+    "find": "same_hold && floor <= since <= predecessor",
+    "replace": "floor <= since <= predecessor",
     "theorem": "link_range_admitted"
   },
   {
     "name": "page_fits_loses_boundary",
     "file": "rust/crates/typed/src/place_census/place_census_step.rs",
-    "find": "{ limit <= maximum }",
-    "replace": "{ limit < maximum }",
+    "find": "out == (limit <= maximum)",
+    "replace": "out == (limit < maximum)",
     "theorem": "link_page_fits"
   },
   {
     "name": "is_kept_loses_boundary",
     "file": "rust/crates/typed/src/place_census/place_census_step.rs",
-    "find": "{ from >= floor }",
-    "replace": "{ from > floor }",
+    "find": "out == (floor <= from)",
+    "replace": "out == (floor < from)",
     "theorem": "link_is_kept"
   },
   {
     "name": "names_place_loses_boundary",
     "file": "rust/crates/typed/src/place_census/place_census_step.rs",
-    "find": "length != 0 && length <= maximum",
-    "replace": "length <= maximum",
+    "find": "out == (0 < length <= maximum)",
+    "replace": "out == (length <= maximum)",
     "theorem": "link_names_place"
   }
 ]
