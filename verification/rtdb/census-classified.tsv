@@ -19579,9 +19579,7 @@ rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call 
 rust/crates/log/src/database_scope/keeper_release.rs	ask_empty	shell	Passes the exact segment, issue time, evidence clock and timeout to Logkeeper's absence inspection.
 rust/crates/log/src/database_scope/keeper_release.rs	hand_over_installed	shell	forwards the ledger callback to the optional head register
 rust/crates/log/src/database_scope/keeper_release.rs	installed_keepers	shell	reads the optional head register or returns its empty inventory
-rust/crates/log/src/database_scope/keeper_release.rs	members_not_empty	shell	asks each member through the port returned by inspection and collects the outstanding duties
 rust/crates/log/src/database_scope/keeper_release.rs	names_the_same	shell	projects database, segment, member and exact issue equality into release_step::same_duty
-rust/crates/log/src/database_scope/keeper_release.rs	owing	shell	translates Logkeeper absence evidence and passes unsettled replies to release_step::answered
 rust/crates/log/src/database_scope/keeper_release.rs	owns_keepers_of	shell	projects the port and database and pool identities into keeper_release_step::owns
 rust/crates/log/src/database_scope/keeper_release.rs	with_own_keepers	shell	wraps the supplied keeper port in an inspection handle
 rust/crates/log/src/database_scope/terminal_segments.rs	admit_ended	shell	checks public head access and wraps keys admitted by the contract
@@ -20368,7 +20366,6 @@ rust/crates/log/src/unread.rs	probe_stored_nowhere	shell	refuses another segment
 rust/crates/log/src/unread.rs	release_kind	shell	the variant of a release, without its positions
 rust/crates/log/src/unread.rs	retired	shell	one read of the gone key
 rust/crates/log/src/unread.rs	retired_or_closed	shell	one key read; a segment without a gone key is told as closed
-rust/crates/log/src/unread.rs	segment_stored_nowhere	shell	refuses an inconsistent segment, then asks its members
 rust/crates/log/src/unread.rs	statement	shell	answers no statement for each member
 rust/crates/log/src/unread.rs	stored_nowhere	shell	drives the verified plan of nowhere::begin over the answers of members
 rust/crates/log/src/unread.rs	uncovered_extent	shell	drives the verified plan of extent_read::begin over the record of keepers
