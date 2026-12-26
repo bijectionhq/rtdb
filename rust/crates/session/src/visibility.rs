@@ -1,5 +1,6 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_step;
-use image_step::Image;
+use image_step::{DropQuery, Image};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 use page_step::ScopedErase;
@@ -200,15 +201,20 @@ impl ServingScope {
     ) -> Result<Option<(u64, u64, TableRef)>> {
         let (head, database) = (source.head, source.head.cut().basis.database_id());
         let may_hold = |table: &TableRef, at: u64| {
-            visibility_at_cut(head, table, Basis::new(database, at)).is_some()
-                && (!starts_empty || applied.iter().filter(|batch| batch.cut.basis.position() < at)
+            let labelled = visibility_at_cut(head, table, Basis::new(database, at)).is_some();
+            match image_step::drop_query(labelled, starts_empty) {
+                DropQuery::Ignore => false,
+                DropQuery::CheckBatch => true,
+                DropQuery::FindWrite => applied.iter().filter(|batch| batch.cut.basis.position() < at)
                     .any(|batch| batch.writes.iter().any(|write| {
                         write.table == *table && event_visible(head, table, batch.cut.basis, &write.event, &self.labels)
-                    })))
+                    })),
+            }
         };
         let mut after = after;
         while let Some((at, table)) = source.drop_end(&request.tables, after, upper, may_hold) {
-            if source.storage.batch_names(head, source.memory, &self.labels, at).await? == Some(true) {
+            let named = source.storage.batch_names(head, source.memory, &self.labels, at).await?;
+            if image_step::named_drop(named) {
                 return Ok(Some((at, self.number_at(source, at).await?, table)));
             }
             after = at;

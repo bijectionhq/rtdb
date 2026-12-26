@@ -5,6 +5,31 @@ import RTDB.Read.VisibleWindow
 
 namespace RTDB.Read.Visibility
 
+inductive DropQuery where
+  | ignore
+  | checkBatch
+  | findWrite
+
+def dropQuery : Bool → Bool → DropQuery
+  | false, _ => .ignore
+  | true, true => .findWrite
+  | true, false => .checkBatch
+
+theorem a_fresh_follower_must_find_a_write_before_checking_a_drop (labelled : Bool) :
+    dropQuery labelled true ≠ .checkBatch ∧ (dropQuery labelled true = .findWrite ↔ labelled = true) := by
+  cases labelled <;> simp [dropQuery]
+
+#print axioms a_fresh_follower_must_find_a_write_before_checking_a_drop
+
+def masksChange (ordinary visible predecessor : Bool) : Prop :=
+  predecessor = true ∧ visible = false ∧ ordinary = true
+
+theorem a_hidden_ordinary_change_closes_only_a_readable_predecessor (predecessor : Bool) :
+    masksChange true false predecessor ↔ predecessor = true := by
+  simp [masksChange]
+
+#print axioms a_hidden_ordinary_change_closes_only_a_readable_predecessor
+
 inductive Winner (Label Version : Type) where
   | absent
   | put (label : Label) (version : Version)

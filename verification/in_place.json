@@ -82603,6 +82603,9 @@
         "rtdb_session::txn::unasked_step::stays_open": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::unasked_step::unasked": "rust/crates/session/src/txn/unasked_step.rs",
         "rtdb_session::txn::undecided::after_undecided": "rust/crates/session/src/txn/undecided.rs",
+        "rtdb_session::visibility::image_step::drop_query": "rust/crates/session/src/visibility/image_step.rs",
+        "rtdb_session::visibility::image_step::image": "rust/crates/session/src/visibility/image_step.rs",
+        "rtdb_session::visibility::image_step::named_drop": "rust/crates/session/src/visibility/image_step.rs",
         "rtdb_session::visibility::page_step::erase_at": "rust/crates/session/src/visibility/page_step.rs",
         "rtdb_session::visibility::page_step::in_page": "rust/crates/session/src/visibility/page_step.rs",
         "rtdb_session::visibility::page_step::resume_at": "rust/crates/session/src/visibility/page_step.rs",
@@ -82645,6 +82648,24 @@
           "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
           "find": "total.get()",
           "replace": "match total.get() { Some(n) => Some(n), None => Some(0) }"
+        },
+        "a_scoped_drop_forgets_preexisting_rows": {
+          "function": "rtdb_session::visibility::image_step::drop_query",
+          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "find": "if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }",
+          "replace": "DropQuery::FindWrite"
+        },
+        "a_scoped_drop_accepts_a_denied_batch": {
+          "function": "rtdb_session::visibility::image_step::named_drop",
+          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "find": "matches!(named, Some(true))",
+          "replace": "named.is_some()"
+        },
+        "a_scoped_change_discloses_the_hidden_payload": {
+          "function": "rtdb_session::visibility::image_step::image",
+          "file": "rust/crates/session/src/visibility/image_step.rs",
+          "find": "Operation::Put(_) | Operation::Delete(_) if !visible => Image::Mask,",
+          "replace": "Operation::Put(_) | Operation::Delete(_) if !visible => Image::Keep,"
         },
         "scoped_erase_uses_the_projected_stop": {
           "function": "rtdb_session::visibility::page_step::erase_at",

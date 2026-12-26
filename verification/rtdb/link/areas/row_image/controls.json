@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_fresh_follower_is_assumed_to_hold_every_table",
+    "file": "rust/crates/session/src/visibility/image_step.rs",
+    "find": "else if starts_empty { DropQuery::FindWrite }",
+    "replace": "else if starts_empty { DropQuery::CheckBatch }",
+    "theorem": "link_drop_query_spec"
+  },
+  {
+    "name": "an_erase_is_masked_as_an_ordinary_delete",
+    "file": "rust/crates/session/src/visibility/image_step.rs",
+    "find": "ordinary && !visible && predecessor",
+    "replace": "!visible && predecessor",
+    "theorem": "link_masks_change"
+  },
+  {
     "name": "a_dropped_declaration_authorizes_images",
     "file": "rust/crates/database/src/visibility/visibility_step.rs",
     "find": "built_in || dropped == Some(false)",

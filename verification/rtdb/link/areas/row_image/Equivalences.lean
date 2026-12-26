@@ -5,6 +5,22 @@ namespace RTDB.Link.row_image
 
 open RTDB.Read
 
+private def dropOf : Visibility.DropQuery → DropQuery
+  | .ignore => .Ignore
+  | .checkBatch => .CheckBatch
+  | .findWrite => .FindWrite
+
+theorem link_drop_query_spec (labelled startsEmpty : Bool) :
+    drop_query_spec labelled startsEmpty = dropOf (Visibility.dropQuery labelled startsEmpty) := by
+  cases labelled <;> cases startsEmpty <;> simp [drop_query_spec, dropOf, Visibility.dropQuery]
+
+theorem link_masks_change (ordinary visible predecessor : Bool) :
+    masks_change ordinary visible predecessor ↔ Visibility.masksChange ordinary visible predecessor := by
+  cases ordinary <;> cases visible <;> cases predecessor <;> simp [masks_change, Visibility.masksChange]
+
+#print axioms link_drop_query_spec
+#print axioms link_masks_change
+
 theorem link_row_rule_spec (builtIn : Bool) (dropped : Option Bool) :
     row_rule_spec builtIn dropped ↔ Visibility.hasDeclaration builtIn dropped = true := by
   cases dropped with

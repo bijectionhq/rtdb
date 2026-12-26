@@ -78,6 +78,25 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_scoped_drops_and_masks_do_not_disclose_a_hidden_write(self):
+        mask = "a hidden change closes visible history without its payload or admission"
+        earlier = "the empty follower searches earlier visible writes of the dropped table at their own cuts"
+        named = "only a batch named in the current scope can supply a projected drop"
+        direction = "only ascending pages consult drops through their projected upper bound"
+        for law, original, mutant in (
+            (mask, "visible(&written), has_readable_predecessor", "true, has_readable_predecessor"),
+            (mask, "written.operation = StoredOperation::DELETE;", ""),
+            (mask, "written.admission = None;", ""),
+            (earlier, "image_step::drop_query(labelled, starts_empty)", "image_step::drop_query(labelled, false)"),
+            (earlier, "batch.cut.basis.position() < at", "batch.cut.basis.position() <= at"),
+            (earlier, "write.table == *table && event_visible", "event_visible"),
+            (named, "image_step::named_drop(named)", "named.is_some()"),
+            (named, "self.number_at(source, at).await?", "at"),
+            (direction, "let dropped = if descending", "let dropped = if !descending"),
+            (direction, "|(_, number, _)| *number <= upper", "|(_, number, _)| *number < upper"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_idle_session_creation_and_commit_report(self):
         diagnose = "commit reports the retained abort diagnosis before synthesizing a missing reason"
         opening = "a new session wraps its own placement and parent cancellation"

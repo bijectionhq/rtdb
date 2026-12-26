@@ -3922,7 +3922,7 @@ rust/crates/session/src/txn/submission_key.rs	rust/crates/session	kernel	3	2	0	0
 rust/crates/session/src/txn/unasked_step.rs	rust/crates/session	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	key_doubt
 rust/crates/session/src/txn/undecided.rs	rust/crates/session	kernel+test	4	0	1	0	0	0	0	0	1	2	1	0	-
 rust/crates/session/src/visibility.rs	rust/crates/session	kernel	4	0	0	0	0	2	0	2	0	0	0	0	-
-rust/crates/session/src/visibility/image_step.rs	rust/crates/session	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	receipt_visibility
+rust/crates/session/src/visibility/image_step.rs	rust/crates/session	kernel+test	7	1	2	0	0	0	0	0	2	2	3	0	receipt_visibility
 rust/crates/session/src/visibility/page_step.rs	rust/crates/session	kernel+test	6	1	2	0	0	0	0	0	2	1	3	0	feed_delivery
 rust/crates/sim/examples/dst-rtdb.rs	rust/crates/sim	not-shipped	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/sim/tests/cluster/mod.rs	rust/crates/sim	not-shipped	39	0	0	0	0	0	0	0	39	0	0	0	-

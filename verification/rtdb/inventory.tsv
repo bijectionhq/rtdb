@@ -6477,7 +6477,7 @@ rust/crates/session/src/txn/unasked_step.rs	key_doubt	verus	keep	r-w4-query	A tr
 rust/crates/session/src/txn/undecided.rs	transaction_basis	verus	keep	r-w1-core	A commit takes a key as taken only from a definite refusal, and sends again only what did nothing or what is in doubt under its key.	design	active
 rust/crates/session/src/visibility.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
 rust/crates/session/src/visibility.rs	receipt_visibility	verus	keep	r-w1-core	Project written changes under the labels of the scoped feed	design	active
-rust/crates/session/src/visibility/image_step.rs	receipt_visibility	verus	keep	r-w1-core	Keep erasure markers and close a readable predecessor when the write leaves the scope	design	active
+rust/crates/session/src/visibility/image_step.rs	receipt_visibility	verus	keep	r-w1-core	Keep erasure markers, mask hidden changes with readable predecessors and require a named batch for drops of tables the follower may hold.	design	active
 rust/crates/session/src/visibility/page_step.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.FeedPage.scopedWindow and eraseAt compare projected bounds and preserve raw retention and erase coordinates	design	active
 rust/crates/sql-ident/src/lexicon.rs	sql_ident	verus	keep	r-w4-query	sql_ident position and first_is_only: the keyword lookup answers the one generated table entry a word spells (Verus sql_ident)	design	active
 rust/crates/sql-ident/src/lib.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active

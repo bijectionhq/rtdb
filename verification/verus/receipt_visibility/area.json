@@ -45,6 +45,8 @@
   ],
   "required_functions": {
     "proof::image_step::image": "rust/crates/session/src/visibility/image_step.rs",
+    "proof::image_step::drop_query": "rust/crates/session/src/visibility/image_step.rs",
+    "proof::image_step::named_drop": "rust/crates/session/src/visibility/image_step.rs",
     "proof::selected": "verification/verus/receipt_visibility/proof.rs",
     "proof::prefix_suffices": "verification/verus/receipt_visibility/proof.rs",
     "proof::exact_stop": "verification/verus/receipt_visibility/proof.rs",
@@ -280,6 +282,16 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_fresh_follower_skips_the_prior_write_search": {
+      "defect": "A labelled table ends the feed of a fresh follower even if it never held a visible row.",
+      "mutate": [{"file": "rust/crates/session/src/visibility/image_step.rs", "find": "if starts_empty { DropQuery::FindWrite } else { DropQuery::CheckBatch }", "replace": "DropQuery::CheckBatch"}],
+      "expect": [{"file": "rust/crates/session/src/visibility/image_step.rs", "function": "drop_query", "category": "postcondition not satisfied"}]
+    },
+    "an_unnamed_batch_ends_the_feed": {
+      "defect": "A missing batch name is treated as an affirmative match.",
+      "mutate": [{"file": "rust/crates/session/src/visibility/image_step.rs", "find": "matches!(named, Some(true))", "replace": "!matches!(named, Some(false))"}],
+      "expect": [{"file": "rust/crates/session/src/visibility/image_step.rs", "function": "named_drop", "category": "postcondition not satisfied"}]
     },
     "hidden_put_exposes_body": {
       "defect": "A put leaving the scope discloses its new body to the predecessor reader.",
