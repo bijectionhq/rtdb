@@ -185,6 +185,62 @@ pub fn route_changes_should_hold(before_deadline: bool, is_empty_page: bool) -> 
     before_deadline && is_empty_page
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: held_routes
+pub enum HeldRefusal {
+    Expired(u64),
+    Ahead,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: held_routes = RTDB.Cell.HeldRoutes.coversNext
+pub open spec fn covers_next(start: u64, cursor: u64, listed: usize) -> bool {
+    start <= cursor && cursor - start < listed
+}
+
+// lean-link: held_routes = RTDB.Cell.HeldRoutes.refusalApplies
+pub open spec fn refusal_applies(start: u64, cursor: u64, refusal: HeldRefusal) -> bool {
+    match refusal {
+        HeldRefusal::Expired(floor) => cursor + 1 < floor,
+        HeldRefusal::Ahead => cursor == start,
+    }
+}
+}
+
+/// The first entry after the held cursor must still be in the shared page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> covers_next(start, cursor, listed),
+        out matches Some(offset) ==> offset < listed && start + offset == cursor,
+))]
+pub fn held_offset(start: u64, cursor: u64, listed: usize) -> Option<usize> {
+    if cursor < start { return None; }
+    let skipped = cursor - start;
+    if (skipped as u128) < listed as u128 { Some(skipped as usize) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == refusal_applies(start, cursor, refusal),
+))]
+pub fn held_refusal(start: u64, cursor: u64, refusal: HeldRefusal) -> bool {
+    match refusal {
+        HeldRefusal::Expired(floor) => floor > 0 && cursor < floor - 1,
+        HeldRefusal::Ahead => start == cursor,
+    }
+}
+
+/// Forget the position when the last waiter leaves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> count <= 1,
+        out matches Some(left) ==> left > 0 && left + 1 == count,
+))]
+pub fn remaining_interest(count: usize) -> Option<usize> {
+    if count <= 1 { None } else { Some(count - 1) }
+}
+
 /// Whether `sealed_binding` answers from the recorded terminal decision rather than routed binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (has_terminal && has_replay),

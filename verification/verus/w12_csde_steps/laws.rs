@@ -264,6 +264,15 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let of_no = head_access_step::owner_feed_name_matches(false, false, true);
     let of_ok = head_access_step::owner_feed_name_matches(true, false, false);
     let rc_no = head_access_step::route_changes_should_hold(false, true);
+    let before = head_access_step::held_offset(5, 4, 3);
+    let last = head_access_step::held_offset(5, 7, 3);
+    let spent = head_access_step::held_offset(5, 8, 3);
+    let at_floor = head_access_step::held_refusal(5, 7, head_access_step::HeldRefusal::Expired(8));
+    let another = head_access_step::held_refusal(5, 7, head_access_step::HeldRefusal::Ahead);
+    let one = head_access_step::remaining_interest(2);
+    let none = head_access_step::remaining_interest(1);
+    assert(before is None && last == Some(2usize) && spent is None);
+    assert(!at_floor && !another && one == Some(1usize) && none is None);
     let sb_no = head_access_step::sealed_binding_uses_terminal(true, false);
     let qe_yes = head_access_step::quarantine_end_excuses(false, true);
     let af = head_access_step::archive_floor_raises(in_force, current_floor);

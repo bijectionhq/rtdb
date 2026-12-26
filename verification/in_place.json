@@ -9204,6 +9204,9 @@
         "rtdb_cell::head_access::head_access_step::enrollment_head_verdict": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::feed_standing_kind": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -10941,6 +10944,24 @@
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "find": "    in_force > current_floor\n}",
           "replace": "    in_force >= current_floor\n}"
+        },
+        "w12_ha_held_page_at_end": {
+          "function": "rtdb_cell::head_access::head_access_step::held_offset",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if (skipped as u128) < listed as u128 { Some(skipped as usize) }",
+          "replace": "if (skipped as u128) <= listed as u128 { Some(skipped as usize) }"
+        },
+        "w12_ha_held_ahead_shared": {
+          "function": "rtdb_cell::head_access::head_access_step::held_refusal",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "HeldRefusal::Ahead => start == cursor,",
+          "replace": "HeldRefusal::Ahead => start <= cursor,"
+        },
+        "w12_ha_held_releases_late": {
+          "function": "rtdb_cell::head_access::head_access_step::remaining_interest",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if count <= 1 { None } else { Some(count - 1) }",
+          "replace": "if count == 0 { None } else { Some(count - 1) }"
         },
         "w12_ha_equal_cut_loses_witness": {
           "function": "rtdb_cell::head_access::head_access_step::floor_bound",

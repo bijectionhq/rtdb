@@ -5259,7 +5259,12 @@ rust/crates/cell/src/head_access/logical_census.rs	unread_totals	shell	names the
 rust/crates/cell/src/head_access/owner_archive.rs	clear_family	shell	passes the basis of the home to clear_family of the handle, which decides
 rust/crates/cell/src/head_access/owner_archive.rs	cursor_time	shell	passes the call to surviving_data_time; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), state (cell/src/residency.rs)
 rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the owner to current_counter_owner; open callees: current_counter_owner (this file)
+rust/crates/cell/src/head_access/route_view.rs	answer	shell	projects the page at held_offset or the original refusal when held_refusal permits it
+rust/crates/cell/src/head_access/route_view.rs	default	shell	constructs the empty pool monitor and its bounded semaphore
+rust/crates/cell/src/head_access/route_view.rs	drop	shell	applies remaining_interest to the registered pool and position and removes empty maps
+rust/crates/cell/src/head_access/route_view.rs	reads	shell	projects each pool's first ordered cursor with its own watch sender under the monitor lock
 rust/crates/cell/src/head_access/route_view.rs	run	shell	passes the call to follow_routes; open callees: follow_routes (this file)
+rust/crates/cell/src/head_access/route_view.rs	subscribe	shell	registers one acquired slot at the caller's pool and exact cursor and subscribes to that pool's watch sender
 rust/crates/cell/src/head_access/row_deadlines.rs	armed_instant	shell	looks the armed event up through armed_times and live_folded_slots
 rust/crates/cell/src/head_access/row_deadlines.rs	armed_row_deadlines	shell	converts the window and passes the call on to the timer register
 rust/crates/cell/src/head_access/row_deadlines.rs	changed	shell	builds the refusal of a head that moved

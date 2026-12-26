@@ -1654,6 +1654,23 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
+    def test_held_routes_keep_each_cursor_and_release_exactly_one_waiter(self):
+        prefix = "a shared route reader passes only its held page suffix or its own refusal"
+        for law, original, mutant in (
+            (prefix, "held_offset(start.0, after.0, entries.len())", "held_offset(start.0, start.0, entries.len())"),
+            (prefix, ".skip(offset).take(limit)", ".take(limit).skip(offset)"),
+            (prefix, "held_refusal(start.0, after.0, refusal)", "held_refusal(start.0, start.0, refusal)"),
+            ("the follower asks from the earliest held cursor in each pool",
+             "interest.positions.first_key_value()", "interest.positions.last_key_value()"),
+            ("one waiter slot registers one cursor and its matching drop guard before sleeping",
+             "let _interest = Interest { view: self, pool, after };", "let _ = Interest { view: self, pool, after };"),
+            ("subscriptions stay on the pool and position requested",
+             "*pool.positions.entry(after).or_default() += 1;", "*pool.positions.entry(after).or_default() = 1;"),
+            ("releasing a route interest preserves every other waiter",
+             "head_access_step::remaining_interest(*count)", "head_access_step::remaining_interest(1)"),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, (mutant,))
+
     def test_the_route_feed_reads_only_under_read_on_the_whole_cell(self):
         self.check_rejected_replacements(
             "route-journal", "the route feed reads only under Read on the whole cell",

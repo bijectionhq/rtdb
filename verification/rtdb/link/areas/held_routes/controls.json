@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_end_of_a_cached_page_claims_one_more_entry",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "start <= cursor && cursor - start < listed",
+    "replace": "start <= cursor && cursor - start <= listed",
+    "theorem": "link_covers_next"
+  },
+  {
+    "name": "the_first_retained_route_is_already_expired",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "HeldRefusal::Expired(floor) => cursor + 1 < floor,",
+    "replace": "HeldRefusal::Expired(floor) => cursor + 1 <= floor,",
+    "theorem": "link_refusal_applies"
+  }
+]

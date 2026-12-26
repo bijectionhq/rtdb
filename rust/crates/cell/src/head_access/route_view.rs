@@ -10,6 +10,7 @@ use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell_records::records::{ControlRecords, RouteChanges, RoutePosition};
+use super::head_access_step::{self, HeldRefusal};
 
 const PAGE_LIMIT: usize = 1024;
 const MAX_WAITERS: usize = 256;
@@ -45,9 +46,9 @@ impl Drop for Interest<'_> {
         let mut interest = self.view.interests();
         let Some(pool) = interest.get_mut(self.pool) else { return };
         if let Some(count) = pool.positions.get_mut(&self.after) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                pool.positions.remove(&self.after);
+            match head_access_step::remaining_interest(*count) {
+                Some(left) => *count = left,
+                None => { pool.positions.remove(&self.after); }
             }
         }
         if pool.positions.is_empty() {
@@ -111,16 +112,15 @@ impl RouteView {
 }
 
 fn answer(start: RoutePosition, changes: &RouteChanges, after: RoutePosition, limit: usize) -> Option<RouteChanges> {
-    match changes {
+    let refusal = match changes {
         RouteChanges::Page(entries) => {
-            let offset = usize::try_from(after.0.checked_sub(start.0)?).ok()?;
-            let rest = entries.get(offset..)?;
-            (!rest.is_empty()).then(|| RouteChanges::Page(rest.iter().take(limit).cloned().collect()))
+            let offset = head_access_step::held_offset(start.0, after.0, entries.len())?;
+            return Some(RouteChanges::Page(entries.iter().skip(offset).take(limit).cloned().collect()));
         }
-        RouteChanges::Expired { floor } if after.next() < *floor => Some(RouteChanges::Expired { floor: *floor }),
-        RouteChanges::Ahead { tip } if after == start => Some(RouteChanges::Ahead { tip: *tip }),
-        _ => None,
-    }
+        RouteChanges::Expired { floor } => HeldRefusal::Expired(floor.0),
+        RouteChanges::Ahead { .. } => HeldRefusal::Ahead,
+    };
+    head_access_step::held_refusal(start.0, after.0, refusal).then(|| changes.clone())
 }
 
 /// Active journal reader supervised by the node. It reads only partitions with held interest.
@@ -180,11 +180,44 @@ impl RouteViewFollower {
 #[cfg(test)]
 mod tests {
     use futures::{pin_mut, poll};
-    use rtdb_store::register::NodeId;
 
     use super::*;
 
+    #[test]
+    fn a_shared_page_only_answers_a_cursor_whose_next_entry_it_holds() {
+        assert_eq!(head_access_step::held_offset(5, 4, 3), None);
+        assert_eq!(head_access_step::held_offset(5, 5, 3), Some(0));
+        assert_eq!(head_access_step::held_offset(5, 7, 3), Some(2));
+        assert_eq!(head_access_step::held_offset(5, 8, 3), None);
+        assert_eq!(head_access_step::held_offset(u64::MAX - 1, u64::MAX, 1), None);
+        let start = RoutePosition(5);
+        let ahead = RouteChanges::Ahead { tip: RoutePosition(3) };
+        assert_eq!(answer(start, &ahead, RoutePosition(6), 1), None);
+        assert_eq!(answer(start, &ahead, start, 1), Some(ahead));
+        let expired = RouteChanges::Expired { floor: RoutePosition(8) };
+        assert_eq!(answer(start, &expired, RoutePosition(7), 1), None);
+        assert_eq!(answer(start, &expired, RoutePosition(u64::MAX), 1), None);
+        assert_eq!(answer(start, &expired, RoutePosition(6), 1), Some(expired));
+    }
 
+    #[test]
+    fn releasing_one_waiter_keeps_the_earliest_shared_cursor_until_the_last_leaves() {
+        let view = RouteView::default();
+        let pool = Pool::new("one");
+        let register = |after| {
+            let _page = view.subscribe(&pool, after);
+            Interest { view: &view, pool: &pool, after }
+        };
+        let first = register(RoutePosition(2));
+        let second = register(RoutePosition(2));
+        let later = register(RoutePosition(4));
+        drop(first);
+        assert_eq!(view.reads()[0].after, RoutePosition(2));
+        drop(second);
+        assert_eq!(view.reads()[0].after, RoutePosition(4));
+        drop(later);
+        assert!(view.reads().is_empty());
+    }
 
     #[tokio::test]
     async fn held_routes_park_and_share_a_page_only_from_their_pool() {

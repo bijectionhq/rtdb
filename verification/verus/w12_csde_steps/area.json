@@ -9,6 +9,7 @@
     "rust/crates/cell/src/decide.rs",
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/cell/src/head_access/floors.rs",
+    "rust/crates/cell/src/head_access/route_view.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs"
   ],
@@ -105,6 +106,9 @@
     "proof::head_access_step::judged_head_outcome": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::owner_feed_name_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_changes_should_hold": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::sealed_binding_uses_terminal": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::quarantine_end_excuses": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -1650,6 +1654,57 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "archive_floor_raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_held_page_at_end": {
+      "defect": "A caught-up reader is answered from an exhausted page instead of waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if (skipped as u128) < listed as u128 { Some(skipped as usize) }",
+          "replace": "if (skipped as u128) <= listed as u128 { Some(skipped as usize) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "held_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_held_ahead_shared": {
+      "defect": "An ahead response is passed to readers at later cursors.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "HeldRefusal::Ahead => start == cursor,",
+          "replace": "HeldRefusal::Ahead => start <= cursor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "held_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_held_releases_late": {
+      "defect": "The last waiter leaves its position subscribed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if count <= 1 { None } else { Some(count - 1) }",
+          "replace": "if count == 0 { None } else { Some(count - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "remaining_interest",
           "category": "postcondition not satisfied"
         }
       ]
