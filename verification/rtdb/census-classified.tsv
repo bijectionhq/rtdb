@@ -21683,6 +21683,8 @@ rust/crates/log/src/scoped_head.rs	park_from_fence	shell	Delegates the unchanged
 rust/crates/log/src/scoped_head.rs	pending_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	prepare_move_control	shell	annex_step::selects decides; thin async I/O shell over log ports
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	publish_birth	shell	Passes the actual evidence bytes and decoded opening to publication, then retries a lost head comparison under reverse-birth.
+rust/crates/log/src/scoped_head.rs	publish_last_restore	shell	Drives the unmarked head retry. restored_past checks strict coverage before encode_restores checks the signed chain.
 rust/crates/log/src/scoped_head.rs	put_cursor	shell	head_step::cursor_put_valid decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	put_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	put_for_seal	shell	thin adapter delegating to log contract or runtime primitives

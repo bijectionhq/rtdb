@@ -28,6 +28,19 @@ pub(crate) fn a_database_is_born_once(first: Held, hot: bool, same_database: boo
     }
 }
 
+/// After installing nonempty evidence, a retry succeeds exactly for identical bytes,
+/// even if the opening is no longer available for a new publication.
+pub(crate) fn readback_of_a_published_birth(
+    first: &[u8], retry: &[u8], opening: Option<(bool, bool, bool)>,
+)
+    requires first@.len() > 0,
+{
+    let replay = publication(first, retry, opening);
+    assert(replay is Stands <==> first@ == retry@);
+    assert(replay is Refused <==> first@ != retry@);
+    assert(!(replay is Write) && !(replay is Busy));
+}
+
 /// What a seal keeps is told to the writer that it let in, and to no other.
 pub(crate) fn a_predecessor_is_told_to_its_writer_alone(named: u64, sealed: u64, now: u64) -> (told: Option<u64>)
     ensures told == (if now == sealed { Some(named) } else { None::<u64> }),

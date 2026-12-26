@@ -238,6 +238,13 @@
     "theorem": "link_next_writer"
   },
   {
+    "name": "skip_the_evidence_check_for_the_same_marker",
+    "file": "rust/crates/log/src/scoped_head/head_step.rs",
+    "find": "Some(latest) => marker < latest, None => false",
+    "replace": "Some(latest) => marker <= latest, None => false",
+    "theorem": "link_restored_past"
+  },
+  {
     "name": "fence_again_on_a_later_readback",
     "file": "rust/crates/log/src/scoped_head/restore.rs",
     "find": "ending == Some(false) && observed == expected",

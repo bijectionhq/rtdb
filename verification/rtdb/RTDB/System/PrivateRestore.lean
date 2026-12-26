@@ -86,6 +86,20 @@ theorem Rested.same {s u : Sys Nat W R X} (rested : Rested s u) : u = s := by
   | evidence same => exact same
   | restore mine v outside after => exact after.trans (rest_of_private mine outside)
 
+/-- A public restore needs no further publication when a strictly later marker is visible.
+An equal marker still needs its evidence checked. -/
+def coveredMarker (last : Option Nat) (marker : Nat) : Prop :=
+  ∃ latest, last = some latest ∧ marker < latest
+
+theorem equal_marker_needs_evidence (marker : Nat) : ¬ coveredMarker (some marker) marker := by
+  simp [coveredMarker]
+
+theorem coverage_persists {first second marker : Nat} (covered : coveredMarker (some first) marker)
+    (later : first ≤ second) : coveredMarker (some second) marker := by
+  obtain ⟨latest, eq, lt⟩ := covered
+  cases eq
+  exact ⟨second, rfl, Nat.lt_of_lt_of_le lt later⟩
+
 /-- A private read before fencing checks only the matching predecessor of a working turn.
 Reading a later version settles the failed comparison without another fence. -/
 def checksSeal (ending : Option Bool) (observed expected : Nat) : Prop :=

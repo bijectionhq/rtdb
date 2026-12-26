@@ -15,6 +15,8 @@
     "proof::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::claims": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::parked_elsewhere": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::publication": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::laws::readback_of_a_published_birth": "verification/verus/head_step/laws.rs",
     "proof::head_step::birth_over": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::laws::a_claimed_head_had_no_later_writer": "verification/verus/head_step/laws.rs",
@@ -177,6 +179,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "publish_birth_by_length_alone": {
+      "defect": "A different birth of the same length counts as a retry.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/head_step.rs","find":"if equal { Held::Same } else { Held::Other }","replace":"if prior.len() == evidence.len() { Held::Same } else { Held::Other }"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/head_step.rs","function":"publication","category":"postcondition not satisfied"}]
     },
     "a_second_birth_replaces_the_first": {
       "defect": "A second birth is written over the first one.",

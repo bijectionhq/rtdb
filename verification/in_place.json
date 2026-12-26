@@ -67920,6 +67920,7 @@
         "rtdb_log::scoped_head::head_step::coherent": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::held_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::parked_elsewhere": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::head_step::publication": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::readable": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
@@ -68889,6 +68890,18 @@
           "file": "rust/crates/log/src/restorable_floor/release.rs",
           "find": "    if candidate > floor {\n        return Err(invalid);\n    }",
           "replace": "    let _ = (floor, invalid);"
+        },
+        "publish_birth_by_length_alone": {
+          "function": "rtdb_log::scoped_head::head_step::publication",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "if equal { Held::Same } else { Held::Other }",
+          "replace": "if prior.len() == evidence.len() { Held::Same } else { Held::Other }"
+        },
+        "restore_does_not_cover_itself": {
+          "function": "rtdb_log::scoped_head::head_step::restored_past",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Some(at) => at > marker,",
+          "replace": "Some(at) => at >= marker,"
         },
         "restore_park_wrong_database": {
           "function": "rtdb_log::scoped_head::restore::park_input",

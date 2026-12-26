@@ -635,6 +635,8 @@ class WriterShellTests(ShellCase):
              'registers.write_head(&object, staged).await', ('registers.write_head(&registers.head_object(object.key()).await?, staged).await',)),
             ('hold-private-rewind', 'a due that finds no mark writes the head again before it ends',
              'self.write_head(&object, object.bytes().clone()).await.map_err(read_error)?;', ('',)),
+            ('hold-private-rewind', 'only a strictly later visible marker short circuits restore publication',
+             'head_step::restored_past(shown, last_restore.marker_position().0)', ('true', 'head_step::restored_past(shown, 0)')),
             ('hold-private-rewind', "the evidence of an awake restore is never written under a restore's mark",
              '            if restore::marked(bytes) {\n                return Err(crate::log_error(Refusal::Busy));\n            }\n', ('',)),
             ('hold-private-rewind', 'a restore hides only a parked head, whose writer has sealed its last segment',

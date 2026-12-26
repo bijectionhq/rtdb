@@ -1101,22 +1101,15 @@ impl ScopedHeadRegisters {
             let bytes = object.bytes();
             if restore::marked(bytes) { return Err(Refusal::Busy); }
             let (prior, ..) = split_birth(bytes).ok_or(Refusal::Corrupted)?;
-            let held = if prior.birth.is_empty() {
-                head_step::Held::Nothing
-            } else if prior.birth == evidence.as_slice() {
-                head_step::Held::Same
-            } else {
-                head_step::Held::Other
-            };
             let stored = decode(bytes);
-            let (hot, same_database, same_key) = stored.as_ref().map_or((false, false, false), |(head, ..)| (
+            let opening = stored.as_ref().map(|(head, ..)| (
                 matches!(&head.head, Head::Hot { .. }), head.db == *db, head.feed_key == birth.witness.genesis.feed_key,
             ));
-            match head_step::birth_over(held, hot, same_database, same_key) {
+            match head_step::publication(prior.birth, &evidence, opening) {
                 head_step::Birth::Stands => return Ok(()),
                 head_step::Birth::Refused => return Err(Refusal::Corrupted),
-                head_step::Birth::Busy if stored.is_some() => return Err(Refusal::Busy),
-                head_step::Birth::Busy | head_step::Birth::Write => {}
+                head_step::Birth::Busy => return Err(Refusal::Busy),
+                head_step::Birth::Write => {}
             }
             let (_, epoch, cut, raw, last_seal) = stored.ok_or(Refusal::Corrupted)?;
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal).map_err(read_error)?;
@@ -2798,6 +2791,23 @@ mod tests {
         let node = ScopedHeadRegisters::new(bucket);
         assert_eq!(node.read(&single, None).await.err(),
             Some(Refusal::OtherReplication { written: Replication::LocalSingleKeeper, here: Replication::Standard }));
+    }
+
+    #[test]
+    fn a_published_birth_is_identified_by_its_full_bytes_before_rechecking_the_opening() {
+        use head_step::{Birth, publication};
+
+        let open = Some((true, true, true));
+        assert!(matches!(publication(&[], b"birth", open), Birth::Write));
+        assert!(matches!(publication(&[], b"birth", None), Birth::Refused));
+        for first in [(false, true, true), (true, false, true), (true, true, false)] {
+            assert!(matches!(publication(&[], b"birth", Some(first)), Birth::Busy));
+        }
+        for head in [None, open, Some((false, false, false))] {
+            assert!(matches!(publication(b"birth", b"birth", head), Birth::Stands));
+            assert!(matches!(publication(b"birth", b"birtH", head), Birth::Refused));
+            assert!(matches!(publication(b"birth", b"birth2", head), Birth::Refused));
+        }
     }
 
     #[test]

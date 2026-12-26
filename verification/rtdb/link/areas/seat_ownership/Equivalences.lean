@@ -119,6 +119,12 @@ theorem link_next_writer (base : Nat) :
   · rw [clipUnsigned_nat 64 _ (by omega)]
   · rfl
 
+theorem link_restored_past (last : Option Nat) (marker : Nat) :
+    restored_past last marker ↔ RTDB.System.PrivateRestore.coveredMarker last marker := by
+  cases last <;> simp [restored_past, RTDB.System.PrivateRestore.coveredMarker]
+
+#print axioms link_restored_past
+
 theorem link_checks_seal (ending : Option Bool) (observed expected : Nat) :
     checks_seal ending observed expected ↔ RTDB.System.PrivateRestore.checksSeal ending observed expected := by
   simp [checks_seal, RTDB.System.PrivateRestore.checksSeal]

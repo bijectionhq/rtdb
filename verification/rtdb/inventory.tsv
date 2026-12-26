@@ -5356,7 +5356,7 @@ rust/crates/log/src/restorable_floor_step.rs	w25_c20_steps	verus	keep	r-w1-core	
 rust/crates/log/src/retry.rs	pause_step	verus	keep	r-w1-core	The pause of a repeated step: the first one, then doubled up to the longest (pause_step)	inferred	active
 rust/crates/log/src/scope_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
 rust/crates/log/src/scoped_head.rs	head_cut	verus	keep	r-w1-core	The cut that a head records of a fenced segment	design	active
-rust/crates/log/src/scoped_head.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+rust/crates/log/src/scoped_head.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do. Only identical bytes replay a published birth and only a later marker covers a restore.	design	active
 rust/crates/log/src/scoped_head.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	inferred	active
 rust/crates/log/src/scoped_head.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, a node's own log takes over nothing, and it ends only after its node (own_log)	design	active
 rust/crates/log/src/scoped_head.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
@@ -5374,7 +5374,7 @@ rust/crates/log/src/scoped_head/cut_walk.rs	head_cut	verus	keep	r-w1-core	The cu
 rust/crates/log/src/scoped_head/draft_step.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
 rust/crates/log/src/scoped_head/evidence.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Physical scope stamping preserves exact epoch, predecessor, birth, restores and suffix	design	active
-rust/crates/log/src/scoped_head/head_step.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do	design	active
+rust/crates/log/src/scoped_head/head_step.rs	head_step	verus	keep	r-w1-core	What a stored head lets a writer do. Only identical bytes replay a published birth and only a later marker covers a restore.	design	active
 rust/crates/log/src/scoped_head/installed_keepers.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
 rust/crates/log/src/scoped_head/installed_keepers.rs	w22_c02_steps	verus	keep	r-w1-core	W22-C02: Pure decisions for the turns of the single writer, text samples, series masks, held windows, database directories and installed keepers. (w22_c02_steps)	inferred	active
 rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	w22_c02_steps	verus	keep	r-w1-core	Installed keeper handover, roster and genesis retry transitions, empty predecessor preservation and exact genesis identity	design	active
