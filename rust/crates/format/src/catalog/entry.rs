@@ -34,3 +34,30 @@ pub struct DroppedSketches {
 pub fn combine_hll_registers(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
     crate::hll::registers::union_of(left, right).map_err(|why| crate::errors::CORRUPT_HLL.says(why.reason()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_ids_follow_utf16_units_and_equal_names_keep_their_order() {
+        let mut names = [
+            (String::from("\u{e000}"), 1), (String::from("\u{10000}"), 2),
+            (String::from("a"), 3), (String::from("\u{10000}"), 4),
+        ];
+        sort_relation_names(&mut names);
+        assert_eq!(names.map(|(_, id)| id), [3, 2, 4, 1]);
+    }
+
+    #[test]
+    fn merging_catalog_sketches_preserves_bytes_on_retry_and_refuses_incomplete_registers() {
+        let left = [0, 0, 0, 3, 0, 0, 0, 1];
+        let right = [0, 0, 0, 2, 0, 0, 0, 7];
+        let both = combine_hll_registers(&left, &right).unwrap();
+        assert_eq!(both, [0, 0, 0, 3, 0, 0, 0, 7]);
+        assert_eq!(combine_hll_registers(&both, &both).unwrap(), both);
+        for (one, other) in [(&left[..], &right[..4]), (&left[..7], &right[..7])] {
+            assert_eq!(combine_hll_registers(one, other).unwrap_err().code, crate::errors::CORRUPT_HLL.code());
+        }
+    }
+}

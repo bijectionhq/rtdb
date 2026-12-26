@@ -1006,6 +1006,19 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_catalog_names_and_stored_sketches(self):
+        for law, original, mutant in (
+            ("catalog relation names keep stable UTF16 code unit order",
+             "a.encode_utf16().cmp(b.encode_utf16())", "a.cmp(b)"),
+            ("catalog relation names keep stable UTF16 code unit order",
+             "names.sort_by(", "names.sort_unstable_by("),
+            ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
+             "registers::union_of(left, right)", "registers::union_of(left, left)"),
+            ("catalog sketch merges hand both byte slices to the register union and preserve the damage kind",
+             "crate::errors::CORRUPT_HLL.says(why.reason())", "crate::errors::CORRUPT_BLOOM.says(why.reason())"),
+        ):
+            self.check_rejected_replacements("format-tags", law, original, (mutant,))
+
     def test_fsst_dictionary_tags_and_offsets(self):
         for law, original, mutant in (
             ("FSST training spends a single sample budget on overlapping candidates",

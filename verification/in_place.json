@@ -43796,6 +43796,12 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "catalog_sketch_misalignment_is_told_as_a_rank_error": {
+          "function": "rtdb_format::hll::registers::union_of",
+          "file": "rust/crates/format/src/hll/registers.rs",
+          "find": "return Err(Unsound::Uneven);",
+          "replace": "return Err(Unsound::Rank);"
+        },
         "a_block_out_of_order_is_accepted": {
           "function": "rtdb_format::timeseries::block_shape::fits",
           "file": "rust/crates/format/src/timeseries/block_shape.rs",

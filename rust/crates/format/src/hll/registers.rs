@@ -101,8 +101,10 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), Unsound> {
 /// The union of two sketches in their stored bytes, which must have the same number of registers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> left@.len() == right@.len() && left@.len() % 4 == 0,
+    out matches Err(reason) ==> reason is Uneven,
     out matches Ok(both) ==> both@.len() == left@.len()
-        && registers(both@) == union(registers(left@), registers(right@)),
+        && registers(both@) == union(registers(left@), registers(right@))
+        && (left@ == right@ ==> both@ == left@),
 ))]
 pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
     if left.len() != right.len() || left.len() % 4 != 0 { return Err(Unsound::Uneven); }
@@ -112,6 +114,7 @@ pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= count, left@.len() == 4 * count, right@.len() == 4 * count, both@.len() == 4 * at,
+            left@ == right@ ==> (forall|i: int| 0 <= i < 4 * at ==> #[trigger] both@[i] == left@[i]),
             forall|i: int| 0 <= i < at
                 ==> #[trigger] register(both@, i) == raised(register(left@, i), register(right@, i)),
         decreases count - at,
@@ -131,6 +134,16 @@ pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(both@.subrange(4 * at, 4 * at + 4) =~= from@.subrange(4 * at, 4 * at + 4));
+            if left@ == right@ {
+                assert(from@ == left@);
+                assert forall|i: int| 0 <= i < 4 * at + 4 implies #[trigger] both@[i] == left@[i] by {
+                    if i < 4 * at {
+                        assert(before[i] == left@[i]);
+                    } else {
+                        assert(i == start || i == start + 1 || i == start + 2 || i == start + 3);
+                    }
+                }
+            }
             assert forall|i: int| 0 <= i < at + 1 implies
                 #[trigger] register(both@, i) == raised(register(left@, i), register(right@, i)) by {
                 if i < at {
@@ -142,7 +155,10 @@ pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(registers(both@) =~= union(registers(left@), registers(right@))); }
+    proof! {
+        assert(registers(both@) =~= union(registers(left@), registers(right@)));
+        if left@ == right@ { assert(both@ =~= left@); }
+    }
     Ok(both)
 }
 

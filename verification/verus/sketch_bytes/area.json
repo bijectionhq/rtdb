@@ -12,9 +12,51 @@
     "proof::registers::register_at": "rust/crates/format/src/hll/registers.rs",
     "proof::registers::check": "rust/crates/format/src/hll/registers.rs",
     "proof::registers::union_of": "rust/crates/format/src/hll/registers.rs",
+    "proof::register_step::unions_group": "rust/crates/format/src/hll/register_step.rs",
+    "proof::laws::merging_a_copy_preserves_every_byte": "verification/verus/sketch_bytes/laws.rs",
+    "proof::laws::page_groups_preserve_registers": "verification/verus/sketch_bytes/laws.rs",
     "proof::laws::a_union_of_sketches_is_read": "verification/verus/sketch_bytes/laws.rs"
   },
   "controls": {
+    "a_partial_register_is_blamed_on_a_rank": {
+      "defect": "The catalog reports a rank fault for an uneven or truncated merge.",
+      "mutate": [{
+        "file": "rust/crates/format/src/hll/registers.rs",
+        "find": "return Err(Unsound::Uneven);",
+        "replace": "return Err(Unsound::Rank);"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/hll/registers.rs",
+        "function": "union_of",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_page_is_merged_twice_in_place_of_the_first": {
+      "defect": "Regrouping a catalog merge discards the registers unique to the first page.",
+      "mutate": [{
+        "file": "verification/verus/sketch_bytes/laws.rs",
+        "find": "let Ok(right) = union_of(a, bc.as_slice())",
+        "replace": "let Ok(right) = union_of(b, bc.as_slice())"
+      }],
+      "expect": [{
+        "file": "verification/verus/sketch_bytes/laws.rs",
+        "function": "page_groups_preserve_registers",
+        "category": "assertion failed"
+      }]
+    },
+    "a_retry_truncates_the_stored_sketch": {
+      "defect": "The retry merges two empty inputs in place of the stored sketch.",
+      "mutate": [{
+        "file": "verification/verus/sketch_bytes/laws.rs",
+        "find": "match union_of(stored, stored) {",
+        "replace": "match union_of(&[], &[]) {"
+      }],
+      "expect": [{
+        "file": "verification/verus/sketch_bytes/laws.rs",
+        "function": "merging_a_copy_preserves_every_byte",
+        "category": "assertion failed"
+      }]
+    },
     "a_register_is_read_backwards": {
       "defect": "The last byte of a register is read as its first.",
       "mutate": [

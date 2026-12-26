@@ -14876,6 +14876,8 @@ rust/crates/format/src/bloom.rs	to_bytes	shell	allocates a buffer and delegates 
 rust/crates/format/src/bloom.rs	value_hashes	shell	applies the two seeded hash implementations
 rust/crates/format/src/bloom.rs	value_positions	shell	adapts the value or cell hash pair to the probe API
 rust/crates/format/src/bloom.rs	write_bytes	shell	serializes the bitmap into the supplied writer
+rust/crates/format/src/catalog/entry.rs	combine_hll_registers	shell	forwards both stored arrays to union_of and represents its refusal as CORRUPT_HLL under format-tags
+rust/crates/format/src/catalog/entry.rs	sort_relation_names	shell	uses the standard stable sort with iterator comparison over the two UTF-16 names under format-tags
 rust/crates/format/src/census.rs	admits	shell	checks table identity and applies the selector to the decoded place
 rust/crates/format/src/census.rs	bucket	shell	selects the first matching group or the remainder bucket
 rust/crates/format/src/census.rs	check_names	shell	checks all fixed names against a shared uniqueness set

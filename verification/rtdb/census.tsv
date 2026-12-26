@@ -2057,7 +2057,7 @@ rust/crates/format/src/bloom/low_values.rs	rust/crates/format	kernel+test	7	4	0	
 rust/crates/format/src/bloom/place_walk.rs	rust/crates/format	kernel	3	3	0	0	0	0	0	0	0	0	3	0	run_container
 rust/crates/format/src/bloom/probe_step.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	dated_file
 rust/crates/format/src/bloom/run_step.rs	rust/crates/format	kernel+test	7	4	0	0	0	0	0	0	3	0	4	0	run_container
-rust/crates/format/src/catalog/entry.rs	rust/crates/format	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
+rust/crates/format/src/catalog/entry.rs	rust/crates/format	kernel+test	5	0	0	1	0	0	0	2	2	0	0	0	-
 rust/crates/format/src/catalog_time.rs	rust/crates/format	kernel+test	6	0	0	2	0	0	0	0	4	0	0	0	-
 rust/crates/format/src/catalog_time/grain.rs	rust/crates/format	kernel	7	7	0	0	0	0	0	0	0	0	7	0	catalog_grain
 rust/crates/format/src/census.rs	rust/crates/format	kernel+test	24	0	0	3	0	0	0	12	9	0	0	0	-
