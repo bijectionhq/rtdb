@@ -7,6 +7,13 @@
     "theorem": "link_has_told"
   },
   {
+    "name": "release_undelivered_invalidation",
+    "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "find": "out == (same_database && since <= observed && (observed == 0 || timed) && (!drains || covered))",
+    "replace": "out == (same_database && since <= observed && (observed == 0 || timed))",
+    "theorem": "link_notice_admitted"
+  },
+  {
     "name": "first_row_watch_owes_rows",
     "file": "rust/crates/typed/src/interest/interest_step.rs",
     "find": "out == (positioned && !watches_empty)",

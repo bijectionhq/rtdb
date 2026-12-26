@@ -24,6 +24,7 @@
     "proof::changes_step::series_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::notice_admitted": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::fragment_address": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_time": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::laws::fragments_keep_group_time": "verification/verus/w17_c08_steps/laws.rs",
@@ -93,6 +94,11 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "notice_released_before_delivery": {
+      "defect": "A notice releases while the named commit still has undisclosed fragments.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"    !drains || covered\n}","replace":"    drains || covered\n}"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"notice_admitted","category":"postcondition not satisfied"}]
+    },
     "fragment_changes_place": {
       "defect": "A second fragment points to another place.",
       "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"(same_table && same_place && same_id)","replace":"(same_table && same_id)"}],

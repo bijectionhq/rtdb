@@ -167,6 +167,18 @@ pub(super) fn receipt_stands(key: usize, position: Option<u64>, at: u64) -> bool
     }
 }
 
+/// A present invalidation needs a matching live registration and all its owed rows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_database && since <= observed && (observed == 0 || timed) && (!drains || covered)),
+))]
+// lean-link: feed_delivery = RTDB.Read.FeedPage.Assembly.admitInvalidation
+pub(super) fn notice_admitted(
+    same_database: bool, timed: bool, since: u64, observed: u64, drains: bool, covered: bool,
+) -> bool {
+    if !same_database || observed < since || (observed != 0 && !timed) { return false; }
+    !drains || covered
+}
+
 /// A repeated delivery coordinate cannot change any part of the row address.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_interest && same_key ==> same_table && same_place && same_id),

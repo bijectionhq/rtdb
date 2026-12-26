@@ -17,6 +17,7 @@ pub use rtdb_history::errors::CERTIFICATE_INVALID;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;
+pub(crate) use certificate_step::event_follows;
 use certificate_step as step;
 
 

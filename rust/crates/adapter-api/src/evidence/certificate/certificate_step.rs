@@ -245,7 +245,7 @@ pub(super) fn owner_route(resumed: u64, after: u64, position: u64, complete: u64
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (keys is Less || (keys is Equal && previous < next)),
 ))]
-pub(super) fn event_follows(keys: Ordering, previous: u64, next: u64) -> bool {
+pub(crate) fn event_follows(keys: Ordering, previous: u64, next: u64) -> bool {
     match keys {
         Ordering::Less => true,
         Ordering::Equal => previous < next,

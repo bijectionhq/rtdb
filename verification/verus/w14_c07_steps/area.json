@@ -2,6 +2,7 @@
   "summary": "Pure decisions for certified page evidence, vectorized filters, segment merges, SQL temporal literals, host processes and SQL query clauses.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/certificate.rs",
+    "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/query-operators/src/vectorized_filter.rs",
     "rust/crates/maintenance/src/merge.rs",
     "rust/crates/value/src/sql_time.rs",

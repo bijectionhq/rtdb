@@ -163,7 +163,7 @@ pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::Chang
 
 impl rtdb_typed::changes::assembly::DeliveryPosition for proto::ChangeEventPosition {
     fn precedes(&self, next: &Self) -> bool {
-        (&self.event_key, self.interest) < (&next.event_key, next.interest)
+        crate::evidence::certificate::event_follows(self.event_key.cmp(&next.event_key), self.interest, next.interest)
     }
 }
 
@@ -180,10 +180,10 @@ pub fn admit_invalidation(
     };
     let Ok(named) = cut.told() else { return false; };
     let at = named.position;
-    if named.database.as_slice() != database || at < since || (at != 0 && named.time_micros.is_none()) {
-        return false;
-    }
-    !drains || row_cursor.is_some_and(|(cursor, partial)| rtdb_typed::interest::told_through(cursor, partial, at))
+    let covered = row_cursor.is_some_and(|(cursor, partial)| rtdb_typed::interest::told_through(cursor, partial, at));
+    changes_step::notice_admitted(
+        named.database.as_slice() == database, named.time_micros.is_some(), since, at, drains, covered,
+    )
 }
 
 /// Check the cursor, ordering, receipt fragments and bounds before a client
@@ -730,6 +730,16 @@ mod tests {
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
 
     #[test]
+    fn delivery_positions_order_by_writer_key_then_interest() {
+        use rtdb_typed::changes::assembly::DeliveryPosition;
+        let event = |key: u8, interest| proto::ChangeEventPosition { event_key: vec![key; 32].into(), interest };
+        assert!(event(1, u64::MAX).precedes(&event(2, 0)));
+        assert!(!event(2, 0).precedes(&event(1, u64::MAX)));
+        assert!(event(1, 0).precedes(&event(1, 1)));
+        assert!(!event(1, 1).precedes(&event(1, 1)));
+    }
+
+    #[test]
     fn only_a_released_empty_capture_can_bypass_a_partial_cursor() {
         let database = [9; 16];
         let mut notice = proto::WitnessInvalidated {
@@ -752,6 +762,10 @@ mod tests {
         assert!(!admit_invalidation(&notice, &database, Some(6), None));
         notice.observed.as_mut().unwrap().time_micros = None;
         assert!(!valid(&notice, None));
+        notice.observed.as_mut().unwrap().position = Some(0);
+        assert!(admit_invalidation(&notice, &database, Some(0), None));
+        notice.observed = None;
+        assert!(!admit_invalidation(&notice, &database, Some(0), None));
     }
 
     #[test]

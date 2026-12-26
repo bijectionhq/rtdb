@@ -2177,6 +2177,25 @@ class ProtocolsShellTests(ShellCase):
             "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
         )
 
+    def test_delivery_order_and_invalidation_preserve_the_registered_coordinates(self):
+        self.check_rejected_replacements(
+            "change-feed", "assembly orders the same writer key and interest as certificate admission",
+            "self.event_key.cmp(&next.event_key), self.interest, next.interest",
+            ("next.event_key.cmp(&self.event_key), self.interest, next.interest",
+             "self.event_key.cmp(&next.event_key), next.interest, self.interest"),
+        )
+        for original, mutant in (
+            ("registered_since, &notice.observed, notice.drains_rows", "Some(0), &notice.observed, notice.drains_rows"),
+            ("registered_since, &notice.observed, notice.drains_rows", "registered_since, &notice.observed, Some(false)"),
+            ("told_through(cursor, partial, at)", "told_through(cursor, false, at)"),
+            ("named.database.as_slice() == database", "true"),
+            ("named.time_micros.is_some(), since, at, drains, covered,", "true, since, at, drains, covered,"),
+            ("named.time_micros.is_some(), since, at, drains, covered,", "named.time_micros.is_some(), since, at, drains, true,"),
+        ):
+            self.check_rejected_replacements(
+                "change-feed", "an invalidation checks the live registration and the entire observed commit", original, (mutant,),
+            )
+
     def test_change_receipts_name_the_page_database_and_event_commit(self):
         for original, mutant in (
             ("let mut writer_time = None;", "let mut writer_time = cut.time_micros;"),

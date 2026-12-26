@@ -14,6 +14,26 @@ theorem link_has_told (position : Nat) (inside : Bool) (observed : Nat) :
     has_told position inside observed ↔ FeedPage.Assembly.toldThrough position inside observed := by
   cases inside <;> simp [has_told, FeedPage.Assembly.toldThrough, FeedPage.needsDrain] <;> omega
 
+private def coveredBy (cursor : Option (Nat × Bool)) (observed : Nat) : Bool :=
+  match cursor with
+  | none => false
+  | some (position, inside) => decide (observed < position ∨ (observed = position ∧ inside = false))
+
+theorem link_notice_admitted (sameDatabase timed : Bool) (since observed : Nat)
+    (drains : Bool) (cursor : Option (Nat × Bool)) :
+    notice_admitted sameDatabase timed since observed drains (coveredBy cursor observed) ↔
+      FeedPage.Assembly.admitInvalidation sameDatabase timed (some since) (some observed) (some drains) cursor := by
+  have covered : coveredBy cursor observed = true ↔ FeedPage.Assembly.cursorCovers cursor observed := by
+    cases cursor with
+    | none => simp [coveredBy, FeedPage.Assembly.cursorCovers]
+    | some pair =>
+      obtain ⟨position, inside⟩ := pair
+      simp only [FeedPage.Assembly.cursorCovers, ← link_has_told]
+      cases inside <;> simp [coveredBy, has_told]
+  cases drains <;> simp [notice_admitted, FeedPage.Assembly.admitInvalidation, covered, and_assoc]
+
+#print axioms link_notice_admitted
+
 theorem link_delivers_rows (positioned watchesEmpty : Bool) :
     delivers_rows positioned watchesEmpty ↔ FeedPage.Assembly.offersRows positioned watchesEmpty := by
   cases positioned <;> cases watchesEmpty <;> simp [delivers_rows, FeedPage.Assembly.offersRows]
