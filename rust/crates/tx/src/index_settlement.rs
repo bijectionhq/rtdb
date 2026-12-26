@@ -32,7 +32,7 @@ use crate::{
 #[path = "index_settlement_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_settlement_step;
-use index_settlement_step::RouterRead;
+use index_settlement_step::{CountFailure, RouterRead};
 
 /// The stored rows from which the SQL text indexes of `table` count `place` at `time`.
 pub(crate) fn needs_epoch_rows(
@@ -143,8 +143,12 @@ fn most_counted(updates: &TextWriteUpdates) -> Option<(&SectionKey, usize)> {
         SqlTextWriteEdit::Initialize(sources) => sources.len(),
         SqlTextWriteEdit::Advance(_) => 0,
     }).sum::<usize>()));
-    let (key, rows) = typed.chain(sql).max_by_key(|(_, rows)| *rows)?;
+    let (key, rows) = typed.chain(sql).reduce(index_settlement_step::larger_count)?;
     Some((key, index_settlement_step::waiting_rows(rows)?))
+}
+
+fn count_failure(error: Anomaly) -> CountFailure<Anomaly> {
+    index_settlement_step::count_failure(error.code == rtdb_log::errors::RECORD_TOO_LARGE, error)
 }
 
 /// Refuses a write that records the counts of every row of a text index without statistics, where these counts alone fit no log
@@ -153,9 +157,12 @@ pub(crate) fn require_counts_fit(
     updates: &TextWriteUpdates, write: &StagedWrite, histories: &dyn RowHistories, meta: &DbHead,
 ) -> Result<()> {
     let Some((key, rows)) = most_counted(updates) else { return Ok(()) };
-    let Err(refused) = rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()) else { return Ok(()) };
-    if refused.code != rtdb_log::errors::RECORD_TOO_LARGE { return Err(refused); }
-    Err(uncountable_write(refused, &counted_index(write, histories, meta, key)?, &key.table, rows))
+    match rtdb_log::segment_log::require_record_fits(Framed::encode(updates)?.bytes()).map_err(count_failure) {
+        Ok(()) => Ok(()),
+        Err(CountFailure::Other(error)) => Err(error),
+        Err(CountFailure::TooLarge(refused)) =>
+            Err(uncountable_write(refused, &counted_index(write, histories, meta, key)?, &key.table, rows)),
+    }
 }
 
 fn uncountable_write(mut refused: Anomaly, name: &str, table: &TableRef, rows: usize) -> Anomaly {
@@ -238,14 +245,15 @@ fn require_countable(
         "Nothing was defined. The first write after this definition has to record the counts of {of} that {table} already has, and they take \
         {found} of one log record, where {room} bytes are left for them. No setting raises that. Define the text index while the table \
         is empty or smaller")).with_context("table", table.to_string().into());
-    let rows = match counted {
-        Err(error) if error.code == rtdb_log::errors::RECORD_TOO_LARGE => {
+    let rows = match counted.map_err(count_failure) {
+        Ok(rows) => rows,
+        Err(CountFailure::Other(error)) => return Err(error),
+        Err(CountFailure::TooLarge(_)) => {
             return Err(refused("the rows".into(), format!("more than {} bytes", RecordRoom::BYTES), RecordRoom::BYTES));
         }
-        counted => counted?,
     };
     let Some((key, count)) = rows.iter().map(|(key, places)| (key.clone(), places.values().map(SourceDeltas::len).sum::<usize>()))
-        .max_by_key(|(_, count)| *count) else { return Ok(()) };
+        .reduce(index_settlement_step::larger_count) else { return Ok(()) };
     let Some(excess) = record_excess(Framed::encode(&record(rows)?)?.bytes(), FIRST_WRITE_BYTES)? else { return Ok(()) };
     let name = counted_index(write, histories, meta, &key)?;
     Err(refused(format!("{count} row versions in the text index {name}"), format!("{} bytes", excess.bytes), excess.room)

@@ -4187,8 +4187,8 @@ rust/crates/tx/src/hold_copies.rs	rust/crates/tx	kernel	1	0	0	0	0	0	0	1	0	0	0	0	
 rust/crates/tx/src/index_derive.rs	rust/crates/tx	kernel+test	33	0	0	1	0	2	0	24	5	1	0	0	-
 rust/crates/tx/src/index_derive/derive_step.rs	rust/crates/tx	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w17_c07_steps
 rust/crates/tx/src/index_derive/due_room.rs	rust/crates/tx	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	due_room
-rust/crates/tx/src/index_settlement.rs	rust/crates/tx	kernel+test	20	0	0	0	0	7	0	7	6	0	0	0	-
-rust/crates/tx/src/index_settlement_step.rs	rust/crates/tx	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w21_c01_steps
+rust/crates/tx/src/index_settlement.rs	rust/crates/tx	kernel+test	21	0	0	0	0	1	0	14	6	0	0	0	-
+rust/crates/tx/src/index_settlement_step.rs	rust/crates/tx	kernel+test	14	9	0	0	0	0	0	0	3	2	9	0	w21_c01_steps
 rust/crates/tx/src/ledger.rs	rust/crates/tx	kernel+test	16	0	0	1	0	7	0	1	6	1	0	0	-
 rust/crates/tx/src/ledger/binding_horizon.rs	rust/crates/tx	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	binding_horizon
 rust/crates/tx/src/ledger/key_admission.rs	rust/crates/tx	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-

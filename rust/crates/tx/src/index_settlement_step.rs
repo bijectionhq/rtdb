@@ -17,6 +17,14 @@ pub enum RouterRead {
     IfSqlRoutes,
 }
 
+/// Only a record size refusal may be explained in terms of an index's waiting rows.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CountFailure<E> {
+    TooLarge(E),
+    Other(E),
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -82,6 +90,25 @@ pub(crate) fn waiting_rows(rows: usize) -> Option<usize> {
     if rows > 0 { Some(rows) } else { None }
 }
 
+/// Keep the index name with its count, taking the last index on a tie.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.1 >= prior.1 && out.1 >= next.1,
+        out == if prior.1 > next.1 { prior } else { next },
+))]
+pub(crate) fn larger_count<K>(prior: (K, usize), next: (K, usize)) -> (K, usize) {
+    if next.1 >= prior.1 { next } else { prior }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        oversized ==> out == CountFailure::TooLarge(error),
+        !oversized ==> out == CountFailure::Other(error),
+))]
+pub(crate) fn count_failure<E>(oversized: bool, error: E) -> CountFailure<E> {
+    if oversized { CountFailure::TooLarge(error) } else { CountFailure::Other(error) }
+}
+
 /// The bytes of several batches, at most the largest number.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures bytes + more <= usize::MAX ==> out == bytes + more,
@@ -116,6 +143,14 @@ pub(crate) fn exceeded_room(bytes: usize, stored: usize, first: usize) -> Option
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tied_count_names_the_last_projection_and_an_unrelated_error_survives() {
+        let rows = [("typed", 4), ("sql", 4), ("another", 3)];
+        assert_eq!(rows.into_iter().reduce(larger_count), Some(("sql", 4)));
+        assert_eq!(count_failure(false, 7), CountFailure::Other(7));
+        assert_eq!(count_failure(true, 12), CountFailure::TooLarge(12));
+    }
 
     #[test]
     fn a_record_is_full_at_its_last_byte() {

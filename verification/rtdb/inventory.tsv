@@ -6832,7 +6832,7 @@ rust/crates/tx/src/index_derive/derive_step.rs	w17_c07_steps	verus	keep	r-w1-cor
 rust/crates/tx/src/index_derive/due_room.rs	due_room	verus	keep	r-w1-core	Waiting rows are counted only as far as the bytes of the record go (due_room)	design	active
 rust/crates/tx/src/index_settlement.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.allium a reached row: the deadline index holds the ends of the versions that are left (expiry_step)	inferred	active
 rust/crates/tx/src/index_settlement.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	inferred	active
-rust/crates/tx/src/index_settlement_step.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: Pure decisions for the stored numbers of column types, the settlement of index entries, a park and the text of kept votes. (w21_c01_steps)	design	active
+rust/crates/tx/src/index_settlement_step.rs	w21_c01_steps	verus	keep	r-w1-core	W21-C01: route index reads and preserve the last largest projection, record size refusal and unrelated count failures (w21_c01_steps)	design	active
 rust/crates/tx/src/ledger.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 rust/crates/tx/src/ledger.rs	retry_identity	verus	keep	r-w1-core	Caller of RTDB.Core.Resolve.Retained.checkWindow and expiry before lookup [P6-08]	design	active
 rust/crates/tx/src/ledger.rs	w23_c19_steps	verus	keep	r-w1-core	W23-C19: Pure steps for point page caching, retry receipts, loss declarations, recovery claims, log scans and Arrow scalars. (w23_c19_steps)	inferred	active

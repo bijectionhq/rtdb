@@ -38942,6 +38942,13 @@ rust/crates/tx/src/family/refusal.rs	stage_held_of	shell	reads the fields of a h
 rust/crates/tx/src/family/refusal.rs	stated_bound_of	shell	reads the fields of a stated bound and refuses the first that is missing
 rust/crates/tx/src/family/refusal.rs	submit_site	shell	names each submission site by its wire value
 rust/crates/tx/src/family/refusal.rs	submit_site_of	shell	names the site of each wire value and refuses any other
+rust/crates/tx/src/index_settlement.rs	count_failure	shell	Passes the actual log error and its RECORD_TOO_LARGE comparison to the count failure classifier
+rust/crates/tx/src/index_settlement.rs	counted_index	shell	Looks up the maintained SQL or typed name of the section key and formats the key for an unnamed index
+rust/crates/tx/src/index_settlement.rs	most_counted	shell	Measures Seed and Initialize sources per projection and feeds typed then SQL counts to larger_count and waiting_rows
+rust/crates/tx/src/index_settlement.rs	republish_erased_corpora	shell	Republishes typed epochs then clears SQL epochs for erases selected by cleared_table at the same predecessor
+rust/crates/tx/src/index_settlement.rs	require_countable	shell	Propagates unrelated read failures and asks record_excess for the first write beside all counts, naming the larger_count projection
+rust/crates/tx/src/index_settlement.rs	require_counts_fit	shell	Encodes updates when rows wait and names the measured index only in the TooLarge case
+rust/crates/tx/src/index_settlement.rs	require_definitions_countable	shell	Gathers each newly begun SQL or typed text index with its own record room and sends its reads to require_countable
 rust/crates/tx/src/text_erase.rs	erased_epoch_place	shell	opens the binary key of an erase effect on a typed table and copies its place
 rust/crates/tx/src/text_erase.rs	erased_row	shell	projects the table, id and iid of the three erase effects
 rust/crates/tx/src/text_erase.rs	localities	shell	reads the places of a row from its key, its placement or the identity directory

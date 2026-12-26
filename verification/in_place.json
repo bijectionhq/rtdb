@@ -89074,9 +89074,11 @@
         "rtdb_tx::index_derive::due_room::DueRoom::unbounded": "rust/crates/tx/src/index_derive/due_room.rs",
         "rtdb_tx::index_settlement::index_settlement_step::changes_indexes": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::cleared_table": "rust/crates/tx/src/index_settlement_step.rs",
+        "rtdb_tx::index_settlement::index_settlement_step::count_failure": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::exceeded_room": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::fits_record": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::grown": "rust/crates/tx/src/index_settlement_step.rs",
+        "rtdb_tx::index_settlement::index_settlement_step::larger_count": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::router_read": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::index_settlement::index_settlement_step::waiting_rows": "rust/crates/tx/src/index_settlement_step.rs",
         "rtdb_tx::ledger::binding_horizon::is_within": "rust/crates/tx/src/ledger/binding_horizon.rs",
@@ -92671,6 +92673,12 @@
           "find": "    if placed { None } else { table }\n",
           "replace": "    if placed { table } else { None }\n"
         },
+        "w21_c01_settlement_count_failure": {
+          "function": "rtdb_tx::index_settlement::index_settlement_step::count_failure",
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "if oversized { CountFailure::TooLarge(error) } else { CountFailure::Other(error) }",
+          "replace": "CountFailure::TooLarge(error)"
+        },
         "w21_c01_settlement_exceeded_room": {
           "function": "rtdb_tx::index_settlement::index_settlement_step::exceeded_room",
           "file": "rust/crates/tx/src/index_settlement_step.rs",
@@ -92688,6 +92696,12 @@
           "file": "rust/crates/tx/src/index_settlement_step.rs",
           "find": "{ usize::MAX } else { bytes + more }",
           "replace": "{ usize::MAX } else { more }"
+        },
+        "w21_c01_settlement_larger_count": {
+          "function": "rtdb_tx::index_settlement::index_settlement_step::larger_count",
+          "file": "rust/crates/tx/src/index_settlement_step.rs",
+          "find": "if next.1 >= prior.1 { next } else { prior }",
+          "replace": "if next.1 > prior.1 { next } else { prior }"
         },
         "w21_c01_settlement_router_read": {
           "function": "rtdb_tx::index_settlement::index_settlement_step::router_read",
