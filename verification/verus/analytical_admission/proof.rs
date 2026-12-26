@@ -9,4 +9,7 @@ mod laws;
 #[path = "../../../rust/crates/analytical-client/src/admission/reply_step.rs"]
 mod reply_step;
 
+#[path = "../../../rust/crates/analytical-client/src/refusal/refusal_step.rs"]
+mod refusal_step;
+
 fn main() {}

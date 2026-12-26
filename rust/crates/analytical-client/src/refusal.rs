@@ -8,6 +8,14 @@ use crate::data::v1::{self as wire, custody::sent, refusal::{LimitKind, Reason}}
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
+mod refusal_step;
+
+const _: () = assert!(
+    wire::refusal::Effect::NotApplied as i32 == refusal_step::NOT_APPLIED
+        && LimitKind::PageBytes as i32 == refusal_step::PAGE_BYTES
+        && LimitKind::MessageSize as i32 == refusal_step::MESSAGE_SIZE
+);
+
 /// A typed refusal from Data.Read, or a reply that cannot be used as an answer to the request.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadError {
@@ -26,22 +34,19 @@ pub enum ReadError {
 impl ReadError {
     /// Only these bounds can be addressed by making the same page smaller.
     pub fn page_size_exceeded(&self) -> bool {
-        matches!(self, Self::LimitExceeded { kind, .. }
-            if matches!(LimitKind::try_from(*kind), Ok(LimitKind::PageBytes | LimitKind::MessageSize)))
+        matches!(self, Self::LimitExceeded { kind, .. } if refusal_step::smaller_page(*kind))
     }
 }
 
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
         // PrimaryRows sends no order and requests no work report.
-        if refusal.effect != wire::refusal::Effect::NotApplied as i32
-            || refusal.recorded_cut.is_some() || !refusal.work.is_empty()
-        {
+        if !refusal_step::read_envelope(refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len()) {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
         // A refusal may precede the read. Placed owner evidence has no single-log opening.
         if (refusal.edep_evidence.is_some() && observed(sent(refusal.edep_evidence.as_ref()), 0).is_err())
-            || refusal.registry_owners.iter().any(|owner| owner.owner.is_none() || owner.edep_evidence.is_some())
+            || refusal.registry_owners.iter().any(|owner| !refusal_step::single_log_owner(owner.owner.is_some(), owner.edep_evidence.is_some()))
         {
             return Self::Protocol("invalid custody evidence on a refusal");
         }

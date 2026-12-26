@@ -181,6 +181,9 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
         ..Default::default()
     };
     assert!(admit(valid.clone()).page_size_exceeded());
+    for kind in [i32::MIN, 0, LimitKind::PageSize as i32, i32::MAX] {
+        assert!(!(ReadError::LimitExceeded { kind, limit: Some(11) }).page_size_exceeded());
+    }
     for malformed in [
         wire::Refusal { registry_owners: vec![RegistryOwnerEvidence::default()], ..valid.clone() },
         wire::Refusal {
@@ -188,6 +191,7 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
             ..valid.clone()
         },
         wire::Refusal { effect: 0, ..valid.clone() },
+        wire::Refusal { effect: i32::MAX, ..valid.clone() },
         wire::Refusal { effect: Effect::MayHaveApplied as i32, ..valid.clone() },
         wire::Refusal { recorded_cut: Some(wire::Cut::default()), ..valid.clone() },
         wire::Refusal { work: vec![Default::default()], ..valid },

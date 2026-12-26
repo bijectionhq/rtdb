@@ -1,7 +1,8 @@
 {
-  "summary": "PrimaryRows reply bounds, committed page shape, exact cut and strictly advancing continuation.",
+  "summary": "PrimaryRows reply bounds, committed page shape, exact cut and strictly advancing continuation. A refused read has no recorded outcome, no work and only named single-log owners. Only page byte or message size limits justify reducing the page.",
   "caller_sources": [
-    "rust/crates/analytical-client/src/admission.rs"
+    "rust/crates/analytical-client/src/admission.rs",
+    "rust/crates/analytical-client/src/refusal.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,7 +14,10 @@
     "proof::reply_step::primary_rows": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
-    "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs"
+    "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
+    "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::refusal_step::single_log_owner": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs"
   },
   "controls": {
     "oversized_frame": {
@@ -182,6 +186,108 @@
         {
           "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
           "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ambiguous_effect": {
+      "defect": "An unknown effect can trigger a read retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "    effect == NOT_APPLIED && !recorded",
+          "replace": "    effect != 0 && !recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "read_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_report": {
+      "defect": "A refused read can carry completed work.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "!recorded && work == 0\n}",
+          "replace": "!recorded\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "read_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recorded_read": {
+      "defect": "A recorded outcome can be retried.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "    effect == NOT_APPLIED && !recorded && work",
+          "replace": "    effect == NOT_APPLIED && work"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "read_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_owner": {
+      "defect": "An unnamed owner passes admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "    named && !placed\n}",
+          "replace": "    !placed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "single_log_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "placed_owner": {
+      "defect": "A placed owner is accepted on a single log.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "    named && !placed\n}",
+          "replace": "    named\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "single_log_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unrelated_limit": {
+      "defect": "An unrelated limit allows a smaller page.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "find": "kind == MESSAGE_SIZE || kind == PAGE_BYTES",
+          "replace": "kind != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "function": "smaller_page",
           "category": "postcondition not satisfied"
         }
       ]
