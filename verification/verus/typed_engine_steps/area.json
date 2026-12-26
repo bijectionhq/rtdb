@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::point_growth": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::point_split_due": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::point_split_moves_one_slot": "verification/verus/typed_engine_steps/laws.rs",
     "proof::laws::point_split_load_boundary": "verification/verus/typed_engine_steps/laws.rs",
@@ -123,6 +124,21 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
   "controls": {
+    "memory_point_first_slot_is_split": {
+      "defect": "The first insertion tries to split a nonexistent bucket.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "    if count == 0 {\n        PointGrowth::First", "replace": "    if count == 0 && rows == 0 {\n        PointGrowth::First"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_growth", "category": "postcondition not satisfied"}]
+    },
+    "memory_point_skips_a_slot": {
+      "defect": "A split skips the first vacant slot and writes past the enlarged vector.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "        PointGrowth::Split(count)", "replace": "        PointGrowth::Split(count + 1)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_growth", "category": "postcondition not satisfied"}]
+    },
+    "memory_point_wraps_capacity": {
+      "defect": "An unrepresentably large budget is treated as an overloaded index.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if count > usize::MAX / 8 { return false; }", "replace": "if count > usize::MAX / 8 { return true; }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "point_split_due", "category": "postcondition not satisfied"}]
+    },
     "memory_point_opens_slot_too_soon": {
       "defect": "The next slot routes beyond the live vector instead of to its low partner.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "if slot < count { slot } else { slot - half }", "replace": "if slot <= count { slot } else { slot - half }"}],

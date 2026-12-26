@@ -27728,6 +27728,8 @@ rust/crates/typed-memory/src/memory/place_census.rs	judge_place_census_range	she
 rust/crates/typed-memory/src/memory/place_census.rs	occupancy_at	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	place_census	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	retains_occupancy	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
+rust/crates/typed-memory/src/memory/points.rs	get	shell	looks up the exact key in the hash bucket selected by bucket and returns the stored key and event list
+rust/crates/typed-memory/src/memory/points.rs	remove	shell	applies copy-on-write removal to the selected bucket if present
 rust/crates/typed-memory/src/memory/predecessor.rs	answer_change_possible	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	answer_conflict	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
 rust/crates/typed-memory/src/memory/predecessor.rs	answer_ordered_or_corpus	shell	thin predecessor view wrapper delegating single-key probe dispatch, guard scan skipping, head/history shortcuts, expiry window/row checks, unit-binding/receipt/holder/layout guards, answer replay triggers, and ended-deadline triggers to predecessor_step
@@ -27906,6 +27908,7 @@ rust/crates/typed-memory/src/memory/reads.rs	read	shell	forwards to read_bounded
 rust/crates/typed-memory/src/memory/reads.rs	read_at	shell	delegates to evaluate_at and adapts errors through end_of_read
 rust/crates/typed-memory/src/memory/reads.rs	read_bounded	shell	packages the output page bound in ReadOptions and forwards to read_with_options
 rust/crates/typed-memory/src/memory/reads.rs	read_with_options	shell	passes the read report to read_at and maps refusal evidence
+rust/crates/typed-memory/src/memory/reads.rs	stage_read_answer	shell	seals the handle and recipe from record_parts and stages the body and erasure only after both seals succeed
 rust/crates/typed-memory/src/memory/retention.rs	advance_cursor_pin	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	arm_fence	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step
 rust/crates/typed-memory/src/memory/retention.rs	capture	shell	thin retention shell delegating floor, cursor-pin, feed-pin and sealed-page rules to retention_step

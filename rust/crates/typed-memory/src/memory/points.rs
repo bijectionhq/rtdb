@@ -1,6 +1,6 @@
 //! Linear hashing over copy-on-write SwissTables. A split touches one bucket,
 //! so retaining a cut never forces a copy of the complete point index.
-use super::{EventList, memory_step};
+use super::{EventList, memory_step::{self, PointGrowth}};
 use std::{collections::HashMap, hash::{BuildHasher, RandomState}, sync::Arc};
 
 type Bucket = HashMap<Vec<u8>, EventList>;
@@ -24,21 +24,22 @@ impl Points {
     }
 
     pub(super) fn insert(&mut self, key: Vec<u8>, events: EventList, rows: usize) {
-        if self.buckets.is_empty() {
-            self.buckets.push_back(Arc::default());
-        } else if memory_step::point_split_due(rows, self.buckets.len()) {
-            let next = self.buckets.len();
-            // Route the newly opened slot through the old bucket count to find its former owner.
-            let split = memory_step::point_bucket(next, next, (next + 1).next_power_of_two() / 2);
-            self.buckets.push_back(Arc::default());
-            let mut low = Bucket::new();
-            let mut high = Bucket::new();
-            for (key, value) in self.buckets[split].iter() {
-                let target = if self.bucket(key) == next { &mut high } else { &mut low };
-                target.insert(key.clone(), value.clone());
+        match memory_step::point_growth(rows, self.buckets.len()) {
+            PointGrowth::First => self.buckets.push_back(Arc::default()),
+            PointGrowth::Keep => {}
+            PointGrowth::Split(next) => {
+                // Route the newly opened slot through the old bucket count to find its former owner.
+                let split = memory_step::point_bucket(next, next, (next + 1).next_power_of_two() / 2);
+                self.buckets.push_back(Arc::default());
+                let mut low = Bucket::new();
+                let mut high = Bucket::new();
+                for (key, value) in self.buckets[split].iter() {
+                    let target = if self.bucket(key) == next { &mut high } else { &mut low };
+                    target.insert(key.clone(), value.clone());
+                }
+                self.buckets[split] = Arc::new(low);
+                self.buckets[next] = Arc::new(high);
             }
-            self.buckets[split] = Arc::new(low);
-            self.buckets[next] = Arc::new(high);
         }
         let slot = self.bucket(&key);
         Arc::make_mut(&mut self.buckets[slot]).insert(key, events);
@@ -53,6 +54,20 @@ impl Points {
 #[cfg(test)]
 mod tests {
     use super::super::*;
+
+    #[test]
+    fn growth_needs_a_first_slot_and_splits_only_past_capacity() {
+        use memory_step::{PointGrowth, point_growth};
+
+        assert_eq!(point_growth(0, 0), PointGrowth::First);
+        assert_eq!(point_growth(9, 0), PointGrowth::First);
+        assert_eq!(point_growth(8, 1), PointGrowth::Keep);
+        assert_eq!(point_growth(9, 1), PointGrowth::Split(1));
+        let last = usize::MAX / 8;
+        assert_eq!(point_growth(usize::MAX, last), PointGrowth::Split(last));
+        assert_eq!(point_growth(usize::MAX, last + 1), PointGrowth::Keep);
+        assert_eq!(point_growth(usize::MAX, usize::MAX), PointGrowth::Keep);
+    }
 
     #[test]
     fn retained_points_and_ordered_scans_match_tree_after_splits_and_rollback() {

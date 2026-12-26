@@ -56,11 +56,38 @@ pub fn point_bucket(slot: usize, count: usize, half: usize) -> usize {
 
 /// A full bucket budget admits the last row without splitting.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires 8 * count <= usize::MAX,
     ensures out == (8 * count < rows),
 ))]
 pub fn point_split_due(rows: usize, count: usize) -> bool {
+    if count > usize::MAX / 8 { return false; }
     rows > count * 8
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PointGrowth {
+    First,
+    Keep,
+    Split(usize),
+}
+
+/// A split opens exactly the next slot, whose successor fits before computing the new width.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is First) == (count == 0),
+        (out is Keep) == (count > 0 && rows <= 8 * count),
+        (out is Split) == (count > 0 && rows > 8 * count),
+        out matches PointGrowth::Split(next) ==> next == count && next < usize::MAX / 2,
+))]
+pub(super) fn point_growth(rows: usize, count: usize) -> PointGrowth {
+    if count == 0 {
+        PointGrowth::First
+    } else if point_split_due(rows, count) {
+        PointGrowth::Split(count)
+    } else {
+        PointGrowth::Keep
+    }
 }
 
 /// Access gate for `global_generations_at`.

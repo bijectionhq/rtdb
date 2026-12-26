@@ -71197,6 +71197,7 @@
         "rtdb_typed_memory::memory::memory_step::lane_within_selection": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::point_bucket": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::point_growth": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::point_split_due": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::publication_check": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::receipt_stays_comparable": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -71382,6 +71383,12 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "    if unrestricted {\n        MaskedPutAction::ErasedClearBefore",
           "replace": "    if true {\n        MaskedPutAction::ErasedClearBefore"
+        },
+        "memory_point_first_slot_is_split": {
+          "function": "rtdb_typed_memory::memory::memory_step::point_growth",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "    if count == 0 {\n        PointGrowth::First",
+          "replace": "    if count == 0 && rows == 0 {\n        PointGrowth::First"
         },
         "memory_point_opens_slot_too_soon": {
           "function": "rtdb_typed_memory::memory::memory_step::point_bucket",
