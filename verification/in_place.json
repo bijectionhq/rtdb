@@ -2728,6 +2728,7 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::after_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "rtdb_adapter_server::data::service::fences::fences_step::current_confirmation": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::enrollment_key": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::enrollment_pair": "rust/crates/adapter-server/src/data/service/fences_step.rs",
         "rtdb_adapter_server::data::service::fences::fences_step::listed": "rust/crates/adapter-server/src/data/service/fences_step.rs",
@@ -5798,6 +5799,12 @@
           "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
           "find": "Some((ledger, database))\n}",
           "replace": "Some((database, ledger))\n}"
+        },
+        "w22_c12_fences_foreign_database": {
+          "function": "rtdb_adapter_server::data::service::fences::fences_step::current_confirmation",
+          "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+          "find": " && held.0 == current.0",
+          "replace": ""
         },
         "w22_c12_fences_reply_fits": {
           "function": "rtdb_adapter_server::data::service::fences::fences_step::reply_fits",

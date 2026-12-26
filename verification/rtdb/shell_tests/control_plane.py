@@ -5728,8 +5728,11 @@ class ControlPlaneShellTests(ShellCase):
              "let head = self.linearizable_head().await?;\n        let cut = head.cut();",
              "let head = self.applied_head().await?;\n        let cut = head.cut();"),
             ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
-             "confirmation.range.namespace == namespace && confirmation.incarnation == incarnation",
-             "confirmation.range.namespace == namespace"),
+             "u128::from_be_bytes(incarnation.database.0), incarnation.marker.0",
+             "u128::from_be_bytes(incarnation.database.0), confirmation.incarnation.marker.0"),
+            ("the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)",
+             "fences_step::same_namespace(&confirmation.range.namespace.0, &namespace.0)",
+             "true"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

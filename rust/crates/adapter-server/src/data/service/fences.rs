@@ -165,7 +165,11 @@ fn page(
         }),
         incarnation: Bytes::copy_from_slice(&incarnation.bytes()),
         confirmed: register.confirmations().filter(|confirmation| {
-            confirmation.range.namespace == namespace && confirmation.incarnation == incarnation
+            fences_step::current_confirmation(
+                fences_step::same_namespace(&confirmation.range.namespace.0, &namespace.0),
+                (u128::from_be_bytes(confirmation.incarnation.database.0), confirmation.incarnation.marker.0),
+                (u128::from_be_bytes(incarnation.database.0), incarnation.marker.0),
+            )
         }).map(|confirmation| range(confirmation.range, Some(confirmation.incarnation))).collect(),
         sealed: register.seals().filter(|sealed| fences_step::same_namespace(&sealed.namespace.0, &namespace.0)).map(|sealed| range(sealed, None)).collect(),
         fences: listed.into_items().into_iter().map(state_to_wire).collect(),
@@ -243,6 +247,9 @@ mod tests {
         register.confirm(namespace, lineage, incarnation, Version(3));
         register.confirm(namespace, FenceLineage { epoch: 1, ..lineage },
             FenceIncarnation { marker: Version(1), ..incarnation }, Version(1));
+        register.confirm(namespace, FenceLineage { epoch: 2, ..lineage },
+            FenceIncarnation { database: DatabaseId([6; 16]), ..incarnation }, Version(2));
+        register.confirm(FenceNamespace([7; 32]), lineage, incarnation, Version(3));
         for (key, at) in [(first, 4), (second, 5)] {
             register.raise(FenceId { namespace, key }, FenceValue::at(1).unwrap(), Version(at));
         }

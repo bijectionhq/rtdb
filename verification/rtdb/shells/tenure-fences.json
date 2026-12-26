@@ -85,7 +85,7 @@
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {
-        "the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)": "confirmed: register\\.confirmations\\(\\)\\.filter\\(\\|confirmation\\| \\{\\s*confirmation\\.range\\.namespace == namespace && confirmation\\.incarnation == incarnation"
+        "the fence page ignores confirmations from earlier incarnations (R84 Section 3.1)": "confirmed: register\\.confirmations\\(\\)\\.filter\\(\\|confirmation\\| \\{\\s*fences_step::current_confirmation\\(\\s*fences_step::same_namespace\\(&confirmation\\.range\\.namespace\\.0, &namespace\\.0\\),\\s*\\(u128::from_be_bytes\\(confirmation\\.incarnation\\.database\\.0\\), confirmation\\.incarnation\\.marker\\.0\\),\\s*\\(u128::from_be_bytes\\(incarnation\\.database\\.0\\), incarnation\\.marker\\.0\\),\\s*\\)\\s*\\}\\)\\.map\\(\\|confirmation\\| range\\(confirmation\\.range, Some\\(confirmation\\.incarnation\\)\\)\\)\\.collect\\(\\)"
       }
     },
     {

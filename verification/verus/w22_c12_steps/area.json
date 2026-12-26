@@ -60,6 +60,7 @@
     "proof::fences_step::after_cursor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::listed": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::same_namespace": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+    "proof::fences_step::current_confirmation": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::stamp_floor": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::fences_step::local_ledger": "rust/crates/adapter-server/src/data/service/fences_step.rs",
     "proof::body_step::manifest_size": "rust/crates/fold-persisted/src/history/staging/body_step.rs",
@@ -630,6 +631,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c12_fences_old_incarnation": {
+      "defect": "A confirmation at an earlier marker remains visible for this database.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "find": " && held.1 == current.1",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-server/src/data/service/fences_step.rs",
+        "function": "current_confirmation",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w22_c12_fences_same_namespace": {
       "defect": "Selects seals from a different namespace.",

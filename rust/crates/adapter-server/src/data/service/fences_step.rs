@@ -85,6 +85,14 @@ pub(super) fn same_namespace(left: &[u8], right: &[u8]) -> bool {
     left == right
 }
 
+/// A confirmation expires when either the database or its incarnation marker changes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (in_namespace && held == current),
+))]
+pub(super) fn current_confirmation(in_namespace: bool, held: (u128, u64), current: (u128, u64)) -> bool {
+    in_namespace && held.0 == current.0 && held.1 == current.1
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match generation { Some(value) => value, None => 0u64 },
 ))]
