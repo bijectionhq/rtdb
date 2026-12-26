@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_matching_segment_in_a_different_database",
+    "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "find": "ensures\n    out == (stored == requested && same_database),",
+    "replace": "ensures\n    out == (stored == requested),",
+    "theorem": "link_open_genesis"
+  },
+  {
     "name": "silence_without_a_destruction_statement",
     "file": "rust/crates/log/src/database_scope/keeper_release_step.rs",
     "find": "else if outstanding == Some(false) && recorded { Some(true) }",

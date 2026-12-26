@@ -15,6 +15,10 @@ theorem link_issued_ms (stored observed : Nat) :
     issued_ms stored observed ↔ KeeperRound.sameIssue stored observed := by
   rfl
 
+theorem link_open_genesis (stored requested : Nat) (sameDatabase : Bool) :
+    open_genesis stored requested sameDatabase ↔ KeeperRound.openGenesis stored requested sameDatabase := by
+  rfl
+
 theorem link_request_member (member repeated : Bool) :
     request_member member repeated ↔ KeeperRound.request member repeated := by
   cases repeated <;> simp [request_member, KeeperRound.request]
@@ -33,6 +37,7 @@ theorem link_same_duty (db segment members issue : Bool) :
 
 #print axioms link_recorded_release_spec
 #print axioms link_issued_ms
+#print axioms link_open_genesis
 #print axioms link_request_member
 #print axioms link_complete_round
 #print axioms link_in_scope

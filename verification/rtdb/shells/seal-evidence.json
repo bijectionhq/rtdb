@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/log/src/scoped_head/installed_keepers.rs"],
+      "require": {
+        "reopening a saved genesis checks the requested segment and database": "let genesis = SegmentGenesis::decode\\(bytes\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s*if !keepers_step::open_genesis\\(genesis\\.id\\(\\)\\.0, id\\.0, genesis\\.db\\.same_database\\(db\\)\\) \\{\\s*return Err\\(Refusal::Corrupted\\);\\s*\\}\\s*Ok\\(genesis\\)",
+        "only a saved genesis at the requested key is opened": "match installed\\.segments\\.get\\(&Uuid::from_u128\\(id\\.0\\)\\) \\{\\s*Some\\(InstalledSegment::Empty\\(bytes\\)\\) => InstalledSegment::open\\(bytes, db, id\\)\\.map\\(Some\\),\\s*Some\\(InstalledSegment::Roster\\(_\\)\\) \\| None => Ok\\(None\\),",
+        "the keeper transition compares the exact representation and only writes on an authorized change": "let id = Uuid::from_u128\\(genesis\\.id\\(\\)\\.0\\);\\s*let held = self\\.segments\\.get\\(&id\\)\\.map\\(\\|entry\\| match entry \\{\\s*InstalledSegment::Roster\\(roster\\) => \\(Form::Roster, \\*roster == InstalledRoster::of\\(genesis\\)\\),\\s*InstalledSegment::Empty\\(bytes\\) => \\(Form::Genesis, \\*bytes == genesis\\.bytes\\(\\)\\),\\s*\\}\\);\\s*let entry = match keepers_step::change\\(requested, held\\) \\{\\s*Change::NewRoster => InstalledSegment::Roster\\(InstalledRoster::of\\(genesis\\)\\),\\s*Change::SaveGenesis => InstalledSegment::Empty\\(genesis\\.bytes\\(\\)\\),\\s*Change::Keep => return Ok\\(false\\),\\s*Change::Lost => return Err\\(RegisterError::Lost\\),\\s*Change::Conflict => return Err\\(malformed\\(\\)\\),\\s*\\};\\s*self\\.segments\\.insert\\(id, entry\\);\\s*Ok\\(true\\)",
+        "the hot installation records a roster before returning its receipt": "let segment = genesis\\.id\\(\\);\\s*self\\.update_installed_keepers\\(&next\\.db, \\|installed\\| installed\\.record\\(genesis, Form::Roster\\)\\)\\.await\\?;\\s*Ok\\(KeepersOnRecord\\(OnRecord::Segment \\{ head, segment \\}\\)\\)",
+        "only a matching hot predecessor at the unchanged position requests full preservation": "let Head::Hot \\{ segment, genesis, \\.\\. \\} = before else \\{ return Ok\\(\\(\\)\\) \\};\\s*let save = keepers_step::preserve\\(next\\.recorded\\(\\)\\.0, genesis\\.predecessor_end\\(\\)\\.0, segment\\.0, genesis\\.id\\(\\)\\.0\\)\\s*\\.map_err\\(\\|\\(\\)\\| malformed\\(\\)\\)\\?;\\s*if !save \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.update_installed_keepers\\(&genesis\\.db, \\|installed\\| installed\\.record\\(genesis, Form::Genesis\\)\\)\\.await"
+      }
+    },
+    {
       "paths": ["rust/crates/log/src/scoped_head/replaced.rs"],
       "require": {
         "the write is conditioned on the tag of the object that was judged": "(?s)let held = replaced\\.object\\(\\);.*?let condition = held\\.map_or\\(Condition::Absent, \\|object\\| Condition::Matches\\(object\\.tag\\.clone\\(\\)\\)\\);",

@@ -20606,18 +20606,21 @@ rust/crates/log/src/scoped_head/annex_records.rs	tagged_json	shell	tagged codec 
 rust/crates/log/src/scoped_head/annex_records.rs	told	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/annex_records.rs	update_preparations	shell	one store round whose verdict is draft_step's
 rust/crates/log/src/scoped_head/installed_keepers.rs	decode_installed	shell	Decodes the tagged inventory with read_tagged_json and returns it alongside the original comparison tag.
+rust/crates/log/src/scoped_head/installed_keepers.rs	empty_genesis	shell	looks up the requested segment and passes only the complete genesis bytes to open
 rust/crates/log/src/scoped_head/installed_keepers.rs	forget	shell	removes the entries that were taken over and tells by keepers_step::let_go whether one went
 rust/crates/log/src/scoped_head/installed_keepers.rs	hand_over_installed	shell	owes each entry that draft_step::hand_over selects and then forgets those that were owed
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers	shell	reads the tagged inventory and decodes each segment with keepers
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_keepers_key	shell	names the annex key of the record
 rust/crates/log/src/scoped_head/installed_keepers.rs	installed_object	shell	Fetches the inventory at installed_keepers_key and maps absence to an unprovisioned register at that key.
+rust/crates/log/src/scoped_head/installed_keepers.rs	keep_empty_predecessor	shell	projects the two positions and identifiers into preserve and requests the full genesis only on its affirmative answer
 rust/crates/log/src/scoped_head/installed_keepers.rs	keepers	shell	Projects a roster directly or opens a saved genesis through InstalledSegment::open before projecting it. The roster rebuilds checked names and requires keepers_step::names_keepers.
 rust/crates/log/src/scoped_head/installed_keepers.rs	nothing	shell	constructs a receipt without a segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	of	shell	copies pool, issue time and member identities from genesis
+rust/crates/log/src/scoped_head/installed_keepers.rs	open	shell	decodes the saved bytes and maps open_genesis on the requested database and segment to the typed corruption refusal
 rust/crates/log/src/scoped_head/installed_keepers.rs	owe	shell	awaits the ledger write of one entry and only then lists it as handed over
 rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
 rust/crates/log/src/scoped_head/installed_keepers.rs	read_installed_keepers	shell	Reads the object and maps store errors through read_error and a failed tagged decode to Corrupted.
-rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	applies draft_step::once to the map and inserts only on First
+rust/crates/log/src/scoped_head/installed_keepers.rs	record	shell	compares the stored roster or full genesis and applies only the update selected by keepers_step::change
 rust/crates/log/src/scoped_head/installed_keepers.rs	record_installed_keepers	shell	records the members of a hot head and hands back the receipt for that segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	segment	shell	projects the stored head comparison and segment into draft_step::recorded_segment
 rust/crates/log/src/scoped_head/installed_keepers.rs	update_installed_keepers	shell	reads, updates and conditionally puts the record a bounded number of times, as draft_step::swapped says

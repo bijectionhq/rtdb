@@ -17,6 +17,7 @@ use crate::database_scope::SegmentKeepers;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keepers_step;
+use keepers_step::{Change, Form};
 
 const INSTALLED: &[u8] = rtdb_value::format_tag::named(b"rtdb/installed-keepers/v2\0");
 
@@ -81,7 +82,9 @@ impl InstalledRoster {
 impl InstalledSegment {
     fn open(bytes: &[u8], db: &DbRef, id: SegmentId) -> ReadResult<SegmentGenesis> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Refusal::Corrupted)?;
-        if genesis.id() != id || !genesis.db.same_database(db) { return Err(Refusal::Corrupted); }
+        if !keepers_step::open_genesis(genesis.id().0, id.0, genesis.db.same_database(db)) {
+            return Err(Refusal::Corrupted);
+        }
         Ok(genesis)
     }
 
@@ -95,38 +98,22 @@ impl InstalledSegment {
 }
 
 impl InstalledKeepers {
-    /// Never replace an entry's genesis with its compact roster on a delayed retry.
-    fn install(&mut self, genesis: &SegmentGenesis) -> Result<bool, RegisterError> {
+    /// Compare the representation already stored, including the complete bytes of an empty segment.
+    fn record(&mut self, genesis: &SegmentGenesis, requested: Form) -> Result<bool, RegisterError> {
         let id = Uuid::from_u128(genesis.id().0);
-        if let Some(InstalledSegment::Empty(bytes)) = self.segments.get(&id) {
-            return if *bytes == genesis.bytes() { Ok(false) } else { Err(malformed()) };
-        }
-        self.record(id, InstalledSegment::Roster(InstalledRoster::of(genesis)))
-    }
-
-    /// The witnessed head must still have its own entry. Do not recreate one that collection handed over.
-    fn keep_empty(&mut self, genesis: &SegmentGenesis) -> Result<bool, RegisterError> {
-        let entry = self.segments.get_mut(&Uuid::from_u128(genesis.id().0)).ok_or(RegisterError::Lost)?;
-        match entry {
-            InstalledSegment::Roster(roster) if *roster == InstalledRoster::of(genesis) => {
-                *entry = InstalledSegment::Empty(genesis.bytes());
-                Ok(true)
-            }
-            InstalledSegment::Empty(bytes) if *bytes == genesis.bytes() => Ok(false),
-            _ => Err(malformed()),
-        }
-    }
-
-    /// Whether the entry is new. The segment's id binds its genesis, so another set of members under it is corruption.
-    fn record(&mut self, segment: Uuid, entry: InstalledSegment) -> Result<bool, RegisterError> {
-        match draft_step::once(self.segments.get(&segment).map(|held| *held == entry)) {
-            draft_step::Once::Again => Ok(false),
-            draft_step::Once::Conflict => Err(malformed()),
-            draft_step::Once::First => {
-                self.segments.insert(segment, entry);
-                Ok(true)
-            }
-        }
+        let held = self.segments.get(&id).map(|entry| match entry {
+            InstalledSegment::Roster(roster) => (Form::Roster, *roster == InstalledRoster::of(genesis)),
+            InstalledSegment::Empty(bytes) => (Form::Genesis, *bytes == genesis.bytes()),
+        });
+        let entry = match keepers_step::change(requested, held) {
+            Change::NewRoster => InstalledSegment::Roster(InstalledRoster::of(genesis)),
+            Change::SaveGenesis => InstalledSegment::Empty(genesis.bytes()),
+            Change::Keep => return Ok(false),
+            Change::Lost => return Err(RegisterError::Lost),
+            Change::Conflict => return Err(malformed()),
+        };
+        self.segments.insert(id, entry);
+        Ok(true)
     }
 
     fn forget(&mut self, HandedOver(segments): &HandedOver) -> bool {
@@ -223,7 +210,7 @@ impl ScopedHeadRegisters {
         let Head::Hot { genesis, .. } = &next.head else { return Ok(KeepersOnRecord::nothing()); };
         let head = head_key(&next.db);
         let segment = genesis.id();
-        self.update_installed_keepers(&next.db, |installed| installed.install(genesis)).await?;
+        self.update_installed_keepers(&next.db, |installed| installed.record(genesis, Form::Roster)).await?;
         Ok(KeepersOnRecord(OnRecord::Segment { head, segment }))
     }
 
@@ -231,9 +218,10 @@ impl ScopedHeadRegisters {
     /// even for a private head. A lost comparison leaves the same immutable genesis for a retry.
     pub(super) async fn keep_empty_predecessor(&self, before: &Head, next: &Head) -> Result<(), RegisterError> {
         let Head::Hot { segment, genesis, .. } = before else { return Ok(()) };
-        if next.recorded() != genesis.predecessor_end() { return Ok(()); }
-        if *segment != genesis.id() { return Err(malformed()); }
-        self.update_installed_keepers(&genesis.db, |installed| installed.keep_empty(genesis)).await
+        let save = keepers_step::preserve(next.recorded().0, genesis.predecessor_end().0, segment.0, genesis.id().0)
+            .map_err(|()| malformed())?;
+        if !save { return Ok(()); }
+        self.update_installed_keepers(&genesis.db, |installed| installed.record(genesis, Form::Genesis)).await
     }
 
     pub(crate) async fn empty_genesis(&self, db: &DbRef, id: SegmentId) -> ReadResult<Option<SegmentGenesis>> {
@@ -298,7 +286,9 @@ mod tests {
         let mut moved = db.clone();
         moved.pool.name = PoolName::new("p2").unwrap();
         for (id, pool) in [(7, "p1"), (8, "p2")] {
-            registers.update_installed_keepers(&db, |held| held.record(Uuid::from_u128(id), segment(pool, id))).await.unwrap();
+            registers.update_installed_keepers(&db, |held| {
+                Ok(held.segments.insert(Uuid::from_u128(id), segment(pool, id)).is_none())
+            }).await.unwrap();
         }
         let held = registers.installed_keepers(&moved).await.unwrap();
         assert_eq!(held.iter().map(|kept| (kept.segment.0, kept.db.pool.name.as_str(), kept.members[0].store.0)).collect::<Vec<_>>(),
@@ -323,7 +313,7 @@ mod tests {
         let db = &one.db;
         registers.provision_installed_keepers(db).await.unwrap();
         for entry in [&one, &two] {
-            registers.update_installed_keepers(db, |held| held.install(entry)).await.unwrap();
+            registers.update_installed_keepers(db, |held| held.record(entry, Form::Roster)).await.unwrap();
             assert_eq!(registers.empty_genesis(db, entry.id()).await.unwrap(), None);
         }
         let hot = Head::hot(one.clone());
@@ -332,7 +322,7 @@ mod tests {
         for _ in 0..2 {
             registers.keep_empty_predecessor(&hot, &next).await.unwrap();
             registers.keep_empty_predecessor(&next, &parked).await.unwrap();
-            registers.update_installed_keepers(db, |held| held.install(&one)).await.unwrap();
+            registers.update_installed_keepers(db, |held| held.record(&one, Form::Roster)).await.unwrap();
             for entry in [&one, &two] {
                 assert_eq!(registers.empty_genesis(db, entry.id()).await.unwrap().as_ref(), Some(entry));
             }
@@ -354,10 +344,30 @@ mod tests {
 
     #[test]
     fn one_segment_never_changes_its_members() {
+        let genesis = crate::sealed_frame::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[9; 32]), Lsn(1));
+        let id = Uuid::from_u128(genesis.id().0);
         let mut held = InstalledKeepers::default();
-        assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 7)), Ok(true));
-        assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 7)), Ok(false));
-        assert_eq!(held.record(Uuid::from_u128(7), segment("p1", 8)), Err(malformed()));
+        assert_eq!(held.record(&genesis, Form::Genesis), Err(RegisterError::Lost));
+        assert_eq!(held.record(&genesis, Form::Roster), Ok(true));
+        assert_eq!(held.record(&genesis, Form::Roster), Ok(false));
+        let mut other = InstalledRoster::of(&genesis);
+        other.members[0].store = Uuid::from_u128(other.members[0].store.as_u128() ^ 1);
+        for conflict in [InstalledSegment::Roster(other), InstalledSegment::Empty(vec![0])] {
+            held.segments.insert(id, conflict);
+            assert_eq!(held.record(&genesis, Form::Roster), Err(malformed()));
+            assert_eq!(held.record(&genesis, Form::Genesis), Err(malformed()));
+        }
+    }
+
+    #[test]
+    fn a_saved_genesis_must_belong_to_the_database_and_empty_predecessor() {
+        let genesis = crate::sealed_frame::tests::test_genesis(&logkeeper_contract::Signer::from_seed(&[3; 32]), Lsn(1));
+        let mut foreign = genesis.db.clone();
+        foreign.db = logkeeper_contract::DbId(foreign.db.0 ^ 1);
+        assert_eq!(InstalledSegment::open(&genesis.bytes(), &foreign, genesis.id()), Err(Refusal::Corrupted));
+        assert_eq!(keepers_step::preserve(8, 7, 2, 3), Ok(false));
+        assert_eq!(keepers_step::preserve(7, 7, 2, 3), Err(()));
+        assert_eq!(keepers_step::preserve(7, 7, u128::MAX, u128::MAX), Ok(true));
     }
 
     #[test]

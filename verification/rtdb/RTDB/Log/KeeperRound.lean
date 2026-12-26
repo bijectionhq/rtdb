@@ -27,6 +27,21 @@ def sameDuty (db segment members issue : Bool) : Prop :=
 def scope (dutyHere dropHere : Bool) (named erased : Nat) : Prop :=
   dutyHere = true ∧ dropHere = true ∧ named = erased
 
+def openGenesis (stored requested : Nat) (sameDatabase : Bool) : Prop :=
+  stored = requested ∧ sameDatabase = true
+
+/-- Opening an installed predecessor and settling its retirement cannot change the segment. -/
+theorem opened_retirement (stored requested erased : Nat) (sameDatabase dutyHere dropHere : Bool) :
+    (openGenesis stored requested sameDatabase ∧ scope dutyHere dropHere requested erased) ↔
+      stored = requested ∧ stored = erased ∧ sameDatabase = true ∧ dutyHere = true ∧ dropHere = true := by
+  constructor
+  · rintro ⟨⟨name, db⟩, duty, drop, retired⟩
+    exact ⟨name, name.trans retired, db, duty, drop⟩
+  · rintro ⟨name, retired, db, duty, drop⟩
+    exact ⟨⟨name, db⟩, duty, drop, name.symm.trans retired⟩
+
+#print axioms opened_retirement
+
 /-- Pairwise equality on a zipped prefix establishes exact membership only with the length check. -/
 theorem complete_iff {α : Type} [DecidableEq α] (replies owed : List α) :
     complete owed.length replies.length ((replies.zip owed).all fun p => decide (p.1 = p.2)) ↔

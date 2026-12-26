@@ -59561,9 +59561,12 @@
         "rtdb_log::scoped_head::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::told_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::let_go": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::installed_keepers::keepers_step::names_keepers": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::keepers_step::open_genesis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+        "rtdb_log::scoped_head::installed_keepers::keepers_step::preserve": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
         "rtdb_log::scoped_head::marks::advance": "rust/crates/log/src/scoped_head/marks.rs",
         "rtdb_log::scoped_head::marks::append_image": "rust/crates/log/src/scoped_head/marks.rs",
         "rtdb_log::scoped_head::marks::boundary": "rust/crates/log/src/scoped_head/marks.rs",
@@ -61247,6 +61250,24 @@
           "file": "rust/crates/log/src/seal_pack/seal_pack_step.rs",
           "find": "{ Some(length as u32) }",
           "replace": "{ Some(0) }"
+        },
+        "w22_c02_keepers_conflicting_retry": {
+          "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::change",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "(_, Some((_, false))) => Change::Conflict",
+          "replace": "(_, Some((_, false))) => Change::Keep"
+        },
+        "w22_c02_keepers_other_database": {
+          "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::open_genesis",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "same_database && stored == requested",
+          "replace": "stored == requested"
+        },
+        "w22_c02_keepers_skips_empty_roll": {
+          "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::preserve",
+          "file": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+          "find": "if next != base { return Ok(false); }",
+          "replace": "if next == base { return Ok(false); }"
         },
         "w22_c02_keepers_keeps_all": {
           "function": "rtdb_log::scoped_head::installed_keepers::keepers_step::keeps_all",

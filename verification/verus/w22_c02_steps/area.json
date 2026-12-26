@@ -36,6 +36,10 @@
     "proof::held_step::last_start": "rust/crates/typed/src/read/held/held_step.rs",
     "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
+    "proof::keepers_step::change": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::keepers_step::open_genesis": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::keepers_step::preserve": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
+    "proof::laws::empty_predecessor": "verification/verus/w22_c02_steps/laws.rs",
     "proof::keepers_step::names_keepers": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::keepers_step::let_go": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
     "proof::keepers_step::keeps_all": "rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs",
@@ -389,6 +393,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_late_install_discards_the_genesis": {
+      "defect": "A late retry rewrites the complete genesis as a roster.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"(Form::Roster, Some((Form::Roster, true))) |","replace":"(Form::Roster, Some((Form::Genesis, true))) => Change::NewRoster, (Form::Roster, Some((Form::Roster, true))) |"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"change","category":"postcondition not satisfied"}]
+    },
+    "a_handover_is_undone": {
+      "defect": "An empty predecessor is recreated without the witnessed roster.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"(Form::Genesis, None) => Change::Lost","replace":"(Form::Genesis, None) => Change::SaveGenesis"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"change","category":"postcondition not satisfied"}]
+    },
+    "a_roll_saves_a_different_segment": {
+      "defect": "A predecessor is saved under a different segment identifier.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"if segment != genesis { return Err(()); }","replace":""}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"preserve","category":"postcondition not satisfied"}]
+    },
+    "a_saved_genesis_ignores_the_segment": {
+      "defect": "The stored database alone admits a genesis for another segment.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","find":"same_database && stored == requested","replace":"same_database"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs","function":"open_genesis","category":"postcondition not satisfied"}]
     },
     "w22_c02_keepers_names_keepers": {
       "defect": "Takes an entry that names no keeper.",

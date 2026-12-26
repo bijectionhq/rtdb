@@ -1,9 +1,28 @@
 //! What the decisions of the six production callers give together.
 
-use crate::{held_step, masks_step, scoped_path_step, text_sample_step, writer_step};
+use crate::{held_step, keepers_step, masks_step, scoped_path_step, text_sample_step, writer_step};
+use crate::keepers_step::Form;
 use vstd::prelude::*;
 
 verus! {
+
+/// An empty roll promotes exactly its own matching roster. A delayed installation cannot
+/// demote the resulting record, and a roll cannot recreate a handed-over entry.
+fn empty_predecessor(base: u64, next: u64, id: u128, stored: u128, here: bool, agrees: bool) {
+    let decision = keepers_step::preserve(next, base, id, stored);
+    let opens = keepers_step::open_genesis(stored, id, here);
+    assert((decision == Ok(true) && here) == (next == base && opens));
+    let promote = keepers_step::change(Form::Genesis, Some((Form::Roster, agrees)));
+    assert((promote is SaveGenesis) == agrees);
+    assert((promote is Conflict) == !agrees);
+    let retry = keepers_step::change(Form::Roster, Some((Form::Genesis, agrees)));
+    let repeat = keepers_step::change(Form::Genesis, Some((Form::Genesis, agrees)));
+    assert(retry == repeat);
+    assert((retry is Keep) == agrees);
+    assert(!(retry is NewRoster));
+    let gone = keepers_step::change(Form::Genesis, None);
+    assert(gone is Lost);
+}
 
 /// A turn that owes nothing leaves no clock behind that its answer was judged by.
 proof fn no_answer_leaves_before_its_clock<T>(clock: bool, effect: Option<T>)
