@@ -2,6 +2,7 @@
   "summary": "Pure decisions for reply evidence, scoped read floors and row labels, stale footprints, ordered merges, segment holds and column equalities.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/reply.rs",
+    "rust/crates/adapter-api/src/evidence/cut.rs",
     "rust/crates/database/src/visibility.rs",
     "rust/crates/index-witness/src/footprint.rs",
     "rust/crates/typed/src/ordered_merge.rs",

@@ -110337,6 +110337,12 @@
           "find": "    wire_proof == PROOF_PROVED",
           "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
         },
+        "authority_admits_nonlocal_development": {
+          "function": "rtdb_wire::admission_rule::authority_admits",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}",
+          "replace": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}"
+        },
         "authority_development_proved": {
           "function": "rtdb_wire::admission_rule::authority_form",
           "file": "rust/crates/wire/src/admission_rule.rs",

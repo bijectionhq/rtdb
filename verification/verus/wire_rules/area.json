@@ -447,8 +447,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}\n\n/// Copies",
-          "replace": "        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}\n\n/// Copies"
+          "find": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}",
+          "replace": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}"
         }
       ],
       "expect": [

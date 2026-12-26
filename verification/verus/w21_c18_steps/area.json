@@ -2,6 +2,7 @@
   "summary": "Signed cut admission, publication spans, literal budgets, scan confinement, register denials and inherited restores.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/cut.rs",
+    "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/adapter-api/src/evidence/publication.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query/src/scan/open.rs",
