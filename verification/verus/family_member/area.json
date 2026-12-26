@@ -67,7 +67,9 @@
     "proof::member_reply::routed": "rust/crates/typed/src/erase/member_reply.rs",
     "proof::member_reply::answers": "rust/crates/typed/src/erase/member_reply.rs",
     "proof::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
-    "proof::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::evidence_baseline": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::receipt_evidence": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::fork_access": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::same_family_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::sealing_needs_the_entire_cut": "verification/verus/family_member/laws.rs",
@@ -815,19 +817,29 @@
         }
       ]
     },
+    "evidence_baseline_lost": {
+      "defect": "Drop the last sparse predecessor.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","find":"Some(at) if at < floor => at,","replace":"Some(at) if at < floor => floor,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","function":"evidence_baseline","category":"postcondition not satisfied"}]
+    },
+    "receipt_evidence_lost": {
+      "defect": "Accept a receipt at a filtered birth.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","find":"(inherits || birth < at) && !expired","replace":"(inherits || birth <= at) && !expired"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/family_step.rs","function":"receipt_evidence","category":"postcondition not satisfied"}]
+    },
     "expired_fork": {
       "defect": "A child can fork a sealed head after the hold expires.",
       "mutate": [
         {
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-          "find": "if terminal.is_some() && !held",
-          "replace": "if terminal.is_some() && !held && cap > head"
+          "find": "if !held { return ForkAccess::HoldEnded; }",
+          "replace": "if !held && cap > position { return ForkAccess::HoldEnded; }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",
-          "function": "fork_cut",
+          "function": "fork_access",
           "category": "postcondition not satisfied"
         }
       ]

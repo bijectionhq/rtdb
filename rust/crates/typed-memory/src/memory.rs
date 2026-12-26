@@ -99,7 +99,7 @@ mod source_step;
 
 pub use decided::DecidedSubmit;
 pub use controls::RegisterBasis;
-pub use retention::{CollectionPace, CursorPin, IndexedSealedChanges, LocalClock, RetentionPolicy};
+pub use retention::{CollectionPace, CursorPin, EvidenceRetention, IndexedSealedChanges, LocalClock, RetentionPolicy};
 pub use retention_step::StampRefusal;
 pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
@@ -310,7 +310,9 @@ pub struct MemoryDatabase {
     reservations: Shared<reservation::Book>,
     reservation_limits: Option<reservation::Limits>,
     restores: Shared<Vec<RestoreLink>>,
-    inherited_restore: Option<RestoreLink>,
+    /// Unfiltered births carry the complete visible restore chain.
+    /// A filtered birth starts a new history without inherited intervals.
+    inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: Shared<BTreeSet<uuid::Uuid>>,
     answers: Mutex<HeldAnswers>,
@@ -1293,7 +1295,7 @@ impl MemoryDatabase {
             keyed_history: KeyedHistory::default(),
             named_global_history: Shared::default(),
             receipts: imbl::OrdMap::new(), reservations: Shared::default(), reservation_limits: None,
-            restores: Shared::default(), inherited_restore: None, masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
+            restores: Shared::default(), inherited_restores: Some(Shared::default()), masked_armings: Shared::default(), answers: Mutex::default(), member: Some(member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
         }
@@ -1396,11 +1398,23 @@ impl MemoryDatabase {
         Ok(())
     }
 
+    fn basis_history(&self) -> History {
+        History::new(Cut::new(self.id, self.head), Version(self.retention.floor), None)
+    }
+
+    fn basis_restores(&self) -> Vec<RestoreLink> {
+        self.restore_history().rev().chain(self.inherited_restores.iter()
+            .flat_map(|links| links.iter().rev().copied())).collect()
+    }
+
+    /// The same logical verdict as an exact read. This grants no access to rows.
+    pub fn basis_selection(&self, position: u64) -> rtdb_history::basis::Selection {
+        self.basis_history().selection(Version(position), &self.basis_restores())
+    }
+
     fn open_retained(&self, selector: BasisSelector) -> Result<OpenedBasis<&Arc<State>>> {
         self.require_live()?;
-        let history = History::new(Cut::new(self.id, self.head), Version(self.retention.floor), None);
-        let restores = self.restore_history().rev().collect::<Vec<_>>();
-        history.open_basis(selector, &restores, |cut| {
+        self.basis_history().open_basis(selector, &self.basis_restores(), |cut| {
             let entry = self.history.get(&cut.position()).ok_or_else(basis_ahead)?;
             Ok((entry.state.time, &entry.state))
         })
@@ -1433,7 +1447,10 @@ impl MemoryDatabase {
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
-        child.inherited_restore = self.inherited_through(at);
+        child.inherited_restores = match share {
+            ForkShare::Branch(Some(_)) => None,
+            ForkShare::Branch(None) | ForkShare::Continue => Some(Shared(Arc::new(self.inherited_through(at)))),
+        };
         child.reservation_limits = self.reservation_limits;
         child.binding_proposal_window = self.binding_proposal_window;
         #[cfg(any(test, feature = "test-support"))]
@@ -1645,7 +1662,7 @@ impl MemoryDatabase {
         self.retention = retention::Retention::default();
         self.masked_armings.clear();
         self.restores.clear();
-        self.inherited_restore = None;
+        self.inherited_restores = None;
         self.member = None;
     }
 

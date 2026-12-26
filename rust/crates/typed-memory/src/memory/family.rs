@@ -16,7 +16,9 @@ use rtdb_value::{
     labels::ReaderScope, order_time::OrderTime, timestamp::Timestamp,
 };
 
+use std::sync::{Arc, Mutex, Weak};
 use super::{ForkShare, LocalClock, MemoryDatabase, retention_step};
+use transition::FamilyCut;
 use super::family_step::{self, HeadEdit, Resume, ScanStep, TerminalHold};
 use stored::CursorHeader;
 
@@ -30,7 +32,8 @@ pub mod transaction;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
-type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads, u8)>);
+type StoredFork = (Id, u64, Option<Timestamp>, Option<[u8; 32]>, bool);
+type Snapshot = (u64, Vec<(Id, Option<Id>)>, Vec<(Id, Id, u64, Vec<Id>, Heads, Option<StoredFork>)>);
 
 /// A live WAL owns one independent root. Even shared views cannot attach
 /// another member to that root, since the WAL has no family journal.
@@ -46,11 +49,19 @@ enum Binding {
 /// the current identity by value so publishing its sibling makes it stale.
 /// No serialized or caller-supplied sequence can confer this authority.
 #[derive(Default)]
-pub(crate) struct Publication(std::sync::Mutex<Binding>);
+pub(crate) struct Publication {
+    binding: Mutex<Binding>,
+    // Advancing a directory generation and replacing a WAL root preserve
+    // this lease. An ordinary detached copy must acquire its own lease.
+    member: Mutex<Weak<()>>,
+}
 
 impl Clone for Publication {
     fn clone(&self) -> Self {
-        Self(std::sync::Mutex::new(self.0.lock().expect("publication identity").clone()))
+        Self {
+            binding: Mutex::new(self.binding.lock().expect("publication identity").clone()),
+            member: Mutex::new(self.member.lock().expect("membership identity").clone()),
+        }
     }
 }
 
@@ -60,25 +71,33 @@ impl Publication {
     }
 
     pub(crate) fn independent_for(turn: std::sync::Arc<()>) -> Self {
-        Self(std::sync::Mutex::new(Binding::Independent(turn)))
+        Self { binding: Mutex::new(Binding::Independent(turn)), ..Self::default() }
     }
 
     pub(crate) fn belongs_to(&self, turn: &std::sync::Arc<()>) -> bool {
-        matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(id) if std::sync::Arc::ptr_eq(id, turn))
+        matches!(&*self.binding.lock().expect("publication identity"), Binding::Independent(id) if std::sync::Arc::ptr_eq(id, turn))
     }
 
     pub(super) fn is_journaled(&self) -> bool {
-        matches!(&*self.0.lock().expect("publication identity"), Binding::Independent(_))
+        matches!(&*self.binding.lock().expect("publication identity"), Binding::Independent(_))
     }
 
     pub(super) fn may_link(&self) -> bool { !self.is_journaled() }
 
     pub(super) fn detached(&self) -> Self {
-        if self.may_link() { self.clone() } else { Self::default() }
+        let binding = match &*self.binding.lock().expect("publication identity") {
+            Binding::Independent(_) | Binding::Free => Binding::Free,
+            Binding::Directory(generation) => Binding::Directory(generation.clone()),
+        };
+        Self { binding: Mutex::new(binding), ..Self::default() }
+    }
+
+    pub(crate) fn membership(&self) -> Weak<()> {
+        self.member.lock().expect("membership identity").clone()
     }
 
     pub(crate) fn matches(&self, generation: Option<&std::sync::Arc<()>>) -> bool {
-        match (&*self.0.lock().expect("publication identity"), generation) {
+        match (&*self.binding.lock().expect("publication identity"), generation) {
             (Binding::Free, None) => true,
             (Binding::Directory(current), Some(expected)) => std::sync::Arc::ptr_eq(current, expected),
             _ => false,
@@ -86,7 +105,7 @@ impl Publication {
     }
 
     pub(crate) fn install(&self, generation: &std::sync::Arc<()>) {
-        *self.0.lock().expect("publication identity") = Binding::Directory(generation.clone());
+        *self.binding.lock().expect("publication identity") = Binding::Directory(generation.clone());
     }
 }
 
@@ -113,15 +132,6 @@ pub enum MemberRoute {
 }
 
 impl MemberRoute {
-    fn decode(tag: u8) -> Option<Self> {
-        match tag {
-            0 => Some(Self::Direct),
-            1 => Some(Self::Reserved),
-            2 => Some(Self::Attached),
-            _ => None,
-        }
-    }
-
     pub fn published(self) -> bool {
         match self {
             Self::Direct | Self::Attached => true,
@@ -130,13 +140,75 @@ impl MemberRoute {
     }
 }
 
-#[derive(Clone)]
+/// A direct member (root or retained restore copy) has no fork order.
+/// The selection itself never enters the directory. Attachment changes
+/// visibility only, and retirement drops the entire commitment.
+#[derive(Clone, Copy)]
+enum Origin {
+    Direct,
+    Fork { source: FamilyCut, filter: Option<[u8; 32]>, attached: bool },
+}
+
+impl Origin {
+    fn route(self) -> MemberRoute {
+        match self {
+            Self::Direct => MemberRoute::Direct,
+            Self::Fork { attached: false, .. } => MemberRoute::Reserved,
+            Self::Fork { attached: true, .. } => MemberRoute::Attached,
+        }
+    }
+
+    fn stored(self) -> Option<StoredFork> {
+        match self {
+            Self::Direct => None,
+            Self::Fork { source, filter, attached } =>
+                Some((source.database, source.position, source.time, filter, attached)),
+        }
+    }
+}
+
+/// The directory owns one exclusive live membership. A weak backlink
+/// in the engine cannot keep a closed directory alive or transfer its
+/// authority to the same database id in another directory.
+enum Authority {
+    Unbound,
+    Bound(Arc<()>),
+}
+
+impl Authority {
+    fn bind(db: &MemoryDatabase) -> Result<Self, Anomaly> {
+        db.require_live()?;
+        let mut current = db.publication.member.lock().expect("membership identity");
+        if current.upgrade().is_some() { return Err(invalid("The database already belongs to a family")); }
+        let lease = Arc::new(());
+        *current = Arc::downgrade(&lease);
+        Ok(Self::Bound(lease))
+    }
+
+    fn holds(&self, db: &MemoryDatabase) -> bool {
+        let Self::Bound(lease) = self else { return false };
+        db.publication.member.lock().expect("membership identity").ptr_eq(&Arc::downgrade(lease))
+    }
+}
+
 struct Member {
-    route: MemberRoute,
+    origin: Origin,
+    authority: Authority,
     root: Id,
     born: u64,
     ancestors: BTreeSet<Id>,
     heads: Heads,
+}
+
+/// Copying directory metadata cannot authorize operations on the original
+/// live engines. Only a paired family copy or authenticated recovery binds it.
+impl Clone for Member {
+    fn clone(&self) -> Self {
+        Self {
+            origin: self.origin, authority: Authority::Unbound, root: self.root, born: self.born,
+            ancestors: self.ancestors.clone(), heads: self.heads.clone(),
+        }
+    }
 }
 
 fn invalid(message: &'static str) -> Anomaly {
@@ -170,7 +242,7 @@ impl Families {
 
     pub fn birth(&self, id: Id) -> Option<u64> { Some(self.members.get(&id)?.born) }
 
-    pub fn route(&self, id: Id) -> Option<MemberRoute> { Some(self.members.get(&id)?.route) }
+    pub fn route(&self, id: Id) -> Option<MemberRoute> { Some(self.members.get(&id)?.origin.route()) }
 
     pub fn published(&self, id: Id) -> bool { self.route(id).is_some_and(MemberRoute::published) }
 
@@ -202,6 +274,7 @@ impl Families {
             let db = member(id).filter(|db| {
                 transaction::names_member(u128::from_be_bytes(db.id), u128::from_be_bytes(id))
             }).ok_or_else(missing)?;
+            self.check_member(db)?;
             maximum = retention_step::extend_family_order(maximum, db.order_time().map(OrderTime::as_micros));
         }
         Ok(maximum.map(|stamp| OrderTime::of_head(Timestamp(stamp))))
@@ -223,7 +296,7 @@ impl Families {
     }
 
     /// Reserve the next epoch, publishing it only at a birth or a changed head.
-    pub fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
+    pub(super) fn begin(&mut self) -> Result<Turn<'_>, Anomaly> {
         let epoch = self.next_turn()?;
         Ok(Turn { families: self, epoch, added: false })
     }
@@ -243,7 +316,13 @@ impl Families {
         true
     }
 
-    pub fn trim(&mut self, id: Id, floor: u64) -> Result<(), Anomaly> {
+    /// Only a live engine can release its own intake history.
+    pub fn trim_member(&mut self, db: &MemoryDatabase) -> Result<(), Anomaly> {
+        self.check_member(db)?;
+        self.trim(db.id, db.retention.floor)
+    }
+
+    fn trim(&mut self, id: Id, floor: u64) -> Result<(), Anomaly> {
         let member = self.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
         if member.heads.back().is_none_or(|(_, head)| family_step::retired_head(*head, floor)) {
             return Err(invalid("The family floor exceeds its head"));
@@ -257,15 +336,17 @@ impl Families {
     /// A snapshot must never turn a linked purge into a local-only operation.
     pub fn fork_members<'a>(
         &self, members: impl IntoIterator<Item = &'a MemoryDatabase>,
-    ) -> Result<BTreeMap<Id, MemoryDatabase>, Anomaly> {
-        use std::sync::{Arc, Mutex};
+    ) -> Result<(Self, BTreeMap<Id, MemoryDatabase>), Anomaly> {
         use rtdb_value::coord::DatabaseId;
 
         let mut groups = BTreeMap::<Id, Vec<&MemoryDatabase>>::new();
         for database in members {
+            self.check_member(database)?;
+            if database.publication.is_journaled() { return Err(invalid("Copy the independent journal through its own opening")); }
             let root = self.root(database.id).ok_or_else(super::snapshot::invalid)?;
             groups.entry(root).or_default().push(database);
         }
+        let mut directory = self.clone();
         let mut copies = BTreeMap::new();
         for (root, group) in groups {
             let owner = group.first().ok_or_else(super::snapshot::invalid)?;
@@ -283,23 +364,39 @@ impl Families {
             let family = Arc::new(Mutex::new(detached));
             for db in group {
                 let history = histories.remove(&DatabaseId(db.id)).ok_or_else(super::snapshot::invalid)?;
-                copies.insert(db.id, db.copy_for_family(Some(history), Arc::clone(&family)));
+                let copy = db.copy_for_family(Some(history), Arc::clone(&family));
+                directory.bind(&copy)?;
+                copies.insert(db.id, copy);
             }
             image::link_births(&family.lock().expect("detached family ledger"), &mut copies)?;
         }
-        Ok(copies)
+        Ok((directory, copies))
+    }
+
+    fn bind(&mut self, db: &MemoryDatabase) -> Result<(), Anomaly> {
+        let member = self.members.get_mut(&db.id).ok_or_else(super::snapshot::invalid)?;
+        member.authority = Authority::bind(db)?;
+        Ok(())
+    }
+
+    fn check_owner(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
+        db.require_live()?;
+        if !self.members.get(&db.id).is_some_and(|member| member.authority.holds(db)) {
+            return Err(invalid("The database belongs to another family opening"));
+        }
+        Ok(())
     }
 
     /// Single-image capture, including parents that retired before their descendants.
-    pub fn snapshot(&self) -> Result<Vec<u8>, Anomaly> {
+    pub(crate) fn snapshot(&self) -> Result<Vec<u8>, Anomaly> {
         let retired = self.retired.iter().map(|(&id, &root)| (id, root)).collect();
         let image: Snapshot = (self.epoch, retired, self.members.iter().map(|(&id, member)| {
-            (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone(), member.route as u8)
+            (id, member.root, member.born, member.ancestors.iter().copied().collect(), member.heads.clone(), member.origin.stored())
         }).collect());
         bincode::serialize(&image).map_err(|_| invalid("Cannot encode family membership"))
     }
 
-    pub fn reopen(bytes: &[u8]) -> Result<Self, Anomaly> {
+    pub(crate) fn reopen(bytes: &[u8]) -> Result<Self, Anomaly> {
         let bad = || invalid("Invalid family membership image");
         let (epoch, retired, members): Snapshot = bincode::DefaultOptions::new().with_fixint_encoding()
             .with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| bad())?;
@@ -315,10 +412,17 @@ impl Families {
             *revision = family_step::next_revision(*revision, epoch).ok_or_else(bad)?;
         }
         let mut births = BTreeSet::new();
-        for (id, root, born, ancestry, heads, tag) in members {
-            let route = MemberRoute::decode(tag).ok_or_else(bad)?;
-            if id == root && route != MemberRoute::Direct { return Err(bad()); }
+        for (id, root, born, ancestry, heads, fork) in members {
             let ancestors: BTreeSet<_> = ancestry.iter().copied().collect();
+            let origin = match fork {
+                None => Origin::Direct,
+                Some((database, position, time, filter, attached)) => {
+                    if !ancestors.contains(&database) || (position == 0) != time.is_none()
+                        || heads.front().is_none_or(|(_, head)| *head <= position)
+                    { return Err(bad()); }
+                    Origin::Fork { source: FamilyCut { database, position, time }, filter, attached }
+                }
+            };
             if !family_step::birth_slot(born, epoch, births.insert(born)) || !index.fresh(id)
                 || !family_step::ancestry_shape(
                     ancestors.len(), ancestry.len(), ancestors.contains(&id), id == root, ancestors.contains(&root),
@@ -329,14 +433,14 @@ impl Families {
                 return Err(bad());
             }
             index.roots.entry(root).or_default().insert(born, id);
-            index.members.insert(id, Member { route, root, born, ancestors, heads });
+            index.members.insert(id, Member { origin, authority: Authority::Unbound, root, born, ancestors, heads });
         }
         for member in index.members.values() {
             if member.ancestors.iter().any(|id| {
                 !index.members.contains_key(id) && index.retired_root(*id) != Some(member.root)
             }) { return Err(bad()); }
             if member.ancestors.iter().filter_map(|id| index.members.get(id)).any(|parent| {
-                !parent.route.published() || !family_step::live_ancestor(
+                !parent.origin.route().published() || !family_step::live_ancestor(
                     parent.root == member.root, parent.born, member.born, parent.ancestors.is_subset(&member.ancestors),
                 )
             }) { return Err(bad()); }
@@ -346,16 +450,21 @@ impl Families {
 }
 
 impl Turn<'_> {
-    pub fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
-        self.register(id, parent, head, MemberRoute::Direct)
+    #[cfg(test)]
+    fn birth(&mut self, id: Id, parent: Option<Id>, head: u64) -> Result<(), Anomaly> {
+        self.insert(id, parent, head, Origin::Direct, Authority::Unbound)
     }
 
-    fn register(&mut self, id: Id, parent: Option<Id>, head: u64, route: MemberRoute) -> Result<(), Anomaly> {
+    fn register(&mut self, db: &MemoryDatabase, parent: Option<Id>, origin: Origin) -> Result<(), Anomaly> {
+        self.insert(db.id, parent, db.head, origin, Authority::bind(db)?)
+    }
+
+    fn insert(&mut self, id: Id, parent: Option<Id>, head: u64, origin: Origin, authority: Authority) -> Result<(), Anomaly> {
         let born = self.epoch;
         let (root, ancestors) = match parent {
             None => (id, BTreeSet::new()),
             Some(parent) => {
-                let prior = self.families.members.get(&parent).filter(|m| m.route.published()).ok_or_else(|| invalid("Unknown family parent"))?;
+                let prior = self.families.members.get(&parent).filter(|m| m.origin.route().published()).ok_or_else(|| invalid("Unknown family parent"))?;
                 let mut ancestors = prior.ancestors.clone();
                 ancestors.insert(parent);
                 (prior.root, ancestors)
@@ -369,11 +478,11 @@ impl Turn<'_> {
         self.families.epoch = born;
         self.added = true;
         roster.insert(born, id);
-        self.families.members.insert(id, Member { route, root, born, ancestors, heads: VecDeque::from([(born, head)]) });
+        self.families.members.insert(id, Member { origin, authority, root, born, ancestors, heads: VecDeque::from([(born, head)]) });
         Ok(())
     }
 
-    pub fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
+    pub(super) fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
         let member = self.families.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
         let Some(tail) = member.heads.back_mut() else { return Err(invalid("Missing family head")); };
         let epoch = self.epoch;
@@ -541,6 +650,7 @@ impl Families {
                 Resume::Admit => (intake, current, position),
             }
         } else { (self.epoch, 0, None) };
+        self.check_member(root).map_err(Database)?;
         let mut hits = Vec::new();
         let mut remaining = visits;
         let allowance = rows_scanned;
@@ -552,6 +662,7 @@ impl Families {
             let ceiling = self.head_at(id, intake).ok_or(ScanError::Retired(id))?;
             let database = admit(id, ceiling).map_err(Member)?;
             if database.id != id { return Err(Database(invalid("Family read selected another database"))); }
+            self.check_member(database).map_err(Database)?;
             let prior = position.take().filter(|_| current == born);
             let SubjectPage { ceiling: actual, hits: found, next, custody_edep: cover, rows_scanned: scanned } = database
                 .family_subject_member_page(routes, subject, Some(ceiling), limit, prior.clone(), scope, member_bytes, funded)
@@ -640,9 +751,9 @@ mod tests {
         let (root, parent, child) = ([1; 16], [2; 16], [3; 16]);
         let reopen = |born, at, ancestors| {
             let image: Snapshot = (5, vec![], vec![
-                (root, root, 1, vec![], Heads::from([(1, 0)]), 0),
-                (parent, root, 3, vec![root], Heads::from([(3, 1)]), 2),
-                (child, root, born, ancestors, Heads::from([(at, 2)]), 1),
+                (root, root, 1, vec![], Heads::from([(1, 0)]), None),
+                (parent, root, 3, vec![root], Heads::from([(3, 1)]), Some((root, 0, None, None, true))),
+                (child, root, born, ancestors, Heads::from([(at, 2)]), Some((parent, 1, Some(Timestamp(1)), None, false))),
             ]);
             Families::reopen(&bincode::serialize(&image).unwrap())
         };
@@ -711,10 +822,17 @@ mod tests {
         let db = MemoryDatabase::create(root, [7; 32]);
         let mut directory = Families::default();
         directory.register_root(&db).unwrap();
-        let mut branch = directory.fork(
+        let branch = directory.fork(
             &db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch(None),
         ).unwrap();
-        let mut directory = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        let mut unbound = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        assert!(unbound.attach_fork(&branch).is_err());
+        let keys = BTreeMap::from([(root, [7; 32]), (child, [8; 32])]);
+        let bytes = directory.export_full_snapshot_bytes([&db, &branch]).unwrap();
+        let (mut directory, mut opened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+        assert!(directory.attach_fork(&branch).is_err());
+        let db = opened.remove(&root).unwrap();
+        let mut branch = opened.remove(&child).unwrap();
         assert_eq!(directory.route(child), Some(MemberRoute::Reserved));
         assert!(directory.published(root));
         assert!(!directory.published(child));
@@ -728,7 +846,9 @@ mod tests {
         assert!(directory.restore(&mut branch, cut, None).is_err());
 
         directory.attach_fork(&branch).unwrap();
-        let mut directory = Families::reopen(&directory.snapshot().unwrap()).unwrap();
+        let bytes = directory.export_full_snapshot_bytes([&db, &branch]).unwrap();
+        let (mut directory, mut opened) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+        let mut branch = opened.remove(&child).unwrap();
         assert_eq!(directory.route(child), Some(MemberRoute::Attached));
         assert!(directory.published(child));
         assert_eq!(directory.discard_fork(child, ForkReservation::Born(&mut branch)).unwrap(), Discard::AttachSelected);
@@ -759,7 +879,8 @@ mod tests {
         let successor = directory.fork(
             &branch, branch.family_cut().position, KeptCopy { id: next, token_key: [9; 32] }, ForkShare::Continue,
         ).unwrap();
-        branch.seal_successor(branch.family_cut(), next).unwrap();
+        let closing = branch.family_cut();
+        directory.seal_successor(&mut branch, closing, next).unwrap();
         assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
         directory.drop_member(&mut branch).unwrap();
         directory.discard_fork(vacant, ForkReservation::Unborn).unwrap();
@@ -854,7 +975,7 @@ mod tests {
         let mut db = MemoryDatabase::create(root, [9; 32]);
         let original = db.family_cut();
         let mut directory = Families::default();
-        directory.begin().unwrap().birth(root, None, 0).unwrap();
+        directory.register_root(&db).unwrap();
         directory.epoch = u64::MAX;
         let before = db.export_full_snapshot_bytes().unwrap();
         let outcome = directory.restore(&mut db, original, None).unwrap();
@@ -863,6 +984,54 @@ mod tests {
         assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
         assert!(directory.restore(&mut db, original, Some(KeptCopy { id: [2; 16], token_key: [2; 32] })).is_err());
         assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
+    }
+
+    #[test]
+    fn identical_database_and_head_never_authorize_another_opening() {
+        let id = [1; 16];
+        let key = [9; 32];
+        let mut db = MemoryDatabase::create(id, key);
+        let mut directory = Families::default();
+        directory.register_root(&db).unwrap();
+        assert!(Families::default().register_root(&db).is_err());
+        let mut projection = directory.clone();
+        assert!(projection.control(&mut db, |_| ()).is_err());
+        let mut foreign = MemoryDatabase::create(id, key);
+        let mut detached = db.fork_snapshot();
+        for other in [&mut foreign, &mut detached] {
+            assert_eq!(other.family_cut(), db.family_cut());
+            assert!(directory.control(other, |_| -> () { panic!("foreign member admitted") }).is_err());
+            assert!(directory.trim_member(other).is_err());
+            assert!(directory.fork_members([&*other]).is_err());
+            assert!(directory.export_full_snapshot_bytes([&*other]).is_err());
+            assert!(directory.restore(other, db.family_cut(), None).is_err());
+            assert!(directory.drop_member(other).is_err());
+        }
+        let mut swapped = db.fork_snapshot();
+        assert!(directory.control(&mut db, |root| std::mem::swap(root, &mut swapped)).is_err());
+        std::mem::swap(&mut db, &mut swapped);
+        directory.control(&mut db, |_| ()).unwrap();
+        assert_eq!(directory.epoch(), 1);
+    }
+
+    #[test]
+    fn same_cut_forgeries_cannot_consume_or_attach_a_fork() {
+        use transition::ForkReservation;
+
+        let mut directory = Families::default();
+        let db = MemoryDatabase::create([1; 16], [1; 32]);
+        directory.register_root(&db).unwrap();
+        let child = [2; 16];
+        let actual = directory.fork(
+            &db, 0, KeptCopy { id: child, token_key: [2; 32] }, ForkShare::Branch(None),
+        ).unwrap();
+        let mut substitute = actual.fork_snapshot();
+        assert!(directory.attach_fork(&substitute).is_err());
+        assert!(directory.discard_fork(child, ForkReservation::Born(&mut substitute)).is_err());
+        assert_eq!(directory.route(child), Some(MemberRoute::Reserved));
+        directory.attach_fork(&actual).unwrap();
+        assert!(directory.discard_fork(child, ForkReservation::Born(&mut substitute)).is_err());
+        assert_eq!(directory.route(child), Some(MemberRoute::Attached));
     }
 
     #[test]
@@ -889,7 +1058,7 @@ mod tests {
         let mut db = MemoryDatabase::create(root, [9; 32]);
         let original = db.family_cut();
         let mut directory = Families::default();
-        directory.begin().unwrap().birth(root, None, 0).unwrap();
+        directory.register_root(&db).unwrap();
         let copy = || Some(KeptCopy { id: [2; 16], token_key: [8; 32] });
         assert!(db.restore_with_copy(1, Timestamp(1), copy()).is_err());
         assert_eq!(db.family_cut(), original);
@@ -903,8 +1072,8 @@ mod tests {
         assert!(child.named_global_history.is_empty());
         assert!(directory.restore(&mut db, original, copy()).is_err());
         assert_eq!(directory.epoch(), 2);
-        assert!(db.seal_successor(original, [3; 16]).is_err());
-        assert_eq!(db.seal_successor(original, child.id).unwrap(), db.cut());
+        assert!(directory.seal_successor(&mut db, original, [3; 16]).is_err());
+        assert_eq!(directory.seal_successor(&mut db, original, child.id).unwrap(), db.cut());
         assert!(db.restore(0, Timestamp(3)).is_err());
     }
 
@@ -913,14 +1082,15 @@ mod tests {
         let root = [1; 16];
         let child = [2; 16];
         let mut db = MemoryDatabase::create(root, [7; 32]);
-        let next = db.fork_with_birth(child, 0, [8; 32], ForkShare::Continue).unwrap();
         let mut directory = Families::default();
-        directory.begin().unwrap().birth(root, None, 0).unwrap();
-        directory.begin().unwrap().birth(child, Some(root), 1).unwrap();
+        directory.register_root(&db).unwrap();
+        let next = directory.fork(&db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Continue).unwrap();
         assert!(directory.fork_members([&db]).is_err());
-        let mut copies = directory.fork_members([&db, &next]).unwrap();
+        let (mut detached, mut copies) = directory.fork_members([&db, &next]).unwrap();
         let copy = copies.get_mut(&root).unwrap();
-        assert_eq!(copy.seal_successor(copy.family_cut(), child).unwrap(), db.cut());
+        let closing = copy.family_cut();
+        assert!(directory.seal_successor(copy, closing, child).is_err());
+        assert_eq!(detached.seal_successor(copy, closing, child).unwrap(), db.cut());
         assert!(copy.restore(0, Timestamp(1)).is_err());
         assert!(db.restore(0, Timestamp(1)).is_ok());
     }

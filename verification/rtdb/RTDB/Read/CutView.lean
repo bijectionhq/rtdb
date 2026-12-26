@@ -319,6 +319,28 @@ theorem refusal_controls :
 
 end Historical
 
+/-- History tests the newest links first. The cap and marker themselves survive. -/
+def classify (floor head pos : Nat) : List (Nat × Nat) → Sum (Nat × Nat) Selection
+  | [] => .inr (select floor head pos)
+  | link :: tail =>
+    if link.1 < pos ∧ pos < link.2 then .inl link else classify floor head pos tail
+
+theorem restore_precedes_collection (floor head pos cap marker : Nat)
+    (tail : List (Nat × Nat)) (inside : cap < pos ∧ pos < marker) :
+    classify floor head pos ((cap, marker) :: tail) = .inl (cap, marker) := by
+  simp [classify, inside]
+
+theorem history_admitted_iff (floor head pos : Nat) (links : List (Nat × Nat)) :
+    classify floor head pos links = .inr .admitted ↔
+      (∀ link ∈ links, ¬ (link.1 < pos ∧ pos < link.2)) ∧ floor ≤ pos ∧ pos ≤ head := by
+  induction links with
+  | nil => simp [classify, select_admitted_iff]
+  | cons link tail ih =>
+    by_cases hit : link.1 < pos ∧ pos < link.2
+    · simp [classify, hit, hit.1, hit.2]
+    · rw [classify, if_neg hit, ih, List.forall_mem_cons]
+      simp only [hit, not_false_eq_true, true_and]
+
 namespace Controls
 
 theorem undone_marker :

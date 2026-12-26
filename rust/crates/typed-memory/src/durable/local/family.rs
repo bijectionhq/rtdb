@@ -25,7 +25,7 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v6\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v7\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -104,8 +104,9 @@ impl FamilyState {
 
     pub fn reclaim(&mut self, id: Id, through: Version) -> io::Result<rtdb_history::history_pin::RaisedFloor<TimedCut>> {
         let db = self.members.get_mut(&id).ok_or_else(|| invalid("missing collection member"))?;
+        self.families.check_member(db).map_err(io::Error::other)?;
         let raised = db.reclaim(through).map_err(io::Error::other)?;
-        self.families.trim(id, db.retained_floor().0).map_err(io::Error::other)?;
+        self.families.trim_member(db).map_err(io::Error::other)?;
         Ok(raised)
     }
 
@@ -148,9 +149,9 @@ impl FamilyState {
 
     fn detached(&self) -> io::Result<Self> {
         require!(self.members.iter().all(identified), "misidentified family member");
+        let (families, members) = self.families.fork_members(self.members.values()).map_err(io::Error::other)?;
         Ok(Self {
-            families: self.families.clone(),
-            members: self.families.fork_members(self.members.values()).map_err(io::Error::other)?,
+            families, members,
             metadata: self.metadata.clone(),
             timeline: self.timeline.clone(),
             identity: Arc::new(()),
@@ -166,6 +167,7 @@ fn identified((id, db): (&Id, &MemoryDatabase)) -> bool {
 impl Families {
     /// The lineage of a database that has pending work, with the member that takes the work on.
     fn pending_root(&self, database: &MemoryDatabase) -> io::Result<Option<(Id, Id)>> {
+        self.check_member(database).map_err(io::Error::other)?;
         if !database.has_pending_progress() { return Ok(None); }
         let id = database.cut().basis.database_id();
         let root = self.root(id).ok_or_else(|| invalid("unregistered family member"))?;
@@ -198,6 +200,7 @@ pub struct FamilyDirectory {
 }
 
 struct Member {
+    opening: std::sync::Weak<()>,
     route: MemberRoute,
     key: [u8; 32],
     root: Id,
@@ -227,7 +230,9 @@ impl Published {
                 cut.basis.database_id() == id, families.head_at(id, families.epoch()), cut.basis.position(),
             ), "family publication head mismatch");
             let outstanding = db.checkpoint_erases().last_key_value().map(|(at, _)| *at);
-            require!(live.insert(id, Member { route, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
+            families.check_member(db).map_err(io::Error::other)?;
+            let opening = db.publication.membership();
+            require!(live.insert(id, Member { opening, route, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
         }
         require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retired_roots().clone() })
@@ -281,6 +286,28 @@ fn cipher(scope: Id, storage_key: &[u8; 32]) -> io::Result<Aes256Siv> {
 }
 
 fn uncertain() -> io::Error { io::Error::other("reopen the family directory after an uncertain turn") }
+
+/// Only the pure preflight of a proposed generation can issue this marker.
+/// A similarly sized I/O error or an oversized post-commit removal receipt
+/// says nothing about whether the original publication reached disk.
+#[derive(Debug)]
+struct FamilyCapacity;
+
+impl std::fmt::Display for FamilyCapacity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "family image exceeds {} bytes before publication", journal::IMAGE_LIMIT)
+    }
+}
+
+impl std::error::Error for FamilyCapacity {}
+
+fn admission_error(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::FileTooLarge {
+        io::Error::new(io::ErrorKind::FileTooLarge, FamilyCapacity)
+    } else {
+        error
+    }
+}
 
 impl FamilyDirectory {
     /// A generation is minted only after the commit marker and any
@@ -354,7 +381,10 @@ impl FamilyDirectory {
                 "Reopen the family directory after an uncertain turn"));
         }
         let (id, key) = db.family_opening();
-        let entry = self.roster.live.get(&id).map(|member| (member.key == key, member.cut == db.cut()));
+        let opening = db.publication.membership();
+        let entry = self.roster.live.get(&id)
+            .filter(|member| member.opening.ptr_eq(&opening) && opening.upgrade().is_some())
+            .map(|member| (member.key == key, member.cut == db.cut()));
         if !family_step::published_issuer(db.publication.matches(Some(&self.generation)), entry) {
             return Err(Anomaly::from_code(Kind::Unavailable(UnavailableKind::LogUnavailable).code(),
                 "Erasure inquiry does not name the published member"));
@@ -370,6 +400,13 @@ impl FamilyDirectory {
         self.journal.compact()?;
         self.stopped = family_step::stops_at(Moment::Landed);
         Ok(())
+    }
+
+    /// The proposed image exceeded the 128 MiB limit before any journal
+    /// write. The mutated candidate is still fenced. Reopen to recover the
+    /// preceding generation. Never infer this verdict from an OS error kind.
+    pub fn capacity_refused(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|source| source.is::<FamilyCapacity>())
     }
 
     /// Commit all member effects and host metadata as one journal turn.
@@ -392,7 +429,7 @@ impl FamilyDirectory {
         }
         let roster = Published::capture(families, &members)?;
         let replace = roster.follows(&self.roster)? || members.iter().any(|db| !db.ready_for_publication().is_empty());
-        let image = Image::capture(families, &members, metadata, Some(self.journal.image()))?;
+        let image = Image::capture(families, &members, metadata, Some(self.journal.image())).map_err(admission_error)?;
         self.journal.publish(sequence, image, replace)?;
         for db in &members { db.journal_baseline(Default::default()); }
         self.roster = roster;
@@ -686,6 +723,10 @@ mod tests {
         let mut directory = Families::default();
         directory.register_root(&db).map_err(io::Error::other)?;
         let mut owner = FamilyDirectory::create(&path, scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
+        let (_other, copies) = directory.fork_members([&db]).map_err(io::Error::other)?;
+        let same_generation = copies.get(&scope).unwrap();
+        assert_eq!(same_generation.cut(), db.cut());
+        assert!(owner.erase_status(same_generation, &[0; 16]).is_err());
         assert!(owner.publish(&directory, [([8; 16], &db)], &FamilyMetadata::changes(&directory, vec![], BTreeMap::new()), || Timestamp(2)).is_err());
         assert!(owner.stopped());
         drop(owner);

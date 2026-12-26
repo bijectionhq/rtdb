@@ -15405,8 +15405,8 @@
         "w16_c03_admission_reservation_end": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::reservation_end",
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-          "find": "{ i64::MAX } else",
-          "replace": "{ began } else"
+          "find": "rtdb_value::birth::reservation_end(began)",
+          "replace": "began"
         },
         "w16_c04_birth_bound_micros": {
           "function": "rtdb_cell::lifecycle::seats::birth::birth_step::bound_micros",
@@ -111437,12 +111437,13 @@
         "rtdb_typed_memory::memory::family::transition::transition_step::splits_into": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::takes_turn": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family::transition::transition_step::unborn_slot": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-        "rtdb_typed_memory::memory::family::transition::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
         "rtdb_typed_memory::memory::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::ancestry_shape": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::birth_slot": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::drop_tick": "rust/crates/typed-memory/src/memory/family_step.rs",
-        "rtdb_typed_memory::memory::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::evidence_baseline": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::receipt_evidence": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::fork_access": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::fresh_member": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -112008,11 +112009,17 @@
           "find": "{ rewind || keep }",
           "replace": "{ keep }"
         },
-        "family_undoes_marker": {
-          "function": "rtdb_typed_memory::memory::family::transition::transition_step::undoes",
-          "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-          "find": "link.span().contains(position)",
-          "replace": "link.marker.0 == position || link.span().contains(position)"
+        "evidence_baseline_lost": {
+          "function": "rtdb_typed_memory::memory::family_step::evidence_baseline",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "Some(at) if at < floor => at,",
+          "replace": "Some(at) if at < floor => floor,"
+        },
+        "receipt_evidence_lost": {
+          "function": "rtdb_typed_memory::memory::family_step::receipt_evidence",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "(inherits || birth < at) && !expired",
+          "replace": "(inherits || birth <= at) && !expired"
         },
         "family_reuses_retired_identity": {
           "function": "rtdb_typed_memory::memory::family_step::fresh_member",
@@ -115570,6 +115577,7 @@
         "rtdb_value::big_endian::word32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::bin_start::bin_start": "rust/crates/value/src/bin_start.rs",
         "rtdb_value::birth::feed_key": "rust/crates/value/src/birth.rs",
+        "rtdb_value::birth::reservation_end": "rust/crates/value/src/birth.rs",
         "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs",
         "rtdb_value::byte_difference::difference": "rust/crates/value/src/byte_difference.rs",
         "rtdb_value::byte_order_keys::arrays_are_ordered": "rust/crates/value/src/byte_order_keys.rs",
@@ -118276,6 +118284,12 @@
           "file": "rust/crates/value/src/exact_sum/magnitude.rs",
           "find": "    moved as u64\n}",
           "replace": "    { let _ = moved; 0 }\n}"
+        },
+        "fork_reservation_does_not_saturate": {
+          "function": "rtdb_value::birth::reservation_end",
+          "file": "rust/crates/value/src/birth.rs",
+          "find": "{ i64::MAX } else",
+          "replace": "{ began } else"
         },
         "feed_birth_key_forgets_a_default": {
           "function": "rtdb_value::birth::feed_key",

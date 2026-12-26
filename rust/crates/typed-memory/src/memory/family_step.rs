@@ -2,6 +2,28 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A sparse, cumulative annotation needs only its most recent predecessor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (match predecessor { Some(at) => if at < floor { at } else { floor }, None => floor }),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.evidenceBaseline
+pub(super) fn evidence_baseline(floor: u64, predecessor: Option<u64>) -> u64 {
+    match predecessor {
+        Some(at) if at < floor => at,
+        _ => floor,
+    }
+}
+
+/// A filtered birth has no inherited receipts. History collection alone
+/// cannot end a receipt, including one whose frame has been retired.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (0 < at && at <= head && (inherits || birth < at) && !expired),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.receiptEvidence
+pub(super) fn receipt_evidence(inherits: bool, birth: u64, head: u64, at: u64, expired: bool) -> bool {
+    0 < at && at <= head && (inherits || birth < at) && !expired
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == (epoch < u64::MAX),
     out matches Some(next) ==> next as int == epoch as int + 1,
@@ -345,27 +367,23 @@ fn restoring_at_the_last_position_never_wraps_or_revives_history() {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ForkCut {
+pub(super) enum ForkAccess {
     Open,
     HoldEnded,
-    Retired,
     PastSeal,
-    Future,
 }
 
 /// A seal is a ceiling while its hold lasts. Expiry takes priority over history evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (out is Open) <==> (floor <= cap && cap <= head &&
-        (terminal is None || (held && cap <= terminal->0))),
+    (out is Open) <==> (terminal is None || (held && cap <= terminal->0)),
     (out is HoldEnded) <==> (terminal is Some && !held),
 ))]
-pub fn fork_cut(cap: u64, head: u64, floor: u64, terminal: Option<u64>, held: bool) -> ForkCut {
-    if terminal.is_some() && !held { return ForkCut::HoldEnded; }
-    if cap < floor { return ForkCut::Retired; }
+pub(super) fn fork_access(cap: u64, terminal: Option<u64>, held: bool) -> ForkAccess {
     if let Some(position) = terminal {
-        if cap > position { return ForkCut::PastSeal; }
+        if !held { return ForkAccess::HoldEnded; }
+        if cap > position { return ForkAccess::PastSeal; }
     }
-    if cap > head { ForkCut::Future } else { ForkCut::Open }
+    ForkAccess::Open
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

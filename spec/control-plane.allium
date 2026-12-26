@@ -2340,7 +2340,14 @@ rule AttachPublishesAReservedFork {
     -- A parent cut uses an Exact batch seal checked at its authenticated physical position.
     -- A retired certified parent cut is refused before fork dispatch.
     -- Clients and the cell use a 24-hour lifecycle retry horizon from issuance and a five-minute reservation from preparation.
-    -- Only the cell's watermark and preparation clock decide expiry. A client's issue time is a scheduling hint.
+    -- A visitor's due cut is a lower bound for asking. It cannot expire a key or shorten a live reservation.
+    -- The hosted pool uses its durable receipt watermark for an unseen order. An embedded writer with an exact clock
+    -- uses the witnessed lower bound and the same retry horizon. Only an observed preparation starts the reservation
+    -- timer, with the same millisecond deadline on both paths. Reopening or replaying never renews it.
+    -- A new Attach shares the issuance of the fork key. An expired key cannot start a publication even if a late
+    -- preparation is still waiting for its own timer. This refusal does not establish that the reservation ended.
+    -- An attachment that won before expiry remains published. Dropping it spends the id and forgets the filter
+    -- and its digest, retaining only enough evidence to reject a conflicting target or a repeated attachment.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- The preparation records its admitted audience together with a digest of the principal, retry identity and full order fingerprint before writing a child image.
     -- Repeating the order or replaying a live birth requires that exact preparation, including the filter, feed key, custody dependency, seal, terms and purpose.

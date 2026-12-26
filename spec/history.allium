@@ -1728,6 +1728,9 @@ invariant UndoneIntervalExcluded {
     -- Any cut strictly inside (cap, marker) of any active RestoreLink is undone and must never be answered with cap state.
     -- The same holds for an inherited interval whose cap the birth cut reaches: an exact cut inside it is refused cut_undone under the identity of this database, with the inherited marker and cap and the recorded time of the cap.
     -- The restore is named also where the floor has passed the cut.
+    -- The local opening, copy and recovered directory carry every applicable link through each unfiltered birth.
+    -- A host frame floor cannot change an undone answer. Sparse cumulative evidence retains its latest baseline at or before the floor.
+    -- A live receipt remains evidence after collection of its frame. Filtered births inherit no receipts.
     -- An inherited interval whose cap lies above the birth cut refuses no cut, because this database never held its cap.
     -- A read that must see a floor inside any inherited interval is refused.
     -- A filtered fork keeps no interval, and its history starts at its birth, so an older cut is retired there.

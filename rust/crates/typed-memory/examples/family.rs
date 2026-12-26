@@ -49,8 +49,9 @@ fn main() -> Result<(), Anomaly> {
 
     let child = families.fork(&db, marker.basis.position(), KeptCopy { id: next, token_key: [3; 32] }, ForkShare::Continue)?;
     assert_eq!(families.head_at(next, families.epoch()), Some(child.cut().basis.position()));
-    assert!(db.seal_successor(db.family_cut(), prior).is_err());
-    db.seal_successor(db.family_cut(), next).unwrap();
+    let closing = db.family_cut();
+    assert!(families.seal_successor(&mut db, closing, prior).is_err());
+    families.seal_successor(&mut db, closing, next).unwrap();
     families.attach_fork(&child)?;
     assert!(db.submit(&write(4), [4; 32], &visibility, Timestamp(4)).is_err());
 

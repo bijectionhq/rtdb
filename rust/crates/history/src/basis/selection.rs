@@ -8,7 +8,9 @@ use vstd::prelude::*;
 
 use crate::basis::RestoreLink;
 
-pub(super) enum Selection {
+/// Logical position in this history, before evidence and time-window checks.
+#[derive(Clone, Copy)]
+pub enum Selection {
     Admitted,
     /// This restore undid the version.
     Undone(RestoreLink),

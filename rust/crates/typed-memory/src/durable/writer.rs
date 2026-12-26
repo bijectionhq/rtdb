@@ -569,7 +569,9 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
             self.log.decide(stamp(&next), &entry).map_err(stopped)?;
             require!(self.sequence() == sequence && !self.stopped(), "WAL publication sequence mismatch");
             record_erases(&mut self.outstanding, next.cut().basis.version(), &installed);
-            next.publication = crate::memory::family::Publication::independent();
+            // The WAL session keeps its membership across root replacements.
+            // Detached snapshots and register candidates never receive it.
+            next.publication = self.database.publication.clone();
             self.database = next;
             self.pending = None;
             Ok((transition, installed))
@@ -823,6 +825,8 @@ mod tests {
             Ok(())
         }).is_err());
         assert_eq!(session.sequence(), 0);
+        let mut directory = crate::memory::family::Families::default();
+        directory.register_root(session.database()).map_err(io::Error::other)?;
         for lower in [17, 18] {
             let view = session.database();
             assert!(view.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_err());
@@ -831,6 +835,8 @@ mod tests {
             assert!(snapshot.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_ok());
             session.witness(WitnessedLower::from_persisted_widened(Timestamp(lower)))?;
             session.flush()?;
+            directory.trim_member(session.database()).map_err(io::Error::other)?;
+            assert!(directory.trim_member(&snapshot).is_err());
         }
         assert_eq!(session.sequence(), 2);
         Ok(())

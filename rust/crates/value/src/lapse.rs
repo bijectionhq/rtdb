@@ -199,6 +199,70 @@ pub fn lapsed(deadline: Timestamp, witnessed_lo: Option<WitnessedLower>) -> bool
     deadline::lapsed(deadline, floor)
 }
 
+/// Which clock can close a fork while the database holds its disposition.
+/// A single-writer database can use its exact lower bound as a zero-skew
+/// receipt clock. A hosted pool must use its durable receipt watermark for
+/// unseen orders, which accounts for clock uncertainty and unfinished acts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkWindow {
+    Unseen { issued_millis: u64 },
+    Prepared { began_millis: i64 },
+    Attached,
+}
+
+/// Only for a fresh attachment of a known hidden birth. A prior
+/// attachment answers its own replay independently of both clocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttachWindow {
+    Open,
+    BeforePreparation,
+    KeyExpired,
+    ReservationExpired,
+}
+
+impl ForkWindow {
+    pub fn pending(issued_millis: u64, began: Option<i64>) -> Self {
+        match began {
+            None => Self::Unseen { issued_millis },
+            Some(began_millis) => Self::Prepared { began_millis },
+        }
+    }
+
+    /// The hosted Attach receipt takes the issuance of the original fork.
+    /// A late preparation can still be present after that receipt horizon.
+    /// It cannot begin a fresh Attach and is not yet a discarded reservation.
+    pub fn attachment(issued_millis: u64, began_millis: i64, lower: WitnessedLower) -> AttachWindow {
+        if lower.as_micros().div_euclid(1_000) < began_millis {
+            AttachWindow::BeforePreparation
+        } else if Self::pending(issued_millis, Some(began_millis)).expired(Some(lower)) {
+            AttachWindow::ReservationExpired
+        } else if Self::pending(issued_millis, None).expired(Some(lower)) {
+            AttachWindow::KeyExpired
+        } else {
+            AttachWindow::Open
+        }
+    }
+
+    /// An embedded expiry takes the same lower witness as the hosted fork
+    /// timer. The timer may win at equality. Silence cannot take either end.
+    pub fn expired(self, lower: Option<WitnessedLower>) -> bool {
+        use crate::birth::{LIFECYCLE_RETRY_MILLIS, reservation_end};
+        let deadline = match self {
+            Self::Unseen { issued_millis } => {
+                let Some(at) = issued_millis.checked_mul(1_000).and_then(|us| i64::try_from(us).ok())
+                    .and_then(|issued| arm(Timestamp(issued), Duration::from_millis(LIFECYCLE_RETRY_MILLIS)))
+                    else { return false };
+                at
+            }
+            // Same conversion as DuePurpose::Fork. A finished hidden
+            // preparation has no unsettled act racing its publication.
+            Self::Prepared { began_millis } => Timestamp(reservation_end(began_millis).saturating_mul(1_000)),
+            Self::Attached => return false,
+        };
+        lapsed(deadline, lower)
+    }
+}
+
 /// Whether a holder may still act under `deadline`: the [`WitnessedUpper`] of a fresh round lies strictly before it.
 ///
 /// ```
@@ -320,6 +384,34 @@ mod tests {
 
     const fn upper(micros: i64) -> WitnessedUpper {
         WitnessedUpper::from_widened(Timestamp(micros))
+    }
+
+    #[test]
+    fn late_fork_preparation_owns_its_whole_timer_and_attachment_wins_forever() {
+        use crate::birth::{LIFECYCLE_RETRY_MILLIS, reservation_end};
+        let issued_millis = 7;
+        let retry = ForkWindow::Unseen { issued_millis };
+        let horizon = (issued_millis + LIFECYCLE_RETRY_MILLIS) as i64;
+        assert!(!retry.expired(None));
+        assert!(!retry.expired(lower(horizon * 1_000 - 1)));
+        assert!(retry.expired(lower(horizon * 1_000)));
+        let began_millis = horizon - 1;
+        let prepared = ForkWindow::Prepared { began_millis };
+        assert!(!prepared.expired(None));
+        assert!(!prepared.expired(lower(horizon * 1_000)));
+        let attach = |at| ForkWindow::attachment(issued_millis, began_millis, lower(at).unwrap());
+        assert_eq!(attach(began_millis * 1_000 - 1), AttachWindow::BeforePreparation);
+        assert_eq!(attach(horizon * 1_000 - 1), AttachWindow::Open);
+        assert_eq!(attach(horizon * 1_000), AttachWindow::KeyExpired);
+        assert_eq!(attach(reservation_end(began_millis) * 1_000), AttachWindow::ReservationExpired);
+        assert!(!prepared.expired(lower(reservation_end(began_millis) * 1_000 - 1)));
+        assert!(prepared.expired(lower(reservation_end(began_millis) * 1_000)));
+        assert!(!ForkWindow::Attached.expired(lower(i64::MAX)));
+        assert!(!(ForkWindow::Unseen { issued_millis: u64::MAX }).expired(lower(i64::MAX)));
+        assert_eq!(reservation_end(i64::MAX - 1), i64::MAX);
+        let last = ForkWindow::Prepared { began_millis: i64::MAX - 1 };
+        assert!(!last.expired(lower(i64::MAX - 1)));
+        assert!(last.expired(lower(i64::MAX)));
     }
 
     #[test]

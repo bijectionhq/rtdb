@@ -126,7 +126,10 @@ impl Image {
             Roster::Members => families.journal_controls(members, &mut controls),
         }.map_err(io::Error::other)?;
         let envelope = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(IMAGE_LIMIT as u64)
-            .serialize(&(&keys, directory, &metadata.directory)).map_err(|_| invalid("oversize family directory"))?;
+            .serialize(&(&keys, directory, &metadata.directory)).map_err(|error| match *error {
+                bincode::ErrorKind::SizeLimit => io::Error::from(io::ErrorKind::FileTooLarge),
+                _ => invalid("invalid family directory"),
+            })?;
         let mut image = Self::begin(previous);
         image.retire(&keys);
         image.edit(DIRECTORY, Some(envelope.into()));
@@ -138,7 +141,9 @@ impl Image {
             image.edit(key(HOST, id, at), update.clone());
         }
         for db in members { image.history(db, previous)?; }
-        image.bound()?;
+        // The candidate is complete. Charge its final extent, after
+        // tombstones and replacements, before touching the journal.
+        image.admit(IMAGE_LIMIT)?;
         Ok(image)
     }
 
@@ -196,8 +201,11 @@ impl Image {
         Ok(FamilyState { families, members, metadata: projection, timeline, identity: Arc::new(()) })
     }
 
-    fn bound(&self) -> io::Result<()> {
-        require!(family_step::manifest_fits(self.root.as_ref().map(|node| node.extent), IMAGE_LIMIT), "invalid family image extent");
+    fn admit(&self, limit: usize) -> io::Result<()> {
+        let root = self.root.as_ref().ok_or_else(|| invalid("missing family manifest"))?;
+        if !family_step::manifest_fits(Some(root.extent), limit) {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
         Ok(())
     }
 
@@ -251,7 +259,7 @@ impl Image {
             room = family_step::manifest_space(room, data.len()).ok_or_else(|| invalid("oversize family record"))?;
             image.edit(index, Some(data.into()));
         }
-        image.bound()?;
+        image.admit(IMAGE_LIMIT).map_err(|_| invalid("invalid family image extent"))?;
         Ok(image)
     }
 }
@@ -260,6 +268,23 @@ impl Image {
 mod tests {
     use std::{collections::BTreeMap, io, sync::Arc};
     use super::{CUT, DIRECTORY, Families, FamilyMetadata, HOST, Image, MemoryDatabase, key};
+
+    #[test]
+    fn capacity_is_measured_after_removals_and_only_preflight_can_refuse() -> io::Result<()> {
+        use super::super::{FamilyDirectory, admission_error};
+        let mut image = Image::default();
+        image.edit(DIRECTORY, Some(Arc::from([1])));
+        let room = image.checkpoint().len();
+        image.admit(room)?;
+        let at = key(HOST, [7; 16], 2);
+        image.edit(at, Some(Arc::from([2])));
+        let too_large = image.admit(room).unwrap_err();
+        assert!(!FamilyDirectory::capacity_refused(&too_large));
+        assert!(FamilyDirectory::capacity_refused(&admission_error(too_large)));
+        assert!(!FamilyDirectory::capacity_refused(&admission_error(io::ErrorKind::InvalidData.into())));
+        image.edit(at, None);
+        image.admit(room)
+    }
 
     #[test]
     fn checkpoint_and_edits_share_the_exact_key_and_payload_boundary() -> io::Result<()> {
@@ -295,9 +320,10 @@ mod tests {
         let metadata = FamilyMetadata::changes(&families, vec![1], [((id, 0), Some(record))].into());
         let before = Image::capture(&families, &[&db], &metadata, None)?;
         db.journal_baseline(Default::default());
-        let detached = db.fork_snapshot();
-        let unchanged = FamilyMetadata::changes(&families, vec![1], BTreeMap::new());
-        let same = Image::capture(&families, &[&detached], &unchanged, Some(&before))?;
+        let (copied, detached) = families.fork_members([&db]).map_err(io::Error::other)?;
+        let unchanged = FamilyMetadata::changes(&copied, vec![1], BTreeMap::new());
+        assert!(Image::capture(&families, &[&detached[&id]], &unchanged, Some(&before)).is_err());
+        let same = Image::capture(&copied, &[&detached[&id]], &unchanged, Some(&before))?;
         for kind in [CUT, HOST] {
             let index = key(kind, id, 0);
             assert!(!same.changed.contains(&index));

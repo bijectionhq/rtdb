@@ -21,7 +21,6 @@
     "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::interval::RestoreLink::span": "rust/crates/history/src/basis/interval.rs",
     "proof::interval::UndoneSpan::contains": "rust/crates/history/src/basis/interval.rs",
-    "proof::transition_step::undoes": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::holds_head": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::admits_child": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
     "proof::transition_step::after_control": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
@@ -75,11 +74,6 @@
     "proof::read_step::witnesses_rank": "rust/crates/sql-indexes/src/vector/read/read_step.rs"
   },
   "controls": {
-    "restore_undoes_cap": {
-      "defect": "A restore invalidates the selected cap itself.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"link.span().contains(position)","replace":"link.cap.0 == position || link.span().contains(position)"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","function":"undoes","category":"postcondition not satisfied"}]
-    },
     "missing_member_holds_genesis": {
       "defect": "A missing member passes the head check at genesis.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/transition/transition_step.rs","find":"Some(held) => held == head, None => false","replace":"Some(held) => held == head, None => head == 0"}],

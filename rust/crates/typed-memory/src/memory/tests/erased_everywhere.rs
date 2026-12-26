@@ -450,7 +450,7 @@ fn family_reclaims_a_descendant_key_at_the_same_floor_after_cursor_release() {
 
 #[test]
 fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
-    use crate::memory::{family::{Families, KeptCopy}, family_step::ForkCut};
+    use crate::memory::{family::{Families, KeptCopy}, family::transition::ForkCut};
 
     let (parent, child) = ([1; 16], [2; 16]);
     let mut directory = Families::default();

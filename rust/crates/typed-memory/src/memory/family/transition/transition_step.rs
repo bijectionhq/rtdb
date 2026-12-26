@@ -2,7 +2,6 @@
 #![allow(unexpected_cfgs)]
 
 use crate::memory::family_step::{SplitChild, split_child};
-use rtdb_history::basis::RestoreLink;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -21,13 +20,6 @@ pub(super) fn same_reading(stored: Option<Option<i64>>, selected: Option<i64>) -
         (Some(None), None) => true,
         (None, _) | (Some(None), Some(_)) | (Some(Some(_)), None) => false,
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (link.cap.0 < position < link.marker.0),
-))]
-pub(super) fn undoes(link: RestoreLink, position: u64) -> bool {
-    link.span().contains(position)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (found == Some(head))))]
@@ -179,7 +171,6 @@ pub(super) fn admits_child(reserved: bool, direct: bool, same_source: bool, same
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_value::coord::Version;
 
     #[test]
     fn discard_ends_only_the_reserved_child_and_cannot_undo_attach() {
@@ -227,14 +218,6 @@ mod tests {
         assert_eq!(after_control(true, 2, 2), Control::Trim);
         assert!(!owes_here(true, false));
         assert!(!holds_head(None, 0));
-    }
-
-    #[test]
-    fn a_restore_preserves_both_endpoints() {
-        let link = RestoreLink { cap: Version(2), marker: Version(4), cap_time: None, marker_commit: None };
-        assert!(!undoes(link, 2));
-        assert!(undoes(link, 3));
-        assert!(!undoes(link, 4));
     }
 
     #[test]

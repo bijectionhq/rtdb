@@ -459,8 +459,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
-          "find": "{ i64::MAX } else",
-          "replace": "{ began } else"
+          "find": "rtdb_value::birth::reservation_end(began)",
+          "replace": "began"
         }
       ],
       "expect": [

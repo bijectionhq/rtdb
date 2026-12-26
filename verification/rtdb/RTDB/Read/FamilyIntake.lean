@@ -401,4 +401,74 @@ theorem stationary_survives (before after : List Access) :
 #print axioms pure_turn
 #print axioms stationary_survives
 
+/-- Keep one predecessor of the retained interval for cumulative evidence. -/
+def evidenceBaseline (floor : Nat) (predecessor : Option Nat) : Nat :=
+  match predecessor with
+  | some p => if p < floor then p else floor
+  | none => floor
+
+theorem baseline_keeps_latest (floor p query : Nat) (prior : p ≤ floor) (kept : floor ≤ query) :
+    evidenceBaseline floor (some p) = p ∧ p ≤ query := by
+  simp only [evidenceBaseline]
+  split <;> omega
+
+def receiptEvidence (inherits : Bool) (birth head pos : Nat) (expired : Bool) : Prop :=
+  0 < pos ∧ pos ≤ head ∧ (inherits = true ∨ birth < pos) ∧ expired = false
+
+theorem receipt_survives_collection (birth head pos floor : Nat) (recorded : 0 < pos)
+    (collected : pos < floor) (valid : floor ≤ head) :
+    receiptEvidence true birth head pos false :=
+  ⟨recorded, by omega, Or.inl rfl, rfl⟩
+
+theorem filtered_excludes_inherited (birth head pos : Nat) (expired : Bool) (prior : pos ≤ birth) :
+    ¬ receiptEvidence false birth head pos expired := by
+  intro h
+  exact Nat.not_lt_of_le prior (h.2.2.1.resolve_left (by decide))
+
+/-- The native commitment belongs to the birth. A retirement retains only the id. -/
+inductive BirthRecord where
+  | prepared (child source cut : Nat) (digest : Option Nat)
+  | attached (child source cut : Nat) (digest : Option Nat)
+  | retired (child : Nat)
+
+def BirthRecord.attach : BirthRecord → BirthRecord
+  | .prepared child source cut digest => .attached child source cut digest
+  | other => other
+
+def BirthRecord.binding : BirthRecord → Option (Nat × Nat × Nat × Option Nat)
+  | .prepared child source cut digest | .attached child source cut digest =>
+    some (child, source, cut, digest)
+  | .retired _ => none
+
+def BirthRecord.retire : BirthRecord → BirthRecord
+  | .prepared child _ _ _ | .attached child _ _ _ | .retired child => .retired child
+
+theorem attach_preserves_commitment (b : BirthRecord) :
+    b.attach.binding = b.binding := by cases b <;> rfl
+
+theorem retirement_cannot_authorize (b : BirthRecord) :
+    b.retire.attach = b.retire ∧ b.retire.binding = none := by
+  cases b <;> exact ⟨rfl, rfl⟩
+
+/-- Times are the deadlines already converted to the native clock domain.
+An absent deadline or lower bound supplies no expiry evidence. -/
+def lapsed (deadline lower : Option Int) : Prop :=
+  ∃ d t, deadline = some d ∧ lower = some t ∧ d ≤ t
+
+def mayAttach (retry reservation : Option Int) (lower : Int) : Prop :=
+  ¬ lapsed retry (some lower) ∧ ¬ lapsed reservation (some lower)
+
+theorem no_expiry_without_time (deadline : Option Int) : ¬ lapsed deadline none := by
+  simp [lapsed]
+
+theorem reservation_ends_at_deadline (deadline : Int) (retry : Option Int) :
+    ¬ mayAttach retry (some deadline) deadline :=
+  fun h => h.2 ⟨deadline, deadline, rfl, rfl, Int.le_refl _⟩
+
+theorem late_preparation (retry reservation now : Int) (closed : retry ≤ now)
+    (held : now < reservation) :
+    ¬ mayAttach (some retry) (some reservation) now ∧ ¬ lapsed (some reservation) (some now) := by
+  refine ⟨fun h => h.1 ⟨retry, now, rfl, rfl, closed⟩, ?_⟩
+  simp [lapsed, Int.not_le.mpr held]
+
 end RTDB.Read.FamilyIntake

@@ -284,7 +284,7 @@ impl Families {
             Err(exhausted) => {
                 // Capacity is immaterial to a retained answer. A pending
                 // descendant still needs a publication position of its own.
-                let owner = members.get(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?;
+                let owner = self.participant(id, members)?;
                 let pending = owner.view().erasures.lock().expect("memory erase ledger").pending_members();
                 let mut report = SettlementReport::default();
                 for id in pending { report.deferred.push((id, exhausted.clone())); }
@@ -343,9 +343,13 @@ impl Families {
         self.check_member(db)?;
         let before = db.retained_floor();
         let raised = db.reclaim(requested)?;
-        self.trim(database, db.retention.floor)?;
+        let floor = db.retained_floor();
+        member.record_collection();
+        let db = self.participant(database, members)?.view();
+        if db.retained_floor() != floor { return Err(invalid("Collection changed the retained floor")); }
+        self.trim(database, floor.0)?;
         let keys_retained = ledger.lock().expect("memory erase ledger").names_keys_at(DatabaseId(database), requested);
-        Ok((Collection { database, requested, raised, keys_retained }, before != db.retained_floor()))
+        Ok((Collection { database, requested, raised, keys_retained }, before != floor))
     }
 }
 

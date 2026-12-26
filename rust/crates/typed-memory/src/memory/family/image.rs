@@ -16,11 +16,11 @@ use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use sha2::{Digest as _, Sha256};
 
-use super::{Families, Id, MemoryDatabase};
+use super::{Authority, Families, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 5;
+const FORMAT: u16 = 6;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -41,7 +41,8 @@ pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Ano
         let mut child = live.remove(&id.0).ok_or_else(invalid)?;
         let source = live.get(&parent.0).ok_or_else(invalid)?;
         if !image_step::cut_retained(source.retained_floor().0, source.head, cut.0)
-            || !image_step::birth_matches(cut.0, child.birth, child.inherited_restore == source.inherited_through(cut.0))
+            || !image_step::birth_matches(cut.0, child.birth, child.inherited_restores.as_ref()
+                .is_none_or(|kept| **kept == source.inherited_through(cut.0)))
         { return Err(invalid()); }
         source.retention.link_birth(cut.0, &mut child.retention);
         live.insert(id.0, child);
@@ -113,7 +114,7 @@ impl Families {
         let mut rest = authenticate(keys, bytes)?;
         let input = &mut rest;
         let directory: Vec<u8> = snapshot_read!(input);
-        let index = Self::reopen(&directory)?;
+        let mut index = Self::reopen(&directory)?;
         if !image_step::full_roster(keys.len(), index.members.keys().eq(keys.keys())) { return Err(invalid()); }
         let mut live = Members::new();
         index.read_families(keys, input, &mut live, None)?;
@@ -122,7 +123,7 @@ impl Families {
     }
 
     fn read_families(
-        &self, keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], live: &mut Members, mut records: Option<&mut BTreeMap<Id, Vec<u8>>>,
+        &mut self, keys: &BTreeMap<Id, [u8; 32]>, input: &mut &[u8], live: &mut Members, mut records: Option<&mut BTreeMap<Id, Vec<u8>>>,
     ) -> Result<(), Anomaly> {
         for (&root, roster) in &self.roots {
             let first = *roster.values().next().ok_or_else(invalid)?;
@@ -141,6 +142,7 @@ impl Families {
                     id, *keys.get(&id).ok_or_else(invalid)?, &mut record.as_slice(),
                     Arc::clone(&lineage), Arc::clone(&ledger), history,
                 )?;
+                self.members.get_mut(&id).ok_or_else(invalid)?.authority = Authority::bind(&db)?;
                 if live.insert(id, db).is_some() { return Err(invalid()); }
             }
             let ledger = ledger.lock().expect("new memory erase ledger");
@@ -183,6 +185,17 @@ impl Families {
             let ancestors = ancestor_set(parents, parent)?;
             let Some(entry) = self.members.get(&id) else { continue };
             let db = live(id).ok_or_else(invalid)?;
+            if !entry.authority.holds(db) { return Err(invalid()); }
+            if let Origin::Fork { source, filter, .. } = entry.origin {
+                // A retired direct parent can no longer supply its history.
+                // Its edge remains in the authenticated erasure ledger.
+                if *parent != Some((DatabaseId(source.database), Version(source.position)))
+                    || filter.is_some() != db.inherited_restores.is_none()
+                { return Err(invalid()); }
+                if let Some(parent) = live(source.database)
+                    && parent.history.get(&source.position).map(|entry| entry.state.time) != Some(source.time)
+                { return Err(invalid()); }
+            }
             if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
                     self.head_at(id, self.epoch), db.head, entry.heads.front().map(|(_, pos)| *pos), db.retained_floor().0,
@@ -293,7 +306,7 @@ impl Families {
     ) -> Result<(Self, Members), Anomaly> {
         let input = &mut bytes;
         let directory: Vec<u8> = snapshot_read!(input);
-        let index = Self::reopen(&directory)?;
+        let mut index = Self::reopen(&directory)?;
         if !image_step::journal_roster(keys.len(), index.members.len(), index.members.keys().eq(keys.keys())) {
             return Err(invalid());
         }

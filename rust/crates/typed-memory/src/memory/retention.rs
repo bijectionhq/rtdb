@@ -44,6 +44,55 @@ pub enum CollectionPace {
     Through,
 }
 
+/// Obligations for auxiliary evidence keyed by database position.
+/// Sample after installation, under the same writer turn as the projection.
+/// The installed floor includes holds, linked forks and reaction frontiers.
+/// Restore and undo readings live in the native history of restore links.
+#[derive(Clone, Copy, Debug)]
+pub struct EvidenceRetention {
+    floor: Version,
+    head: Version,
+    birth: Version,
+    inherits: bool,
+    witness: Option<Timestamp>,
+}
+
+impl MemoryDatabase {
+    pub fn evidence_retention(&self) -> EvidenceRetention {
+        EvidenceRetention {
+            floor: self.retained_floor(), head: Version(self.head), birth: Version(self.birth),
+            inherits: self.inherited_restores.is_some(), witness: self.storage_witness(),
+        }
+    }
+}
+
+impl EvidenceRetention {
+    /// The inclusive floor keeps the birth cut and its successor while
+    /// birth is readable, and always includes the current or sealed head.
+    pub fn frames_from(self) -> Version { self.floor }
+
+    /// Every retained position except genesis has a decision or a birth
+    /// basis. A positional evidence directory must have no gaps or extras.
+    pub fn frame_positions(self) -> impl Iterator<Item = Version> {
+        (self.floor.0.max(1)..=self.head.0).map(Version)
+    }
+
+    /// Keep a cumulative annotation's last update strictly before the floor,
+    /// plus every update at or above it. A missing predecessor stays absent.
+    pub fn sparse_from(self, predecessor: Option<Version>) -> Version {
+        Version(super::family_step::evidence_baseline(self.floor.0, predecessor.map(|at| at.0)))
+    }
+
+    pub fn witness(self) -> Option<Timestamp> { self.witness }
+
+    /// Apply to existing headers only. A receipt can predate the floor.
+    pub fn keeps_receipt(self, at: Version, horizon: Option<Timestamp>) -> bool {
+        let lower = self.witness.map(WitnessedLower::from_persisted_widened);
+        let expired = horizon.is_some_and(|deadline| rtdb_value::lapse::lapsed(deadline, lower));
+        super::family_step::receipt_evidence(self.inherits, self.birth.0, self.head.0, at.0, expired)
+    }
+}
+
 /// Authority for time on a single writer. A clock-driven database accepts an
 /// external lower bound. Only a logical fixture advances its clock by ordering.
 /// Observation may see the ordered head without granting expiry authority.

@@ -827,7 +827,12 @@ A retry with no new effect needs no write.
 The WAL grows until explicit checkpoint.
 Only the [checkpoint](../../rust/crates/typed-memory/src/durable/checkpoint.rs) writes a full retained image for a standalone database.
 The standalone checkpoint format is `RTDBWAL3`.
-The embedded image formats are `RTDBTMEM` 13 for materialized snapshots and `RTDBTFUL` 13 for full snapshots.
+A retained opening applies `History::selection` to local and inherited restore intervals before comparing the cut with the floor.
+An unfiltered child carries the full applicable chain, including through a second fork. Filtered history begins at birth.
+The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
+A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
+
+The embedded image formats are `RTDBTMEM` 14 for materialized snapshots and `RTDBTFUL` 14 for full snapshots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
 Images are authenticated, plaintext, and retain old data until collection and checkpoint.
@@ -887,7 +892,7 @@ The writer stages a complete batch of answer bodies and dependencies, installs i
 An interrupted response can leave the authenticated record recoverable. A failed barrier stops the writer.
 Protect answer bodies and fused inputs like a snapshot.
 A changed register costs one bounded register image and includes end-of-commit acknowledgements.
-Full and materialized snapshots use version 13 and preserve live grants through their warning interval.
+Full and materialized snapshots use version 14 and preserve live grants through their warning interval.
 
 The blocking standalone checkpoint saves the full history and replaces the WAL only after the checkpoint name is durable.
 An installation uses a `MirrorDirectory` for a concurrent full checkpoint.
@@ -905,8 +910,12 @@ The hosted database shares the typed judge and retention semantics and uses its 
 
 ## Quiescent in-memory family images
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 5 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 6 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
+A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
+Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
+The native birth retains its exact timed source and the commitment computed from the actual filter and child key.
+Attach preserves both fields. Split checks them against each live child. Retirement drops the commitment and keeps the identity fenced.
 The directory records each live route as direct, reserved or attached.
 Roots and retained restore copies are direct.
 `Families::fork` returns the engine for private preparation and linked erasure settlement.
@@ -960,7 +969,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v6` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v7` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.

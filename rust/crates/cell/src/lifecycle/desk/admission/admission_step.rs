@@ -21,8 +21,6 @@ pub open spec fn ends_at(began: i64) -> int {
 
 }
 
-use rtdb_value::birth::FORK_RESERVATION_MILLIS;
-
 /// The issue time up to which receipts may be gone. A pool without a watermark deleted none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -66,7 +64,7 @@ pub(super) fn another_reservation(same_feed: bool, same_source: bool, preparatio
         out >= began,
 ))]
 pub(super) fn reservation_end(began: i64) -> i64 {
-    if began > i64::MAX - FORK_RESERVATION_MILLIS { i64::MAX } else { began + FORK_RESERVATION_MILLIS }
+    rtdb_value::birth::reservation_end(began)
 }
 
 /// Whether a refusal must say that an earlier attempt may have taken effect. `on_its_way` says that the database is moving or

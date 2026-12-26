@@ -12,9 +12,9 @@ mod snapshot_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 13;
+const FORMAT: u16 = 14;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 13;
+const FULL_FORMAT: u16 = 14;
 
 struct SnapshotDigest;
 
@@ -86,7 +86,7 @@ struct Opening {
     window: Option<(std::time::Duration, std::time::Duration)>,
     limits: Option<reservation::Limits>,
     restores: Vec<RestoreLink>,
-    inherited_restore: Option<RestoreLink>,
+    inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     masked: BTreeSet<uuid::Uuid>,
 }
 
@@ -119,7 +119,7 @@ pub struct MaterializedSnapshot {
     book: Shared<reservation::Book>,
     limits: Option<reservation::Limits>,
     restores: Shared<Vec<RestoreLink>>,
-    inherited_restore: Option<RestoreLink>,
+    inherited_restores: Option<Shared<Vec<RestoreLink>>>,
     family: purge::Family,
     masked: Shared<BTreeSet<uuid::Uuid>>,
     answers: HeldAnswers,
@@ -158,7 +158,7 @@ impl MemoryDatabase {
             reservations: self.reservations.clone(),
             reservation_limits: self.reservation_limits,
             restores: self.restores.clone(),
-            inherited_restore: self.inherited_restore,
+            inherited_restores: self.inherited_restores.clone(),
             erasures,
             masked_armings: self.masked_armings.clone(),
             answers: Mutex::new(answers),
@@ -175,7 +175,7 @@ impl MemoryDatabase {
             window: self.binding_proposal_window, history: self.history.clone(),
             globals: self.named_global_history.clone(), receipts: self.receipts.clone(),
             book: self.reservations.clone(), limits: self.reservation_limits, restores: self.restores.clone(),
-            inherited_restore: self.inherited_restore,
+            inherited_restores: self.inherited_restores.clone(),
             family: self.erasures.lock().expect("memory erase ledger").clone(),
             masked: self.masked_armings.clone(), answers: self.answers.lock().expect("memory answer holds").clone(),
         }
@@ -259,7 +259,7 @@ impl MemoryDatabase {
             self.binding_proposal_window,
             self.reservation_limits,
             self.restores.iter().copied().map(store_restore).collect::<Vec<_>>(),
-            self.inherited_restore.map(store_restore),
+            self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()),
             &*self.masked_armings,
         ));
         self.retention.freeze().encode(out)?;
@@ -313,7 +313,7 @@ impl MemoryDatabase {
         let globals = decode_globals(input, &opening)?;
         let answers = decode_answers(input, opening.floor, opening.head)?;
         let (history, keyed_history) = decode_history(input, &opening, &lineage, &lineage.row_iids)?;
-        let Opening { birth, head, window, limits, restores, inherited_restore, masked, .. } = opening;
+        let Opening { birth, head, window, limits, restores, inherited_restores, masked, .. } = opening;
         let agrees = |at: Version, recorded: Option<Timestamp>| snapshot_step::time_agrees(
             history.get(&at.0).map(|entry| entry.state.time.map(|time| time.0)), recorded.map(|time| time.0),
         );
@@ -325,7 +325,7 @@ impl MemoryDatabase {
             publication: family::Publication::default(),
             id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
-            reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)), inherited_restore,
+            reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)), inherited_restores,
             erasures: lineage.family, masked_armings: Shared(Arc::new(masked)),
             answers: Mutex::new(Shared(Arc::new(answers))), member: Some(lineage.member),
             #[cfg(any(test, feature = "test-support"))]
@@ -350,17 +350,21 @@ impl Lineage {
 }
 
 fn decode_opening(input: &mut &[u8]) -> Result<Opening> {
-    let (birth, floor, head, window, limits, restores, inherited_restore, masked):
-        (u64, u64, u64, _, _, Vec<StoredRestore>, Option<StoredRestore>, _) = snapshot_read!(input);
+    let (birth, floor, head, window, limits, restores, inherited_restores, masked):
+        (u64, u64, u64, _, _, Vec<StoredRestore>, Option<Vec<StoredRestore>>, _) = snapshot_read!(input);
     let restores = restores.into_iter().map(load_restore).collect::<Vec<_>>();
-    let inherited_restore = inherited_restore.map(load_restore);
+    let inherited_restores = inherited_restores.map(|stored| Shared(Arc::new(stored.into_iter().map(load_restore).collect::<Vec<_>>())));
+    let inherited = inherited_restores.as_ref().map_or(&[][..], |links| links.as_slice());
+    let inherited_spans = inherited.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
+    if !snapshot_step::restores_sound(&inherited_spans, 0, birth) { return Err(invalid()); }
     let spans = restores.iter().map(|link| (link.cap.0, link.marker.0)).collect::<Vec<_>>();
-    let clocks_valid = restores.iter().chain(inherited_restore.iter()).all(|link| link.checked_time(None).is_some());
-    let linked = restores.iter().zip(restores.iter().skip(1)).all(|(&prior, &next)| next.follows(Some(prior), Some(prior.marker.0)));
-    if !snapshot_step::opening_admitted(birth, floor, head, &spans, inherited_restore.map(|link| link.marker.0), clocks_valid, linked) {
+    let clocks_valid = restores.iter().chain(inherited.iter()).all(|link| link.checked_time(None).is_some());
+    let chain = inherited.iter().chain(restores.iter());
+    let linked = chain.clone().zip(chain.skip(1)).all(|(&prior, &next)| next.follows(Some(prior), Some(prior.marker.0)));
+    if !snapshot_step::opening_admitted(birth, floor, head, &spans, inherited.last().map(|link| link.marker.0), clocks_valid, linked) {
         return Err(invalid());
     }
-    Ok(Opening { birth, floor, head, window, limits, restores, inherited_restore, masked })
+    Ok(Opening { birth, floor, head, window, limits, restores, inherited_restores, masked })
 }
 
 fn decode_globals(input: &mut &[u8], opening: &Opening) -> Result<BTreeMap<Vec<u8>, BTreeSet<Version>>> {
@@ -480,7 +484,7 @@ impl MaterializedSnapshot {
         snapshot_write!(out, (
             self.birth, floor, self.head, self.window, self.limits,
             self.restores.iter().copied().map(store_restore).collect::<Vec<_>>(),
-            self.inherited_restore.map(store_restore), &*self.masked,
+            self.inherited_restores.as_ref().map(|links| links.iter().copied().map(store_restore).collect::<Vec<_>>()), &*self.masked,
         ));
         self.pins.encode(out)?;
         family.encode_snapshot(DatabaseId(self.id), out)?;
