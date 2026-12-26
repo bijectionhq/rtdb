@@ -28,6 +28,9 @@
 -- Attachment cancels the timer and retains the preparation with the decisive lower bound.
 -- Reopening rejects an attachment before preparation or outside the key or reservation window.
 -- A retry key identifies at most one child, including after attachment, disposal, ordinary drop and recovery.
+-- Its issue stamp must fit the signed millisecond range, including for a manual discard of an unborn child.
+-- A malformed key never opens an unkeyed reservation.
+-- The directory exposes the count of distinct keyed orders so a host can detect a missing projection.
 -- An attached child cannot replay another key's birth.
 -- The directory selects the retry clock for a vacant identity, the preparation clock for a reserved child and no expiry for an attached child.
 -- Hosts can check completeness of their retained orders by matching every distinct key and the total count against that directory.

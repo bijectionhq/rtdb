@@ -146,6 +146,14 @@ impl MemberRoute {
     }
 }
 
+/// A lifecycle key carries an unsigned wire stamp in the signed millisecond
+/// range of the local store. Invalid keys cannot become unkeyed reservations.
+fn fork_issue(key: &[u8; 32]) -> Option<u64> {
+    let (issued, _) = rtdb_value::retry_identity::lifecycle_parts(key)?;
+    i64::try_from(issued).ok()?;
+    Some(issued)
+}
+
 /// A preparation has a fixed timer even when the embedding installation
 /// has no network retry keys. A retry or reopening cannot re-arm it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,7 +179,7 @@ impl Preparation {
         if !(i64::MIN.div_euclid(1_000)..=i64::MAX.div_euclid(1_000)).contains(&began) { return false; }
         let Some(key) = self.key else { return true; };
         let at = WitnessedLower::from_persisted_widened(Timestamp(began.saturating_mul(1_000)));
-        rtdb_value::retry_identity::lifecycle_parts(&key).is_some_and(|(issued, _)|
+        fork_issue(&key).is_some_and(|issued|
             !ForkWindow::pending(issued, None).expired(Some(at)))
     }
 
@@ -182,7 +190,7 @@ impl Preparation {
     fn allows_attach(self, lower: rtdb_value::lapse::WitnessedLower) -> bool {
         use rtdb_value::lapse::{AttachWindow, ForkWindow};
         match self.key {
-            Some(key) => rtdb_value::retry_identity::lifecycle_parts(&key).is_some_and(|(issued, _)|
+            Some(key) => fork_issue(&key).is_some_and(|issued|
                 ForkWindow::attachment(issued, self.began_millis, lower) == AttachWindow::Open),
             None => lower.as_micros().div_euclid(1_000) >= self.began_millis
                 && !rtdb_value::lapse::lapsed(self.deadline(), Some(lower)),
@@ -220,7 +228,7 @@ impl Families {
             });
         }
         if !self.fresh(id) { return Err(ForkWindowRefusal::Occupied); }
-        let (issued_millis, _) = rtdb_value::retry_identity::lifecycle_parts(&key).ok_or(ForkWindowRefusal::KeyConflict)?;
+        let issued_millis = fork_issue(&key).ok_or(ForkWindowRefusal::KeyConflict)?;
         Ok(ForkWindow::Unseen { issued_millis })
     }
 
@@ -1241,6 +1249,27 @@ mod tests {
     }
 
     #[test]
+    fn an_invalid_unborn_key_cannot_become_an_unkeyed_discard() {
+        use transition::ForkReservation;
+        use rtdb_value::retry_identity::lifecycle_key;
+
+        let child = [2; 16];
+        let malformed = lifecycle_key(u64::MAX, [5; 24]);
+        let mut directory = Families::default();
+        assert!(directory.discard_fork(child, Some(malformed), ForkReservation::Unborn).is_err());
+        assert!(directory.fresh(child));
+        assert_eq!(directory.fork_order_count(), 0);
+        let key = lifecycle_key(0, [5; 24]);
+        directory.discard_fork(child, Some(key), ForkReservation::Unborn).unwrap();
+        let bytes = directory.snapshot().unwrap();
+        assert_eq!(Families::reopen(&bytes).unwrap().fork_order_count(), 1);
+        let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
+        let (_, (_, _, Some((stored, _, _)))) = &mut image.1[0] else { panic!("missing retirement") };
+        *stored = Some(malformed);
+        assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());
+    }
+
+    #[test]
     fn expiry_requires_the_original_clock_and_reopens_without_a_host_verdict() {
         use super::transition::{Discard, ForkReplay, ForkReservation};
         use rtdb_value::{birth::LIFECYCLE_RETRY_MILLIS, lapse::WitnessedLower, retry_identity::lifecycle_key};
@@ -1279,6 +1308,12 @@ mod tests {
         assert_eq!(opened.fork_closure(vacant, Some(key)), None);
 
         let mut image: Snapshot = bincode::deserialize(&bytes).unwrap();
+        for wrong in [child, [4; 16]] {
+            let mut changed = image.clone();
+            let (_, (Some((_, (_, Some(source)))), _, _)) = &mut changed.1[0] else { panic!("missing birth") };
+            source.0 = wrong;
+            assert!(Families::reopen(&bincode::serialize(&changed).unwrap()).is_err());
+        }
         let (_, (_, _, Some((_, _, expired)))) = &mut image.1[0] else { panic!("missing retirement") };
         *expired = Some(Timestamp(due - 1));
         assert!(Families::reopen(&bincode::serialize(&image).unwrap()).is_err());

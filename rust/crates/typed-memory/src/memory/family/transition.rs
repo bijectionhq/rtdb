@@ -304,7 +304,6 @@ impl ForkClosure {
 
     fn valid(self) -> bool {
         use rtdb_value::lapse::{ForkWindow, WitnessedLower};
-        let issued = self.key.and_then(|key| rtdb_value::retry_identity::lifecycle_parts(&key).map(|p| p.0));
         let window = match self.birth {
             Some(birth) => {
                 let began = birth.began_millis;
@@ -315,7 +314,8 @@ impl ForkClosure {
                 ForkWindow::Prepared { began_millis: began }
             }
             None => {
-                let Some(issued_millis) = issued else { return self.expired_at.is_none(); };
+                let Some(key) = self.key else { return self.expired_at.is_none(); };
+                let Some(issued_millis) = super::fork_issue(&key) else { return false; };
                 ForkWindow::Unseen { issued_millis }
             }
         };
@@ -375,7 +375,7 @@ impl Retirement {
         };
         if let Some(key) = dropped {
             let (root, Birth::Fork { source, feed_key }) = member? else { return None };
-            if id == [0; 16] || stored.is_some() { return None; }
+            if id == [0; 16] || stored.is_some() || super::fork_issue(&key).is_none() { return None; }
             return Some(Self::DroppedFork { root, source, feed_key, key });
         }
         let Some((key, control, expired_at)) = stored else {
@@ -479,7 +479,7 @@ impl Families {
             ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
                 UnbornSlot::Vacant => {
                     let closed = ForkClosure { key, birth: None, expired_at };
-                    if !closed.valid() { return Err(invalid("Unexpired fork key")); }
+                    if !closed.valid() { return Err(invalid("Invalid fork key or expiry witness")); }
                     if let Some(key) = key { self.orders.insert(key, id); }
                     self.retired.insert(id, Retirement::Unborn(closed));
                     return Ok(Discard::Closed(closed));
