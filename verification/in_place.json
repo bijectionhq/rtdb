@@ -101165,8 +101165,10 @@
         "rtdb_typed::judge::write_gate::authorized": "rust/crates/typed/src/judge/write_gate.rs",
         "rtdb_typed::judge::write_gate::may_change": "rust/crates/typed/src/judge/write_gate.rs",
         "rtdb_typed::liveness::ends_by_time": "rust/crates/typed/src/liveness.rs",
+        "rtdb_typed::liveness::expiry_by_row": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::liveness::expiry_live_at": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::liveness::judged_at": "rust/crates/typed/src/liveness.rs",
+        "rtdb_typed::liveness::witness_held": "rust/crates/typed/src/liveness.rs",
         "rtdb_typed::maintained::bags::a_count_fits": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::adjust": "rust/crates/typed/src/maintained/bags.rs",
         "rtdb_typed::maintained::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
@@ -103023,6 +103025,18 @@
           "file": "rust/crates/typed/src/fence/issuer_order.rs",
           "find": "    if !ids_kept { return false; }\n",
           "replace": ""
+        },
+        "a_witness_requires_an_explicit_clock": {
+          "function": "rtdb_typed::liveness::witness_held",
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "None => true,\n        Some(clock) => expiry_live_at",
+          "replace": "None => false,\n        Some(clock) => expiry_live_at"
+        },
+        "a_place_selection_needs_a_row_projection": {
+          "function": "rtdb_typed::liveness::expiry_by_row",
+          "file": "rust/crates/typed/src/liveness.rs",
+          "find": "{ places || rows }",
+          "replace": "{ rows }"
         },
         "a_late_enrollment_reopens_a_claim": {
           "function": "rtdb_typed::fence::lineage::FenceLineage::permits_claim",

@@ -8,6 +8,18 @@ use vstd::prelude::*;
 
 verus! {
 
+fn a_later_clock_cannot_add_a_withdrawal(first: i64, last: i64, expiry: i64)
+    requires first <= last,
+{
+    let admitted = crate::liveness::witness_held(None, expiry);
+    let early = crate::liveness::witness_held(Some(first), expiry);
+    let late = crate::liveness::witness_held(Some(last), expiry);
+    let live = crate::liveness::ends_by_time(Some(expiry), last);
+    assert(admitted && (late == live));
+    assert(late ==> early);
+    assert(expiry <= last ==> !late);
+}
+
 /// CHANGE-IMAGES-1: where a filter selects no image, it selects the same slices at the basis and at the head. A row's
 /// payload and its slice's exact bounds are all a filter reads, so its answer over this row did not change.
 fn a_filter_that_selects_no_image_did_not_change(

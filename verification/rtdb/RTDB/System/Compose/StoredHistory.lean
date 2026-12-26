@@ -107,6 +107,18 @@ def live (expires : Option Int) (clock : Int) : Bool :=
   | none => true
   | some last => decide (clock < last)
 
+/-- The row survived the cut. A later judgment can remove its withdrawal from the witness. -/
+def witnessHeld (instant : Option Int) (expiry : Int) : Prop :=
+  ∀ clock, instant = some clock → live (some expiry) clock = true
+
+theorem withdrawal_disappears_iff (first last expiry : Int) :
+    witnessHeld (some first) expiry ∧ ¬ witnessHeld (some last) expiry ↔
+      first < expiry ∧ expiry ≤ last := by
+  simp [witnessHeld, live]
+
+theorem expired_at_read (expiry : Int) : ¬ witnessHeld (some expiry) expiry := by
+  simp [witnessHeld, live]
+
 def shows (clock : Int) (stored : Stored) : Bool :=
   decide (stored.masks.basis = .whole) && match stored.kind with
     | .put expires => live expires clock

@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_read_at_expiry_still_sees_the_row",
+    "file": "rust/crates/typed/src/liveness.rs",
+    "find": "Some(clock) => clock < expiry,",
+    "replace": "Some(clock) => clock <= expiry,",
+    "theorem": "link_witness_held_spec"
+  },
+  {
     "name": "registry_uses_the_predecessor",
     "file": "rust/crates/typed/src/judge/guard_reads.rs",
     "find": "Claim::Unchanged { since: basis } => Some(basis)",

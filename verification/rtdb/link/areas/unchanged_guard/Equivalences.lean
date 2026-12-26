@@ -288,6 +288,14 @@ theorem link_gone {W : Type} (stored : Stored W) :
 theorem link_live (expires : Option Int) (at_ : Int) : live expires at_ ↔ StoredHistory.live expires at_ = true := by
   cases expires <;> simp [live, StoredHistory.live]
 
+theorem link_witness_held_spec (instant : Option Int) (expiry : Int) :
+    witness_held_spec instant expiry ↔ StoredHistory.witnessHeld instant expiry := by
+  cases instant <;> simp [witness_held_spec, StoredHistory.witnessHeld, StoredHistory.live]
+
+#print axioms link_witness_held_spec
+#print axioms StoredHistory.withdrawal_disappears_iff
+#print axioms StoredHistory.expired_at_read
+
 theorem link_past_of {W : Type} (stored : Stored W) (clock : Int) :
     pastOf (past_of stored.lo stored.hi stored.kind stored.masks clock) = StoredHistory.past clock (storedOf stored) := by
   obtain ⟨lo, hi, kind, ⟨basis, later, now⟩, at_, written⟩ := stored

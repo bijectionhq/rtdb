@@ -14,7 +14,28 @@ pub open spec fn live(expires: Option<i64>, at: i64) -> bool {
         Some(end) => at < end,
     }
 }
+
+// lean-link: unchanged_guard = RTDB.System.Compose.StoredHistory.witnessHeld
+pub open spec fn witness_held_spec(instant: Option<i64>, expiry: i64) -> bool {
+    match instant {
+        None => true,
+        Some(clock) => clock < expiry,
+    }
 }
+}
+
+/// An admitted row has already passed the cut. Only a later read clock can exclude its withdrawal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == witness_held_spec(instant, expiry)))]
+pub(crate) fn witness_held(instant: Option<i64>, expiry: i64) -> bool {
+    match instant {
+        None => true,
+        Some(clock) => expiry_live_at(Some(expiry), clock),
+    }
+}
+
+/// A row projection is sufficient even in a footprint that also names index sections.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out == (!places && !rows)))]
+pub(crate) fn expiry_by_row(places: bool, rows: bool) -> bool { places || rows }
 
 /// Whether a row with an optional expiry is live at `at` ([`crate::model::Row::live_at`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -53,5 +74,21 @@ pub fn ends_by_time(expires: Option<i64>, at: i64) -> bool {
     match expires {
         Some(_) => expiry_live_at(expires, at),
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_later_read_clock_can_only_remove_withdrawals() {
+        assert!(witness_held(None, i64::MIN));
+        assert!(witness_held(Some(-1), 0));
+        assert!(!witness_held(Some(0), 0));
+        assert!(!witness_held(Some(i64::MAX), 0));
+        assert!(expiry_by_row(true, false));
+        assert!(expiry_by_row(false, true));
+        assert!(!expiry_by_row(false, false));
     }
 }

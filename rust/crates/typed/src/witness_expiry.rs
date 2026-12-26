@@ -7,6 +7,7 @@ use rtdb_index::{derive::signed, projection::VersionId, section::{IndexDelta, Si
 use rtdb_index_witness::{footprint::Effect, witness::{DerivedFootprint, DerivedMatcher}};
 use rtdb_value::timestamp::Timestamp;
 
+use crate::liveness::{expiry_by_row, witness_held};
 use crate::{index_projection::{Image, index_targets}, model::{Defined, Row}, summary_witness::SummaryWitness};
 
 /// The expiry of `row`, where the answer can be another one from then on.
@@ -20,8 +21,8 @@ pub fn ends_answer(
 ) -> Option<Timestamp> {
     let expiry = row.expires?;
     // A row that had ended at the instant of the read is not in the answer.
-    let held = |instant: Option<Timestamp>| instant.is_none_or(|instant| instant.0 < expiry);
-    if footprint.is_place_selection() || footprint.row_scope().is_some() {
+    let held = |instant: Option<Timestamp>| witness_held(instant.map(|time| time.0), expiry);
+    if expiry_by_row(footprint.is_place_selection(), footprint.row_scope().is_some()) {
         return held(footprint.rows_live_at()).then_some(Timestamp(expiry));
     }
     let mut writes = withdrawn(defined, generation, row, at, expiry);
@@ -33,7 +34,7 @@ pub fn ends_answer(
 /// The index entries that a version loses at its expiry.
 /// Their keys and statistics alone are matched, so the version keeps no identity of its row.
 fn withdrawn(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
-    let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+    let slice = crate::changes::span(row.valid);
     let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
     index_targets(defined, generation, time).map(|target| {
         let mut entries = Vec::new();

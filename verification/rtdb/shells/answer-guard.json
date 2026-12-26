@@ -425,7 +425,9 @@
         "rust/crates/typed/src/witness_expiry.rs"
       ],
       "require": {
-        "an answer without sections rechecks an admitted row that expires": "(?s)let expiry = row\\.expires\\?;.*?if footprint\\.is_place_selection\\(\\) \\|\\| footprint\\.row_scope\\(\\)\\.is_some\\(\\) \\{\\s*return held\\(footprint\\.rows_live_at\\(\\)\\)\\.then_some\\(Timestamp\\(expiry\\)\\);\\s*\\}"
+        "an answer without sections rechecks an admitted row that expires": "let expiry = row\\.expires\\?;\\s*(?://[^\\n]*\\n\\s*)?let held = \\|instant: Option<Timestamp>\\| witness_held\\(instant\\.map\\(\\|time\\| time\\.0\\), expiry\\);\\s*if expiry_by_row\\(footprint\\.is_place_selection\\(\\), footprint\\.row_scope\\(\\)\\.is_some\\(\\)\\) \\{\\s*return held\\(footprint\\.rows_live_at\\(\\)\\)\\.then_some\\(Timestamp\\(expiry\\)\\);\\s*\\}",
+        "each section filters its own withdrawal before the matcher folds the row": "let mut writes = withdrawn\\(defined, generation, row, at, expiry\\);\\s*writes\\.retain\\(\\|section, _\\| held\\(footprint\\.live_at\\(section\\)\\)\\);\\s*let matched = matcher\\.commit\\(&writes, \\|_, _\\| true\\);\\s*\\(matched == Effect::Recheck\\)\\.then_some\\(Timestamp\\(expiry\\)\\)",
+        "the whole withdrawal subtracts exactly the row span at the expiry stamp": "let slice = crate::changes::span\\(row\\.valid\\);\\s*let image = Image \\{ row, version: VersionId \\{ iid: \\[0; 16\\], system_from: time, version: 0, ordinal: 0 \\} \\};\\s*index_targets\\(defined, generation, time\\)\\.map\\(\\|target\\| \\{\\s*let mut entries = Vec::new\\(\\);\\s*signed\\(&target, \\(at, time\\), &image, Sign::Minus, &\\[slice\\], true, &mut entries\\);\\s*\\(target\\.key, entries\\)"
       }
     },
     {
