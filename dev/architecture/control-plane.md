@@ -399,6 +399,9 @@ A node ID is the ID of the ECS task, and a process keeps its key for its life, s
 Membership supplies the positive writer evidence used by a redirect, first from the current local publication and then from a direct observation.
 After a failed dispatch dial, Membership may supply a changed address for the same eligible writer from its exact advertisement.
 Control sends a fence-recovery frame only after the peer certificate matches the selected advertisement's cell, pool, member role, node and writer key.
+A census member with no born head is settled by a permanent unborn fence, never by the expiry of a fork reservation.
+Before deleting the reservation record the reserving pool records the fenced fork id in the create-only UnbornBirth register.
+A later disposal call can still answer retired-unborn after the pool address has gone.
 The admitted rebuild shares one monotonic cutoff across Home enumeration, route and membership reads, and recovery peer exchanges.
 If the cutoff interrupts an enrollment page, the rebuild keeps its existing loss admission for the retry under the same rebuild identity.
 A member record splits into its advertisement (`MemberAdvert`: node, instance, build revision, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.

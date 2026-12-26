@@ -832,11 +832,16 @@ impl RegisterDisposer<'_> {
                 format!("{db} ended by a drop in {pool} but {elsewhere} still names it; its cell registers are kept")));
         }
         // Only an unborn id proves that nothing lives under it without naming the end of a database.
-        if end.is_none()
-            && let Some(unborn) = birth.as_ref().and_then(|birth| birth.provisioned.as_ref())
-                .and_then(|reserved| rtdb_cell_records::records::UnbornBirth::of(db, reserved))
-        {
-            records.record_unborn(cell, db, &unborn).await?;
+        if end.is_none() && let Some(birth) = &birth {
+            use rtdb_cell_records::records::UnbornBirth;
+            // Only the reserving pool can get here with a fork. Its head slot was fenced in this domain.
+            let unborn = match &birth.fork_reservation_pool {
+                Some(_) => Some(UnbornBirth::retired_fork(db)),
+                None => birth.provisioned.as_ref().and_then(|reserved| UnbornBirth::of(db, reserved)),
+            };
+            if let Some(unborn) = unborn {
+                records.record_unborn(cell, db, &unborn).await?;
+            }
         }
         if let (Some(birth), Some((end, at))) = (&birth, end) {
             let access = rtdb_cell_records::records::EndedAccess::of(db, pool, &admitted.unwrap_or_default());
@@ -1297,7 +1302,7 @@ async fn register_disposal_accepts_a_retired_unborn_head_slot() {
 async fn the_reserving_pool_forgets_a_birth_that_another_pool_of_its_domain_fenced() {
     use rtdb_cell_records::records::{NamedRecord, Provisioned, RetryId};
 
-    for (domain, same) in [("d1", true), ("d2", false)] {
+    for (domain, same, fork) in [("d1", true, false), ("d2", false, false), ("d1", true, true), ("d2", false, true)] {
         let registers = DueStore::in_memory();
         let records = registers.control_records();
         let (cell, node, db) = (Cell::new("c"), NodeId::new("n"), Db(uuid::Uuid::from_u128(9)));
@@ -1305,7 +1310,8 @@ async fn the_reserving_pool_forgets_a_birth_that_another_pool_of_its_domain_fenc
         records.bind_pool_domain(&fences, &rtdb_identity::issuer_records::StorageBinding::in_memory("d1")).await.unwrap();
         records.bind_pool_domain(&reserves, &rtdb_identity::issuer_records::StorageBinding::in_memory(domain)).await.unwrap();
         records.create_named(&cell, db, &NamedRecord {
-            provisioned: Some(Provisioned {
+            fork_reservation_pool: fork.then(|| reserves.clone()),
+            provisioned: (!fork).then(|| Provisioned {
                 owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: reserves.clone(), stale_work_bound_micros: None,
                 held_until_micros: Some(7),
             }),
@@ -1337,7 +1343,11 @@ async fn the_reserving_pool_forgets_a_birth_that_another_pool_of_its_domain_fenc
                 assert_eq!((fired.is_ok(), kept), (same, !same), "a fence says nothing of another storage domain");
             }
         }
-        assert_eq!(records.unborn_birth(&cell, db).await.unwrap().is_some(), same);
+        let recorded = records.unborn_birth(&cell, db).await.unwrap();
+        assert_eq!(recorded.is_some(), same);
+        if fork && same {
+            assert_eq!(recorded, Some(rtdb_cell_records::records::UnbornBirth::retired_fork(db)));
+        }
     }
 }
 

@@ -177,9 +177,9 @@ fn member_digest(db: Db, member: &TenantSelector) -> [u8; 32] {
     digest.finalize().into()
 }
 
-/// A birth that ended before its database was born (`ControlFamily::UnbornBirth`), where its caller had chosen the id. Register
-/// disposal writes it before it deletes the birth record, and nothing changes or deletes it, so that caller learns the end
-/// however late it asks again. The record outlives every erase, so it holds a digest alone.
+/// A chosen id or reserved fork fenced before birth (`ControlFamily::UnbornBirth`). Register disposal records the fence
+/// before forgetting the pool. The record outlives every erase, so it carries only a digest. A fork has no Create order
+/// to replay. Its separate domain binds the retired id for a frozen census without retaining the parent or the filter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnbornBirth {
@@ -190,6 +190,13 @@ impl UnbornBirth {
     /// `None` where every attempt planned an id of its own, because then nobody asks for this one again.
     pub fn of(db: Db, reserved: &Provisioned) -> Option<Self> {
         reserved.held_until_micros.map(|_| Self { order: order_digest(db, &reserved.owner, &reserved.request) })
+    }
+
+    pub fn retired_fork(db: Db) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb/unborn-birth/fork/v1\0");
+        digest.update(db.0.as_bytes());
+        Self { order: digest.finalize().into() }
     }
 
     /// Whether the caller of `owner` reserved this birth with `request`, under whichever of its keys.

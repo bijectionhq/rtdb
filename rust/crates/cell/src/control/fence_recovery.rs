@@ -97,6 +97,28 @@ pub struct CensusDrop {
     pub holds: HoldStatement,
 }
 
+/// An expired reservation is still open until its pool fences the slot. Once disposal forgets the pool, only
+/// the permanent record of that fence can settle the member.
+#[derive(Debug, PartialEq, Eq)]
+enum ReservationHome {
+    Pool(Pool),
+    RetiredFork,
+}
+
+async fn reservation_home(records: &ControlRecords, cell: &Cell, db: Db) -> Result<ReservationHome> {
+    use rtdb_cell_records::records::UnbornBirth;
+    if let Some(route) = records.read_route(cell, db).await? {
+        return Ok(ReservationHome::Pool(route.value.pool));
+    }
+    if let Some(pool) = records.named(cell, db).await?.and_then(|named| named.value.fork_reservation_pool) {
+        return Ok(ReservationHome::Pool(pool));
+    }
+    if records.unborn_birth(cell, db).await? == Some(UnbornBirth::retired_fork(db)) {
+        return Ok(ReservationHome::RetiredFork);
+    }
+    Err(census_unsettled("The unborn member names no routed or reserved pool yet"))
+}
+
 /// How a census member has settled since the cut.
 enum UnbornSettlement {
     Born { writer_epoch: u64 },
@@ -230,7 +252,14 @@ impl ControlPlane {
                 (pool.clone(), self.member_settlement(database, pool).await?)
             }
             MemberStanding::Unborn => {
-                let pool = self.unborn_pool(database).await?;
+                let pool = match reservation_home(self.desk.records(), self.desk.cell(), Db(database.uuid())).await? {
+                    ReservationHome::Pool(pool) => pool,
+                    ReservationHome::RetiredFork => {
+                        if matches!(member.disposal, MemberDisposal::Frozen(_)) { return Err(invalid_record()); }
+                        let receipt = MemberOutcome::RetiredUnborn.receipt(caller_label, now);
+                        return census.settle_disposal(rebuild, database, receipt).await;
+                    }
+                };
                 (pool.clone(), self.member_settlement(database, pool).await?)
             }
             // `begin_disposal` refused it.
@@ -303,17 +332,6 @@ impl ControlPlane {
                 UnbornSettlement::Born { .. } => Err(census_unsettled("The member's Drop was refused while its head is live")),
             },
             Err(error) => Err(error),
-        }
-    }
-
-    /// The pool that routes or reserves an unborn member.
-    async fn unborn_pool(&self, database: DatabaseId) -> Result<Pool> {
-        let (records, cell) = (self.desk.records(), self.desk.cell());
-        let db = Db(database.uuid());
-        match records.read_route(cell, db).await? {
-            Some(route) => Ok(route.value.pool),
-            None => records.named(cell, db).await?.and_then(|named| named.value.fork_reservation_pool)
-                .ok_or_else(|| census_unsettled("The unborn member names no routed or reserved pool yet")),
         }
     }
 
@@ -699,6 +717,24 @@ mod tests {
     use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, EndCause, HeadVersion, RootBasis, Versioned};
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    #[tokio::test]
+    async fn a_census_requires_a_fence_after_disposal_forgets_the_fork_pool() {
+        use rtdb_cell_records::records::{NamedRecord, UnbornBirth};
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (cell, db, pool) = (Cell::new("c"), Db(Uuid::from_u128(1)), Pool::new("p"));
+        assert!(reservation_home(&records, &cell, db).await.is_err());
+        let birth = NamedRecord { fork_reservation_pool: Some(pool.clone()), ..NamedRecord::of_fence() };
+        records.create_named(&cell, db, &birth).await.unwrap();
+        records.record_unborn(&cell, db, &UnbornBirth::retired_fork(db)).await.unwrap();
+        assert_eq!(reservation_home(&records, &cell, db).await.unwrap(), ReservationHome::Pool(pool));
+        let current = records.named(&cell, db).await.unwrap().unwrap();
+        assert!(records.forget_named_at(&cell, db, Some(&current.tag)).await.unwrap());
+        assert_eq!(reservation_home(&records, &cell, db).await.unwrap(), ReservationHome::RetiredFork);
+        let other = Db(Uuid::from_u128(2));
+        records.record_unborn(&cell, other, &UnbornBirth::retired_fork(db)).await.unwrap();
+        assert!(reservation_home(&records, &cell, other).await.is_err());
+    }
 
     #[test]
     fn an_open_rebuild_is_reported_once_no_call_can_still_work_on_it() {
