@@ -37,8 +37,13 @@
     },
     "repeat_the_first_name": {
       "defect": "The reader leaves the first payload in front of the second name's length.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"    Some((part, rest))","replace":"    Some((part, after))"}],
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"    Some((part, rest))\n}","replace":"    Some((part, after))\n}"}],
       "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"first_part","category":"postcondition not satisfied"}]
+    },
+    "swap_rule_and_group": {
+      "defect": "The writer keeps the table prefix but reverses the constraint and group digest before the epoch.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"    append_part(&mut id, rule);\n    append_part(&mut id, group);","replace":"    append_part(&mut id, group);\n    append_part(&mut id, rule);"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"count_id","category":"assertion failed"}]
     },
     "swap_schema_and_table": {
       "defect": "The count is read under the opposite pair of names.",
