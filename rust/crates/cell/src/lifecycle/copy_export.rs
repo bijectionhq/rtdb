@@ -84,7 +84,7 @@ impl CopyAttachPermit {
         }
         records.claim_with_terminal_revocations(cell, |snapshot| {
             let within = copy_export_step::before_expiry(self.wall.now().as_micros(), self.expires_at.as_micros())
-                && copy_export_step::proof_fresh(self.monotonic.now().as_nanos(), self.fresh_until.as_nanos());
+                && copy_export_step::proof_fresh(0, self.fresh_until.saturating_duration_since(self.monotonic.now()).as_nanos());
             let live = copy_export_step::observation_live(within, within && self.current.observed().is_err());
             let revoked = live && self.revocations.iter().any(|digest| snapshot.get(digest).is_some());
             if !copy_export_step::may_publish(live, revoked) {
@@ -163,7 +163,7 @@ impl LifecycleDesk {
 
         records.claim_with_terminal_revocations(cell, |snapshot| {
             let within = copy_export_step::before_expiry(wall.now().as_micros(), expiry.as_micros())
-                && copy_export_step::proof_fresh(monotonic.now().as_nanos(), fresh_until.as_nanos());
+                && copy_export_step::proof_fresh(0, fresh_until.saturating_duration_since(monotonic.now()).as_nanos());
             let live = copy_export_step::observation_live(within, within && current.observed().is_err());
             let revoked = live && revocations.iter().any(|digest| snapshot.get(digest).is_some());
             if !copy_export_step::may_publish(live, revoked) {

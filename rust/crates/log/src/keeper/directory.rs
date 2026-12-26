@@ -50,7 +50,7 @@ impl KeeperDirectory {
 
     pub async fn refresh(&self, log: &Log) -> Result<usize, RegisterError> {
         let mut current = self.tries.lock().await;
-        let now = directory_step::wall_millis(self.wall.now().as_millis());
+        let now = directory_step::wall_millis(u128::try_from(self.wall.now().as_millis()).unwrap_or(0));
         let mut tries = current.clone();
         let hints = node_hints(self.objects.as_ref(), self.cell.as_str(), &self.zones, log.node(),
             self.buckets.get(), &mut tries, now).await?;
