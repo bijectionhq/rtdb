@@ -11,11 +11,48 @@
     "rust/crates/log/src/node_heads.rs"
   ],
   "required_functions": {
+    "proof::laws::seal_permission": "verification/verus/node_reach/laws.rs",
+    "proof::reach::own_log": "rust/crates/log/src/node_heads/reach.rs",
+    "proof::reach::seal_act": "rust/crates/log/src/node_heads/reach.rs",
     "proof::reach::reach": "rust/crates/log/src/node_heads/reach.rs",
     "proof::laws::passes": "verification/verus/node_reach/laws.rs",
     "proof::laws::no_handle_bears_and_closes": "verification/verus/node_reach/laws.rs"
   },
   "controls": {
+    "incorrect_seal_act": {
+      "defect": "Permit a running node to close its log by treating all seals as rolls.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "if hot { Act::Roll } else { Act::Close }",
+          "replace": "if hot { Act::Roll } else { Act::Roll }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "function": "seal_act",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "incorrect_own_log": {
+      "defect": "Refuse the probe even when it belongs to this node.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "    served || probe",
+          "replace": "    served"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "function": "own_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_running_log_is_closed": {
       "defect": "A running node closes its own log.",
       "mutate": [

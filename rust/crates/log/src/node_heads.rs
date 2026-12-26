@@ -59,7 +59,7 @@ impl NodeHeads {
     pub(crate) fn probe(&self) -> &DbRef { &self.probe }
 
     fn require(&self, db: &DbRef, act: Act) -> std::result::Result<(), Refusal> {
-        match reach::reach(*db == self.served || *db == self.probe, matches!(self.life, Life::Ended), act) {
+        match reach::reach(reach::own_log(*db == self.served, *db == self.probe), matches!(self.life, Life::Ended), act) {
             Reach::Allowed => Ok(()),
             Reach::OtherLog => Err(Refusal::NotInScope),
             Reach::WrongLife => Err(Refusal::InvalidBasis),
@@ -90,7 +90,7 @@ impl Heads for NodeHeads {
 
     fn seal(&self, envelope: SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         Box::pin(async move {
-            let act = if matches!(envelope.next(), Next::Hot { .. }) { Act::Roll } else { Act::Close };
+            let act = reach::seal_act(matches!(envelope.next(), Next::Hot { .. }));
             self.require(envelope.db(), act)?;
             self.heads.seal(envelope).await
         })

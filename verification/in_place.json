@@ -39950,6 +39950,8 @@
         "rtdb_log::lost_end::lost_end_step::nibbles": "rust/crates/log/src/lost_end_step.rs",
         "rtdb_log::lost_end::lost_end_step::same_end": "rust/crates/log/src/lost_end_step.rs",
         "rtdb_log::lost_end::lost_end_step::same_id": "rust/crates/log/src/lost_end_step.rs",
+        "rtdb_log::node_heads::reach::own_log": "rust/crates/log/src/node_heads/reach.rs",
+        "rtdb_log::node_heads::reach::seal_act": "rust/crates/log/src/node_heads/reach.rs",
         "rtdb_log::node_heads::reach::reach": "rust/crates/log/src/node_heads/reach.rs",
         "rtdb_log::parked_root::closing::closes": "rust/crates/log/src/parked_root/closing.rs",
         "rtdb_log::parked_root::closing::ends_there": "rust/crates/log/src/parked_root/closing.rs",
@@ -40638,6 +40640,18 @@
           "file": "rust/crates/log/src/segment_continuity/carried.rs",
           "find": "    same_database && same_feed",
           "replace": "    same_database"
+        },
+        "node_heads_incorrect_own_log": {
+          "function": "rtdb_log::node_heads::reach::own_log",
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "    served || probe",
+          "replace": "    served"
+        },
+        "node_heads_incorrect_seal_act": {
+          "function": "rtdb_log::node_heads::reach::seal_act",
+          "file": "rust/crates/log/src/node_heads/reach.rs",
+          "find": "if hot { Act::Roll } else { Act::Close }",
+          "replace": "if hot { Act::Roll } else { Act::Roll }"
         },
         "segment_continuity_held_agrees_ignores_behind": {
           "function": "rtdb_log::segment_continuity::carried::held_agrees",

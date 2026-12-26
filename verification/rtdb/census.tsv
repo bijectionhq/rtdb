@@ -2736,8 +2736,8 @@ rust/crates/log/src/memory.rs	rust/crates/log	out-of-scope+test	69	0	0	0	0	0	0	0
 rust/crates/log/src/memory/fixture.rs	rust/crates/log	out-of-scope+test	53	0	0	0	0	0	0	0	53	0	0	0	-
 rust/crates/log/src/memory/keeper_time.rs	rust/crates/log	out-of-scope+test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/log/src/memory/simulated.rs	rust/crates/log	out-of-scope+test	45	0	0	0	0	0	0	0	45	0	0	0	-
-rust/crates/log/src/node_heads.rs	rust/crates/log	kernel+test	14	0	0	2	0	3	0	5	3	1	0	0	-
-rust/crates/log/src/node_heads/reach.rs	rust/crates/log	kernel	3	1	0	0	0	0	0	0	0	2	1	0	node_reach
+rust/crates/log/src/node_heads.rs	rust/crates/log	kernel+test	14	0	0	2	0	1	0	7	3	1	0	0	-
+rust/crates/log/src/node_heads/reach.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	node_reach
 rust/crates/log/src/parked_root.rs	rust/crates/log	kernel+test	21	0	0	10	0	6	0	2	3	0	0	0	-
 rust/crates/log/src/parked_root/closing.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	compared_end
 rust/crates/log/src/probe.rs	rust/crates/log	kernel+test	7	0	0	1	0	4	1	0	1	0	0	0	-

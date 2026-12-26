@@ -17619,8 +17619,10 @@ rust/crates/log/src/lost_end.rs	open	shell	decodes the stored genesis into a seg
 rust/crates/log/src/lost_end.rs	seals	shell	projects the sealed checkpoint for nothing_above
 rust/crates/log/src/node_heads.rs	ended	shell	forwards Life::Ended and the node address to of
 rust/crates/log/src/node_heads.rs	of	shell	constructs the pair of node addresses through node_served_log and node_probe_log
+rust/crates/log/src/node_heads.rs	require	shell	projects address and lifetime evidence into own_log and reach, then maps the three verdicts to keeper results
 rust/crates/log/src/node_heads.rs	retire_unborn	shell	passes the child through require before forwarding the order to Heads
 rust/crates/log/src/node_heads.rs	running	shell	wraps the supplied ownership row in Life::Runs and forwards to of
+rust/crates/log/src/node_heads.rs	seal	shell	passes the successor kind through seal_act and require before forwarding the same envelope
 rust/crates/log/src/node_heads.rs	set_annex	shell	returns the fixed InvalidBasis reply for logs without an annex
 rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the end is named; open callees: admits_end (log/src/segment_log/consumed.rs)
 rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)

@@ -54,3 +54,16 @@ pub(super) fn reach(own: bool, ended: bool, act: Act) -> Reach {
     };
     if fits { Reach::Allowed } else { Reach::WrongLife }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (served || probe)))]
+pub(super) fn own_log(served: bool, probe: bool) -> bool {
+    served || probe
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Roll <==> hot,
+    out is Close <==> !hot,
+))]
+pub(super) fn seal_act(hot: bool) -> Act {
+    if hot { Act::Roll } else { Act::Close }
+}

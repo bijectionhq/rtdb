@@ -15,8 +15,8 @@ class LogShellTests(ShellCase):
             ("a node's handle reaches only the two logs of that node", "self.require(db, Act::Birth)?;", ""),
             ("a node's handle reaches only the two logs of that node", "self.require(envelope.db(), act)?;", ""),
             ("a node's handle reaches only the two logs of that node",
-             "*db == self.served || *db == self.probe,", "db.cell == self.served.cell,"),
-            ("a running node's log is only rolled", "{ Act::Roll } else { Act::Close }", "{ Act::Roll } else { Act::Roll }"),
+             "reach::own_log(*db == self.served, *db == self.probe),", "db.cell == self.served.cell,"),
+            ("a running node's log is only rolled", "reach::seal_act(matches!(envelope.next(), Next::Hot { .. }))", "Act::Roll"),
             ("no log is born before the row of its node",
              "return Err(WriteError::Definite(Refusal::Unreachable));\n            }", "}"),
         ):
