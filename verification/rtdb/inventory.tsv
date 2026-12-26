@@ -4978,6 +4978,7 @@ rust/crates/session/src/statement_read/arrow_step.rs	statement_choices	verus	kee
 rust/crates/session/src/statement_read/statement_read_step.rs	w12_csde_steps	verus	keep	r-w1-core	W12-CSDE: pure Verus decision steps and state machines for session (statement_read, connection/attached_connection), unit-store (cache), database (replica, read_progress), cell (decide, head_access, lifecycle/acts/birth), and erasure (passes/erasure/swap) (w12_csde_steps)	design	active
 rust/crates/session/src/statement_settings.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
 rust/crates/session/src/statement_settings/token_step.rs	token_of_statement	verus	keep	r-w4-query	TOKEN-OF-STATEMENT	design	active
+rust/crates/session/src/statement_time.rs	session_values	verus	keep	r-w1-core	How statement deadlines and cancellation reports use the session time limit	design	active
 rust/crates/session/src/statement_time/limit.rs	session_values	verus	keep	r-w1-core	When the time of a statement has run out, and whether a held read records claims.	design	active
 rust/crates/session/src/txn.rs	key_doubt	verus	keep	r-w4-query	A transaction under a client key that ends before its commit leaves the key open (key_doubt)	design	active
 rust/crates/session/src/txn.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	design	active

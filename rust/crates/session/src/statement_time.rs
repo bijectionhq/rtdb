@@ -48,7 +48,11 @@ impl StatementTime {
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
-        if error.prior_use_unknown() || !error.is(&Kind::Interrupted(InterruptedKind::Cancelled)) { error } else { timed_out() }
+        if limit::report_timeout(error.prior_use_unknown(), error.is(&Kind::Interrupted(InterruptedKind::Cancelled))) {
+            timed_out()
+        } else {
+            error
+        }
     }
 
     fn lapsed(&self) -> bool {
@@ -109,7 +113,9 @@ mod tests {
         let cancelled = Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "cancelled");
         let told = StatementTime::retold(cancelled.clone());
         assert_eq!((told.code.clone(), told.effect()), (crate::errors::STATEMENT_TIMEOUT, OutcomeEffect::NotApplied));
-        assert!(StatementTime::retold(cancelled.with_prior_use_unknown()).prior_use_unknown());
+        let unsettled = StatementTime::retold(cancelled.with_prior_use_unknown());
+        assert!(unsettled.prior_use_unknown());
+        assert_eq!(unsettled.code, crate::errors::CONNECTION_CANCELLED);
         let other = Anomaly::from_code(crate::errors::TX_FAILED, "failed");
         assert_eq!(StatementTime::retold(other).code, crate::errors::TX_FAILED);
     }

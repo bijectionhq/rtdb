@@ -23007,6 +23007,10 @@ rust/crates/session/src/statement_read.rs	with_default_valid_time_range	shell	pa
 rust/crates/session/src/statement_read.rs	with_narrowed_reader_scope	shell	passes the labels to the inner admission, which decides
 rust/crates/session/src/statement_read.rs	with_scan_iid_range	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
 rust/crates/session/src/statement_read.rs	without_partitions	shell	thin orchestration/IO shell delegating pure decisions to statement_read_step and verified kernels
+rust/crates/session/src/statement_time.rs	check	shell	turns the result of the deadline check into the statement timeout anomaly
+rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
+rust/crates/session/src/statement_time.rs	retold	shell	report_timeout selects the original anomaly or the statement timeout
+rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Budget::allows decides; passes the refusal of finish_cancelled or finish_budget_lapsed
 rust/crates/session/src/txn.rs	finish	shell	client_step::ending and tells_wait decide; words the anomaly
 rust/crates/session/src/txn.rs	finish_budget_lapsed	shell	passes a spent budget to finish
