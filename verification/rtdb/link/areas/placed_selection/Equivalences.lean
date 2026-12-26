@@ -1,0 +1,70 @@
+import RTDB.Link.Generated
+import RTDB.Read.SelectionBinding
+
+namespace RTDB.Link.placed_selection
+
+open RTDB.Read.SelectionBinding
+
+theorem link_in_scope (cell pool : Bool) (activation selected : Nat) :
+    in_scope cell pool activation selected ↔ signerScope cell pool activation selected := by
+  simp [in_scope, signerScope, and_assoc]
+
+theorem link_selection_cut (width : Nat) (position : Option Nat) (version : Nat) :
+    selection_cut width position version ↔ namedCut width position version := by
+  simp [selection_cut, namedCut]
+
+theorem link_can_seal (bindings : Nat) (alreadyBound : Bool) :
+    can_seal bindings alreadyBound ↔ sealable bindings alreadyBound := by
+  cases alreadyBound <;> simp [can_seal, sealable]
+
+theorem link_bound_queries (queries bindings : Nat) :
+    bound_queries queries bindings ↔ complete queries bindings := by
+  simp [bound_queries, complete]
+
+theorem link_ordered_windows (ordered : Bool) (stop start : Nat) :
+    ordered_windows ordered stop start ↔ successor ordered stop start := by
+  simp [ordered_windows, successor]
+
+theorem link_scan_window (expected : Option Bool) (certified : Bool) (queries : Nat) :
+    scan_window expected certified queries ↔ scanEvidence expected certified queries := by
+  cases expected with
+  | none => cases certified <;> simp [scan_window, scanEvidence]
+  | some same => cases same <;> cases certified <;> simp [scan_window, scanEvidence]
+
+theorem no_unsigned_suffix {Q B : Type} (queries : List Q) (bindings : List B)
+    (accepted : bound_queries queries.length bindings.length) :
+    0 < (queries.zip bindings).length ∧
+      (queries.zip bindings).length = queries.length ∧
+      (queries.zip bindings).length = bindings.length :=
+  zip_preserves_both queries bindings ((link_bound_queries _ _).mp accepted)
+
+theorem strict_scan_has_one_binding {queries bindings : Nat} {prior same certified : Bool}
+    (fresh : can_seal bindings prior) (covered : bound_queries queries bindings)
+    (scan : scan_window (some same) certified queries) :
+    prior = false ∧ same = true ∧ certified = true ∧ queries = 1 ∧ bindings = 1 :=
+  single_scan ((link_can_seal _ _).mp fresh) ((link_bound_queries _ _).mp covered)
+    ((link_scan_window _ _ _).mp scan)
+
+theorem scope_and_cut {cell pool : Bool} {activation selected width version : Nat} {position : Option Nat}
+    (scoped : in_scope cell pool activation selected) (cut : selection_cut width position version) :
+    cell = true ∧ pool = true ∧ activation = selected ∧ width = 16 ∧ position = some version := by
+  obtain ⟨c, p, a⟩ := (link_in_scope _ _ _ _).mp scoped
+  exact ⟨c, p, a, (link_selection_cut _ _ _).mp cut⟩
+
+theorem no_successor_after_open_end {start : Nat} (fits : start < 2 ^ 64) (ordered : Bool) :
+    ¬ ordered_windows ordered (2 ^ 64) start := by
+  intro accepted
+  exact (Nat.not_le_of_lt fits) ((link_ordered_windows _ _ _).mp accepted).2
+
+#print axioms link_in_scope
+#print axioms link_selection_cut
+#print axioms link_can_seal
+#print axioms link_bound_queries
+#print axioms link_ordered_windows
+#print axioms link_scan_window
+#print axioms no_unsigned_suffix
+#print axioms strict_scan_has_one_binding
+#print axioms scope_and_cut
+#print axioms no_successor_after_open_end
+
+end RTDB.Link.placed_selection

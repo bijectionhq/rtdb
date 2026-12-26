@@ -1,0 +1,44 @@
+[
+  {
+    "name": "other_pool",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "ensures out == (cell && pool && activation == selected),",
+    "replace": "ensures out == (cell && activation == selected),",
+    "theorem": "link_in_scope"
+  },
+  {
+    "name": "missing_position",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "width == 16 && position == Some(version)",
+    "replace": "width == 16 && (position is None || position == Some(version))",
+    "theorem": "link_selection_cut"
+  },
+  {
+    "name": "overwrite_binding",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "bindings > 0 && !already_bound",
+    "replace": "bindings > 0",
+    "theorem": "link_can_seal"
+  },
+  {
+    "name": "unsigned_query_suffix",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "queries > 0 && bindings == queries",
+    "replace": "queries > 0 && bindings <= queries",
+    "theorem": "link_bound_queries"
+  },
+  {
+    "name": "drop_touching_windows",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "ensures out == (ordered && end <= start),",
+    "replace": "ensures out == (ordered && end < start),",
+    "theorem": "link_ordered_windows"
+  },
+  {
+    "name": "scan_in_mixed_batch",
+    "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "find": "exact_window == Some(true) && certified && queries == 1",
+    "replace": "exact_window == Some(true) && certified",
+    "theorem": "link_scan_window"
+  }
+]

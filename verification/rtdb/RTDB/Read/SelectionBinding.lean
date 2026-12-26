@@ -1,0 +1,43 @@
+import Std
+
+/-! A placed read authenticates a binding for each original query.
+The scope and cut predicates concern the fields of the statement after signature verification. -/
+
+namespace RTDB.Read.SelectionBinding
+
+def signerScope (cell pool : Bool) (activation selected : Nat) : Prop :=
+  cell = true ∧ pool = true ∧ activation = selected
+
+def namedCut (width : Nat) (position : Option Nat) (version : Nat) : Prop :=
+  width = 16 ∧ position = some version
+
+def sealable (bindings : Nat) (alreadyBound : Bool) : Prop :=
+  0 < bindings ∧ alreadyBound = false
+
+def complete (queries bindings : Nat) : Prop :=
+  0 < queries ∧ bindings = queries
+
+def successor (ordered : Bool) (stop start : Nat) : Prop :=
+  ordered = true ∧ stop ≤ start
+
+def scanEvidence (expected : Option Bool) (certified : Bool) (queries : Nat) : Prop :=
+  match expected with
+  | none => certified = false
+  | some same => same = true ∧ certified = true ∧ queries = 1
+
+theorem zip_preserves_both {Q B : Type} (queries : List Q) (bindings : List B)
+    (covered : complete queries.length bindings.length) :
+    0 < (queries.zip bindings).length ∧
+      (queries.zip bindings).length = queries.length ∧
+      (queries.zip bindings).length = bindings.length := by
+  obtain ⟨positive, same⟩ := covered
+  simp [List.length_zip, same, positive]
+
+theorem single_scan {queries bindings : Nat} {alreadyBound same certified : Bool}
+    (fresh : sealable bindings alreadyBound) (covered : complete queries bindings)
+    (scan : scanEvidence (some same) certified queries) :
+    alreadyBound = false ∧ same = true ∧ certified = true ∧ queries = 1 ∧ bindings = 1 := by
+  change same = true ∧ certified = true ∧ queries = 1 at scan
+  exact ⟨fresh.2, scan.1, scan.2.1, scan.2.2, covered.2.trans scan.2.2⟩
+
+end RTDB.Read.SelectionBinding

@@ -3,50 +3,56 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (cell && pool && activation == selected),
+    ensures out == (cell && pool && activation == selected),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.signerScope
 pub(super) fn in_scope(cell: bool, pool: bool, activation: u64, selected: u64) -> bool {
     cell && pool && activation == selected
 }
 
 /// A selection covers a position explicitly named on the certified database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (width == 16 && position == Some(version)),
+    ensures out == (width == 16 && position == Some(version)),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.namedCut
 pub(super) fn selection_cut(width: usize, position: Option<u64>, version: u64) -> bool {
     width == 16 && Some(version) == position
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (bindings > 0 && !already_bound),
+    ensures out == (bindings > 0 && !already_bound),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.sealable
 pub(super) fn can_seal(bindings: usize, already_bound: bool) -> bool {
     bindings != 0 && !already_bound
 }
 
 /// A zip of signed bindings with the request must consume both, and cover a real query.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (queries > 0 && bindings == queries),
+    ensures out == (queries > 0 && bindings == queries),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.complete
 pub(super) fn bound_queries(queries: usize, bindings: usize) -> bool {
     queries != 0 && queries == bindings
 }
 
 /// Adjacent half-open windows may touch. An unbounded window cannot have a successor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (ordered && end <= start),
+    ensures out == (ordered && end <= start),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.successor
 pub(super) fn ordered_windows(ordered: bool, end: u128, start: u64) -> bool {
     ordered && end <= start as u128
 }
 
 /// Only a strict scan has an expected window, and it must be the whole request.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (
+    ensures out == (
         (exact_window is None && !certified)
         || (exact_window == Some(true) && certified && queries == 1)
     ),
 ))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.scanEvidence
 pub(super) fn scan_window(exact_window: Option<bool>, certified: bool, queries: usize) -> bool {
     match exact_window {
         None => !certified,
