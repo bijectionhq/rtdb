@@ -29227,7 +29227,10 @@ rust/crates/typed/src/series_buckets.rs	turn	shell	moves the entered panes to th
 rust/crates/typed/src/series_buckets.rs	value	shell	gives each kind of number its value
 rust/crates/typed/src/series_frames.rs	emit	shell	walks the indices selected by frame_bounds and releases the frame on either callback outcome
 rust/crates/typed/src/series_frames.rs	finish	shell	flushes the held frame using the exclusive axis end if present
+rust/crates/typed/src/series_frames.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
+rust/crates/typed/src/series_frames.rs	new	shell	delegates cardinality, column alignment and placement to series_axis and maps refusals
 rust/crates/typed/src/series_frames.rs	release	shell	returns the held frame charge to Admission if present
+rust/crates/typed/src/series_resample.rs	every	shell	maps grid_plan refusals and wraps the grid_times output unchanged
 rust/crates/typed/src/series_resample.rs	finish	shell	passes each remaining instant to reading with no next sample and propagates callback failure
 rust/crates/typed/src/series_resample.rs	incorrect	shell	wraps the detail as the fixed invalid predicate anomaly
 rust/crates/typed/src/series_resample.rs	listed	shell	maps each listed_grid verdict to the corresponding refusal or wraps the unchanged grid

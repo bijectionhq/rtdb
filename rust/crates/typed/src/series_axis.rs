@@ -241,6 +241,43 @@ pub(crate) fn grid_plan(from: i64, to: i64, every: i64, origin: i64) -> Result<(
     Ok((first as i64, last as usize + 1))
 }
 
+/// Materialize a planned grid. Each index names exactly one instant below the axis end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires every > 0, 0 < count <= MAX_RESAMPLE_INSTANTS, first + every * (count - 1) < i64::MAX,
+    ensures
+        out@.len() == count, ascends(out@),
+        forall|i: int| 0 <= i < count ==> #[trigger] out@[i] == first + every * i && first <= out@[i] < i64::MAX,
+))]
+#[allow(clippy::arithmetic_side_effects, reason = "The plan bounds the last instant, and every intermediate fits i128.")]
+pub(crate) fn grid_times(first: i64, every: i64, count: usize) -> Vec<i64> {
+    let mut times: Vec<i64> = Vec::with_capacity(count);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            every > 0, 0 < count <= MAX_RESAMPLE_INSTANTS, first + every * (count - 1) < i64::MAX,
+            times@.len() <= count,
+            forall|i: int| 0 <= i < times@.len() ==> #[trigger] times@[i] == first + every * i && first <= times@[i] < i64::MAX,
+        decreases count - times@.len(),
+    ))]
+    while times.len() < count {
+        let index = times.len();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            steps_rise(every as int, 0, index as int);
+            steps_rise(every as int, index as int, count - 1);
+            assert(every * 0 == 0) by (nonlinear_arith);
+        }
+        let instant = first as i128 + every as i128 * index as i128;
+        times.push(instant as i64);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < times@.len() implies #[trigger] times@[i] < #[trigger] times@[j] by {
+            steps_rise(every as int, i, j);
+        }
+    }
+    times
+}
+
 /// A listed grid is checked before any sample is read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

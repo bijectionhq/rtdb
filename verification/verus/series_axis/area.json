@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::series_axis::grid_times": "rust/crates/typed/src/series_axis.rs",
+    "proof::laws::planned_is_listed": "verification/verus/series_axis/laws.rs",
     "proof::series_axis::grid_plan": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::grid_range": "rust/crates/typed/src/series_axis.rs",
     "proof::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
@@ -41,6 +43,23 @@
     "proof::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs"
   },
   "controls": {
+    "first_reading_repeated": {
+      "defect": "The grid duplicates its first instant in every slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "times.push(instant as i64);",
+          "replace": "times.push(first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "function": "grid_times",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
     "empty_grid_range_is_valid": {
       "defect": "A zero-width interval reaches grid alignment.",
       "mutate": [

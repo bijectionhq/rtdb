@@ -5,6 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every planned grid is also admissible as an explicit list of readings.
+fn planned_is_listed(from: i64, to: i64, every: i64, origin: i64) {
+    if let Ok((first, count)) = grid_plan(from, to, every, origin) {
+        let times = grid_times(first, every, count);
+        let verdict = listed_grid(times.as_slice());
+        assert(times@[count - 1] < to);
+        assert(verdict == Listed::Ready);
+    }
+}
+
 /// Every emitted index has a slot in each admitted column, even in a clipped frame.
 fn clipped_column(at: i64, samples: usize, spacing: &Spacing, entries: usize, from: i64, to: i64, next: i64, i: usize) {
     if frame_size_valid(samples) && column_aligned(entries, samples) {

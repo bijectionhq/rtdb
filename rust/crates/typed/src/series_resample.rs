@@ -58,8 +58,7 @@ impl Instants {
             NoGrid::Empty => incorrect("A resampling grid has no instant in its range"),
             NoGrid::TooMany => too_many(),
         })?;
-        // Every instant lies in `[from, to)`, so it fits.
-        Ok(Self((0..count).map(|k| (i128::from(first) + k as i128 * i128::from(every)) as i64).collect()))
+        Ok(Self(series_axis::grid_times(first, every, count)))
     }
 
     pub fn as_slice(&self) -> &[i64] { &self.0 }
@@ -227,6 +226,9 @@ mod tests {
         assert_eq!(series_axis::grid_plan(i64::MIN, i64::MAX, 1, 0), Err(NoGrid::TooMany));
         assert_eq!(Instants::every(i64::MIN, i64::MAX, i64::MAX, i64::MAX).unwrap().as_slice(), [-i64::MAX, 0]);
         assert_eq!(Instants::every(-10, 10, 10, -20).unwrap().as_slice(), [-10, 0]);
+        let far = Instants::every(i64::MIN, i64::MAX, i64::MAX, i64::MIN).unwrap();
+        assert_eq!(far.as_slice(), [i64::MIN, -1, i64::MAX - 1]);
+        assert_eq!(Instants::listed(far.as_slice().to_vec()).unwrap(), far);
         assert_eq!(Instants::every(i64::MAX - 1, i64::MAX, 1, i64::MIN).unwrap().as_slice(), [i64::MAX - 1]);
         assert_eq!(series_axis::listed_grid(&vec![i64::MAX; MAX_RESAMPLE_INSTANTS + 1]), Listed::TooMany);
         assert_eq!(series_axis::listed_grid(&[i64::MAX, i64::MAX]), Listed::Unordered);

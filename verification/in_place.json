@@ -59320,6 +59320,7 @@
         "rtdb_typed::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::grid_plan": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::grid_range": "rust/crates/typed/src/series_axis.rs",
+        "rtdb_typed::series_axis::grid_times": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::instant": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs",
         "rtdb_typed::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
@@ -60318,6 +60319,12 @@
           "file": "rust/crates/typed/src/fence/actor.rs",
           "find": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }",
           "replace": "    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { let _ = (self, other); None }"
+        },
+        "first_reading_repeated": {
+          "function": "rtdb_typed::series_axis::grid_times",
+          "file": "rust/crates/typed/src/series_axis.rs",
+          "find": "times.push(instant as i64);",
+          "replace": "times.push(first);"
         },
         "group_is_told_the_number_of_the_next": {
           "function": "rtdb_typed::judge::bounds::charges::Charges::open",
