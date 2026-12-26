@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use super::record_step::{place_start, recorded_end, whole_places, wide_end};
+
 /// X8 bounds a coordinator's wait for participant answers.
 pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 
@@ -38,21 +40,20 @@ impl PlaceRange {
         match self {
             Self::Home => None,
             Self::Prefixes { start, end } => Some((
-                u64::from(u32::from_be_bytes(*start)) << 32,
-                end.map_or(1u128 << 64, |end| u128::from(u32::from_be_bytes(end)) << 32),
+                place_start(u32::from_be_bytes(*start)),
+                wide_end(end.map(u32::from_be_bytes).map(place_start)),
             )),
-            Self::Cells { start, end } => Some((u64::from_be_bytes(*start), end.map_or(1u128 << 64, |end| u128::from(u64::from_be_bytes(end))))),
+            Self::Cells { start, end } => Some((u64::from_be_bytes(*start), wide_end(end.map(u64::from_be_bytes)))),
         }
     }
 
     /// The range of the cells `[start, end)`, written as `Prefixes` where both bounds lie on place boundaries (so a range
     /// that moves whole places is the record it always was) and as `Cells` otherwise. `end` is `2^64` for the top.
     pub fn of_cells(start: u64, end: u128) -> Self {
-        let top = end >= 1u128 << 64;
-        if start as u32 == 0 && (top || end as u32 == 0) {
-            Self::Prefixes { start: ((start >> 32) as u32).to_be_bytes(), end: (!top).then(|| ((end >> 32) as u32).to_be_bytes()) }
-        } else {
-            Self::Cells { start: start.to_be_bytes(), end: (!top).then(|| (end as u64).to_be_bytes()) }
+        let end = recorded_end(end);
+        match whole_places(start, end) {
+            Some((left, right)) => Self::Prefixes { start: left.to_be_bytes(), end: right.map(u32::to_be_bytes) },
+            None => Self::Cells { start: start.to_be_bytes(), end: end.map(u64::to_be_bytes) },
         }
     }
 
@@ -136,6 +137,14 @@ mod tests {
 
     #[test]
     fn a_range_is_written_as_prefixes_where_it_moves_whole_places_and_as_cells_otherwise() {
+        for start in [0, 1, 1 << 32, u64::MAX - u64::from(u32::MAX), u64::MAX] {
+            for end in [0, 1, 1 << 32, (1 << 64) - 1, 1 << 64, u128::MAX] {
+                let range = PlaceRange::of_cells(start, end);
+                let top = end.min(1 << 64);
+                assert_eq!(range.cell_bounds(), Some((start, top)));
+                assert_eq!(matches!(range, PlaceRange::Prefixes { .. }), start as u32 == 0 && top as u32 == 0);
+            }
+        }
         assert_eq!(PlaceRange::of_cells(7 << 32, 8 << 32), PlaceRange::Prefixes { start: [0, 0, 0, 7], end: Some([0, 0, 0, 8]) });
         assert_eq!(PlaceRange::of_cells(0xc0 << 56, 1 << 64), PlaceRange::Prefixes { start: [0xc0, 0, 0, 0], end: None });
         assert_eq!(PlaceRange::of_cells(7 << 32 | 9, 8 << 32), PlaceRange::Cells { start: (7u64 << 32 | 9).to_be_bytes(), end: Some((8u64 << 32).to_be_bytes()) });

@@ -1,10 +1,55 @@
-//! Record operations, local transactions and the numeric fields of a dedicated turn.
+//! Record operations, local transactions, placement bounds and the numeric fields of a dedicated turn.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A missing upper bound denotes the first number past the last cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match end { Some(value) => value as int, None => 0x1_0000_0000_0000_0000 },
+))]
+pub(super) fn wide_end(end: Option<u64>) -> u128 {
+    match end { Some(value) => u128::from(value), None => 0x1_0000_0000_0000_0000 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> end >= 0x1_0000_0000_0000_0000,
+    out matches Some(value) ==> value == end,
+))]
+pub(super) fn recorded_end(end: u128) -> Option<u64> {
+    if end > u64::MAX as u128 { None } else { Some(end as u64) }
+}
+
+/// The first cell of a four-byte place has coordinate zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == place * 0x1_0000_0000))]
+pub(super) fn place_start(place: u32) -> u64 {
+    u64::from(place) * 0x1_0000_0000
+}
+
+/// A prefix record is lossless exactly when both finite bounds are whole places.
+/// Even inverted intervals must reach the fold with their original endpoints.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (start % 0x1_0000_0000 == 0
+        && (end matches Some(last) ==> last % 0x1_0000_0000 == 0)),
+    out matches Some((left, right)) ==> start == left * 0x1_0000_0000 && match (end, right) {
+        (Some(cell), Some(place)) => cell == place * 0x1_0000_0000,
+        (None, None) => true,
+        _ => false,
+    },
+))]
+pub(super) fn whole_places(start: u64, end: Option<u64>) -> Option<(u32, Option<u32>)> {
+    if start % 0x1_0000_0000 != 0 { return None; }
+    let right = match end {
+        Some(last) => {
+            if last % 0x1_0000_0000 != 0 { return None; }
+            Some((last / 0x1_0000_0000) as u32)
+        }
+        None => None,
+    };
+    Some(((start / 0x1_0000_0000) as u32, right))
+}
 
 /// Why a record is refused.
 #[derive(Clone, Copy)]

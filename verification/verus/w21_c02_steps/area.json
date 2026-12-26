@@ -5,6 +5,7 @@
     "rust/crates/value/src/cell.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs",
     "rust/crates/format/src/log_record.rs",
+    "rust/crates/format/src/log_record/scope.rs",
     "rust/crates/format/src/log_record/wire/reservation.rs",
     "rust/crates/value/src/coord.rs",
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
@@ -40,6 +41,11 @@
     "proof::carriers_step::lists_nothing": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::carriers_step::shares_end": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
     "proof::carriers_step::seeks_ends": "rust/crates/fold-persisted/src/persisted/read_set/carriers/carriers_step.rs",
+    "proof::record_step::place_start": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::recorded_end": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::whole_places": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::record_step::wide_end": "rust/crates/format/src/log_record/record_step.rs",
+    "proof::laws::range_readback": "verification/verus/w21_c02_steps/laws.rs",
     "proof::record_step::operation": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::positive_turn_field": "rust/crates/format/src/log_record/record_step.rs",
     "proof::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs",
@@ -376,6 +382,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "place_loses_low_word": {
+      "defect": "A fractional upper bound is rounded down to a place.",
+      "mutate": [{"file":"rust/crates/format/src/log_record/record_step.rs","find":"if last % 0x1_0000_0000 != 0 { return None; }","replace":""}],
+      "expect": [{"file":"rust/crates/format/src/log_record/record_step.rs","function":"whole_places","category":"postcondition not satisfied"}]
+    },
+    "top_names_last_cell": {
+      "defect": "The last cell is left out of an unbounded interval.",
+      "mutate": [{"file":"rust/crates/format/src/log_record/record_step.rs","find":"u128::from(value), None => 0x1_0000_0000_0000_0000","replace":"u128::from(value), None => u64::MAX as u128"}],
+      "expect": [{"file":"rust/crates/format/src/log_record/record_step.rs","function":"wide_end","category":"postcondition not satisfied"}]
     },
     "w21_c02_turn_drops_one": {
       "defect": "The smallest valid sequence or lease is rejected on replay.",

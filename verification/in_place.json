@@ -39078,8 +39078,12 @@
         "rtdb_format::log_record::record_step::local_of": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::local_place": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::operation": "rust/crates/format/src/log_record/record_step.rs",
+        "rtdb_format::log_record::record_step::place_start": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::positive_turn_field": "rust/crates/format/src/log_record/record_step.rs",
+        "rtdb_format::log_record::record_step::recorded_end": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::log_record::record_step::same_tag": "rust/crates/format/src/log_record/record_step.rs",
+        "rtdb_format::log_record::record_step::whole_places": "rust/crates/format/src/log_record/record_step.rs",
+        "rtdb_format::log_record::record_step::wide_end": "rust/crates/format/src/log_record/record_step.rs",
         "rtdb_format::magic::detect_format": "rust/crates/format/src/magic.rs",
         "rtdb_format::metadata::element_place::element_place": "rust/crates/format/src/metadata/element_place.rs",
         "rtdb_format::metadata::element_place::file_place": "rust/crates/format/src/metadata/element_place.rs",
@@ -42657,6 +42661,30 @@
           "file": "rust/crates/format/src/log_record/record_step.rs",
           "find": "    stated == read\n}",
           "replace": "    stated >= read\n}"
+        },
+        "w21_c02_place_is_half_width": {
+          "function": "rtdb_format::log_record::record_step::place_start",
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "u64::from(place) * 0x1_0000_0000",
+          "replace": "u64::from(place) * 0x8000_0000"
+        },
+        "w21_c02_place_rounds_start_down": {
+          "function": "rtdb_format::log_record::record_step::whole_places",
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "if start % 0x1_0000_0000 != 0 { return None; }",
+          "replace": ""
+        },
+        "w21_c02_last_cell_becomes_top": {
+          "function": "rtdb_format::log_record::record_step::recorded_end",
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "if end > u64::MAX as u128 { None }",
+          "replace": "if end >= u64::MAX as u128 { None }"
+        },
+        "w21_c02_top_loses_a_cell": {
+          "function": "rtdb_format::log_record::record_step::wide_end",
+          "file": "rust/crates/format/src/log_record/record_step.rs",
+          "find": "u128::from(value), None => 0x1_0000_0000_0000_0000",
+          "replace": "u128::from(value), None => u64::MAX as u128"
         },
         "w21_c02_turn_drops_one": {
           "function": "rtdb_format::log_record::record_step::positive_turn_field",

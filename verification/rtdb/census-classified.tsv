@@ -14942,6 +14942,8 @@ rust/crates/format/src/log_record.rs	transactions	shell	lends the transactions o
 rust/crates/format/src/log_record.rs	try_decode	shell	keeps the bytes under the tag that the proved tag_of reads
 rust/crates/format/src/log_record/reservation.rs	encode	shell	Serializes the reservation returned by wire::encode with prost.
 rust/crates/format/src/log_record/reservation.rs	try_decode	shell	Decodes prost, checks canonical::is_encoding and forwards the canonical message to wire::decode.
+rust/crates/format/src/log_record/scope.rs	cell_bounds	shell	Reads the big-endian endpoints, expands prefixes with place_start and maps the absent end through wide_end.
+rust/crates/format/src/log_record/scope.rs	of_cells	shell	Serializes the endpoints selected by recorded_end and whole_places in big-endian order.
 rust/crates/format/src/log_record/wire/reservation.rs	decode	shell	Unpacks required prost fields, forwarding sequence and lease to positive_turn_field and the attempt digest to fixed::<32>.
 rust/crates/format/src/log_record/wire/reservation.rs	encode	shell	Projects each event into its prost variant after positive_turn_field admits the sequence and any redemption lease.
 rust/crates/format/src/log_record/wire/reservation.rs	stock	shell	Unwraps the required lapse and footprint and delegates principal width to fixed::<32>.

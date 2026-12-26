@@ -1,4 +1,4 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
 use crate::{
     CellRange, big_endian::{bytes, value32}, carriers_step, cell::Cell, coord_step,
@@ -8,6 +8,27 @@ use crate::step::{self, Head, Recovery, Stop};
 use vstd::prelude::*;
 
 verus! {
+
+/// The recorded end survives expansion, including the otherwise unrepresentable top.
+/// The domain and record codec agree on which ranges can be expressed as whole places.
+fn range_readback(start: u64, end: u128) {
+    let stored = record_step::recorded_end(end);
+    let extent = record_step::wide_end(stored);
+    let cells = CellRange { start, end: stored };
+    let aligned = cells.is_place_aligned();
+    let places = record_step::whole_places(start, stored);
+    assert(extent == if end < top() { end as int } else { top() });
+    assert(places is Some <==> aligned);
+    if let Some((left, right)) = places {
+        let first = record_step::place_start(left);
+        let last = match right {
+            Some(place) => Some(record_step::place_start(place)),
+            None => None,
+        };
+        let expanded = record_step::wide_end(last);
+        assert(first == start && last == stored && expanded == extent);
+    }
+}
 
 /// Adjacent places meet at an excluded bound. The last one's end is the top of the space.
 fn a_place_ends_where_the_next_one_starts(prefix: [u8; 4], next: [u8; 4]) {
