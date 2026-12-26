@@ -167,7 +167,7 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/read_progress/wake_step.rs",
-          "find": "        if wakes(&item) {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(0 <= at < walk.left().len() && walk.left()[at] == item && wakes.ensures((&walk.left()[at],), true)); }\n            return true;\n        }\n",
+          "find": "        if wakes(&item) {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(0 <= at < walk.remaining().len() && walk.remaining()[at] == item && wakes.ensures((&walk.remaining()[at],), true)); }\n            return true;\n        }\n",
           "replace": "        return wakes(&item);\n"
         }
       ],

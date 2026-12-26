@@ -7,66 +7,23 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
 use super::watched::Look;
 
-/// What a walk still holds is a matter of its proof.
-#[cfg(not(verus_keep_ghost))]
-pub trait Remaining<T> {}
-#[cfg(not(verus_keep_ghost))]
-impl<T, W> Remaining<T> for W {}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// The items that a walk has not given yet, in its order.
-pub trait Remaining<T> {
-    spec fn left(&self) -> Seq<T>;
-}
-
-}
-
-/// Gives its items one by one, each once.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Walk<T>: Remaining<T> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-        None => old(self).left().len() == 0 && final(self).left() == old(self).left(),
-        Some(item) => old(self).left().len() > 0 && item == old(self).left()[0]
-            && final(self).left() == old(self).left().drop_first(),
-    }))]
-    fn onward(&mut self) -> Option<T>;
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-mod believed {
-    use super::Walk;
-
-    #[cfg(all(verus_keep_ghost, feature = "verus"))]
-    vstd::prelude::verus! {
-        #[verifier::external]
-        impl<T, W> super::Remaining<T> for W {
-            open spec fn left(&self) -> vstd::seq::Seq<T> { vstd::seq::Seq::empty() }
-        }
-    }
-
-    impl<I: Iterator> Walk<I::Item> for I {
-        fn onward(&mut self) -> Option<I::Item> { self.next() }
-    }
-}
-
 /// Whether an item of the walk wakes the feed. It says no only after every item was asked.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|item: &T| #[trigger] wakes.requires((item,)),
+    requires
+        walk.obeys_prophetic_iter_laws(), walk.decrease() is Some,
+        forall|item: &T| #[trigger] wakes.requires((item,)),
     ensures
-        out ==> exists|i: int| 0 <= i < walk.left().len() && wakes.ensures((&#[trigger] walk.left()[i],), true),
-        !out ==> forall|i: int| 0 <= i < walk.left().len() ==> wakes.ensures((&#[trigger] walk.left()[i],), false),
+        out ==> exists|i: int| 0 <= i < walk.remaining().len() && wakes.ensures((&#[trigger] walk.remaining()[i],), true),
+        !out ==> forall|i: int| 0 <= i < walk.remaining().len() ==> wakes.ensures((&#[trigger] walk.remaining()[i],), false),
 ))]
-pub fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
+pub fn any_wakes<T, W: Iterator<Item = T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
-        let ghost all = walk.left();
+        let ghost all = IteratorSpec::remaining(&walk);
         let ghost mut at: int = 0;
     }
     let mut cursor = walk;
@@ -74,19 +31,21 @@ pub fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
     proof! { assert(all.skip(0) =~= all); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            0 <= at <= all.len(), all == walk.left(), cursor.left() == all.skip(at),
+            0 <= at <= all.len(), all == walk.remaining(), IteratorSpec::remaining(&cursor) == all.skip(at),
+            IteratorSpec::obeys_prophetic_iter_laws(&cursor),
+            IteratorSpec::decrease(&cursor) is Some,
             forall|item: &T| #[trigger] wakes.requires((item,)),
             forall|i: int| 0 <= i < at ==> wakes.ensures((&#[trigger] all[i],), false),
         ensures
             at == all.len(),
-        decreases all.len() - at,
+        decreases IteratorSpec::decrease(&cursor)->Some_0,
     ))]
-    while let Some(item) = cursor.onward() {
+    while let Some(item) = cursor.next() {
         #[cfg(verus_keep_ghost)]
         proof! { assert(item == all[at]); }
         if wakes(&item) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(0 <= at < walk.left().len() && walk.left()[at] == item && wakes.ensures((&walk.left()[at],), true)); }
+            proof! { assert(0 <= at < walk.remaining().len() && walk.remaining()[at] == item && wakes.ensures((&walk.remaining()[at],), true)); }
             return true;
         }
         #[cfg(verus_keep_ghost)]
@@ -100,16 +59,18 @@ pub fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
 
 /// Whether the feed wakes. Where the touches can miss a change, the page has to judge.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|item: &T| #[trigger] wakes.requires((item,)),
+    requires
+        walk.obeys_prophetic_iter_laws(), walk.decrease() is Some,
+        forall|item: &T| #[trigger] wakes.requires((item,)),
     ensures
         look is Nothing ==> !out,
         look is Judge ==> out,
         look is Addresses && !out ==>
-            forall|i: int| 0 <= i < walk.left().len() ==> wakes.ensures((&#[trigger] walk.left()[i],), false),
+            forall|i: int| 0 <= i < walk.remaining().len() ==> wakes.ensures((&#[trigger] walk.remaining()[i],), false),
         look is Addresses && out ==>
-            exists|i: int| 0 <= i < walk.left().len() && wakes.ensures((&#[trigger] walk.left()[i],), true),
+            exists|i: int| 0 <= i < walk.remaining().len() && wakes.ensures((&#[trigger] walk.remaining()[i],), true),
 ))]
-pub fn woken<T, W: Walk<T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes: F) -> bool {
+pub fn woken<T, W: Iterator<Item = T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes: F) -> bool {
     match look {
         Look::Nothing => false,
         Look::Judge => true,
@@ -120,6 +81,13 @@ pub fn woken<T, W: Walk<T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes: F) ->
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_match_stops_before_the_next_touch() {
+        let mut touches = [1, 2, 3].into_iter();
+        assert!(any_wakes(&mut touches, |touch| *touch == 2));
+        assert_eq!(touches.next(), Some(3));
+    }
 
     #[test]
     fn the_last_touch_wakes_as_the_first_does() {
