@@ -1994,9 +1994,9 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "only a version after the erase and under no mask gives a counted key to live data",
-            "Ended::Whole => Reached::Through(self.reflected_at),\n        };\n        RootVersion { version: at.1, shown: self.shown(table, iid, at), reached }",
-            ("Ended::Whole => Reached::Versions,\n        };\n        RootVersion { version: at.1, shown: self.shown(table, iid, at), reached }",
-             "Ended::Whole => Reached::Through(self.reflected_at),\n        };\n        RootVersion { version: at.1, shown: true, reached }"),
+            "counted_row_stands(ended, self.reflected_at, at.1, self.shown(table, iid, at))",
+            ("counted_row_stands(Ended::Versions, self.reflected_at, at.1, self.shown(table, iid, at))",
+             "counted_row_stands(ended, self.reflected_at, at.1, true)"),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a counted row is live only in the present table and under no mask",
@@ -2064,7 +2064,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a place is live only by a row known to be there and under no mask",
-            "(alone || (told && iid.0[..4] == own)) && self.shown", ("self.shown",),
+            "identifies_place(alone, told, iid.0[..4] == own) && self.shown", ("self.shown",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a wake on an erased place keeps the review owed",
@@ -6220,13 +6220,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "let usable = before.generation == fence.generation && witness_usable(handle.position, fence.floor, body.is_some());",
-            ("let usable = witness_usable(handle.position, fence.floor, body.is_some());",
-             "let usable = before.generation == fence.generation;"),
+            "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, usable)",
+            ("ended::redeem(handle.position, fence.floor, fence.generation, fence.generation, usable)",
+             "ended::redeem(handle.position, fence.floor, before.generation, fence.generation, true)"),
         )
         self.check_rejected_replacements(
             "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
-            "if handle.position < fence.floor { return Err(ended(fence.floor)); }", ("",),
+            "Redemption::Ended(floor) => Err(ended(floor)),", ("Redemption::Ended(_) => Err(AnswerReadToken::invalid()),",),
         )
         self.check_rejected_replacements(
             "answer-guard", "The writer binds the same custody used to return followed answers",

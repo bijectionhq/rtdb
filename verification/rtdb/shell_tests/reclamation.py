@@ -761,7 +761,7 @@ class ReclamationShellTests(ShellCase):
             ("a relative without an entry of its own is searched only over roots that hold the erase, and to the end",
              "if !head.contains_origin(Basis::new(erased.issuer.into_bytes(), erased.position)) { return Ok(None); }", ""),
             ("a relative without an entry of its own is searched only over roots that hold the erase, and to the end",
-             "(!missed.is_empty() || !content.budget.unfinished).then_some(missed.len())", "Some(missed.len())"),
+             "searched_step::shared_findings(missed.len(), content.budget.unfinished)", "Some(missed.len())"),
             ("the erase walk follows historical edges and opens each unsettled member catalog",
              "members.extend(member);", ""),
             ("a disposed member uses a checked protected image",
