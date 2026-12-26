@@ -557,8 +557,8 @@ rust/crates/cell-records/src/fences/set_aside.rs	rust/crates/cell-records	kernel
 rust/crates/cell-records/src/fences/step.rs	rust/crates/cell-records	kernel+test	7	2	0	0	0	0	0	0	2	3	2	0	fence_step
 rust/crates/cell-records/src/floor_evidence.rs	rust/crates/cell-records	kernel	4	0	0	0	0	1	0	2	0	1	0	0	-
 rust/crates/cell-records/src/gone_answer.rs	rust/crates/cell-records	kernel	3	1	0	0	0	0	0	0	0	2	1	0	gone_answer
-rust/crates/cell-records/src/grant_roots.rs	rust/crates/cell-records	kernel+test	44	0	0	2	0	1	0	27	14	0	0	0	-
-rust/crates/cell-records/src/grant_roots/roots_step.rs	rust/crates/cell-records	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w16_c01_steps
+rust/crates/cell-records/src/grant_roots.rs	rust/crates/cell-records	kernel+test	45	0	0	2	0	0	0	28	15	0	0	0	-
+rust/crates/cell-records/src/grant_roots/roots_step.rs	rust/crates/cell-records	kernel	3	0	3	0	0	0	0	0	0	0	3	0	w16_c01_steps
 rust/crates/cell-records/src/name.rs	rust/crates/cell-records	kernel+test	8	0	0	5	0	0	0	2	1	0	0	0	-
 rust/crates/cell-records/src/pool_class.rs	rust/crates/cell-records	kernel	4	0	0	2	0	0	0	2	0	0	0	0	-
 rust/crates/cell-records/src/pool_name.rs	rust/crates/cell-records	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-

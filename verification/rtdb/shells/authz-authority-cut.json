@@ -79,10 +79,12 @@
         "rust/crates/cell-records/src/grant_roots.rs"
       ],
       "require": {
-        "every grant-root version carries a non-nil incarnation and only version zero is empty": "!incarnation\\.is_nil\\(\\) && roots\\.valid\\(\\) && \\(roots\\.version\\(\\) != 0 \\|\\| roots\\.roots\\(\\)\\.is_empty\\(\\)\\)",
+        "the register checks the root snapshot before both encoding and admission": "(?s)pub fn encode\\(incarnation: Uuid, roots: &RootSet\\).*?if !valid_snapshot\\(incarnation, roots\\) \\{\\s*return Err\\(invalid_roots\\(\\)\\);\\s*\\}\\s*encode_envelope\\(GRANT_ROOTS_FORMAT, &Snapshot \\{ incarnation, roots: roots\\.clone\\(\\) \\}\\).*?let Snapshot \\{ incarnation, roots \\} = decode_envelope::<Snapshot>\\(GRANT_ROOTS_FORMAT, &bytes\\)\\?;\\s*if !valid_snapshot\\(incarnation, &roots\\) \\{\\s*return Err\\(invalid_roots\\(\\)\\);\\s*\\}\\s*Ok\\(Some\\(Tagged \\{ value: HeldRoots \\{ incarnation, roots \\}, tag \\}\\)\\)",
+        "root admission receives the exact incarnation and checked set": "fn valid_snapshot\\(incarnation: Uuid, roots: &RootSet\\) -> bool \\{\\s*roots_step::admits_snapshot\\(incarnation\\.as_u128\\(\\), roots\\.valid\\(\\), roots\\.version\\(\\), roots\\.roots\\(\\)\\.len\\(\\)\\)\\s*\\}",
+        "the empty predecessor stays unpublished": "\\.map\\(\\|held\\| held\\.value\\.roots\\)\\.filter\\(\\|roots\\| roots_step::is_published\\(roots\\.version\\(\\)\\)\\)",
         "a root edit needs the installed stream predecessor": "\\.current\\(&self\\.grants\\.cell\\)\\.await\\?\\s*\\.ok_or_else\\(epoch_closed\\)\\?;",
         "a successor keeps the observed incarnation": "GrantRootRegisters::encode\\(observed\\.incarnation, &value\\)\\?",
-        "the installed predecessor never changes incarnation": "Some\\(held\\) if held\\.value\\.incarnation == incarnation => Ok\\(\\(\\)\\),",
+        "the installed predecessor never changes incarnation": "self\\.store\\.create\\(&key, Self::encode\\(incarnation, &RootSet::genesis\\(\\)\\)\\?\\)\\.await\\? \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let held = self\\.current\\(cell\\)\\.await\\?\\.map\\(\\|record\\| record\\.value\\.incarnation\\.as_u128\\(\\)\\);\\s*if roots_step::installed_epoch\\(held, incarnation\\.as_u128\\(\\)\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(invalid_roots\\(\\)\\) \\}",
         "a data host observes the stream it read": "PoolRoots::new\\(cell, pool, held\\.value\\.roots, signer\\)\\.in_stream\\(stream\\)"
       }
     },

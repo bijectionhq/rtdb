@@ -22,6 +22,8 @@
     "proof::history_pin_slot_step::upper_half": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::lower_half": "rust/crates/history/src/history_pin_slot_step.rs",
     "proof::history_pin_slot_step::hex_digit": "rust/crates/history/src/history_pin_slot_step.rs",
+    "proof::roots_step::admits_snapshot": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "proof::roots_step::installed_epoch": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
     "proof::roots_step::is_published": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
     "proof::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "proof::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -165,6 +167,40 @@
         {
           "file": "rust/crates/history/src/history_pin_slot_step.rs",
           "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_snapshot_ignores_nil_epoch": {
+      "defect": "A valid root set without a stream incarnation crosses the register boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "find": "incarnation != 0 && valid && (is_published(version) || count == 0)",
+          "replace": "valid && (is_published(version) || count == 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "function": "admits_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grant_install_confirms_another_epoch": {
+      "defect": "A losing installer accepts any existing incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "find": "Some(found) => found == requested,",
+          "replace": "Some(found) => found != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "function": "installed_epoch",
           "category": "postcondition not satisfied"
         }
       ]

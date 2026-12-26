@@ -4120,13 +4120,13 @@ rust/crates/cell-records/src/floor_evidence.rs	exact_floor_frame	shell	passes th
 rust/crates/cell-records/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
 rust/crates/cell-records/src/grant_roots.rs	activate_signer	shell	TrustRootAdmin::activate_signer decides
 rust/crates/cell-records/src/grant_roots.rs	apply	shell	TrustRootAdmin::apply decides
-rust/crates/cell-records/src/grant_roots.rs	current	shell	reads one register and hands its value on; valid_snapshot (open, this file) and roots_step::is_published decide
-rust/crates/cell-records/src/grant_roots.rs	encode	shell	refuses what valid_snapshot refuses, then encodes the envelope; open callee: valid_snapshot (this file)
+rust/crates/cell-records/src/grant_roots.rs	current	shell	Reads the root register and passes its snapshot to valid_snapshot and its version to roots_step::is_published.
+rust/crates/cell-records/src/grant_roots.rs	encode	shell	Encodes the envelope only after valid_snapshot accepts the incarnation and roots.
 rust/crates/cell-records/src/grant_roots.rs	encode_signer	shell	encodes the envelope of a signer
 rust/crates/cell-records/src/grant_roots.rs	epoch_closed	shell	builds a refusal
 rust/crates/cell-records/src/grant_roots.rs	for_pool	shell	clones its parts into a source
 rust/crates/cell-records/src/grant_roots.rs	genesis	shell	TrustRootAdmin::genesis decides
-rust/crates/cell-records/src/grant_roots.rs	install_epoch	shell	creates the predecessor, else reads what stands and compares its incarnation
+rust/crates/cell-records/src/grant_roots.rs	install_epoch	shell	Creates the predecessor or passes its observed incarnation to roots_step::installed_epoch.
 rust/crates/cell-records/src/grant_roots.rs	install_test_epoch	shell	passes a fixed incarnation to install_epoch
 rust/crates/cell-records/src/grant_roots.rs	invalid_roots	shell	builds a refusal
 rust/crates/cell-records/src/grant_roots.rs	key	shell	asks the control family for its key
@@ -4138,6 +4138,7 @@ rust/crates/cell-records/src/grant_roots.rs	rotate	shell	TrustRootAdmin::rotate 
 rust/crates/cell-records/src/grant_roots.rs	signer	shell	reads one register; PoolSignerSlot::checked decides
 rust/crates/cell-records/src/grant_roots.rs	signer_key	shell	asks the control family for its key
 rust/crates/cell-records/src/grant_roots.rs	stream	shell	hashes the domain and the register key
+rust/crates/cell-records/src/grant_roots.rs	valid_snapshot	shell	Projects the UUID, RootSet validation, version and root count for roots_step::admits_snapshot.
 rust/crates/cell-records/src/grant_roots.rs	write_conflict	shell	builds a refusal
 rust/crates/cell-records/src/name.rs	parse	shell	reads UTF-8 length and character classes for bounds_step::database_name_fits and database_letter, then wraps the name or refusal
 rust/crates/cell-records/src/name.rs	try_from	shell	passes the borrowed string to parse

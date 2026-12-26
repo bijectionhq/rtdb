@@ -19197,6 +19197,8 @@
         "rtdb_cell_records::fences::step::rebuilt": "rust/crates/cell-records/src/fences/step.rs",
         "rtdb_cell_records::fences::step::told": "rust/crates/cell-records/src/fences/step.rs",
         "rtdb_cell_records::gone_answer::gone_answer": "rust/crates/cell-records/src/gone_answer.rs",
+        "rtdb_cell_records::grant_roots::roots_step::admits_snapshot": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+        "rtdb_cell_records::grant_roots::roots_step::installed_epoch": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
         "rtdb_cell_records::grant_roots::roots_step::is_published": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
         "rtdb_cell_records::receipt_expiry_step::advancing": "rust/crates/cell-records/src/receipt_expiry_step.rs",
         "rtdb_cell_records::receipt_expiry_step::expired_through": "rust/crates/cell-records/src/receipt_expiry_step.rs",
@@ -20862,6 +20864,18 @@
           "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
           "find": "            return false;\n        }\n        seen += 1;",
           "replace": "            return true;\n        }\n        seen += 1;"
+        },
+        "grant_snapshot_ignores_nil_epoch": {
+          "function": "rtdb_cell_records::grant_roots::roots_step::admits_snapshot",
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "find": "incarnation != 0 && valid && (is_published(version) || count == 0)",
+          "replace": "valid && (is_published(version) || count == 0)"
+        },
+        "grant_install_confirms_another_epoch": {
+          "function": "rtdb_cell_records::grant_roots::roots_step::installed_epoch",
+          "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+          "find": "Some(found) => found == requested,",
+          "replace": "Some(found) => found != 0,"
         },
         "w16_c01_roots_is_published": {
           "function": "rtdb_cell_records::grant_roots::roots_step::is_published",

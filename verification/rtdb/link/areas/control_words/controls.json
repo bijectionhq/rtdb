@@ -1,5 +1,26 @@
 [
   {
+    "name": "the_stream_predecessor_is_published",
+    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "find": "    version != 0\n",
+    "replace": "    version != 1\n",
+    "theorem": "link_is_published"
+  },
+  {
+    "name": "the_predecessor_may_carry_roots",
+    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "find": "valid && (is_published(version) || count == 0)",
+    "replace": "valid && (is_published(version) || count <= 1)",
+    "theorem": "link_admits_snapshot"
+  },
+  {
+    "name": "an_absent_stream_confirms_a_create",
+    "file": "rust/crates/cell-records/src/grant_roots/roots_step.rs",
+    "find": "        None => false,",
+    "replace": "        None => true,",
+    "theorem": "link_installed_epoch"
+  },
+  {
     "name": "a_cut_has_no_successor_owner",
     "file": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
     "find": "witnessed && owners > 0 && sorted",

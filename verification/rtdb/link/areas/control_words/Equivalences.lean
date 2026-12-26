@@ -67,6 +67,24 @@ theorem link_can_bootstrap {Item Owner : Type} [DecidableEq Owner] (legacy : Lis
 #print axioms link_closure_stands
 #print axioms link_can_bootstrap
 
+theorem link_is_published (version : Nat) :
+    is_published version ↔ PrincipalRevocations.publishedRoots version := by
+  unfold is_published PrincipalRevocations.publishedRoots
+  omega
+
+theorem link_admits_snapshot (incarnation : Nat) (valid : Bool) (version count : Nat) :
+    admits_snapshot incarnation valid version count ↔
+      PrincipalRevocations.admittedSnapshot incarnation valid version count := by
+  cases valid <;> simp [admits_snapshot, is_published, PrincipalRevocations.admittedSnapshot] <;> omega
+
+theorem link_installed_epoch (held : Option Nat) (requested : Nat) :
+    installed_epoch held requested ↔ PrincipalRevocations.installedEpoch held requested := by
+  cases held <;> simp [installed_epoch, PrincipalRevocations.installedEpoch]
+
+#print axioms link_is_published
+#print axioms link_admits_snapshot
+#print axioms link_installed_epoch
+
 private def cutRole : Family → PrincipalRevocations.CutRole
   | .Issuance | .Ingress | .Egress | .Relays | .Writers | .Homes | .Lifecycle => .holder
   | .Revocations | .RevocationFolds => .terminal

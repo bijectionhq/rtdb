@@ -90,10 +90,8 @@ impl<'a> GrantRootRegisters<'a> {
         if let CasOutcome::Applied(_) = self.store.create(&key, Self::encode(incarnation, &RootSet::genesis())?).await? {
             return Ok(());
         }
-        match self.current(cell).await? {
-            Some(held) if held.value.incarnation == incarnation => Ok(()),
-            _ => Err(invalid_roots()),
-        }
+        let held = self.current(cell).await?.map(|record| record.value.incarnation.as_u128());
+        if roots_step::installed_epoch(held, incarnation.as_u128()) { Ok(()) } else { Err(invalid_roots()) }
     }
 
     fn encode_signer(signer: &PoolSignerSlot) -> Result<Vec<u8>> {
@@ -122,7 +120,7 @@ impl<'a> GrantRootRegisters<'a> {
 
 /// A nonzero version carries a valid set; version zero is only the empty predecessor.
 fn valid_snapshot(incarnation: Uuid, roots: &RootSet) -> bool {
-    !incarnation.is_nil() && roots.valid() && (roots.version() != 0 || roots.roots().is_empty())
+    roots_step::admits_snapshot(incarnation.as_u128(), roots.valid(), roots.version(), roots.roots().len())
 }
 
 fn epoch_closed() -> Anomaly {
@@ -571,6 +569,18 @@ mod tests {
         let mut conflicting = PrincipalRevocations::empty(cell.clone());
         conflicting.observe(TerminalPrincipalRevocation::new(cell, [1; 32], Uuid::from_u128(9)).unwrap()).unwrap();
         assert!(grants.record_revocations(&conflicting).await.is_err(), "a carried row is never replaced");
+    }
+
+    #[test]
+    fn only_a_named_valid_stream_can_carry_roots_and_zero_stays_empty() {
+        assert!(!roots_step::admits_snapshot(0, true, 1, 1));
+        assert!(!roots_step::admits_snapshot(1, false, 1, 1));
+        assert!(!roots_step::admits_snapshot(1, true, 0, 1));
+        assert!(roots_step::admits_snapshot(1, true, 0, 0));
+        assert!(roots_step::admits_snapshot(1, true, 1, 0));
+        assert!(roots_step::admits_snapshot(1, true, 1, 1));
+        assert!(!roots_step::installed_epoch(None, 1));
+        assert!(!roots_step::installed_epoch(Some(1), (1 << 64) | 1));
     }
 
     #[tokio::test]

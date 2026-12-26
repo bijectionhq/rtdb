@@ -56,6 +56,32 @@ theorem bootstrap_excludes_a_legacy_item {Item Owner : Type} {legacy : List Item
 #print axioms activation_installs_an_owner
 #print axioms bootstrap_excludes_a_legacy_item
 
+def publishedRoots (version : Nat) : Prop := 0 < version
+
+def admittedSnapshot (incarnation : Nat) (valid : Bool) (version count : Nat) : Prop :=
+  0 < incarnation ∧ valid = true ∧ (version = 0 → count = 0)
+
+def installedEpoch (held : Option Nat) (requested : Nat) : Prop :=
+  held = some requested
+
+theorem a_nonempty_snapshot_was_published {incarnation version count : Nat} {valid : Bool}
+    (snapshot : admittedSnapshot incarnation valid version count) (nonempty : 0 < count) :
+    publishedRoots version := by
+  have empty := snapshot.2.2
+  unfold publishedRoots
+  omega
+
+theorem installation_replay_keeps_the_named_stream {incarnation requested version count : Nat} {valid : Bool}
+    (snapshot : admittedSnapshot incarnation valid version count)
+    (replay : installedEpoch (some incarnation) requested) :
+    requested = incarnation ∧ 0 < requested := by
+  have same : incarnation = requested := Option.some.inj replay
+  subst requested
+  exact ⟨rfl, snapshot.1⟩
+
+#print axioms a_nonempty_snapshot_was_published
+#print axioms installation_replay_keeps_the_named_stream
+
 def mayAct (member revoked : Bool) : Bool := member && !revoked
 
 def completePage (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) : Bool :=
