@@ -6,7 +6,7 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::CatalogTrie;
 use rtdb_value::id::Iid;
-use super::point_evidence::{Complete, Gathered, after_insertion, learning_charge, released};
+use super::point_evidence::{Complete, Gathered, Publication, learning_charge, publication, released};
 use rtdb_format::run_index::{Membership, route_fingerprint};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,10 +79,14 @@ impl PointRoutes {
         let Some(fingerprints) = fingerprints.complete() else { return };
         let route = Route { upper, fingerprints, charge };
         let mut entries = self.0.lock();
-        if entries.routes.contains_key(&learned) { return; }
+        let resident = entries.routes.contains_key(&learned);
         let pool = route.charge.budget().limit_bytes();
         let total = loop {
-            if let Some(total) = after_insertion(pool, entries.bytes, route.charge.bytes()) { break total; }
+            match publication(resident, pool, entries.bytes, route.charge.bytes()) {
+                Publication::AlreadyPresent => return,
+                Publication::Insert(total) => break total,
+                Publication::EvictOldest => {}
+            }
             let Some(key) = entries.order.pop_front() else { return };
             if let Some(route) = entries.routes.remove(&key) { entries.bytes = released(entries.bytes, route.charge.bytes()); }
         };
@@ -103,6 +107,23 @@ impl Learning {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::point_evidence::after_insertion;
+
+    #[test]
+    fn a_late_learner_neither_replaces_the_winner_nor_evicts_its_neighbor() {
+        let routes = PointRoutes::default();
+        let pool = MemoryBudget::new(2048 * 64);
+        let neighbor = routes.learn(&pool, FILES, Iid::MAX, 1, 0).unwrap();
+        routes.publish(neighbor);
+        let winner = routes.learn(&pool, FILES, Iid::MIN, 1, 0).unwrap();
+        let mut late = routes.learn(&pool, FILES, Iid::MIN, 1, 1).unwrap();
+        late.observe(Iid::MIN);
+        routes.publish(winner);
+        routes.publish(late);
+        assert_eq!(pool.used_bytes(), 2048);
+        assert!(routes.excludes(&pool, FILES, Iid::MIN));
+        assert!(routes.excludes(&pool, FILES, Iid::MAX));
+    }
 
     const FILES: Files = Files([1; 32], [2; 32]);
 

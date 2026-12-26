@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/persisted/point_routes.rs"],
+      "require": {
+        "only a complete point route competes for its own reservation under the cache lock": "let Learning \\{ key: learned, upper, fingerprints, charge \\} = learned;\\s*let Some\\(fingerprints\\) = fingerprints\\.complete\\(\\) else \\{ return \\};\\s*let route = Route \\{ upper, fingerprints, charge \\};\\s*let mut entries = self\\.0\\.lock\\(\\);\\s*let resident = entries\\.routes\\.contains_key\\(&learned\\);\\s*let pool = route\\.charge\\.budget\\(\\)\\.limit_bytes\\(\\);\\s*let total = loop \\{\\s*match publication\\(resident, pool, entries\\.bytes, route\\.charge\\.bytes\\(\\)\\) \\{\\s*Publication::AlreadyPresent => return,\\s*Publication::Insert\\(total\\) => break total,\\s*Publication::EvictOldest => \\{\\}\\s*\\}",
+        "the point route queue releases the oldest charge and records the admitted total": "Publication::EvictOldest => \\{\\}\\s*\\}\\s*let Some\\(key\\) = entries\\.order\\.pop_front\\(\\) else \\{ return \\};\\s*if let Some\\(route\\) = entries\\.routes\\.remove\\(&key\\) \\{ entries\\.bytes = released\\(entries\\.bytes, route\\.charge\\.bytes\\(\\)\\); \\}\\s*\\};\\s*entries\\.bytes = total;\\s*entries\\.order\\.push_back\\(learned\\);\\s*entries\\.routes\\.insert\\(learned, route\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/cell-records/src/records/reservation_limits.rs"
       ],

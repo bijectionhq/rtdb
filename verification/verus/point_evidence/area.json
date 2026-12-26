@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::point_evidence::publication": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::laws::publication_after_eviction": "verification/verus/point_evidence/laws.rs",
     "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
     "proof::laws::an_admitted_route_fits_after_eviction": "verification/verus/point_evidence/laws.rs",
@@ -20,6 +23,16 @@
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
+    "duplicate_learners_flush_the_cache": {
+      "defect": "A late duplicate asks to evict a resident before the existing route is recognized.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"if resident { return Publication::AlreadyPresent; }","replace":"if resident { return Publication::EvictOldest; }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"publication","category":"postcondition not satisfied"}]
+    },
+    "newly_released_bytes_remain_charged": {
+      "defect": "An eviction leaves the full prior total charged.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"    held - charge\n","replace":"    held\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"released","category":"postcondition not satisfied"}]
+    },
     "the_last_byte_cannot_be_used": {
       "defect": "A route that fills the pool share exactly is evicted.",
       "mutate": [

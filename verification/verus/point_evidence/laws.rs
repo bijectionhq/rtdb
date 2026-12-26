@@ -1,9 +1,31 @@
 //! A file that a read leaves out for stored evidence has no row of the id.
 
-use crate::point_evidence::{Complete, Gathered, after_insertion, learning_charge};
+use crate::point_evidence::{Complete, Gathered, Publication, after_insertion, learning_charge, publication, released};
 use vstd::prelude::*;
 
 verus! {
+
+/// A duplicate cannot consume another route's reservation.
+/// Once enough bytes are evicted, the incoming charge restores exactly the retained total plus its own size.
+fn publication_after_eviction(pool: usize, rows: usize, held: usize, removed: usize)
+    requires removed <= held,
+{
+    if let Some(charge) = learning_charge(pool, rows) {
+        let duplicate = publication(true, pool, held, charge);
+        assert(duplicate is AlreadyPresent);
+        let remaining = released(held, removed);
+        let next = publication(false, pool, remaining, charge);
+        if removed >= charge && held <= pool / 64 && held <= 4_194_304 {
+            assert(next is Insert);
+        }
+        if let Publication::Insert(total) = next {
+            assert(total + removed == held + charge);
+            assert(total <= pool / 64 && total <= 4_194_304);
+        } else {
+            assert(removed < held);
+        }
+    }
+}
 
 /// Evicting all older routes always makes room for an admitted reservation.
 /// Every route kept alongside it remains within both caps.

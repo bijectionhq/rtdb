@@ -23,6 +23,30 @@ pub(crate) fn after_insertion(pool: usize, held: usize, charge: usize) -> Option
     if held > limit || charge > limit - held { None } else { Some(held + charge) }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Publication {
+    AlreadyPresent,
+    EvictOldest,
+    Insert(usize),
+}
+
+/// Two readers can learn the same route before either publishes.
+/// The later one never evicts a resident, even if its own reservation would exceed the share.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is AlreadyPresent <==> resident,
+    out is EvictOldest <==> !resident && (held + charge > pool / 64 || held + charge > 4_194_304),
+    out is Insert <==> !resident && held + charge <= pool / 64 && held + charge <= 4_194_304,
+    out matches Publication::Insert(total) ==> total == held + charge,
+))]
+pub(crate) fn publication(resident: bool, pool: usize, held: usize, charge: usize) -> Publication {
+    if resident { return Publication::AlreadyPresent; }
+    match after_insertion(pool, held, charge) {
+        Some(total) => Publication::Insert(total),
+        None => Publication::EvictOldest,
+    }
+}
+
 /// Remove the charge of a resident route from the total that includes it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires charge <= held,

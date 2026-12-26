@@ -35522,6 +35522,7 @@
         "rtdb_fold_persisted::persisted::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+        "rtdb_fold_persisted::persisted::point_evidence::publication": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::rank": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
         "rtdb_fold_persisted::persisted::read_ahead::ReadAhead::end": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
@@ -36176,6 +36177,12 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_demand/search.rs",
           "find": "Some(position) => Resolution::Cap(position)",
           "replace": "Some(_) => Resolution::Here"
+        },
+        "a_route_insertion_forgets_its_charge": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::publication",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "Some(total) => Publication::Insert(total),",
+          "replace": "Some(_) => Publication::Insert(held),"
         },
         "a_route_eviction_forgets_the_remaining_cache": {
           "function": "rtdb_fold_persisted::persisted::point_evidence::released",

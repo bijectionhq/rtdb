@@ -13781,6 +13781,7 @@ rust/crates/fold-persisted/src/persisted/point_routes.rs	excludes	shell	looks up
 rust/crates/fold-persisted/src/persisted/point_routes.rs	learn	shell	obtains the branch endpoints and learning_charge, checks for a cached key under the lock and reserves the charge before allocating Gathered
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	adds the id's route fingerprint to Gathered
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe_block	shell	forwards every block fingerprint to Gathered::add
+rust/crates/fold-persisted/src/persisted/point_routes.rs	publish	shell	under the cache lock applies publication to complete evidence, releases the oldest charge on eviction and records the admitted total under reservation-order
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/read_demand.rs	projected	shell	gives back what `new`, `database_id`, `projected_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_demand.rs	read_admission	shell	constructs a separate budget with the supplied byte limit and admits an empty read charge

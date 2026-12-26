@@ -4,6 +4,19 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_a_point_route_cannot_replace_or_double_charge_a_resident(self):
+        publication = "only a complete point route competes for its own reservation under the cache lock"
+        eviction = "the point route queue releases the oldest charge and records the admitted total"
+        for law, original, mutant in (
+            (publication, "entries.routes.contains_key(&learned)", "false"),
+            (publication, "publication(resident, pool, entries.bytes,", "publication(resident, pool, 0,"),
+            (publication, "Publication::AlreadyPresent => return,", "Publication::AlreadyPresent => {},"),
+            (eviction, "entries.order.pop_front()", "entries.order.pop_back()"),
+            (eviction, "released(entries.bytes, route.charge.bytes())", "entries.bytes"),
+            (eviction, "entries.bytes = total;", "entries.bytes = 0;"),
+        ):
+            self.check_rejected_replacements("reservation-order", law, original, (mutant,))
+
     def test_native_change_reservation_commits_both_totals_only_on_success(self):
         law = "a native reservation updates both totals only after all three limits admit the delivery"
         for original, mutant in (
