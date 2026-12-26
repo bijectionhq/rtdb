@@ -11,6 +11,8 @@
     "--triggers-mode",
     "silent",
     "--verify-module",
+    "control",
+    "--verify-module",
     "ownership",
     "--verify-module",
     "tenure",
@@ -106,6 +108,9 @@
     "proof::laws::a_quarantined_head_admits_only_its_resolution": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_later_epoch_names_no_earlier_tenure": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_segment_the_seat_never_opened_names_it_nowhere": "verification/verus/seat_ownership/laws.rs",
+    "proof::control::write_fence": "rust/crates/log/src/head_annex/control.rs",
+    "proof::control::selects_transfer": "rust/crates/log/src/head_annex/control.rs",
+    "proof::laws::a_controlled_seal_consumes_only_a_selected_transfer": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::leave": "rust/crates/log/src/scoped_head/ownership.rs",
     "proof::laws::a_seal_checks_its_control_before_resolving_a_mark": "verification/verus/seat_ownership/laws.rs",
     "proof::ownership::goes_on": "rust/crates/log/src/scoped_head/ownership.rs",
@@ -121,6 +126,45 @@
     "proof::ownership::wakes": "rust/crates/log/src/scoped_head/ownership.rs"
   },
   "controls": {
+    "a_move_is_told_as_a_resume": {
+      "defect": "The register loses the selected Move record needed for the refusal.",
+      "mutate": [{
+        "file": "rust/crates/log/src/head_annex/control.rs",
+        "find": "Some((ControlKind::Move, entry)) => WriteFence::Move(entry),",
+        "replace": "Some((ControlKind::Move, _)) => WriteFence::Resume,"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/head_annex/control.rs",
+        "function": "write_fence",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_controlled_seal_spends_a_standing": {
+      "defect": "An open head is allowed to supply a transfer to a controlled seal.",
+      "mutate": [{
+        "file": "rust/crates/log/src/head_annex/control.rs",
+        "find": "matches!(fence, WriteFence::Move(_) | WriteFence::Resume)",
+        "replace": "true"
+      }],
+      "expect": [{
+        "file": "rust/crates/log/src/head_annex/control.rs",
+        "function": "selects_transfer",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_controlled_seal_is_judged_as_an_ordinary_seal": {
+      "defect": "A selected transfer is ignored when the seal asks to consume it.",
+      "mutate": [{
+        "file": "verification/verus/seat_ownership/laws.rs",
+        "find": "let verdict = leave(true, selects, ending, recovers);",
+        "replace": "let verdict = leave(false, selects, ending, recovers);"
+      }],
+      "expect": [{
+        "file": "verification/verus/seat_ownership/laws.rs",
+        "function": "a_controlled_seal_consumes_only_a_selected_transfer",
+        "category": "assertion failed"
+      }]
+    },
     "a_selected_control_is_spent_without_authority": {
       "defect": "The route and contract let an ordinary seal consume any selected control and skip the mark.",
       "mutate": [

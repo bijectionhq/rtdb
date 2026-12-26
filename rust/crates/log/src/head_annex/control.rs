@@ -17,6 +17,36 @@ pub enum ControlKind {
     Resume = 4,
 }
 
+/// A Move refusal has to open exactly the selected control to recover its operation id.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WriteFence<T> {
+    Open,
+    Move(T),
+    Resume,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match selected {
+        Some((ControlKind::Move, record)) => WriteFence::Move(record),
+        Some((ControlKind::Resume, _)) => WriteFence::Resume,
+        Some((ControlKind::Standing, _)) | Some((ControlKind::Terminal, _)) | None => WriteFence::Open,
+    },
+))]
+pub(crate) fn write_fence<T>(selected: Option<(ControlKind, T)>) -> WriteFence<T> {
+    match selected {
+        None | Some((ControlKind::Standing, _)) | Some((ControlKind::Terminal, _)) => WriteFence::Open,
+        Some((ControlKind::Move, entry)) => WriteFence::Move(entry),
+        Some((ControlKind::Resume, _)) => WriteFence::Resume,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (fence is Move || fence is Resume),
+))]
+pub(crate) fn selects_transfer<T>(fence: WriteFence<T>) -> bool {
+    matches!(fence, WriteFence::Move(_) | WriteFence::Resume)
+}
+
 impl ControlKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == match self {
@@ -167,5 +197,18 @@ fn a_control_edit_keeps_the_versions_that_conclude_it_and_end_the_database() {
         assert!(has_room(last, kind, selected, cold), "{kind:?}");
         assert!(!has_room(last + 1, kind, selected, cold), "{kind:?}");
         assert!(!has_room(u64::MAX, kind, selected, cold), "{kind:?}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn the_selected_move_keeps_its_record_and_only_a_transfer_fences_writes() {
+    assert!(matches!(write_fence(Some((ControlKind::Move, 17u64))), WriteFence::Move(17)));
+    assert!(matches!(write_fence(Some((ControlKind::Resume, 19u64))), WriteFence::Resume));
+    for (selected, fenced) in [
+        (None, false), (Some(ControlKind::Standing), false), (Some(ControlKind::Terminal), false),
+        (Some(ControlKind::Move), true), (Some(ControlKind::Resume), true),
+    ] {
+        assert_eq!(selects_transfer(write_fence(selected.map(|kind| (kind, ())))), fenced);
     }
 }

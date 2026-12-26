@@ -63753,7 +63753,9 @@
         "rtdb_log::head_annex::control::decode": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::has_room": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::read_control_flags": "rust/crates/log/src/head_annex/control.rs",
+        "rtdb_log::head_annex::control::selects_transfer": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
+        "rtdb_log::head_annex::control::write_fence": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::head_annex_step::append_tag": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::first_difference": "rust/crates/log/src/head_annex_step.rs",
         "rtdb_log::head_annex::head_annex_step::namespace_before": "rust/crates/log/src/head_annex_step.rs",
@@ -64561,6 +64563,18 @@
           "file": "rust/crates/log/src/head_annex/collection.rs",
           "find": "    COLLECTED | CANDIDATE\n}",
           "replace": "    COLLECTED\n}"
+        },
+        "a_move_allows_an_unfenced_write": {
+          "function": "rtdb_log::head_annex::control::write_fence",
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "Some((ControlKind::Move, entry)) => WriteFence::Move(entry),",
+          "replace": "Some((ControlKind::Move, _)) => WriteFence::Open,"
+        },
+        "a_resume_cannot_be_consumed": {
+          "function": "rtdb_log::head_annex::control::selects_transfer",
+          "file": "rust/crates/log/src/head_annex/control.rs",
+          "find": "matches!(fence, WriteFence::Move(_) | WriteFence::Resume)",
+          "replace": "matches!(fence, WriteFence::Move(_))"
         },
         "head_annex_control_drops_neutral_digest": {
           "function": "rtdb_log::head_annex::control::control_flags",

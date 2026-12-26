@@ -3050,7 +3050,7 @@ rust/crates/log/src/given_up.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	1	1	0	
 rust/crates/log/src/head_annex.rs	rust/crates/log	kernel+test	20	0	0	3	0	2	0	3	12	0	0	0	-
 rust/crates/log/src/head_annex/bounded.rs	rust/crates/log	kernel+test	6	0	0	0	0	0	0	3	3	0	0	0	-
 rust/crates/log/src/head_annex/collection.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	segment_collection
-rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	segment_collection
+rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	14	10	0	0	0	0	0	0	2	2	10	0	seat_ownership;segment_collection
 rust/crates/log/src/head_annex/optional.rs	rust/crates/log	kernel+test	6	4	0	0	0	0	0	0	2	0	4	0	byte_fields
 rust/crates/log/src/head_annex/standing.rs	rust/crates/log	kernel	5	0	0	0	0	2	0	0	0	3	0	0	-
 rust/crates/log/src/head_annex_step.rs	rust/crates/log	kernel	8	3	5	0	0	0	0	0	0	0	8	0	w23_c17_steps
@@ -3112,7 +3112,7 @@ rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs	rust/crates/lo
 rust/crates/log/src/scoped_head/marks.rs	rust/crates/log	kernel	11	10	0	0	0	0	0	0	0	1	10	0	restore_spans
 rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	0	0	2	3	0	own_log
 rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	28	8	10	0	0	0	0	0	7	3	18	0	seat_ownership
-rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	1	2	3	0	0	0	0	-
+rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	2	4	0	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/log/src/scoped_head/replaced_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c19_steps

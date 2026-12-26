@@ -21088,7 +21088,7 @@ rust/crates/log/src/scoped_head.rs	read_key	shell	thin async I/O shell delegatin
 rust/crates/log/src/scoped_head.rs	read_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	read_view	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	record_of	shell	thin structural dispatch over log state and verified helpers
-rust/crates/log/src/scoped_head.rs	require_unfenced_write	shell	annex_step::exposes decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	require_unfenced_write	shell	projects the annex into write_fence and opens its exact Move for the typed refusal under seal-evidence
 rust/crates/log/src/scoped_head.rs	restore_log	shell	thin log engine shell
 rust/crates/log/src/scoped_head.rs	restore_read_error	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	restore_state	shell	head_step::parked_elsewhere decides; thin async I/O shell over log ports
@@ -21172,6 +21172,7 @@ rust/crates/log/src/scoped_head/replaced.rs	head_object	shell	one tagged read of
 rust/crates/log/src/scoped_head/replaced.rs	key	shell	projects the create key or the key of the exact head object that supplies the comparison tag
 rust/crates/log/src/scoped_head/replaced.rs	leaves_tenure	shell	projects the public database, head, epoch, seal and restore state of both objects into ownership::unsealed
 rust/crates/log/src/scoped_head/replaced.rs	public	shell	selects the public restore view and returns the decoded head, writer epoch, last seal and restore presence
+rust/crates/log/src/scoped_head/replaced.rs	release	shell	checks the predecessor, projects the public control through write_fence and performs the reads requested by leave and held_back on the judged object under seal-evidence
 rust/crates/log/src/seal_pack.rs	decode	shell	dispatches a typed frame range to its decoder or maps Header::matched refusal to malformed
 rust/crates/log/src/seal_pack.rs	encode	shell	checks and writes a pack; seal_pack_step::pack_admitted decides; open callees: verify_batches, write_pack (this file)
 rust/crates/log/src/seal_pack.rs	evidence	shell	Checks the genesis against the named segment and database, passes the bounded candidates to requested_prefix, then authenticates the selected seals with Window::collect.

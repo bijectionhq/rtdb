@@ -4,6 +4,7 @@
 // which seat a head names (`rust/crates/log/src/scoped_head/ownership.rs`). `RTDB.System.Multi.SeatOwnership` composes the same
 // decisions with the register's tenures.
 use crate::absence::{Advertised, ExactNegative, covers, exact_negative};
+use crate::control::{ControlKind, WriteFence, selects_transfer, write_fence};
 use crate::ownership::{HeldTenure, HotHead, Leave, Named, SeatName, held_back, leave, names_its_order, sealed_epoch, unsealed};
 use crate::tenure::{Basis, Decision, Permit, SealOver, SealedTenure, Serving, Tenure, authorizes, begins_after, floor};
 use crate::succession::{KeyAct, KeyQuestion, Landing, LossCall, LossRecord, LostHead, MoveRefusal, MoveStep, Stage, adoption, end_route, ends_unplaced, key_act, loss_call, loss_can_land, loss_route, loss_waits_fit, move_refusal, move_step, stand};
@@ -116,6 +117,17 @@ pub fn evidence_of_another_epoch_serves_nobody(occupied: u64, named: Named)
 {
     let serving = Serving::read(Some(occupied), Some(named));
     assert(serving is None);
+}
+
+pub fn a_controlled_seal_consumes_only_a_selected_transfer(
+    selected: Option<(ControlKind, u64)>, ending: bool, recovers: bool,
+) {
+    let fence = write_fence(selected);
+    assert(fence matches WriteFence::Move(id) ==> selected == Some((ControlKind::Move, id)));
+    let selects = selects_transfer(fence);
+    let verdict = leave(true, selects, ending, recovers);
+    assert(verdict is Consumes <==> (selected matches Some((kind, _)) && (kind is Move || kind is Resume)));
+    assert(verdict is Refused <==> !(verdict is Consumes));
 }
 
 // Compose the control-slot decision with the conditional read and the register's final mark check.

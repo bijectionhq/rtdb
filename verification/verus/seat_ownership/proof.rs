@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/log/src/head_annex/control.rs"]
+mod control;
+
 #[path = "../../../rust/crates/log/src/scoped_head/ownership.rs"]
 mod ownership;
 

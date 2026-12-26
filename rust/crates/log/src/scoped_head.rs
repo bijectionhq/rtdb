@@ -1039,13 +1039,13 @@ impl ScopedHeadRegisters {
     /// The common register gate also covers direct annex writers and restore staging.
     async fn require_unfenced_write(&self, head: &HeadRecord) -> Result<HeadAnnex, RegisterError> {
         let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
-        match annex.control_digest {
-            Some(control) if control.kind == ControlKind::Resume => Err(resume_register_refusal()),
-            Some(control) if control.kind == ControlKind::Move => {
-                let (id, _) = self.open_move_control(&head.db, control).await?;
+        match control::write_fence(annex.control_digest.map(|entry| (entry.kind, entry))) {
+            control::WriteFence::Resume => Err(resume_register_refusal()),
+            control::WriteFence::Move(record) => {
+                let (id, _) = self.open_move_control(&head.db, record).await?;
                 Err(RegisterError::Refused { code: crate::errors::MOVING.name.to_owned(), detail: id.to_string() })
             }
-            _ => Ok(annex),
+            control::WriteFence::Open => Ok(annex),
         }
     }
 

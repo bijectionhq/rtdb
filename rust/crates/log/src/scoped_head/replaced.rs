@@ -21,7 +21,7 @@ use super::{
     HeadRecord, HeadView, RestoreTurn, ScopedHeadRegisters, annex_step, decode, malformed, open_segments, ownership,
     quarantine_register_refusal, restore, revision, revision_exhausted, visible,
 };
-use crate::head_annex::{ControlKind, HeadAnnex};
+use crate::head_annex::{control, HeadAnnex};
 
 /// Only [`ScopedHeadRegisters::head_object`] and [`ScopedHeadRegisters::commit_head`] form one.
 #[derive(Clone, PartialEq, Eq)]
@@ -132,7 +132,8 @@ impl ScopedHeadRegisters {
             None => current,
         };
         let selected = HeadAnnex::decode(&judged.annex).ok_or_else(malformed)?.control_digest;
-        let selects = selected.is_some_and(|control| matches!(control.kind, ControlKind::Move | ControlKind::Resume));
+        let fence = control::write_fence(selected.map(|entry| (entry.kind, entry)));
+        let selects = control::selects_transfer(fence);
         let ending = matches!(&next.head, Head::End { .. });
         let recovers = envelope.recovery().is_some();
         // A resolution passes whatever the mark says, so it spends no read on it.
