@@ -33,6 +33,22 @@ pub(super) fn is_window(window: ValidTime) -> bool {
     !is_over(window.to, window.from)
 }
 
+/// A held read with a finite end never admits an open-ended probe.
+/// Both intervals are independently checked for nonemptiness by overlap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> held.from <= probe.from && match held.to {
+        None => true,
+        Some(end) => match probe.to { Some(stop) => stop <= end, None => false },
+    },
+))]
+pub(super) fn inside(held: ValidTime, probe: ValidTime) -> bool {
+    held.from <= probe.from && match (held.to, probe.to) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(end), Some(stop)) => stop <= end,
+    }
+}
+
 /// The first right version from `start` on that has not ended by `at`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     start <= out,

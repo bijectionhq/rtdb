@@ -23,6 +23,14 @@ pub struct Timeline {
     spans: Vec<ValidTime>,
 }
 
+/// The union of the selected right slices in timeline order. Each input
+/// probe addresses its own contiguous range in that union, including ties.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProbeSelection {
+    pub slices: Vec<usize>,
+    pub offsets: Vec<Range<usize>>,
+}
+
 /// One half-open interval emitted by [`Timeline::intersect`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AlignedSlice {
@@ -69,6 +77,45 @@ impl Timeline {
         }
         let (first, end) = spans::overlap(&self.spans, window);
         Ok(first..end)
+    }
+
+    /// Join arbitrary probes within a held read. The caller bounds both
+    /// inputs. Scratch and output space are linear in their sum even when
+    /// every probe selects every slice. No payloads are copied.
+    pub fn probe(
+        &self, held: ValidTime, probes: impl IntoIterator<Item = ValidTime>,
+    ) -> Result<ProbeSelection> {
+        if self.overlap(held)? != (0..self.spans.len()) { return Err(invalid()); }
+        let mut offsets = Vec::new();
+        // One slot per right slice. First store the furthest exclusive end
+        // beginning here, then reuse the slot for the slice's compact rank.
+        let mut ranks = vec![0; self.spans.len()];
+        for probe in probes {
+            if !join_step::inside(held, probe) { return Err(invalid()); }
+            let range = self.overlap(probe)?;
+            if !range.is_empty() {
+                let end = ranks.get_mut(range.start).ok_or_else(invalid)?;
+                *end = (*end).max(range.end);
+            }
+            offsets.push(range);
+        }
+        let mut slices = Vec::new();
+        let mut through = 0;
+        for (index, slot) in ranks.iter_mut().enumerate() {
+            through = through.max(*slot);
+            *slot = slices.len();
+            if index < through { slices.push(index); }
+        }
+        for range in &mut offsets {
+            if range.is_empty() {
+                *range = 0..0;
+            } else {
+                let first = *ranks.get(range.start).ok_or_else(invalid)?;
+                let end = first.checked_add(range.len()).ok_or_else(invalid)?;
+                *range = first..end;
+            }
+        }
+        Ok(ProbeSelection { slices, offsets })
     }
 
     /// Half-open `[from, to)` interval join between two resolved, ordered,
@@ -164,6 +211,24 @@ mod tests {
 
     fn open_span(from: i64) -> ValidTime {
         ValidTime { from, to: None }
+    }
+
+    #[test]
+    fn held_probes_share_slices_without_bridging_holes_or_losing_ties() {
+        let timeline = Timeline::new(vec![span(0, 3), span(5, 6), span(8, 9), open_span(11)]).unwrap();
+        let probes = [open_span(9), span(1, 6), span(3, 5), span(2, 3), span(1, 6)];
+        let answer = timeline.probe(open_span(1), probes).unwrap();
+        assert_eq!(answer.slices, [0, 1, 3]);
+        assert_eq!(answer.offsets, [2..3, 0..2, 0..0, 0..1, 0..2]);
+        for (probe, offsets) in probes.into_iter().zip(answer.offsets) {
+            assert!(timeline.overlap(probe).unwrap().eq(answer.slices[offsets].iter().copied()));
+        }
+        assert!(timeline.probe(span(1, 12), [open_span(9)]).is_err());
+        assert!(timeline.probe(open_span(1), [span(0, 2)]).is_err());
+        assert!(timeline.probe(open_span(1), [span(5, 5)]).is_err());
+        assert!(timeline.probe(span(1, 7), []).is_err());
+        assert_eq!(Timeline::new(vec![]).unwrap().probe(span(0, 3), [span(0, 3)]).unwrap(),
+            ProbeSelection { slices: vec![], offsets: vec![0..0] });
     }
 
     #[test]

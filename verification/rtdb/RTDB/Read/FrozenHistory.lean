@@ -291,6 +291,42 @@ theorem primary_kept (valid : Int) (slice : Slice) (closed : List Nat)
       primary valid slice closed := by
   simp only [primary, primaryAt, Option.getD, show_filter keep valid slice.rows winner]
 
+/- A resolved overlap is one contiguous run. Timeline.probe retains
+the union of these runs. Its rank at a probe start counts the retained
+prefix. No other probe may change the slice read back at that rank. -/
+private theorem keep_run {α : Type} (keep : α → Bool) (run : List α)
+    (all : ∀ a ∈ run, keep a = true) : run.filter keep = run := by
+  induction run with
+  | nil => rfl
+  | cons a rest ih =>
+    have head := all a (by simp)
+    have tail := ih (fun x hx => all x (by simp [hx]))
+    simp [head, tail]
+
+theorem probe_compact_rank {α : Type} (keep : α → Bool) (prior run later : List α)
+    (covered : ∀ a ∈ run, keep a = true) :
+    ((((prior ++ run ++ later).filter keep).drop (prior.filter keep).length).take run.length) = run := by
+  rw [List.filter_append, List.filter_append, keep_run keep run covered, List.append_assoc,
+    List.drop_left' rfl, List.take_left' rfl]
+
+/-- At each offset, the furthest end among ranges that have started
+already determines membership in the union, even with repeated probes. -/
+def probeReach (i : Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (first, stop) :: rest => max (if first ≤ i then stop else 0) (probeReach i rest)
+
+theorem probe_reach_iff (i : Nat) (ranges : List (Nat × Nat)) :
+    i < probeReach i ranges ↔ ∃ r ∈ ranges, r.1 ≤ i ∧ i < r.2 := by
+  induction ranges with
+  | nil => simp [probeReach]
+  | cons r rest ih =>
+    obtain ⟨first, stop⟩ := r
+    have chooseEnd (a b : Nat) : i < max a b ↔ i < a ∨ i < b := by
+      rw [Nat.max_def]
+      split <;> omega
+    rw [probeReach, chooseEnd, ih]
+    by_cases h : first ≤ i <;> simp [h]
+
 inductive Direction where
   | backward
   | forward

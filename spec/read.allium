@@ -80,6 +80,10 @@
 -- Predecessor includes equal starts.
 -- As-of also requires coverage, so gaps survive deletes and no earlier winner revives.
 -- Alignment preserves left order, ties and gaps, and overlap returns all intersecting right slices in order.
+-- A batch of nonempty probes inside a held window selects the ordered union of intersecting right slices once.
+-- Every input slice must meet the window, including slices straddling its edges.
+-- Return one contiguous range in that union per probe, retaining input order and repeats and using 0..0 for gaps.
+-- Refuse the batch if a probe escapes the window, including an open end under a finite bound.
 -- Two-timeline intersection emits half-open matched intervals and, in left or anti mode, uncovered gap sub-intervals while coalescing adjacent semi-join matches; each emitted slice is charged to workspace state before allocation and released on refusal.
 -- A moving-present witness reports the slice in force at the instant and the earliest valid-time edge strictly after it (active end or next start), and an ordered section's netted next valid boundary excludes retracted, erased and already-expired slices.
 -- Splitting probes requires identical cuts, authority, staged inputs and ordering across the split.
