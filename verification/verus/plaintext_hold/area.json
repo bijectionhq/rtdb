@@ -12,11 +12,29 @@
   "required_functions": {
     "proof::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+    "proof::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
     "proof::laws::a_copy_is_gone_after_the_window_and_its_hold": "verification/verus/plaintext_hold/laws.rs",
     "proof::laws::no_place_holds_past_the_published_number": "verification/verus/plaintext_hold/laws.rs"
   },
   "controls": {
+    "a_wide_age_wraps_to_zero": {
+      "defect": "A suspended owner casts a wide elapsed time to a young age.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
+          "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "function": "within_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_hold_loses_its_last_nanosecond": {
       "defect": "An owner cannot use the exact published period.",
       "mutate": [

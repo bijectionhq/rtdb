@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_saturated_age_renews_the_hold",
+    "file": "rust/crates/effects/src/plaintext_hold.rs",
+    "find": "age_us < hold_us && age_us < 18446744073709551615",
+    "replace": "age_us < hold_us && age_us <= 18446744073709551615",
+    "theorem": "link_wide_held_spec"
+  },
+  {
     "name": "a_period_is_compared_in_microseconds",
     "file": "rust/crates/effects/src/plaintext_hold.rs",
     "find": "period_ns <= hold_seconds(place) * 1000000000",

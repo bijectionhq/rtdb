@@ -25,6 +25,10 @@ theorem link_still_held_spec (age hold : Nat) :
     still_held_spec age hold ↔ PlaintextPlaces.stillHeld age hold = true := by
   simp [still_held_spec, PlaintextPlaces.stillHeld]
 
+theorem link_wide_held_spec (age hold : Nat) :
+    wide_held_spec age hold ↔ PlaintextPlaces.stillHeld age (min hold 18446744073709551615) = true := by
+  simp [wide_held_spec, PlaintextPlaces.stillHeld, Nat.lt_min]
+
 theorem link_period_fits_spec (ns : Nat) (place : PlaintextPlace) :
     period_fits_spec ns place ↔ PlaintextPlaces.periodFits ns (placeOf place) = true := by
   simp [period_fits_spec, PlaintextPlaces.periodFits, link_hold_seconds]
@@ -56,6 +60,7 @@ theorem shipped_place_is_empty {window start T : Nat} {s : PlaintextPlaces.State
 #print axioms link_hold_seconds
 #print axioms link_period_fits_spec
 #print axioms link_still_held_spec
+#print axioms link_wide_held_spec
 #print axioms every_bound_is_shipped
 #print axioms shipped_place_is_empty
 

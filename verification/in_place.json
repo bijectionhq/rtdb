@@ -17875,12 +17875,19 @@
         "rtdb_effects::guidance_step::merge_edge_slot": "rust/crates/effects/src/guidance_step.rs",
         "rtdb_effects::plaintext_hold::fits_nanos": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::longest_hold_seconds": "rust/crates/effects/src/plaintext_hold.rs",
+        "rtdb_effects::plaintext_hold::within_micros": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plaintext_hold::still_held": "rust/crates/effects/src/plaintext_hold.rs",
         "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
         "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs"
       },
       "controls": {
+        "a_wide_age_wraps_to_zero": {
+          "function": "rtdb_effects::plaintext_hold::within_micros",
+          "file": "rust/crates/effects/src/plaintext_hold.rs",
+          "find": "let age = if age_us > u64::MAX as u128 { u64::MAX }",
+          "replace": "let age = if age_us > u64::MAX as u128 { 0u64 }"
+        },
         "a_uuid_drops_one_random_bit": {
           "function": "rtdb_effects::entropy::uuid_v4",
           "file": "rust/crates/effects/src/entropy.rs",

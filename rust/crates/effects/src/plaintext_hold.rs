@@ -65,6 +65,12 @@ pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {
     age_us < hold_us
 }
 
+/// Saturating both durations cannot make an expired copy live again.
+// lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.stillHeld
+pub open spec fn wide_held_spec(age_us: nat, hold_us: nat) -> bool {
+    age_us < hold_us && age_us < 18446744073709551615
+}
+
 /// Owners may use the entire period, including the final nanosecond.
 // lean-link: plaintext_hold = RTDB.Erase.PlaintextPlaces.periodFits
 pub open spec fn period_fits_spec(period_ns: nat, place: PlaintextPlace) -> bool {
@@ -127,7 +133,7 @@ impl LastSeen {
 
     /// Whether the last such read began less than `period` ago on `clock`, the port it was dated by.
     pub fn within(&self, period: Duration, clock: &(impl Monotonic + ?Sized)) -> bool {
-        still_held(micros(self.at.elapsed(clock)), micros(period))
+        within_micros(self.at.elapsed(clock).as_micros(), period.as_micros())
     }
 
     pub fn holds(&self, clock: &(impl Monotonic + ?Sized)) -> bool {
@@ -147,9 +153,14 @@ impl LastSeen {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-fn micros(span: Duration) -> u64 {
-    u64::try_from(span.as_micros()).unwrap_or(u64::MAX)
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == wide_held_spec(age_us as nat, hold_us as nat),
+    hold_us <= u64::MAX ==> (out == (age_us < hold_us)),
+))]
+fn within_micros(age_us: u128, hold_us: u128) -> bool {
+    let age = if age_us > u64::MAX as u128 { u64::MAX } else { age_us as u64 };
+    let hold = if hold_us > u64::MAX as u128 { u64::MAX } else { hold_us as u64 };
+    still_held(age, hold)
 }
 
 /// After the in-flight deadline of an erase and this long, no process has the value or a key that opens it.
@@ -207,6 +218,15 @@ mod tests {
         fn through_suspend(&self) -> Option<Duration> {
             Some(Duration::from_secs(self.ran.load(Ordering::Relaxed) + self.slept.load(Ordering::Relaxed)))
         }
+    }
+
+    #[test]
+    fn saturation_never_renews_a_hold() {
+        let cap = u128::from(u64::MAX);
+        assert!(within_micros(cap - 1, cap + 1));
+        assert!(!within_micros(cap, cap + 1));
+        assert!(!within_micros(cap + 1, 900_000_000));
+        assert!(!within_micros(u128::MAX, u128::MAX));
     }
 
     fn followed(clock: &Clock) -> LastSeen {
