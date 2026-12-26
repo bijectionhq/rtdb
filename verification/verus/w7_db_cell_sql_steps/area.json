@@ -6,6 +6,7 @@
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/cell/src/agent/residency.rs",
     "rust/crates/sql-syntax/src/budget.rs",
+    "rust/crates/sql-syntax/src/diagnostic.rs",
     "rust/crates/sql-syntax/src/parser.rs"
   ],
   "flags": [
@@ -78,6 +79,7 @@
     "proof::parser_step::script_has_single_statement": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::script_statement_separated": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
+    "proof::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
     "proof::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -1344,6 +1346,23 @@
         {
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "function": "resolve_period_predicate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parser_tie_discards_expectations": {
+      "defect": "A tied failure loses its expectations instead of merging them.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if incoming < recorded {",
+          "replace": "if incoming <= recorded {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "function": "failure_choice",
           "category": "postcondition not satisfied"
         }
       ]

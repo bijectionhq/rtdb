@@ -454,3 +454,27 @@ pub fn reserved_expr_ident_rejected(
 ) -> bool {
     is_reserved && !is_select && !followed_by_lparen
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum FailureChoice {
+    Keep,
+    Replace,
+    Merge,
+}
+
+/// Only failures at the same byte can contribute expectations to one diagnostic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Keep <==> incoming < recorded,
+    out is Replace <==> incoming > recorded,
+    out is Merge <==> incoming == recorded,
+))]
+pub(crate) fn failure_choice(recorded: usize, incoming: usize) -> FailureChoice {
+    if incoming < recorded {
+        FailureChoice::Keep
+    } else if incoming > recorded {
+        FailureChoice::Replace
+    } else {
+        FailureChoice::Merge
+    }
+}

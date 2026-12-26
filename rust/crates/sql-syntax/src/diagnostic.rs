@@ -1,6 +1,7 @@
 //! Spans and furthest-failure syntax diagnostics (`SyntaxError`) for `rtdb-sql-syntax` (Pass I §3.1).
 
 use std::fmt;
+use crate::parser_step::{FailureChoice, failure_choice};
 use rtdb_value::error::Anomaly;
 
 /// Byte-offset span `[start, end)` in the original SQL source text.
@@ -133,18 +134,18 @@ impl FurthestError {
     /// Takes the recorded failure, joined with `fallback`.
     pub(crate) fn merge_with(&mut self, fallback: SyntaxError) -> SyntaxError {
         let Some(mut current) = self.best.take() else { return fallback };
-        if fallback.span.start > current.span.start {
-            return fallback;
+        match failure_choice(current.span.start, fallback.span.start) {
+            FailureChoice::Keep => return current,
+            FailureChoice::Replace => return fallback,
+            FailureChoice::Merge => {}
         }
-        if fallback.span.start == current.span.start {
-            for exp in fallback.expected {
-                if !current.expected.contains(&exp) {
-                    current.expected.push(exp);
-                }
+        for exp in fallback.expected {
+            if !current.expected.contains(&exp) {
+                current.expected.push(exp);
             }
-            if current.detail.is_none() {
-                current.detail = fallback.detail;
-            }
+        }
+        if current.detail.is_none() {
+            current.detail = fallback.detail;
         }
         current
     }
@@ -190,3 +191,17 @@ impl fmt::Display for ParseError {
 }
 
 impl std::error::Error for ParseError {}
+
+#[cfg(test)]
+#[test]
+fn only_tied_failures_extend_the_furthest_expectations() {
+    let failure = |at, rule| SyntaxError::new(Span::empty(at), vec![Expected::Rule(rule)], Found::EndOfInput);
+    let mut errors = FurthestError::default();
+    errors.record(failure(1, "prefix"));
+    errors.record(failure(3, "column"));
+    errors.record(failure(2, "table"));
+    errors.record(failure(3, "column"));
+    let best = errors.merge_with(failure(3, "literal"));
+    assert_eq!(best.span, Span::empty(3));
+    assert_eq!(best.expected, vec![Expected::Rule("column"), Expected::Rule("literal")]);
+}

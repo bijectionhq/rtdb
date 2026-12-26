@@ -47349,6 +47349,7 @@
         "rtdb_sql_syntax::parser_step::leave_level": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::enclosing_height": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::parser_step::charge_work": "rust/crates/sql-syntax/src/parser_step.rs",
+        "rtdb_sql_syntax::parser_step::failure_choice": "rust/crates/sql-syntax/src/parser_step.rs",
         "rtdb_sql_syntax::infix::infix": "rust/crates/sql-syntax/src/infix.rs",
         "rtdb_sql_syntax::infix::level": "rust/crates/sql-syntax/src/infix.rs",
         "rtdb_sql_syntax::parser_step::advance_level": "rust/crates/sql-syntax/src/parser_step.rs",
@@ -47498,6 +47499,12 @@
           "file": "rust/crates/sql-syntax/src/parser_step.rs",
           "find": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelyPrecedes),",
           "replace": "PeriodBase::Precedes => Some(PeriodOp::ImmediatelySucceeds),"
+        },
+        "parser_tie_discards_expectations": {
+          "function": "rtdb_sql_syntax::parser_step::failure_choice",
+          "file": "rust/crates/sql-syntax/src/parser_step.rs",
+          "find": "if incoming < recorded {",
+          "replace": "if incoming <= recorded {"
         },
         "parser_period_strictly_equals_admitted": {
           "function": "rtdb_sql_syntax::parser_step::resolve_period_predicate",
