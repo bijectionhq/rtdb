@@ -6823,7 +6823,7 @@ rust/crates/columnar/src/batch.rs	prepare_column_read_check	shell	batch_step dec
 rust/crates/columnar/src/batch.rs	project	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	projection_page_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	push	shell	batch_step decides
-rust/crates/columnar/src/batch.rs	push_run	shell	batch_step decides
+rust/crates/columnar/src/batch.rs	push_run	shell	filled_runs signals exhaustion, batch_step sizes growth and UnnestRuns::push admits the run after reservation
 rust/crates/columnar/src/batch.rs	push_surviving_run	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	readable	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	readable_list_type	shell	batch_step decides
@@ -7566,6 +7566,8 @@ rust/crates/columnar/src/parts.rs	texts	shell	takes Arrow arrays apart and maps 
 rust/crates/columnar/src/parts.rs	union_row	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	valid	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
 rust/crates/columnar/src/parts.rs	width	shell	takes Arrow arrays apart and maps a misfit to its error; parts_step and page decide every place and span
+rust/crates/columnar/src/probe_rows.rs	full_capacity	shell	forwards the probe run vector's observed full capacity from RowRuns
+rust/crates/columnar/src/probe_rows.rs	reserve_to	shell	forwards the charged join capacity to RowRuns::reserve_to
 rust/crates/columnar/src/raw_cell.rs	as_bytes	shell	borrows bytes only from byte-like raw values
 rust/crates/columnar/src/raw_cell.rs	as_double	shell	dispatches scalar conversion with the admitted decimal slice
 rust/crates/columnar/src/raw_cell.rs	binary_row	shell	checks bounds and skips null storage before reading bytes
@@ -7658,6 +7660,8 @@ rust/crates/columnar/src/read_check.rs	validate_readable_cell	shell	Arrow traver
 rust/crates/columnar/src/read_check.rs	validate_readable_column	shell	Arrow traversal and typed error handling around read_check_step and read_rules
 rust/crates/columnar/src/read_check.rs	validate_stored	shell	Arrow traversal and typed error handling around read_check_step and read_rules
 rust/crates/columnar/src/read_check.rs	value_plan	shell	Delegates to read_check_step::bottom_storage
+rust/crates/columnar/src/row_runs.rs	full_capacity	shell	reads the vector length and capacity for filled_runs
+rust/crates/columnar/src/row_runs.rs	reserve_to	shell	asks Vec::reserve_exact for the increment determined by additional_runs
 rust/crates/columnar/src/rows_only.rs	bits	shell	Bits::check decides; words the refusal
 rust/crates/columnar/src/rows_only.rs	booleans_hold_only	shell	under_null::marks_are_clear decides; reads the bits of the values
 rust/crates/columnar/src/rows_only.rs	cells_hold_only	shell	rows_only_step::cell_span and under_null::cells_are_clear decide; reads the width of the type
@@ -7746,6 +7750,9 @@ rust/crates/columnar/src/text.rs	binary_cell	shell	borrows the selected Arrow by
 rust/crates/columnar/src/text.rs	invalid	shell	constructs the typed text cell anomaly
 rust/crates/columnar/src/text.rs	selected_cell	shell	checks cell_layout_valid at each indirection and follows parts::held to the non-null Arrow slot
 rust/crates/columnar/src/text.rs	text_cell	shell	follows the admitted union leg or run and borrows UTF-8 after cell_is_null_value excludes missing rows
+rust/crates/columnar/src/unnest_runs.rs	full_capacity	shell	forwards the unnest run vector's observed full capacity from RowRuns
+rust/crates/columnar/src/unnest_runs.rs	reserve_to	shell	forwards the charged unnest capacity to RowRuns::reserve_to
+rust/crates/columnar/src/unnest_runs.rs	runs	shell	iterates RowRuns::count in order and pairs each borrowed piece with RowRuns::length
 rust/crates/columnar/src/values.rs	accepts	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	borrow_entity_id	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs
 rust/crates/columnar/src/values.rs	build_array	shell	thin columnar value-codec wrapper delegating pure admission, union leg counts, row bounds, decimal width/offset, and scalar repack guards to values_step/parts/union_legs

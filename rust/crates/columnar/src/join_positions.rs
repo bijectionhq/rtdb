@@ -86,9 +86,9 @@ impl ProbeRuns {
     /// Ends the output rows of the probe row `row` at `end`. Probe rows come in their order.
     pub fn end_row(&mut self, row: usize, end: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         let Some(count) = self.rows.end_row(row, end) else { return Ok(()) };
-        if self.rows.is_full() {
+        if let Some(current) = self.rows.full_capacity() {
             let (capacity, _replacement) =
-                grow(&mut self.reservation, self.rows.capacity(), usize::MAX, ProbeRows::RUN_BYTES, memory)?;
+                grow(&mut self.reservation, current, usize::MAX, ProbeRows::RUN_BYTES, memory)?;
             self.rows.reserve_to(capacity);
         }
         if self.rows.push(row, count) { Ok(()) } else { Err(size_error()) }

@@ -79,6 +79,18 @@ theorem link_compact_backing (visible backing : Nat) :
   · rintro ⟨i, hi, h⟩
     omega
 
+theorem link_additional_runs_spec (current target : Nat) :
+    additional_runs_spec current target = runDeficit current target := by
+  unfold additional_runs_spec runDeficit
+  split
+  · rw [asNatural_of_nonneg _ (by omega)]
+    omega
+  · omega
+
+theorem smallest_reservation (current target ask : Nat) :
+    additional_runs_spec current target ≤ ask ↔ target ≤ current + ask := by
+  rw [link_additional_runs_spec, run_deficit_minimal]
+
 theorem link_span_row_spec (source : Option Nat) (place : Nat) :
     span_row_spec source place = spanRow source place := by
   cases source <;> simp [span_row_spec, spanRow, Nat.add_comm]
@@ -108,6 +120,8 @@ theorem borrowed_slice_funded {bytes reserved start width : Nat}
 #print axioms link_compact_backing
 #print axioms link_starts_span_run
 #print axioms link_span_row_spec
+#print axioms link_additional_runs_spec
+#print axioms smallest_reservation
 #print axioms span_row_before_end
 #print axioms borrowed_slice_funded
 

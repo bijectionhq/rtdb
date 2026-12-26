@@ -1,9 +1,23 @@
 //! What a view of a page relies on when it looks up what it knows of a row by the run that holds it.
 
-use crate::row_runs::RowRuns;
+use crate::row_runs::{RowRuns, additional_runs, filled_runs};
 use vstd::prelude::*;
 
 verus! {
+
+/// Growth starts exactly at exhaustion, and any smaller request misses the target.
+fn minimum_growth(count: usize, capacity: usize, target: usize, proposed: usize)
+    requires count <= capacity, capacity < target,
+{
+    let full = filled_runs(count, capacity);
+    if let Some(recorded) = full {
+        let ask = additional_runs(count, target);
+        assert(recorded == count && recorded + ask == target && ask > 0);
+        assert((count + proposed >= target) == (ask <= proposed));
+    } else {
+        assert(count + 1 <= capacity);
+    }
+}
 
 /// No row lies in two runs, so what is kept for a run is kept for each of its rows once.
 proof fn one_run_holds_a_row<T>(runs: RowRuns<T>, a: int, b: int, row: int)

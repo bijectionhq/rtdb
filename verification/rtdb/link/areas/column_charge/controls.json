@@ -1,5 +1,12 @@
 [
   {
+    "name": "growth_asks_for_the_whole_target",
+    "file": "rust/crates/columnar/src/row_runs.rs",
+    "find": "if current < target { (target - current) as nat }",
+    "replace": "if current < target { target }",
+    "theorem": "link_additional_runs_spec"
+  },
+  {
     "name": "span_ignores_source_start",
     "file": "rust/crates/columnar/src/spans_step.rs",
     "find": "Some(first) => place + (first as nat)",

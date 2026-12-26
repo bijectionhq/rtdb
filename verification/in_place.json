@@ -19298,6 +19298,8 @@
         "rtdb_columnar::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::RowRuns::start": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::RowRuns::stepping": "rust/crates/columnar/src/row_runs.rs",
+        "rtdb_columnar::row_runs::additional_runs": "rust/crates/columnar/src/row_runs.rs",
+        "rtdb_columnar::row_runs::filled_runs": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::offset": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_window::repeated_rows": "rust/crates/columnar/src/row_window.rs",
         "rtdb_columnar::row_window::row_below": "rust/crates/columnar/src/row_window.rs",
@@ -19756,6 +19758,18 @@
           "file": "rust/crates/columnar/src/join_growth.rs",
           "find": "if doubled < 16 { 16 }",
           "replace": "if doubled < 16 { 8 }"
+        },
+        "runs_grow_too_early": {
+          "function": "rtdb_columnar::row_runs::filled_runs",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if count == capacity { Some(capacity) }",
+          "replace": "if count <= capacity { Some(capacity) }"
+        },
+        "runs_reserve_total_again": {
+          "function": "rtdb_columnar::row_runs::additional_runs",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "if current < target { target - current }",
+          "replace": "if current < target { target }"
         },
         "null_run_absorbs_next_source": {
           "function": "rtdb_columnar::charge_step::starts_span_run",

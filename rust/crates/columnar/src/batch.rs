@@ -212,8 +212,8 @@ impl UnnestRows {
     }
 
     fn push_run(&mut self, count: usize, piece: UnnestPiece, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.groups.count() == self.groups.capacity() {
-            let capacity = batch_step::unnest_next_capacity(self.groups.capacity()).ok_or_else(size_error)?;
+        if let Some(current) = self.groups.full_capacity() {
+            let capacity = batch_step::unnest_next_capacity(current).ok_or_else(size_error)?;
             let bytes = batch_step::column_batch_capacity_bytes(capacity, UnnestRuns::RUN_BYTES).ok_or_else(size_error)?;
             let reservation = memory.reserve(bytes)?;
             self.groups.reserve_to(capacity);

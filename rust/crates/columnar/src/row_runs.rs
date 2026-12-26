@@ -28,6 +28,11 @@ verus! {
 
 pub type PlacedOf<T> = spec_fn(T) -> int;
 
+// lean-link: column_charge = RTDB.Read.ColumnCharge.runDeficit
+pub open spec fn additional_runs_spec(current: nat, target: nat) -> nat {
+    if current < target { (target - current) as nat } else { 0 }
+}
+
 impl<T> RowRuns<T> {
     /// How many runs there are.
     pub closed spec fn size(self) -> int { self.runs@.len() as int }
@@ -64,6 +69,27 @@ proof fn one_run<T>(runs: RowRuns<T>, a: int, b: int, row: int)
     if b < a { assert(runs.ends(b) <= runs.ends(a - 1)); }
 }
 
+}
+
+/// A full vector must be charged for growth before the next push, including the first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> count == capacity,
+        out matches Some(recorded) ==> recorded == capacity,
+))]
+pub fn filled_runs(count: usize, capacity: usize) -> Option<usize> {
+    if count == capacity { Some(capacity) } else { None }
+}
+
+/// Vec::reserve_exact takes the increment from the length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == additional_runs_spec(current as nat, target as nat),
+        target <= current + out <= usize::MAX,
+        out > 0 ==> current + out == target,
+))]
+pub fn additional_runs(current: usize, target: usize) -> usize {
+    if current < target { target - current } else { 0 }
 }
 
 /// How many of the `length` rows from `first` on lie before `row`.
@@ -319,15 +345,33 @@ impl<T> RowRuns<T> {
 
     pub fn with_capacity(runs: usize) -> Self { Self { runs: Vec::with_capacity(runs) } }
 
-    pub fn capacity(&self) -> usize { self.runs.capacity() }
+    pub fn full_capacity(&self) -> Option<usize> { filled_runs(self.count(), self.runs.capacity()) }
 
-    /// Holds place for `runs` runs in all, and no more.
-    pub fn reserve_to(&mut self, runs: usize) { self.runs.reserve_exact(runs.saturating_sub(self.runs.len())); }
+    /// Ask the allocator for enough space to hold `runs` runs in all.
+    pub fn reserve_to(&mut self, runs: usize) { self.runs.reserve_exact(additional_runs(self.runs.len(), runs)); }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_starts_at_capacity_and_only_requests_missing_runs() {
+        assert_eq!(filled_runs(0, 0), Some(0));
+        assert_eq!(filled_runs(3, 4), None);
+        assert_eq!(filled_runs(4, 4), Some(4));
+        assert_eq!(additional_runs(7, 4), 0);
+        assert_eq!(additional_runs(7, 7), 0);
+        assert_eq!(additional_runs(7, 16), 9);
+        assert_eq!(additional_runs(1, usize::MAX), usize::MAX - 1);
+        let mut runs = RowRuns::new();
+        assert_eq!(runs.full_capacity(), Some(0));
+        runs.reserve_to(2);
+        assert!(runs.push(3, 1));
+        assert_eq!(runs.full_capacity(), None);
+        runs.reserve_to(0);
+        assert_eq!((runs.count(), runs.rows()), (1, 3));
+    }
 
     #[test]
     fn a_row_is_placed_in_the_run_that_holds_it() {

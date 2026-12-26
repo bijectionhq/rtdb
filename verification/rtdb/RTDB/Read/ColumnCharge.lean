@@ -79,6 +79,14 @@ theorem retaining_fits_iff (visible backing : Nat) :
   · rintro paid ⟨index, inside, outside⟩
     exact (Nat.not_lt_of_ge outside) (paid index inside)
 
+/-- The least increment taking a vector's length to at least the requested run count. -/
+def runDeficit (current target : Nat) : Nat := target - current
+
+theorem run_deficit_minimal (current target ask : Nat) :
+    runDeficit current target ≤ ask ↔ target ≤ current + ask := by
+  unfold runDeficit
+  omega
+
 /-- A source advances with the place in the run.
 Merged null spans share a slot and always read its placeholder row. -/
 def spanRow (source : Option Nat) (place : Nat) : Nat :=

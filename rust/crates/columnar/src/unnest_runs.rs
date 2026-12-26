@@ -376,9 +376,9 @@ impl UnnestRuns {
     /// The memory of one run.
     pub const RUN_BYTES: usize = RowRuns::<UnnestPiece>::RUN_BYTES;
 
-    pub fn capacity(&self) -> usize { self.groups.capacity() }
+    pub fn full_capacity(&self) -> Option<usize> { self.groups.full_capacity() }
 
-    /// Holds place for `runs` runs in all, and no more.
+    /// Ask the allocator for enough space to hold `runs` runs in all.
     pub fn reserve_to(&mut self, runs: usize) { self.groups.reserve_to(runs); }
 
     /// Each run in order: what its first row reads, and how many rows it has.

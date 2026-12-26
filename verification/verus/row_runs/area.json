@@ -13,6 +13,9 @@
     "proof::spans_step::covered": "rust/crates/columnar/src/spans_step.rs",
     "proof::access::span_position": "rust/crates/columnar/src/spans/access.rs",
     "proof::access::source_reaches": "rust/crates/columnar/src/spans/access.rs",
+    "proof::row_runs::filled_runs": "rust/crates/columnar/src/row_runs.rs",
+    "proof::row_runs::additional_runs": "rust/crates/columnar/src/row_runs.rs",
+    "proof::laws::minimum_growth": "verification/verus/row_runs/laws.rs",
     "proof::row_runs::RowRuns::new": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::count": "rust/crates/columnar/src/row_runs.rs",
     "proof::row_runs::RowRuns::rows": "rust/crates/columnar/src/row_runs.rs",
@@ -33,6 +36,16 @@
     "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
   },
   "controls": {
+    "runs_grow_too_early": {
+      "defect": "A spare slot causes the existing allocation to be replaced.",
+      "mutate": [{"file": "rust/crates/columnar/src/row_runs.rs", "find": "if count == capacity { Some(capacity) }", "replace": "if count <= capacity { Some(capacity) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/row_runs.rs", "function": "filled_runs", "category": "postcondition not satisfied"}]
+    },
+    "runs_reserve_total_again": {
+      "defect": "The caller asks for the target in addition to the runs it already owns.",
+      "mutate": [{"file": "rust/crates/columnar/src/row_runs.rs", "find": "if current < target { target - current }", "replace": "if current < target { target }"}],
+      "expect": [{"file": "rust/crates/columnar/src/row_runs.rs", "function": "additional_runs", "category": "postcondition not satisfied"}]
+    },
     "span_read_loses_place": {
       "defect": "The random read always uses place zero within the selected run.",
       "mutate": [{"file": "rust/crates/columnar/src/spans/access.rs", "find": "(run, source_row(source, place))", "replace": "(run, source_row(source, 0))"}],

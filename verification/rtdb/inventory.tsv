@@ -1488,7 +1488,7 @@ rust/crates/columnar/src/read_check/read_check_step.rs	w13_c04_steps	verus	keep	
 rust/crates/columnar/src/read_rules.rs	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
 rust/crates/columnar/src/read_rules.rs	w21_c11_steps	verus	keep	r-w1-core	Physical IID width and null checks, exclusive logical row bounds and the exact signed final run end	design	active
 rust/crates/columnar/src/row_runs.rs	probe_rows	verus	keep	r-w4-query	Probe rows behind a join output: each output row reads the probe row that wrote it (probe_rows)	design	active
-rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
+rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	A row belongs to one run, and the minimum requested increment for a full run vector reaches the new capacity	design	active
 rust/crates/columnar/src/row_runs.rs	unnest_runs	verus	keep	r-w4-query	Each output row of an unnest reads its own parent, element and place in the list (unnest_runs)	design	active
 rust/crates/columnar/src/row_window.rs	row_window	verus	keep	r-w4-query	A page over a part of another page reads exactly the rows of this part (row_window)	design	active
 rust/crates/columnar/src/rows_only.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active

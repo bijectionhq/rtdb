@@ -375,9 +375,7 @@ impl ProbeRows {
     /// The memory of one run.
     pub const RUN_BYTES: usize = RowRuns::<usize>::RUN_BYTES;
 
-    pub fn is_full(&self) -> bool { self.runs.count() == self.runs.capacity() }
-
-    pub fn capacity(&self) -> usize { self.runs.capacity() }
+    pub fn full_capacity(&self) -> Option<usize> { self.runs.full_capacity() }
 
     pub fn reserve_to(&mut self, runs: usize) { self.runs.reserve_to(runs); }
 }
