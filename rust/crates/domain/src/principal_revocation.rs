@@ -145,6 +145,12 @@ impl PrincipalRevocations {
     /// Each row stands under its own principal, is of this cell and has an id.
     pub open spec fn stands(self) -> bool { self.held().stands() && self.held().of_one(self.cell_text()) }
 
+    /// An accepted observation can be replaced only by one retaining all of its rows.
+    pub open spec fn covers_rows(self, accepted: Self) -> bool {
+        self.cell_text() == accepted.cell_text()
+            && forall|p: Digest| #[trigger] accepted.held().holds(p) ==> self.held().has(accepted.held().row(p))
+    }
+
     /// `other` holds another row of a principal that has one here.
     pub open spec fn contradicts(self, other: Self) -> bool {
         exists|p: Digest| #[trigger] other.held().holds(p) && self.held().holds(p) && !one_row(self.held().row(p), other.held().row(p))
@@ -371,8 +377,7 @@ impl PrincipalRevocations {
     /// A complete observation covers an accepted snapshot when every accepted row is unchanged.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.stands(), accepted.stands(),
-        ensures out <==> self.cell_text() == accepted.cell_text()
-            && forall|p: Digest| #[trigger] accepted.held().holds(p) ==> self.held().has(accepted.held().row(p)),
+        ensures out <==> self.covers_rows(*accepted),
     ))]
     pub fn covers(&self, accepted: &Self) -> bool {
         let one_cell = self.cell == accepted.cell;
@@ -413,11 +418,11 @@ impl PrincipalRevocations {
             #[cfg(verus_keep_ghost)]
             proof! { assert(entry == walk[i] && walk.skip(i).drop_first() =~= walk.skip(i + 1)); }
             let row = &entry.0;
-            let known = match self.get(&row.principal) {
-                Some(known) => known.same(row),
-                None => false,
+            let seen = match self.get(&row.principal) {
+                Some(current) => Some(current.same(row)),
+                None => None,
             };
-            if !known {
+            if !matches!(revocation_step::news(seen), News::Known) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(accepted.held().holds(row.digest()));
@@ -460,6 +465,7 @@ impl PrincipalRevocations {
             out is Ok <==> self.cell_text() == observed.cell_text() && !self.contradicts(*observed),
             out matches Ok(new) ==> {
                 &&& in_order(new@)
+                &&& (new@.len() == 0 <==> self.covers_rows(*observed))
                 &&& forall|m: int| 0 <= m < new@.len() ==> observed.held().holds((#[trigger] new@[m]).digest())
                     && observed.held().row(new@[m].digest()) == *new@[m] && !self.held().holds(new@[m].digest())
                 &&& forall|p: Digest| #[trigger] observed.held().holds(p) && !self.held().holds(p) ==>
@@ -519,6 +525,17 @@ impl PrincipalRevocations {
                         observed.held().holds((#[trigger] new_rows@[m]).digest())
                             && observed.held().row(new_rows@[m].digest()) == *new_rows@[m] by {
                         assert(*new_rows@[m] == walk[taken[m]].0);
+                    }
+                    if new_rows@.len() == 0 {
+                        assert forall|p: Digest| #[trigger] observed.held().holds(p) implies
+                            self.held().has(observed.held().row(p)) by {
+                            assert(!(exists|m: int| 0 <= m < new_rows@.len() && (#[trigger] new_rows@[m]).digest() == p));
+                        }
+                    } else {
+                        let p = new_rows@[0].digest();
+                        assert(observed.held().holds(p));
+                        assert(!self.held().holds(p));
+                        assert(!self.held().has(observed.held().row(p)));
                     }
                 }
                 return Ok(new_rows);
@@ -619,6 +636,29 @@ mod tests {
         for new_row in delta { predecessor.observe(new_row.clone()).unwrap(); }
         assert_eq!(predecessor.get(&[3; 32]), Some(&row(3, 3)));
         assert!(predecessor.delta(&observed).unwrap().is_empty());
+    }
+
+    #[test]
+    fn complete_coverage_composes_and_an_older_overlap_has_an_empty_delta() {
+        let mut first = PrincipalRevocations::empty("cell-one".into());
+        first.observe(row(3, 3)).unwrap();
+        let mut middle = first.clone();
+        middle.observe(row(5, 5)).unwrap();
+        let mut last = middle.clone();
+        last.observe(row(1, 1)).unwrap();
+        assert!(middle.covers(&first) && last.covers(&middle) && last.covers(&first));
+        assert!(!first.covers(&last));
+        assert_eq!(first.delta(&middle).unwrap(), [&row(5, 5)]);
+        assert_eq!(middle.delta(&last).unwrap(), [&row(1, 1)]);
+        assert_eq!(first.delta(&last).unwrap(), [&row(1, 1), &row(5, 5)]);
+        assert!(last.delta(&first).unwrap().is_empty());
+        let mut changed = first.clone();
+        changed.observe(row(1, 2)).unwrap();
+        assert!(!last.covers(&changed));
+        assert!(last.delta(&changed).is_err());
+        let empty = PrincipalRevocations::empty("cell-two".into());
+        assert!(!last.covers(&empty));
+        assert!(last.delta(&empty).is_err());
     }
 
     #[test]

@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_confirmed_row_is_treated_as_a_conflict",
+    "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
+    "find": "else if known == Some(true) { News::Known }",
+    "replace": "else if known == Some(true) { News::Conflicting }",
+    "theorem": "link_news"
+  },
+  {
     "name": "a_fresh_principal_gets_no_receipt",
     "file": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
     "find": "else { News::New },",

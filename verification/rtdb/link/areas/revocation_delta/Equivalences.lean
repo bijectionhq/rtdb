@@ -23,6 +23,45 @@ theorem link_news {Key Row : Type} [DecidableEq Row]
     by_cases same : prior = row <;>
       simp [news, RTDB.Read.RevocationDelta.addition, h, same]
 
+open RTDB.Read.RevocationDelta
+
+/-- The coverage walk checks each accepted row against the new snapshot.
+The delta walk checks each observed row against the predecessor. -/
+theorem coverage_by_news {Key Row : Type} [DecidableEq Row] (held view : Key → Option Row) :
+    (∀ k row, held k = some row →
+      news ((view k).map fun current => decide (current = row)) = .Known) ↔ covers held view := by
+  rw [covers_iff]
+  constructor
+  · intro known k row prior
+    exact (link_news view held k row prior).2.1.mp (known k row prior)
+  · intro complete k row prior
+    exact (link_news view held k row prior).2.1.mpr (complete k row prior)
+
+/-- Two complete scans compose without issuing a second receipt.
+The union is by principal, even when a later principal sorts before an earlier one. -/
+theorem successive_scans {Key Row : Type} [DecidableEq Row]
+    (held middle latest : Key → Option Row)
+    (first : ∀ k row, held k = some row →
+      news ((middle k).map fun current => decide (current = row)) = .Known)
+    (second : ∀ k row, middle k = some row →
+      news ((latest k).map fun current => decide (current = row)) = .Known) :
+    covers held latest ∧ ∀ k,
+      (addition held middle k).or (addition middle latest k) = addition held latest k ∧
+      (addition held middle k = none ∨ addition middle latest k = none) := by
+  have earlier := (covers_iff held middle).mp ((coverage_by_news held middle).mp first)
+  have later := (covers_iff middle latest).mp ((coverage_by_news middle latest).mp second)
+  constructor
+  · exact (covers_iff held latest).mpr fun k row prior => later k row (earlier k row prior)
+  · intro k
+    cases h : held k with
+    | some row => simp [addition, h, earlier k row h, Option.or]
+    | none =>
+      cases m : middle k with
+      | none => simp [addition, h, m, Option.or]
+      | some row => simp [addition, h, m, later k row m, Option.or]
+
+#print axioms coverage_by_news
+#print axioms successive_scans
 #print axioms link_preserves
 #print axioms link_news
 

@@ -29998,8 +29998,14 @@
         "a_changed_row_covers_the_accepted_one": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::covers",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "Some(known) => known.same(row),",
-          "replace": "Some(_) => true,"
+          "find": "Some(current) => Some(current.same(row)),",
+          "replace": "Some(_) => Some(true),"
+        },
+        "a_missing_row_covers_the_accepted_one": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::covers",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "if !matches!(revocation_step::news(seen), News::Known) {",
+          "replace": "if matches!(revocation_step::news(seen), News::Conflicting) {"
         },
         "a_common_part_starts_with_the_earlier_range": {
           "function": "rtdb_domain::cell::interval::CellRange::intersect",
