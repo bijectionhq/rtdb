@@ -1,5 +1,12 @@
 [
   {
+    "name": "the_high_bit_keeps_its_positive_weight",
+    "file": "rust/crates/columnar/src/raw_cell_step.rs",
+    "find": "if value < sign { value } else { value - 2 * sign }",
+    "replace": "if value <= sign { value } else { value - 2 * sign }",
+    "theorem": "link_decode_signed_spec"
+  },
+  {
     "name": "a_mismatched_field_can_name_a_row",
     "file": "rust/crates/columnar/src/cell_step.rs",
     "find": "out == (types_eq && row < array_len)",

@@ -2,6 +2,7 @@ use rtdb_value::calendar_value::CalendarValue;
 use arrow_array::Array;
 use arrow_schema::Field;
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
+use crate::raw_cell::raw_cell_step;
 
 /// Returns the opened-vector type, reinterpreting unsigned integer storage at its signed width.
 /// Child layouts and nullability are retained; union legs that become equal are joined.
@@ -27,10 +28,10 @@ pub fn execution_field_type(field: &Field) -> Result<LogicalType> { Ok(execution
 pub fn admit_execution_value(value: &mut Value) -> Result<()> {
     match value {
         Value::Date(date) => *value = date.object_value()?,
-        Value::U8(raw) => *value = Value::I8(*raw as i8),
-        Value::U16(raw) => *value = Value::I16(*raw as i16),
-        Value::U32(raw) => *value = Value::I32(*raw as i32),
-        Value::U64(raw) => *value = Value::I64(*raw as i64),
+        Value::U8(raw) => *value = Value::I8(raw_cell_step::signed_byte(*raw)),
+        Value::U16(raw) => *value = Value::I16(raw_cell_step::signed_short(*raw)),
+        Value::U32(raw) => *value = Value::I32(raw_cell_step::signed_word(*raw)),
+        Value::U64(raw) => *value = Value::I64(raw_cell_step::signed_long(*raw)),
         Value::List(values) | Value::FixedSizeList(values) => {
             if let Some(values) = values.values_mut() {
                 values.iter_mut().try_for_each(admit_execution_value)?;
@@ -59,4 +60,26 @@ pub fn read_execution_value(field: &Field, array: &dyn Array, index: usize) -> R
     let mut value = crate::read_value(field, array, index)?;
     admit_execution_value(&mut value)?;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Raw;
+
+    #[test]
+    fn execution_and_raw_cells_agree_at_each_sign_boundary() {
+        for (mut value, raw, expected, signed) in [
+            (Value::U8(127), Raw::U8(127), Value::I8(127), 127i64),
+            (Value::U8(128), Raw::U8(128), Value::I8(i8::MIN), -128),
+            (Value::U16(1 << 15), Raw::U16(1 << 15), Value::I16(i16::MIN), -32768),
+            (Value::U32(1 << 31), Raw::U32(1 << 31), Value::I32(i32::MIN), -2147483648),
+            (Value::U64(1 << 63), Raw::U64(1 << 63), Value::I64(i64::MIN), i64::MIN),
+            (Value::U64(u64::MAX), Raw::U64(u64::MAX), Value::I64(-1), -1),
+        ] {
+            admit_execution_value(&mut value).unwrap();
+            assert!(value.is_same(&expected));
+            assert_eq!(raw.signed(), Some(signed));
+        }
+    }
 }

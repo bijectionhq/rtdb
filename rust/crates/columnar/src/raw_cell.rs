@@ -7,7 +7,7 @@
 
 #[path = "raw_cell_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod raw_cell_step;
+pub(crate) mod raw_cell_step;
 use raw_cell_step as step;
 
 use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, PrimitiveArray, StringArray, types::*};
@@ -296,9 +296,9 @@ impl<'a> Raw<'a> {
 
     fn signed_bits(self) -> Option<i64> {
         Some(match self {
-            Self::U8(value) => step::signed_byte(value),
-            Self::U16(value) => step::signed_short(value),
-            Self::U32(value) => step::signed_word(value),
+            Self::U8(value) => i64::from(step::signed_byte(value)),
+            Self::U16(value) => i64::from(step::signed_short(value)),
+            Self::U32(value) => i64::from(step::signed_word(value)),
             Self::U64(value) => step::signed_long(value),
             _ => return None,
         })

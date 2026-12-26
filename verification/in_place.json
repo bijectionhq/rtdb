@@ -19037,8 +19037,8 @@
         "w21_c10_raw_cell_signed_byte": {
           "function": "rtdb_columnar::raw_cell::raw_cell_step::signed_byte",
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 128)\n",
-          "replace": "    decode_signed(0, 128)\n"
+          "find": "    decode_signed(value as u64, 128) as i8\n",
+          "replace": "    decode_signed(0, 128) as i8\n"
         },
         "w21_c10_raw_cell_signed_long": {
           "function": "rtdb_columnar::raw_cell::raw_cell_step::signed_long",
@@ -19049,14 +19049,14 @@
         "w21_c10_raw_cell_signed_short": {
           "function": "rtdb_columnar::raw_cell::raw_cell_step::signed_short",
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 32768)\n",
-          "replace": "    decode_signed(0, 32768)\n"
+          "find": "    decode_signed(value as u64, 32768) as i16\n",
+          "replace": "    decode_signed(0, 32768) as i16\n"
         },
         "w21_c10_raw_cell_signed_word": {
           "function": "rtdb_columnar::raw_cell::raw_cell_step::signed_word",
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 2147483648)\n",
-          "replace": "    decode_signed(0, 2147483648)\n"
+          "find": "    decode_signed(value as u64, 2147483648) as i32\n",
+          "replace": "    decode_signed(0, 2147483648) as i32\n"
         },
         "w21_c16_floats_bare_field": {
           "function": "rtdb_columnar::documents::floats::floats_step::bare_field",

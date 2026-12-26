@@ -29,6 +29,27 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- The high bit has weight minus its place value, and lower bits keep their weight. -/
+def signedCell (bits sign : Int) : Int :=
+  if sign ≤ bits then (bits - sign) - sign else bits
+
+/-- Reading a word at its own signed width retains every bit, including the sign bit. -/
+theorem signed_cell_roundtrip {bits sign : Int} (lo : 0 ≤ bits) (hi : bits < 2 * sign) :
+    -sign ≤ signedCell bits sign ∧ signedCell bits sign < sign ∧
+      (if signedCell bits sign < 0 then signedCell bits sign + 2 * sign else signedCell bits sign) = bits := by
+  by_cases high : sign ≤ bits
+  · have neg : bits - sign - sign < 0 := by omega
+    simp only [signedCell, ite_eq_left high, ite_eq_left neg]
+    omega
+  · simp only [signedCell, ite_eq_right high, ite_eq_right (Int.not_lt.mpr lo)]
+    omega
+
+theorem signed_cell_injective {a b sign : Int} (alo : 0 ≤ a) (ahi : a < 2 * sign)
+    (blo : 0 ≤ b) (bhi : b < 2 * sign) (same : signedCell a sign = signedCell b sign) : a = b := by
+  have recover := (signed_cell_roundtrip alo ahi).2.2
+  rw [same] at recover
+  exact recover.symm.trans (signed_cell_roundtrip blo bhi).2.2
+
 /-- The field agrees with the backing and the prefix through this cell lies inside it. -/
 def cellInLayout (sameType : Bool) (row rows : Nat) : Prop :=
   sameType = true ∧ row + 1 ≤ rows

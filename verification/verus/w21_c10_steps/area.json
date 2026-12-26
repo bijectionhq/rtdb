@@ -2,6 +2,7 @@
   "summary": "Geometry admission, raw cell interpretation, group totals, binding effects, pool writer replies and CPU counters.",
   "caller_sources": [
     "rust/crates/geometry/src/operations.rs",
+    "rust/crates/columnar/src/execution.rs",
     "rust/crates/columnar/src/raw_cell.rs",
     "rust/crates/index/src/total.rs",
     "rust/crates/typed/src/erase/binding/verdict.rs",
@@ -298,8 +299,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 128)\n",
-          "replace": "    decode_signed(0, 128)\n"
+          "find": "    decode_signed(value as u64, 128) as i8\n",
+          "replace": "    decode_signed(0, 128) as i8\n"
         }
       ],
       "expect": [
@@ -315,8 +316,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 32768)\n",
-          "replace": "    decode_signed(0, 32768)\n"
+          "find": "    decode_signed(value as u64, 32768) as i16\n",
+          "replace": "    decode_signed(0, 32768) as i16\n"
         }
       ],
       "expect": [
@@ -332,8 +333,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/raw_cell_step.rs",
-          "find": "    decode_signed(value as u64, 2147483648)\n",
-          "replace": "    decode_signed(0, 2147483648)\n"
+          "find": "    decode_signed(value as u64, 2147483648) as i32\n",
+          "replace": "    decode_signed(0, 2147483648) as i32\n"
         }
       ],
       "expect": [

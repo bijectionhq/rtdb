@@ -6998,6 +6998,9 @@ rust/crates/columnar/src/entity_id.rs	is_same_integer	shell	compares the width a
 rust/crates/columnar/src/entity_id.rs	read_entity_id	shell	reads an id without owning its bytes
 rust/crates/columnar/src/entity_id.rs	read_id	shell	reads the logical type of a cell and borrows its id
 rust/crates/columnar/src/entity_id.rs	read_owned_entity_id	shell	reads an id that may own its bytes
+rust/crates/columnar/src/execution.rs	execution_field_type	shell	passes the field decoder's result directly to execution_type
+rust/crates/columnar/src/execution.rs	read_execution_value	shell	admit_execution_value processes the value returned by read_value
+rust/crates/columnar/src/execution.rs	read_execution_value_as	shell	admit_execution_value processes the value returned by read_value_as
 rust/crates/columnar/src/float_vector.rs	accepts_row	shell	Delegates to float_vector_step::null_target_leg
 rust/crates/columnar/src/float_vector.rs	append_component	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vector.rs	append_padding	shell	Arrow vector conversion and builder dispatch around float_vector_step

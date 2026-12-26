@@ -5,6 +5,19 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_decode_signed_spec (bits sign : Int) :
+    decode_signed_spec bits sign = signedCell bits sign := by
+  by_cases high : sign ≤ bits
+  · simp only [decode_signed_spec, signedCell, ite_eq_right (Int.not_lt.mpr high), ite_eq_left high]
+    omega
+  · simp [decode_signed_spec, signedCell, high, Int.lt_of_not_ge high]
+
+theorem distinct_words_stay_distinct {a b sign : Int} (alo : 0 ≤ a) (ahi : a < 2 * sign)
+    (blo : 0 ≤ b) (bhi : b < 2 * sign) (apart : a ≠ b) :
+    decode_signed_spec a sign ≠ decode_signed_spec b sign := by
+  rw [link_decode_signed_spec, link_decode_signed_spec]
+  exact fun same => apart (signed_cell_injective alo ahi blo bhi same)
+
 theorem link_cell_layout_valid (sameType : Bool) (row rows : Nat) :
     cell_layout_valid sameType row rows ↔ cellInLayout sameType row rows := by
   cases sameType <;> simp [cell_layout_valid, cellInLayout, Nat.succ_le_iff]
@@ -53,6 +66,8 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
   have found : vs[row]? = some vs[row] := List.getElem?_eq_getElem inside
   exact ⟨vs[row], found, reads vs all row vs[row] found⟩
 
+#print axioms link_decode_signed_spec
+#print axioms distinct_words_stay_distinct
 #print axioms link_cell_layout_valid
 #print axioms link_cell_is_null_value
 #print axioms link_ordinary_binary

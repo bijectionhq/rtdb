@@ -25,9 +25,9 @@ proof fn a_mask_hides_both_bit_values()
 proof fn every_signed_cell_fits_the_final_total(value: u64, sign: int, clamp: bool)
     requires 1 <= sign <= 9223372036854775808, (value as int) < 2 * sign,
     ensures
-        i64::MIN <= cell::signed_value(value as int, sign) <= i64::MAX,
-        total::observed(Some(cell::signed_value(value as int, sign) as i128), clamp, false)
-            == Some(cell::signed_value(value as int, sign) as i128),
+        i64::MIN <= cell::decode_signed_spec(value as int, sign) <= i64::MAX,
+        total::observed(Some(cell::decode_signed_spec(value as int, sign) as i128), clamp, false)
+            == Some(cell::decode_signed_spec(value as int, sign) as i128),
 {
 }
 
