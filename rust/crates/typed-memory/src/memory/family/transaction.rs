@@ -12,6 +12,7 @@ use rtdb_value::{
 };
 
 use crate::durable::LocalSubmission;
+use super::{Registered, Standalone, register::{Mutation, WritePermit}};
 use super::{FamilySet, FamilyWriters, Id, LocalClock, MemoryDatabase, invalid, transition::{FamilyMember, SettlementReport}};
 use super::super::{StampRefusal, SubmitOrder, purge};
 
@@ -114,6 +115,7 @@ impl Replay<'_> {
 }
 
 pub struct FamilyOrder<'a> {
+    authority: Mutation,
     predecessor: TimedCut,
     request: &'a Submit,
     principal: Digest,
@@ -155,6 +157,7 @@ impl FamilyOrder<'_> {
         let stamp = self.clock.fresh_stamp(self.previous, self.latest, opens).map_err(OrderError::Stamp)?;
         let prepared = self.request.prepare_local(policy.epochs.is_some(), false).ok_or(OrderError::Envelope)?;
         Ok(install(LocalSubmission {
+            authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: self.principal, visibility: policy.visibility,
             stamp, witness: self.clock.witness(Some(stamp)), cover: policy.cover,
             lease: policy.lease, epochs: policy.epochs,
@@ -167,6 +170,7 @@ impl<'a> FamilyIssuer<'a> for MemoryDatabase {
     type Reply = Result<SubmitOrder, StampRefusal>;
 
     fn issue(&mut self, order: FamilyOrder<'_>, visibility: Self::Context) -> Self::Reply {
+        if order.authority.require(self).is_err() { return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable)); }
         if let Some(lower) = order.clock().witness(None) { self.witness_time(lower.as_timestamp()); }
         let policy = DecisionPolicy { visibility, lease: None, epochs: None, cover: None };
         match order.prepare(policy, |submission| {
@@ -203,6 +207,41 @@ impl MemoryDatabase {
     }
 }
 
+impl FamilySet<Standalone> {
+    pub fn transact<K: Ord + From<Id>, T: FamilyMember, E, R>(
+        &mut self, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
+        request: Result<&Submit, E>, apply: impl FnOnce(Admission<'_, T, E>) -> R,
+    ) -> Result<(R, SettlementReport), Anomaly> {
+        self.transact_authorized(Mutation::Standalone, id, members, attempt, request, apply)
+    }
+
+    /// Unticketed standalone submission, including the native retry
+    /// comparison, input ordinal mapping and descendant settlement.
+    pub fn submit(
+        &mut self, id: Id, members: &mut BTreeMap<Id, MemoryDatabase>, request: &Submit,
+        principal: Digest, visibility: &DecisionVisibility, clock: LocalClock,
+    ) -> Result<(Result<SubmitOrder, StampRefusal>, SettlementReport), Anomaly> {
+        let attempt = Attempt { principal, key: &request.retry_key, clock };
+        self.transact(id, members, attempt, Ok::<_, std::convert::Infallible>(request), |admission| match admission {
+            Admission::Expired => Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
+            Admission::Invalid(error) => match error {},
+            Admission::Retained(_, replay) => Ok(replay.answer(false, None, |prepared, answer| {
+                answer.submitted(prepared.ordinals())
+            }).flatten().unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))),
+            Admission::Fresh(fresh) => fresh.execute(visibility),
+        })
+    }
+}
+
+impl FamilySet<Registered> {
+    pub fn transact_registered<K: Ord + From<Id>, T: FamilyMember, E, R>(
+        &mut self, permit: WritePermit, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
+        request: Result<&Submit, E>, apply: impl FnOnce(Admission<'_, T, E>) -> R,
+    ) -> Result<(R, SettlementReport), Anomaly> {
+        self.transact_authorized(Mutation::Registered(permit), id, members, attempt, request, apply)
+    }
+}
+
 impl<A: FamilyWriters> FamilySet<A> {
     fn participant<'a, K: Ord + From<Id>, T: FamilyMember>(
         &self, id: Id, members: &'a BTreeMap<K, T>,
@@ -217,13 +256,14 @@ impl<A: FamilyWriters> FamilySet<A> {
 
     /// A lost reply cannot suppress publication or settlement. A lowering
     /// error cannot mask key expiry. A mismatched body never reaches the host.
-    pub fn transact<K: Ord + From<Id>, T: FamilyMember, E, R>(
-        &mut self, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
+    fn transact_authorized<K: Ord + From<Id>, T: FamilyMember, E, R>(
+        &mut self, authority: Mutation, id: Id, members: &mut BTreeMap<K, T>, attempt: Attempt<'_>,
         request: Result<&Submit, E>, apply: impl FnOnce(Admission<'_, T, E>) -> R,
     ) -> Result<(R, SettlementReport), Anomaly> {
         self.require_published(id)?;
         let Attempt { principal, key, clock } = attempt;
         let db = self.participant(id, members)?.view();
+        authority.require(db)?;
         let incoming = clock.witness(None);
         let route = db.retry_route(principal, key, incoming.map(|time| time.as_timestamp()));
         if let Ok(body) = &request
@@ -250,6 +290,7 @@ impl<A: FamilyWriters> FamilySet<A> {
             (RetryRoute::Fresh, Ok(request)) => {
                 let latest = self.ordered_time(id, |key| members.get(&K::from(key)).map(FamilyMember::view))?;
                 let order = FamilyOrder {
+                    authority,
                     predecessor: db.cut(), request, principal, clock, previous: db.state.time, latest: latest.map(|time| Timestamp(time.as_micros())),
                 };
                 let owner = members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing family participant"))?;
@@ -257,23 +298,6 @@ impl<A: FamilyWriters> FamilySet<A> {
             }
         };
         Ok((reply, self.finish(id, members)?))
-    }
-
-    /// Unticketed standalone submission, including the native retry
-    /// comparison, input ordinal mapping and descendant settlement.
-    pub fn submit(
-        &mut self, id: Id, members: &mut BTreeMap<Id, MemoryDatabase>, request: &Submit,
-        principal: Digest, visibility: &DecisionVisibility, clock: LocalClock,
-    ) -> Result<(Result<SubmitOrder, StampRefusal>, SettlementReport), Anomaly> {
-        let attempt = Attempt { principal, key: &request.retry_key, clock };
-        self.transact(id, members, attempt, Ok::<_, std::convert::Infallible>(request), |admission| match admission {
-            Admission::Expired => Ok(SubmitOrder::Refused(Refusal::KeyExpired)),
-            Admission::Invalid(error) => match error {},
-            Admission::Retained(_, replay) => Ok(replay.answer(false, None, |prepared, answer| {
-                answer.submitted(prepared.ordinals())
-            }).flatten().unwrap_or(SubmitOrder::Refused(Refusal::EvidenceUnavailable))),
-            Admission::Fresh(fresh) => fresh.execute(visibility),
-        })
     }
 
     fn finish<K: Ord + From<Id>, T: FamilyMember>(

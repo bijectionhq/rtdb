@@ -28,6 +28,7 @@ mod stored;
 pub(crate) mod image;
 
 pub mod transition;
+pub mod register;
 pub mod transaction;
 
 type Id = [u8; 16];
@@ -59,8 +60,14 @@ enum Binding {
 /// goes away. A fresh lease for the same discipline may then be acquired.
 #[derive(Clone)]
 struct Membership {
-    writers: WriterMode,
+    image: WriterImage,
     lease: Weak<()>,
+    // Freshly minted on bind and every register change. Only the live
+    // opening holds this strong reference, never its detached images.
+    version: Option<Arc<()>>,
+    // A weak loan can follow the private WAL register candidate, but
+    // expires at callback exit, including when the callback unwinds.
+    control: Weak<()>,
 }
 
 /// Only the directory can advance this identity. A detached snapshot takes
@@ -87,11 +94,15 @@ impl Publication {
     /// The mode survives a copy or opening. The live directory's lease
     /// and publication generation are never serialized.
     pub(crate) fn writer_mode(&self) -> Option<WriterMode> {
-        self.member.lock().expect("membership identity").as_ref().map(|member| member.writers)
+        self.writer_image().map(WriterImage::mode)
     }
 
-    pub(crate) fn from_image(mode: Option<WriterMode>) -> Self {
-        let member = mode.map(|writers| Membership { writers, lease: Weak::new() });
+    pub(crate) fn writer_image(&self) -> Option<WriterImage> {
+        self.member.lock().expect("membership identity").as_ref().map(|member| member.image)
+    }
+
+    pub(crate) fn from_image(mode: Option<WriterImage>) -> Self {
+        let member = mode.map(|image| Membership { image, lease: Weak::new(), version: None, control: Weak::new() });
         Self { member: Mutex::new(member), ..Self::default() }
     }
 
@@ -115,12 +126,27 @@ impl Publication {
             Binding::Independent(_) | Binding::Free => Binding::Free,
             Binding::Directory(generation) => Binding::Directory(generation.clone()),
         };
-        Self { binding: Mutex::new(binding), ..Self::from_image(self.writer_mode()) }
+        Self { binding: Mutex::new(binding), ..Self::from_image(self.writer_image()) }
     }
 
     pub(crate) fn membership(&self) -> Weak<()> {
         self.member.lock().expect("membership identity").as_ref()
             .map(|current| current.lease.clone()).unwrap_or_default()
+    }
+
+    pub(crate) fn require_control(&self) -> Result<(), Anomaly> {
+        let member = self.member.lock().expect("membership identity");
+        if member.as_ref().is_some_and(|m| m.image.mode() == WriterMode::Registered && m.control.upgrade().is_none()) {
+            return Err(invalid("A registered control requires the current writer"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn lend_control(&self, candidate: &mut Self) {
+        let member = self.member.lock().expect("membership identity");
+        if let (Some(from), Some(to)) = (member.as_ref(), candidate.member.get_mut().expect("membership identity").as_mut()) {
+            to.control = from.control.clone();
+        }
     }
 
     pub(super) fn require_standalone(&self) -> Result<(), Anomaly> {
@@ -143,13 +169,8 @@ impl Publication {
     }
 }
 
-/// One directory has one writer discipline for its entire life, including
-/// authenticated snapshots, journal recovery and detached simulations.
-#[derive(Clone, Copy, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum WriterMode {
-    Standalone,
-    Registered,
-}
+pub use rtdb_typed::suspension::WriterMode;
+pub(crate) use rtdb_typed::suspension::WriterImage;
 
 mod sealed {
     pub trait Writers {}
@@ -478,11 +499,15 @@ impl Authority {
         db.require_live()?;
         let mut current = db.publication.member.lock().expect("membership identity");
         if let Some(prior) = current.as_ref() {
-            if prior.writers != writers { return Err(invalid("Changed family writer authority")); }
+            if prior.image.mode() != writers { return Err(invalid("Changed family writer authority")); }
             if prior.lease.upgrade().is_some() { return Err(invalid("The database already belongs to a family")); }
         }
         let lease = Arc::new(());
-        *current = Some(Membership { writers, lease: Arc::downgrade(&lease) });
+        let image = current.as_ref().map(|old| old.image).unwrap_or(match writers {
+            WriterMode::Standalone => WriterImage::Standalone,
+            WriterMode::Registered => WriterImage::first_epoch(),
+        });
+        *current = Some(Membership { image, lease: Arc::downgrade(&lease), version: None, control: Weak::new() });
         Ok(Self::Bound(lease))
     }
 

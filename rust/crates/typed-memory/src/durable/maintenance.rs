@@ -12,6 +12,7 @@ use rtdb_value::{
 };
 
 use super::LocalSubmission;
+use crate::memory::family::register::Mutation;
 use crate::memory::{ExpiryPlan, MemoryDatabase, expiry_plan};
 
 #[derive(Debug)]
@@ -27,6 +28,7 @@ pub enum SweepFailure {
 }
 
 pub struct ExpiryPage {
+    authority: Mutation,
     predecessor: TimedCut,
     request: Submit,
     stamp: Timestamp,
@@ -39,6 +41,7 @@ impl MemoryDatabase {
     pub fn expiry_page(
         &self, through: Timestamp, draw: impl FnOnce() -> [u8; 24],
     ) -> Result<Option<ExpiryPage>> {
+        let authority = Mutation::expiry(self)?;
         let basis = self.cut().basis;
         let entries = self.expired_keys(basis.position(), through, None)?;
         let plan = expiry_plan(
@@ -54,7 +57,7 @@ impl MemoryDatabase {
         let witness = WitnessedLower::from_persisted_widened(lower);
         let key = maintenance_key(lower, Duration::MAX, draw())?;
         let request = Submit::sweep(LogId::of(DatabaseId(basis.database_id())).bytes(), key, entries);
-        Ok(Some(ExpiryPage { predecessor: self.cut(), request, stamp, witness }))
+        Ok(Some(ExpiryPage { authority, predecessor: self.cut(), request, stamp, witness }))
     }
 }
 
@@ -64,6 +67,7 @@ impl ExpiryPage {
             Kind::Incorrect(IncorrectKind::Invalid).code(), "Expiry page exceeds submission envelope",
         ))?;
         Ok(order(LocalSubmission {
+            authority: self.authority,
             predecessor: self.predecessor, prepared: &prepared, principal: SWEEP_PRINCIPAL, visibility: &DecisionVisibility::unrestricted(),
             stamp: self.stamp, witness: Some(self.witness), cover: None, lease: None, epochs: None,
         }))

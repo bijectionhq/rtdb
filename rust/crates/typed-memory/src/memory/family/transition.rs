@@ -9,7 +9,8 @@ use rtdb_history::{
     fence_evidence::{ForkClaim, ForkDisposition, ForkSource},
     lineage::{fork_filter_digest, fork_filter_salt},
 };
-use rtdb_typed::suspension::Standing;
+use rtdb_typed::suspension::{Receipt, Standing};
+use super::register::{WriterRegister, WritePermit};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
 use super::{Birth, FamilySet, FamilyWriters, Registered, Standalone, ForkAdmission, ForkKind, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
@@ -644,7 +645,7 @@ impl<A: FamilyWriters> FamilySet<A> {
     /// Reserve capacity before an expiry or control operation can publish.
     /// Even a lost reply must record any change. An empty page or a refused
     /// control consumes no epoch. The host must keep the same engine installed.
-    pub fn control<T: FamilyMember, R>(
+    fn controlled<T: FamilyMember, R>(
         &mut self, member: &mut T, apply: impl FnOnce(&mut T) -> R,
     ) -> Result<R, Anomaly> {
         let db = member.view();
@@ -721,6 +722,12 @@ impl<A: FamilyWriters> FamilySet<A> {
 }
 
 impl FamilySet<Standalone> {
+    pub fn control<T: FamilyMember, R>(
+        &mut self, member: &mut T, apply: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, Anomaly> {
+        self.controlled(member, apply)
+    }
+
     /// Reserve a hidden member. Its engine supports preparation and linked
     /// settlement. Only Attach grants a serving route.
     pub fn fork(
@@ -852,28 +859,19 @@ pub trait MemberWriter: rtdb_typed::suspension::Writer {
     fn database(self) -> [u8; 16];
 }
 
-fn require_register<W: MemberWriter, S, R>(
-    database: &MemoryDatabase, standing: &Standing<W, S, R>, expected: W,
-) -> Result<(), Anomaly> {
-    if standing.writer().database() != database.id {
-        return Err(invalid("The suspension register belongs to another database"));
-    }
-    standing.require_writer(expected).map_err(|_| invalid("The ordered family writer has been replaced"))
-}
-
 /// Borrow the authoritative register and engine for one destructive order.
 /// The embedding authenticates the order and lends its actual register under
 /// the same exclusive turn it uses to publish the family and host receipts.
 pub struct LifecycleWriter<'a, W, S, R> {
     database: &'a mut MemoryDatabase,
-    standing: &'a mut Standing<W, S, R>,
+    standing: &'a mut WriterRegister<W, S, R>,
 }
 
 impl<'a, W: MemberWriter, S, R> LifecycleWriter<'a, W, S, R> {
     pub fn from_standing(
-        database: &'a mut MemoryDatabase, standing: &'a mut Standing<W, S, R>, expected: W,
+        database: &'a mut MemoryDatabase, standing: &'a mut WriterRegister<W, S, R>, expected: W,
     ) -> Result<Self, Anomaly> {
-        require_register(database, standing, expected)?;
+        standing.require(database, expected)?;
         Ok(Self { database, standing })
     }
 }
@@ -888,12 +886,20 @@ pub struct DropOrder {
 }
 
 impl FamilySet<Registered> {
+    pub fn control_registered<T: FamilyMember, R>(
+        &mut self, permit: WritePermit, member: &mut T, apply: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, Anomaly> {
+        let _grant = permit.control(member.view())?;
+        self.controlled(member, apply)
+    }
+
     /// Suspension bars fresh preparations even at a retained parent cut.
     /// Attach and discard settle a reservation that already exists.
     pub fn fork_registered<S>(
         &mut self, parent: SealWriter<'_, Registered, &S>, at: u64,
         order: ForkOrder, share: ForkShare<'_>, now: Timestamp,
     ) -> Result<MemoryDatabase, Anomaly> {
+        parent.require_opening()?;
         if parent.suspended.is_some() { return Err(invalid("The fork parent is suspended")); }
         self.reserve_fork(parent.database, at, order, share, Some(now))
     }
@@ -901,7 +907,7 @@ impl FamilySet<Registered> {
     /// Only a rewind replaces the writer. Compare the host's whole custody
     /// witness to the held receipt. An erase may have advanced the head since
     /// suspension, so the suspension cut need not be the current head.
-    pub fn restore_registered<W: MemberWriter, S, R>(
+    pub fn restore_registered<W: MemberWriter, S: Receipt, R: Receipt>(
         &mut self, writer: LifecycleWriter<'_, W, S, R>, covers: impl FnOnce(&S) -> bool,
         selected: FamilyCut, keep: Option<KeptCopy>,
     ) -> Result<FamilyRestore, Anomaly> {
@@ -914,9 +920,11 @@ impl FamilySet<Registered> {
             if next.database() != current.database() || current.epoch().checked_add(1) != Some(next.epoch()) {
                 return Err(invalid("Invalid restore successor"));
             }
-            Ok(next)
+            let value = Standing::<W, S, R>::serving(next);
+            let stamp = value.stamp().map_err(|_| invalid("Invalid successor receipt"))?;
+            Ok((value, stamp))
         })?;
-        if let Some(next) = successor { *standing = Standing::serving(next); }
+        if let Some((value, stamp)) = successor { standing.install(database, value, stamp); }
         Ok(restored)
     }
 
@@ -951,12 +959,26 @@ pub struct SealWriter<'a, A: FamilyWriters, F> {
     authority: std::marker::PhantomData<A>,
     database: &'a MemoryDatabase,
     suspended: Option<F>,
+    // Shared engine borrows prevent a register transition, but a directory
+    // can be dropped and rebound between construction and consumption.
+    opening: Option<std::sync::Weak<()>>,
+}
+
+impl<A: FamilyWriters, F> SealWriter<'_, A, F> {
+    fn require_opening(&self) -> Result<(), Anomaly> {
+        if let Some(lease) = &self.opening
+            && (lease.upgrade().is_none() || !self.database.publication.membership().ptr_eq(lease))
+        {
+            return Err(invalid("Seal writer belongs to a previous opening"));
+        }
+        Ok(())
+    }
 }
 
 impl MemoryDatabase {
     /// This loan can only be used by a standalone directory.
     pub fn standalone_writer(&self) -> SealWriter<'_, Standalone, std::convert::Infallible> {
-        SealWriter { database: self, suspended: None, authority: std::marker::PhantomData }
+        SealWriter { database: self, suspended: None, opening: None, authority: std::marker::PhantomData }
     }
 }
 
@@ -964,10 +986,10 @@ impl<'a, S> SealWriter<'a, Registered, &'a S> {
     /// Reject a swapped register before borrowing either its active status
     /// or its fence. Hold both borrows through the seal decision.
     pub fn from_standing<W: MemberWriter, R>(
-        database: &'a MemoryDatabase, standing: &'a Standing<W, S, R>, expected: W,
+        database: &'a MemoryDatabase, standing: &'a WriterRegister<W, S, R>, expected: W,
     ) -> Result<Self, Anomaly> {
-        require_register(database, standing, expected)?;
-        Ok(Self { database, suspended: standing.held(), authority: std::marker::PhantomData })
+        standing.require(database, expected)?;
+        Ok(Self { database, suspended: standing.held(), opening: Some(database.publication.membership()), authority: std::marker::PhantomData })
     }
 }
 
@@ -1063,6 +1085,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         &mut self, parent: SealWriter<'a, A, F>, expected: FamilyCut,
         child: impl Into<Option<SealWriter<'a, A, F>>>, retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
+        parent.require_opening()?;
         let SealWriter { database: parent, suspended, .. } = parent;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
@@ -1075,7 +1098,10 @@ impl<A: FamilyWriters> FamilySet<A> {
 
         let head = parent.family_cut();
         let same_head = expected.agrees(head);
-        if same_head && let Some(db) = child { self.check_member(db)?; }
+        if same_head && let Some(writer) = &candidate {
+            writer.require_opening()?;
+            self.check_member(writer.database)?;
+        }
         let source = child.and_then(|db| self.fork_source(db.id)).filter(|cut| cut.database == parent.id);
         let direct = child.is_some_and(|db| self.root(db.id) == self.root(parent.id)
             && source.is_some_and(|cut| cut.agrees(expected))
@@ -1118,6 +1144,7 @@ impl<A: FamilyWriters> FamilySet<A> {
         &mut self, writer: SealWriter<'_, A, F>, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
         retention: TerminalRetention,
     ) -> Result<TimedCut, SealError<F>> {
+        writer.require_opening()?;
         let SealWriter { database: parent, suspended, .. } = writer;
         self.require_published(parent.id)?;
         self.check_member(parent)?;

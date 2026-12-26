@@ -11,6 +11,45 @@ mod suspension_step;
 use suspension_step as step;
 pub use suspension_step::Refused;
 
+/// One directory has one writer discipline for its entire life.
+#[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum WriterMode {
+    Standalone,
+    Registered,
+}
+
+/// A register image contains no live authority. The digest covers the
+/// complete installation receipt, including the last replayable resume.
+#[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RegisterStamp {
+    epoch: u64,
+    suspended: bool,
+    receipt: [u8; 32],
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum WriterImage {
+    Standalone,
+    Registered(RegisterStamp),
+}
+
+impl WriterImage {
+    pub fn first_epoch() -> Self {
+        Self::Registered(RegisterStamp { epoch: 1, suspended: false, receipt: [0; 32] })
+    }
+
+    pub fn mode(self) -> WriterMode {
+        match self {
+            Self::Standalone => WriterMode::Standalone,
+            Self::Registered(_) => WriterMode::Registered,
+        }
+    }
+}
+
+/// A host receipt must have a stable serialization across recovery.
+pub trait Receipt: Serialize {}
+impl<T: Serialize> Receipt for T {}
+
 pub trait Writer: Copy + Eq {
     fn epoch(self) -> u64;
     fn at_epoch(self, epoch: u64) -> Option<Self>;
@@ -36,6 +75,20 @@ pub struct Lift<'a, W, C> {
     pub writer: W,
     pub suspension: [u8; 32],
     pub head: &'a C,
+}
+
+impl<W: Writer, S: Receipt, R: Receipt> Standing<W, S, R> {
+    pub fn stamp(&self) -> bincode::Result<RegisterStamp> {
+        use sha2::{Digest, Sha256};
+        Ok(RegisterStamp {
+            epoch: self.writer.epoch(),
+            suspended: self.held().is_some(),
+            receipt: match &self.state {
+                State::Serving => [0; 32],
+                _ => Sha256::digest(bincode::serialize(&self.state)?).into(),
+            },
+        })
+    }
 }
 
 impl<W: Writer, S, R> Standing<W, S, R> {

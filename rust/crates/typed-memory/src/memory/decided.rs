@@ -227,7 +227,7 @@ impl DecidedSubmit {
 }
 
 impl MemoryDatabase {
-    pub fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
+    pub(crate) fn install_decided(&mut self, decided: &DecidedSubmit) -> Result<SubmitOrder, Refusal> {
         let unavailable = |_: Anomaly| Refusal::EvidenceUnavailable;
         self.check_fault("submit").map_err(unavailable)?;
         let head = decided.head();

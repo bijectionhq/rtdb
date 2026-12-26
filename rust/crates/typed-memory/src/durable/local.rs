@@ -241,6 +241,7 @@ impl LocalDatabase {
             Err(reason) => return Ok(SubmitOrder::Refused(reason)),
         };
         let input = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: self.database().cut(), prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
         };
         self.publish(input)
@@ -688,6 +689,7 @@ mod tests {
         let fresh = request.prepare_local(false, false).unwrap();
         let writer = session(&mut local);
         let input = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: before, prepared: &fresh, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
@@ -707,6 +709,7 @@ mod tests {
         writer.witness(WitnessedLower::from_persisted_widened(Timestamp(17)))?;
         let replay = request.prepare_local(false, true).unwrap();
         let input = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: current, prepared: &replay, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(17), witness: None, cover: None, lease: None, epochs: None,
         };
@@ -742,6 +745,7 @@ mod tests {
         let writer = session(&mut local);
         let replay = request.prepare_local(false, true).unwrap();
         let input = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &replay, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
@@ -751,11 +755,13 @@ mod tests {
         assert_eq!(writer.sequence(), 0);
         let fresh = request.prepare_local(false, false).unwrap();
         let input = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };
         let mut unrelated = MemoryDatabase::create([7; 16], KEY);
         let wrong_predecessor = LocalSubmission {
+            authority: crate::memory::family::register::Mutation::Standalone,
             predecessor: original, prepared: &fresh, principal: [4; 32], visibility: &visibility,
             stamp: Timestamp(10), witness: None, cover: None, lease: None, epochs: None,
         };

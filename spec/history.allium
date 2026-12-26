@@ -1656,7 +1656,14 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- A standalone opening cannot recover a registered family or acquire an engine that belonged to it, even after its lease ends.
     -- Both successor loans and the parent loan of a split must match the directory's writer discipline.
     -- A registered loan compares the ordered writer to the standing database and epoch under the host's exclusive register borrow.
-    -- The embedding supplies the authoritative register, including the current writer when succession names only a database.
+    -- Each registered native image authenticates its writer epoch, suspension state and commitment to the exact held or lifted receipt.
+    -- A new member accepts only the first serving epoch. Each opening lends its live register identity once, after comparing the saved state.
+    -- Cloning the register, detaching the member or reopening the image never copies the live grant.
+    -- Suspension, resume and rewind replace the grant with the new register state in one exclusive turn. Retired grants never revive.
+    -- A fresh managed submission checks the current active grant before the host callback and again on the publishing member.
+    -- Raw submission cannot order for managed members. Only the replay fold installs an already decided record.
+    -- A managed pin, cursor or expiry order requires an active control turn. Its private journal candidate loses the loan on callback exit.
+    -- Clock witnessing, expiry of old evidence, inherited erase settlement, collection and retained reply comparison do not issue fresh user writes.
     -- A suspended split parent returns its own fence before evaluating the closing cut or the children.
     -- A registered member cannot freeze, rewind or retire itself through raw standalone operations.
     -- A linked member also takes restores and drops through its directory, even with no writer register.

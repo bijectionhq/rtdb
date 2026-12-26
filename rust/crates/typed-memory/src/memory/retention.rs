@@ -640,6 +640,7 @@ impl MemoryDatabase {
     }
 
     fn require_open_register(&self) -> Result<()> {
+        self.publication.require_control()?;
         self.require_live()?;
         if self.is_terminal() { return Err(Anomaly::gone("A terminal image has a frozen pin register")); }
         Ok(())

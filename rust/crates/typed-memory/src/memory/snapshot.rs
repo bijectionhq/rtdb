@@ -12,9 +12,9 @@ mod snapshot_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 17;
+const FORMAT: u16 = 18;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 17;
+const FULL_FORMAT: u16 = 18;
 
 struct SnapshotDigest;
 
@@ -92,7 +92,7 @@ struct Opening {
 
 /// The family that a snapshot carries, and the units that its entries may not name.
 struct Lineage {
-    writers: Option<family::WriterMode>,
+    writers: Option<family::WriterImage>,
     row_iids: Arc<RowIidKey>,
     family: Arc<Mutex<purge::Family>>,
     member: Arc<purge::MemberHistory>,
@@ -108,7 +108,7 @@ type Receipts = imbl::OrdMap<RetryIdentity, MemoryReceipt>;
 /// A frozen cut. Capturing and cloning share immutable roots. Encode off the writer's task.
 #[derive(Clone)]
 pub struct MaterializedSnapshot {
-    writers: Option<family::WriterMode>,
+    writers: Option<family::WriterImage>,
     id: [u8; 16],
     key: [u8; 32],
     head: u64,
@@ -173,7 +173,7 @@ impl MemoryDatabase {
     /// Freeze all checkpoint roots in constant time, including the erase ledger.
     pub fn capture_snapshot(&self) -> MaterializedSnapshot {
         MaterializedSnapshot {
-            writers: self.publication.writer_mode(),
+            writers: self.publication.writer_image(),
             id: self.id, key: self.key, head: self.head, birth: self.birth, pins: self.retention.freeze(),
             window: self.binding_proposal_window, history: self.history.clone(),
             globals: self.named_global_history.clone(), receipts: self.receipts.clone(),
@@ -202,7 +202,7 @@ impl MemoryDatabase {
         let mut bytes = FULL_MAGIC.to_vec();
         bytes.extend_from_slice(&FULL_FORMAT.to_le_bytes());
         bytes.extend_from_slice(&self.id);
-        snapshot_write!(&mut bytes, self.publication.writer_mode());
+        snapshot_write!(&mut bytes, self.publication.writer_image());
         self.encode_full(&mut bytes)?;
         let tag = TokenSealer::new(self.id)
             .seal::<FullSnapshotDigest>(FULL_FORMAT.into(), &self.key, &Sha256::digest(&bytes))?;
@@ -254,6 +254,7 @@ impl MemoryDatabase {
     }
 
     pub(super) fn encode_member_controls(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
+        if !write_ledger { snapshot_write!(out, self.publication.writer_image().ok_or_else(invalid)?); }
         let answers = self.answers.lock().expect("memory answer holds").clone();
         let floor = self.retention.floor;
         snapshot_write!(out, (
@@ -292,13 +293,12 @@ impl MemoryDatabase {
         id: [u8; 16], key: [u8; 32], input: &mut &[u8], row_iids: Arc<RowIidKey>,
         family: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
     ) -> Result<Self> {
+        let writers = Some(snapshot_read!(input));
         let opening = decode_opening(input)?;
         let retention = retention::Retention::decode_snapshot(input, opening.birth, opening.floor, opening.head)?;
         let closed = family.lock().expect("new memory erase ledger").settled_closed_units(DatabaseId(id));
         Self::decode_cuts(id, key, input, opening, retention, Lineage {
-            // The enclosing family authenticates its mode once for the
-            // roster and binds each member before returning the image.
-            writers: None, row_iids, family, member, closed, mode: SnapshotMode::Full,
+            writers, row_iids, family, member, closed, mode: SnapshotMode::Full,
         })
     }
 

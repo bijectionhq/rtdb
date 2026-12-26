@@ -24,6 +24,7 @@ type Collection = RaisedFloor<TimedCut>;
 /// One single-writer request. The caller has already folded its physical
 /// witness, if any. A logical fixture can also advance time after a commit.
 pub struct LocalSubmission<'a> {
+    pub(crate) authority: crate::memory::family::register::Mutation,
     pub(crate) predecessor: TimedCut,
     pub(crate) prepared: &'a PreparedSubmission<'a>,
     pub(crate) principal: Digest,
@@ -63,6 +64,13 @@ impl<'a> LocalSubmission<'a> {
     /// replace its request, time, admission policy or predecessor.
     /// Volatile family members must decide against their shared ledger.
     pub(crate) fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
+        if self.authority.require(db).is_err() {
+            return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
+        }
+        self.order_admitted(db)
+    }
+
+    fn order_admitted(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), EpochRefusal> {
         if db.cut() != self.predecessor {
             return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
         }
@@ -173,6 +181,7 @@ impl MemoryDatabase {
     pub fn volatile_register<T>(&mut self, apply: impl FnOnce(&mut Self) -> Result<T, Anomaly>)
         -> io::Result<(Result<T, Anomaly>, Transition)>
     {
+        self.publication.require_control().map_err(io::Error::other)?;
         let before = self.cut();
         let result = apply(self);
         Ok((result, Transition::control(before, self.cut(), None, true)?))
@@ -618,8 +627,11 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     ) -> io::Result<Result<Published<T>, EpochRefusal>> {
         require!(!self.stopped(), "cannot submit on a stopped writer");
         let (principal, prepared, after) = (input.principal, input.prepared, input.witness);
+        // The WAL proposal is detached by construction. Check its live
+        // predecessor before taking the private copy.
+        input.authority.require(&self.database).map_err(io::Error::other)?;
         let mut proposal = self.database.fork_snapshot();
-        let (answer, record) = match writer_step::judged(input.order(&mut proposal)) {
+        let (answer, record) = match writer_step::judged(input.order_admitted(&mut proposal)) {
             Judged::Refused(epoch) => {
                 self.flush()?;
                 return Ok(Err(epoch));
@@ -672,8 +684,10 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     ) -> io::Result<(Result<T, Anomaly>, Transition)> {
         require!(!self.stopped(), "stopped WAL writer");
         let before = self.database.cut();
+        self.database.publication.require_control().map_err(io::Error::other)?;
         let basis = self.database.register_basis().map_err(io::Error::other)?;
         let mut candidate = self.database.fork_snapshot();
+        self.database.publication.lend_control(&mut candidate.publication);
         // The register callback gets a mutable working copy. A detached
         // replacement can have the same head, clock and ancestry but different pins.
         let turn = Arc::new(());
@@ -823,8 +837,7 @@ mod tests {
         let mut owners = crate::memory::family::ManagedFamilies::default();
         owners.register_root(&managed, None).map_err(io::Error::other)?;
         let mut journal = DurableSession::created(Sink, managed);
-        let (seal, _) = journal.register(&[], |candidate| candidate.seal())?;
-        assert!(seal.is_err());
+        assert!(journal.register(&[], |_| -> Result<(), Anomaly> { panic!("unbound writer admitted") }).is_err());
         assert_eq!(journal.sequence(), 0);
         owners.trim_member(journal.database()).map_err(io::Error::other)?;
 

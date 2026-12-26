@@ -111,7 +111,7 @@ impl MemoryDatabase {
     }
 
     /// Apply a recorded expiration without consulting a new clock, retry horizon or pin policy.
-    pub fn install_clock(&mut self, bytes: &[u8]) -> Result<Timestamp> {
+    pub(crate) fn install_clock(&mut self, bytes: &[u8]) -> Result<Timestamp> {
         let mut input = self.control_body(bytes, Control::Clock)?;
         let (time, expired, changed): (Timestamp, Vec<Vec<u8>>, bool) = snapshot_read!(&mut input);
         let time = self.clock_after(time).ok_or_else(invalid)?;
@@ -169,7 +169,7 @@ impl MemoryDatabase {
     }
 
     /// Install a register decision without a new grant, renewal, quota test or cursor handle.
-    pub fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
         let mut input = self.control_body(bytes, Control::Register)?;
         let (floor, prior, at): (u64, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
         if self.birth.excludes(floor) || !register_floor(self.retention.floor, floor, self.head) || !same_digest(&prior, &Sha256::digest(self.register_bytes()?)) {
@@ -211,7 +211,7 @@ impl MemoryDatabase {
         self.seal_control(self.head, body).map(Some)
     }
 
-    pub fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
+    pub(crate) fn install_firing(&mut self, bytes: &[u8]) -> Result<()> {
         if !may_fire(self.is_terminal()) { return Err(invalid()); }
         let mut input = self.control_body(bytes, Control::Firing)?;
         let (prior, changes): (Digest, BTreeMap<RowAddress, Slots>) = snapshot_read!(&mut input);
@@ -234,7 +234,7 @@ impl MemoryDatabase {
 
     /// Validate the recorded observation before discarding anything. Recovery can have extra history when
     /// it opened the old checkpoint, but it can neither move the cut nor silently substitute a different clamp.
-    pub fn install_collection(&mut self, bytes: &[u8]) -> Result<RaisedFloor<TimedCut>> {
+    pub(crate) fn install_collection(&mut self, bytes: &[u8]) -> Result<RaisedFloor<TimedCut>> {
         let mut input = self.control_body(bytes, Control::Collection)?;
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
         let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;

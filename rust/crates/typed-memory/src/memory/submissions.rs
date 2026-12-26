@@ -69,6 +69,7 @@ impl MemoryDatabase {
         &mut self, previous: AfterConflict,
         now: Timestamp, deadline: Timestamp,
     ) -> Result<reservation::Grant, reservation::Refusal> {
+        self.publication.require_standalone().map_err(|_| reservation::Refusal::InvalidTicket)?;
         match submissions_step::reserve_member_admitted(self.member.is_some(), self.reservation_limits.is_some()) {
             submissions_step::ReserveGateVerdict::InvalidTicket => return Err(reservation::Refusal::InvalidTicket),
             submissions_step::ReserveGateVerdict::Disabled => return Err(reservation::Refusal::Disabled),
@@ -153,6 +154,9 @@ impl MemoryDatabase {
         order: &reservation::Order<'_>, cover: Option<u64>, lease: Option<&GenerationLease>,
         epochs: Option<&rtdb_value::epochs::EpochExpectation>,
     ) -> Result<SubmitOrder, rtdb_value::epochs::EpochRefusal> {
+        if self.publication.require_standalone().is_err() {
+            return Ok(SubmitOrder::Refused(Refusal::EvidenceUnavailable));
+        }
         let at = self.submission_time(time, None);
         let prepared = match self.prepare_order(request, principal, at, epochs.is_some()) {
             Ok(prepared) => prepared,
@@ -414,6 +418,7 @@ impl MemoryDatabase {
     /// Mirror a hosted control entry between typed commits in differential tests.
     #[cfg(feature = "test-support")]
     pub fn replay_control(&mut self, cut: TimedCut) {
+        self.publication.require_standalone().expect("standalone differential fixture");
         assert_eq!(cut.basis, Cut::new(self.id, self.head + 1));
         assert!(self.state.time.is_none_or(|last| cut.system_time >= last));
         self.publish_control(cut.basis.position(), cut.system_time);

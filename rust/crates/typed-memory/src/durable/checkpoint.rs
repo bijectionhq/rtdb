@@ -1,7 +1,7 @@
 //! A checkpoint owns the sequence it covers. A host may attach installation metadata
 //! and copy the retained history without blocking subsequent decisions.
 use std::{io, num::NonZeroU64, sync::Arc};
-use crate::memory::{MemoryDatabase, RetentionPolicy, family::WriterMode};
+use crate::memory::{MemoryDatabase, RetentionPolicy, family::{WriterImage, WriterMode}};
 use rtdb_value::{codec::CanonicalCodec, coord::TimedCut, timestamp::Timestamp};
 use super::{
     Checkpoint, Directory, DurableSession, Recovery, checkpoint_step::{self, Publication}, invalid, stored::CheckpointSequence,
@@ -46,8 +46,14 @@ impl<'a> Restored<'a> {
         };
         let mut database = MemoryDatabase::from_full_snapshot_bytes(key, checkpoint.image).map_err(io::Error::other)?;
         require!(wal::same_database(database.cut().basis.database_id(), checkpoint.database), "wrong database image");
-        require!((database.publication.writer_mode() == Some(WriterMode::Registered)) == registered,
-            "checkpoint belongs to a different writer discipline");
+        // The single-root installation has no lifecycle receipt journal.
+        if registered {
+            require!(database.publication.writer_image() == Some(WriterImage::first_epoch()),
+                "installation checkpoint requires the initial serving writer");
+        } else {
+            require!(database.publication.writer_mode() != Some(WriterMode::Registered),
+                "independent checkpoint cannot open a registered writer");
+        }
         database.publication.attach_journal(Arc::new(()));
         Ok(Self { database, sequence: checkpoint_step::unstamped(stamp.sequence), metadata, host_key: checkpoint.host_key })
     }
@@ -81,7 +87,7 @@ pub fn initialize(
     }
     require!(directory.open_wal()?.1 == 0, "cannot initialize over a nonempty WAL");
     let mut root = MemoryDatabase::create(id, host_key);
-    root.publication = crate::memory::family::Publication::from_image(Some(WriterMode::Registered));
+    root.publication = crate::memory::family::Publication::from_image(Some(WriterImage::first_epoch()));
     let image = root.export_full_snapshot_bytes().map_err(io::Error::other)?;
     save(directory, format, id, host_key, 0, host, &image)
 }
@@ -239,28 +245,46 @@ impl<F: Medium<Error = io::Error>, D: MirrorDirectory<File = F>> DurableSession<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::changes::ChangeCursor;
+    use rtdb_typed::{changes::ChangeCursor, suspension::{Standing, Writer}};
+    use crate::memory::family::{ManagedFamilies, transition::MemberWriter, register::WriterRegister};
     use rtdb_value::coord::Version;
+
+    #[derive(Copy, Clone, Eq, PartialEq)]
+    struct Initial([u8; 16]);
+
+    impl Writer for Initial {
+        fn epoch(self) -> u64 { 1 }
+        fn at_epoch(self, _: u64) -> Option<Self> { None }
+    }
+
+    impl MemberWriter for Initial {
+        fn database(self) -> [u8; 16] { self.0 }
+    }
 
     #[test]
     fn opening_checks_mode_even_if_the_outer_fields_match() -> io::Result<()> {
         let id = [1; 16];
         let key = checkpoint_step::standalone_key();
-        let db = MemoryDatabase::create(id, key);
+        let mut db = MemoryDatabase::create(id, key);
         let metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(0) });
-        let encode = || -> io::Result<Vec<u8>> {
+        let encode = |db: &MemoryDatabase| -> io::Result<Vec<u8>> {
             let image = db.export_full_snapshot_bytes().map_err(io::Error::other)?;
             let mut bytes = Vec::new();
             Checkpoint { database: id, host_key: key, metadata: &metadata, image: &image }.write(b"MIRROR01", &mut bytes)?;
             Ok(bytes)
         };
-        let local = encode()?;
+        let local = encode(&db)?;
         Restored::read(b"MIRROR01", &local, Opening::Independent { id, key })?;
         assert!(Restored::read(b"MIRROR01", &local, Opening::Installation).is_err());
-        crate::memory::family::ManagedFamilies::default().register_root(&db, None).map_err(io::Error::other)?;
-        let managed = encode()?;
+        let mut directory = ManagedFamilies::default();
+        directory.register_root(&db, None).map_err(io::Error::other)?;
+        let managed = encode(&db)?;
         Restored::read(b"MIRROR01", &managed, Opening::Installation)?;
         assert!(Restored::read(b"MIRROR01", &managed, Opening::Independent { id, key }).is_err());
+        let mut writer = WriterRegister::detached(Standing::<_, u64, ()>::serving(Initial(id)));
+        writer.bind(&db).map_err(io::Error::other)?;
+        writer.suspend(&mut db, Initial(id), 42).unwrap();
+        assert!(Restored::read(b"MIRROR01", &encode(&db)?, Opening::Installation).is_err());
         Ok(())
     }
 
@@ -269,13 +293,13 @@ mod tests {
         let id = [1; 16];
         let key = [9; 32];
         let mut db = MemoryDatabase::create(id, key);
-        let mut directory = crate::memory::family::ManagedFamilies::default();
-        directory.register_root(&db, None).map_err(io::Error::other)?;
         db.witness_time(Timestamp(0));
         db.release_feed_pin(1, b"reader", Timestamp(1)).map_err(io::Error::other)?;
         let cursor = ChangeCursor::Commit(Version(1));
         let pin = db.enroll_cursor(cursor, 2, b"reader", Timestamp(2), None).map_err(io::Error::other)?;
         db.witness_time(Timestamp(3));
+        let mut directory = ManagedFamilies::default();
+        directory.register_root(&db, None).map_err(io::Error::other)?;
         let image = db.export_full_snapshot_bytes().map_err(io::Error::other)?;
         let mut metadata = rtdb_value::codec::image(&CheckpointSequence { sequence: checkpoint_step::stamped(4) });
         metadata.extend_from_slice(b"host");
@@ -293,7 +317,15 @@ mod tests {
         assert_eq!(opened.storage_witness(), Some(Timestamp(3)));
         assert_eq!(opened.cut(), db.cut());
         assert_eq!(opened.retained_floor(), Version(0));
-        let resumed = opened.enroll_cursor(cursor, 2, b"reader", Timestamp(4), None).map_err(io::Error::other)?;
+        assert!(opened.enroll_cursor(cursor, 2, b"reader", Timestamp(4), None).is_err());
+        let mut restored_directory = ManagedFamilies::default();
+        restored_directory.register_root(&opened, None).map_err(io::Error::other)?;
+        let mut writer = WriterRegister::detached(Standing::<_, u64, ()>::serving(Initial(id)));
+        writer.bind(&opened).map_err(io::Error::other)?;
+        let permit = writer.write_permit(&opened, Initial(id)).map_err(io::Error::other)?;
+        let resumed = restored_directory.control_registered(permit, &mut opened, |db| {
+            db.enroll_cursor(cursor, 2, b"reader", Timestamp(4), None)
+        }).map_err(io::Error::other)?.map_err(io::Error::other)?;
         assert_eq!(resumed.enrollment(), pin.enrollment());
         assert_eq!(opened.cut(), db.cut());
         let raised = opened.reclaim(db.cut().basis.version()).map_err(io::Error::other)?;
