@@ -1,5 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
 
+use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
@@ -27,9 +28,61 @@ use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, Intere
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
 
+/// Both schedules drop the writer after each mutation and recorded read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Reopen {
+    Wal,
+    Checkpoint,
+}
+
+/// LocalDatabase owns one unsealed root. Family and terminal lifecycle
+/// transitions require the native family runner or a hosted deployment.
+pub fn standalone_exclusion(vector: &crate::Vector) -> Option<&'static str> {
+    use crate::Operation;
+    vector.operation.iter().find_map(|check| match &check.operation {
+        Operation::Fork { .. } | Operation::MintBoundUnit { .. }
+        | Operation::FamilySubjectPage { .. } => Some("linked family"),
+        Operation::Seal | Operation::SealedIndexedChanges { .. } => Some("terminal seal"),
+        _ => None,
+    })
+}
+
+struct Directory {
+    path: std::path::PathBuf,
+    schedule: Reopen,
+}
+
+impl Drop for Directory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+impl Directory {
+    fn open(&self) -> Result<LocalDatabase> {
+        Ok(LocalDatabase::open(&self.path, [1; 16], [7; 32])?)
+    }
+
+    /// The detached parent is used only for observations. Replace it with
+    /// what was actually recovered, even for refusals and stationary cuts.
+    fn recover(&self, mut writer: LocalDatabase, parent: &mut MemoryDatabase) -> Result<()> {
+        let image = writer.snapshot()?.export_full_snapshot_bytes()?;
+        if self.schedule == Reopen::Checkpoint {
+            writer.checkpoint()?;
+        }
+        drop(writer);
+        *parent = self.open()?.snapshot()?;
+        if parent.export_full_snapshot_bytes()? != image {
+            return Err("reopen changed retained state, receipts or evidence".into());
+        }
+        Ok(())
+    }
+}
+
 /// Owns the fixture's parent and optional fork on the caller's task.
 pub struct Memory {
     parent: MemoryDatabase,
+    directory: Option<Directory>,
     fork: Option<MemoryDatabase>,
     now: Timestamp,
     cursors: BTreeMap<u64, CursorPin>,
@@ -40,9 +93,29 @@ impl Memory {
         let now = parent.cut().system_time;
         Self {
             parent,
+            directory: None,
             fork: None,
             now,
             cursors: BTreeMap::new(),
+        }
+    }
+
+    pub fn reopening(schedule: Reopen) -> Result<Self> {
+        let path = std::env::temp_dir().join(format!("rtdb-vectors-{}", uuid::Uuid::new_v4()));
+        let writer = LocalDatabase::create(&path, [1; 16], [7; 32])?;
+        let directory = Directory { path, schedule };
+        let mut runner = Self::new(writer.snapshot()?);
+        runner.directory = Some(directory);
+        Ok(runner)
+    }
+
+    fn fire(&mut self, through: Timestamp) -> Result<()> {
+        if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            writer.fire_due_deadlines(through)??;
+            dir.recover(writer, &mut self.parent)
+        } else {
+            Ok(self.parent.fire_due_deadlines(through)?)
         }
     }
 
@@ -63,13 +136,28 @@ impl Runner for Memory {
         self.now = Timestamp(self.now.0 + 1);
         let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until,
             class: rtdb_history::history_pin::PinClass::Read };
-        self.parent.pin_feed(request, &PRINCIPAL, rtdb_history::history_pin::PinTerms::default(), self.now)?;
+        let terms = rtdb_history::history_pin::PinTerms::default();
+        if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            writer.pin_feed(request, &PRINCIPAL, terms, self.now)??;
+            dir.recover(writer, &mut self.parent)?;
+        } else {
+            self.parent.pin_feed(request, &PRINCIPAL, terms, self.now)?;
+        }
         Ok(())
     }
 
     async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
-        let enrolled = self.parent.enroll_cursor(ChangeCursor::Commit(Version(after)), pin, &PRINCIPAL, self.now, None)?;
+        let cursor = ChangeCursor::Commit(Version(after));
+        let enrolled = if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            let enrolled = writer.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)??;
+            dir.recover(writer, &mut self.parent)?;
+            enrolled
+        } else {
+            self.parent.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)?
+        };
         if self.cursors.insert(pin, enrolled).is_some() {
             return Err("the cursor pin was already enrolled".into());
         }
@@ -94,7 +182,7 @@ impl Runner for Memory {
     }
 
     async fn reaction_dues(&mut self, table: &TableName, reaction: uuid::Uuid, through: Timestamp) -> Result<Vec<ReactionDue>> {
-        self.parent.fire_due_deadlines(through)?;
+        self.fire(through)?;
         let start = ReactionAddress::lane_prefix(reaction);
         let end = crate::prefix_end(&start);
         let table = table.table_ref();
@@ -118,6 +206,7 @@ impl Runner for Memory {
     }
 
     async fn seal(&mut self) -> Result<()> {
+        if self.directory.is_some() { return Err("standalone seal".into()); }
         self.parent.seal()?;
         Ok(())
     }
@@ -141,7 +230,13 @@ impl Runner for Memory {
 
     async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
         self.now = Timestamp(self.now.0 + 1);
-        Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
+        if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            writer.release_feed_pin(pin, &PRINCIPAL, self.now)??;
+            dir.recover(writer, &mut self.parent)
+        } else {
+            Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
+        }
     }
 
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
@@ -166,17 +261,27 @@ impl Runner for Memory {
             within: batch.within,
         };
         let visibility = DecisionVisibility::unrestricted();
+        let mut writer = self.directory.as_ref().map(Directory::open).transpose()?;
         let evidence = if let Some(lease) = batch.generation_lease(id.0) {
-            match db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
-                &Order { attempt: None }, None, Some(&lease)) {
+            let order = match &mut writer {
+                Some(local) => local.submit_with_lease(&request, PRINCIPAL, &visibility, batch.at, &lease)?,
+                None => db.submit_ordered_with_erasure(&request, PRINCIPAL, &visibility, batch.at,
+                    &Order { attempt: None }, None, Some(&lease)),
+            };
+            match order {
                 SubmitOrder::Settled(evidence) => Ok(evidence),
                 SubmitOrder::RecordedRefusal { cause, .. } => Ok(Evidence::Refused(cause)),
                 SubmitOrder::Refused(refusal) | SubmitOrder::Conflict { refusal, .. } => Err(refusal),
                 other => return Err(format!("unexpected memory ordering outcome {other:?}").into()),
             }
+        } else if let Some(local) = &mut writer {
+            local.submit(&request, PRINCIPAL, &visibility, batch.at)?
         } else {
             db.submit(&request, PRINCIPAL, &visibility, batch.at)
         };
+        if let (Some(dir), Some(writer)) = (&self.directory, writer) {
+            dir.recover(writer, db)?;
+        }
         Ok(
             match evidence {
                 Ok(Evidence::Applied {
@@ -235,20 +340,21 @@ impl Runner for Memory {
     }
 
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
-        let db = match database {
-            Database::Parent => &self.parent,
-            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
+        let queries = std::slice::from_ref(query);
+        let scope = ReaderScope::Unrestricted;
+        let (read, head) = if let Some(dir) = &self.directory {
+            if database != Database::Parent { return Err("standalone fork read".into()); }
+            let mut writer = dir.open()?;
+            let read = writer.read(queries, at, &scope, 1 << 20, self.now, None).await?;
+            dir.recover(writer, &mut self.parent)?;
+            (read, self.parent.cut().basis.position())
+        } else {
+            let db = match database {
+                Database::Parent => &self.parent,
+                Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
+            };
+            (db.read(queries, at, &scope, 1 << 20, self.now, None).await, db.cut().basis.position())
         };
-        let read = db
-            .read(
-                std::slice::from_ref(query),
-                at,
-                &ReaderScope::Unrestricted,
-                1 << 20,
-                self.now,
-                None,
-            )
-            .await;
         let read = match read {
             Ok(read) => read,
             Err(error) => {
@@ -260,7 +366,7 @@ impl Runner for Memory {
                     return Err(error.into());
                 };
                 return Ok(Read {
-                    position: at.unwrap_or_else(|| db.cut().basis.position()),
+                    position: at.unwrap_or(head),
                     answer,
                     witness: None,
                     recorded_answer: None,
@@ -398,7 +504,7 @@ impl Runner for Memory {
         place: &[u8],
         through: Timestamp,
     ) -> Result<Vec<Due>> {
-        self.parent.fire_due_deadlines(through)?;
+        self.fire(through)?;
         let (start, end) = place_key_range(place).ok_or("invalid place in due range")?;
         let table = table.table_ref();
         let range = RowRange {
@@ -437,7 +543,13 @@ impl Runner for Memory {
 
     async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
         self.now = self.now.max(time);
-        self.parent.witness_time(time);
+        if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            writer.witness_time(time)?;
+            dir.recover(writer, &mut self.parent)?;
+        } else {
+            self.parent.witness_time(time);
+        }
         if let Some(fork) = &mut self.fork {
             fork.witness_time(time);
         }
@@ -445,11 +557,19 @@ impl Runner for Memory {
     }
 
     async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
-        let raised = self.parent.reclaim(Version(through))?;
+        let raised = if let Some(dir) = &self.directory {
+            let mut writer = dir.open()?;
+            let result = writer.reclaim(Version(through))??;
+            dir.recover(writer, &mut self.parent)?;
+            result
+        } else {
+            self.parent.reclaim(Version(through))?
+        };
         Ok(rtdb_history::history_pin::RaisedFloor { floor: raised.floor.basis.position(), clamp: raised.clamp })
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {
+        if self.directory.is_some() { return Err("standalone fork".into()); }
         self.fork = Some(self.parent.fork([2; 16], at, [8; 32], ForkShare::Branch(None))?);
         Ok(())
     }

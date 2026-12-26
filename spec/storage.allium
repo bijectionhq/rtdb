@@ -1,4 +1,6 @@
 -- allium: 3
+-- A standalone submit with generation evidence journals its native decision under the same retention rules as an ordinary submit.
+-- Named feed holds and releases survive both WAL reopen and checkpoint replacement before returning success.
 -- A local cursor acknowledgement changes its caller's handle only after durable acceptance.
 -- A due deadline firing survives recovery even when the head position stands still.
 -- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.

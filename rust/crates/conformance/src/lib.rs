@@ -26,7 +26,7 @@ use rtdb_typed::{
 };
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, unit_digest::GenerationUnit};
 
-pub use memory::Memory;
+pub use memory::{Memory, Reopen, standalone_exclusion};
 pub use refusal::{RefusalKind, refusal_catalogue};
 pub use vectors::vectors;
 

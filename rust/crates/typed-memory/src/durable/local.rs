@@ -5,9 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rtdb_history::history_pin::{PinAccount, RaisedFloor};
+use rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor};
 use rtdb_typed::{
-    changes::ChangeCursor, query::Query, read::{AnswerWitness, ReadRefusal, WorkClock},
+    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, reservation::Order, read::{AnswerWitness, ReadRefusal, WorkClock},
     submit::{Evidence, Refusal, Submit},
 };
 use rtdb_value::{
@@ -17,7 +17,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use super::{Checkpoint, Directory, Stamp, invalid, wal::{Log, Medium, Stop}};
-use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions};
+use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, SubmitOrder};
 
 const FORMAT: &[u8; 8] = b"RTDBWAL1";
 
@@ -227,6 +227,29 @@ impl LocalDatabase {
         -> io::Result<Result<Evidence, Refusal>>
     {
         self.decide(|db| db.submit(request, principal, visibility, time))
+    }
+
+    /// Submit with custody evidence issued for this database. The lease and the
+    /// mutation are judged in the same transition, including recorded refusals.
+    pub fn submit_with_lease(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility,
+        time: Timestamp, lease: &GenerationLease,
+    ) -> io::Result<SubmitOrder> {
+        self.decide(|db| db.submit_ordered_with_erasure(
+            request, principal, visibility, time, &Order::default(), None, Some(lease),
+        ))
+    }
+
+    pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp)
+        -> io::Result<Result<TimedCut, Anomaly>>
+    {
+        self.decide(|db| db.pin_feed(request, principal, terms, time))
+    }
+
+    pub fn release_feed_pin(&mut self, client: u64, principal: &[u8], time: Timestamp)
+        -> io::Result<Result<(), Anomaly>>
+    {
+        self.decide(|db| db.release_feed_pin(client, principal, time))
     }
 
     /// Fold an externally witnessed lower bound. Commit timestamps never expire a hold.

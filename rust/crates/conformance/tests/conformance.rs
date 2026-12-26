@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_conformance::{HostedCase, Memory, RefusalKind, refusal_catalogue, run, vectors};
+use rtdb_conformance::{HostedCase, Memory, RefusalKind, Reopen, standalone_exclusion, refusal_catalogue, run, vectors};
 use rtdb_typed::submit::Refusal;
 use rtdb_value::timestamp::Timestamp;
 
@@ -10,6 +10,23 @@ async fn memory_database() {
         run(&mut Memory::isolated(), &vector)
             .await
             .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
+    }
+}
+
+#[tokio::test]
+async fn standalone_recovers_the_shared_contract_between_operations() {
+    for schedule in [Reopen::Wal, Reopen::Checkpoint] {
+        let mut exercised = 0;
+        for vector in vectors(Timestamp(10_000_000)) {
+            if let Some(reason) = standalone_exclusion(&vector) {
+                eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
+                continue;
+            }
+            run(&mut Memory::reopening(schedule).unwrap(), &vector).await
+                .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
+            exercised += 1;
+        }
+        assert!(exercised > 0);
     }
 }
 
