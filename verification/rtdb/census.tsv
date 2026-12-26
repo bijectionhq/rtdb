@@ -1661,7 +1661,8 @@ rust/crates/fold-persisted/src/history/declared_line.rs	rust/crates/fold-persist
 rust/crates/fold-persisted/src/history/definitions.rs	rust/crates/fold-persisted	kernel+test	30	0	0	2	0	0	0	23	5	0	0	0	-
 rust/crates/fold-persisted/src/history/definitions/definition_step.rs	rust/crates/fold-persisted	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w18_c02_steps
 rust/crates/fold-persisted/src/history/definitions/line.rs	rust/crates/fold-persisted	kernel+test	16	11	0	0	0	0	0	0	4	1	11	0	definition_line;settled_values;w20_c12_steps
-rust/crates/fold-persisted/src/history/edits.rs	rust/crates/fold-persisted	kernel+test	12	0	0	1	0	5	0	1	4	1	0	0	-
+rust/crates/fold-persisted/src/history/edits.rs	rust/crates/fold-persisted	kernel+test	12	0	0	1	0	0	0	6	4	1	0	0	-
+rust/crates/fold-persisted/src/history/edits_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	told;w24_c18_steps
 rust/crates/fold-persisted/src/history/erasure.rs	rust/crates/fold-persisted	kernel+test	60	0	0	5	0	0	0	32	23	0	0	0	-
 rust/crates/fold-persisted/src/history/erasure/open.rs	rust/crates/fold-persisted	kernel+test	22	15	0	0	0	0	0	0	6	1	15	0	told_erases
 rust/crates/fold-persisted/src/history/erasure_step.rs	rust/crates/fold-persisted	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w15_c01_steps
@@ -1669,9 +1670,10 @@ rust/crates/fold-persisted/src/history/evidence.rs	rust/crates/fold-persisted	ke
 rust/crates/fold-persisted/src/history/expiry_carries.rs	rust/crates/fold-persisted	kernel+test	28	0	0	1	0	2	0	12	13	0	0	0	-
 rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs	rust/crates/fold-persisted	kernel+test	15	10	0	0	0	0	0	0	5	0	10	0	kept_ending;w20_c07_steps;w22_c15_steps
 rust/crates/fold-persisted/src/history/expiry_carries_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c15_steps
-rust/crates/fold-persisted/src/history/fence_edits.rs	rust/crates/fold-persisted	kernel	10	0	0	3	0	5	0	2	0	0	0	0	-
+rust/crates/fold-persisted/src/history/fence_edits.rs	rust/crates/fold-persisted	kernel	15	0	0	3	0	0	0	12	0	0	0	0	-
 rust/crates/fold-persisted/src/history/fence_edits/tests.rs	rust/crates/fold-persisted	test	3	0	0	0	0	0	0	0	3	0	0	0	-
 rust/crates/fold-persisted/src/history/fence_edits/turn.rs	rust/crates/fold-persisted	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	fence_turn
+rust/crates/fold-persisted/src/history/fence_edits_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	fence_turn;w24_c17_steps
 rust/crates/fold-persisted/src/history/fence_floors.rs	rust/crates/fold-persisted	kernel	17	0	0	2	0	0	0	15	0	0	0	0	-
 rust/crates/fold-persisted/src/history/fence_floors/tests.rs	rust/crates/fold-persisted	test	8	0	0	0	0	0	0	0	8	0	0	0	-
 rust/crates/fold-persisted/src/history/fence_floors_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c16_steps

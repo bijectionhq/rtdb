@@ -61,6 +61,8 @@
     "--verify-module",
     "folded_fields",
     "--verify-module",
+    "edits_step",
+    "--verify-module",
     "hold_and_mask_fields",
     "--verify-module",
     "root_fields",
@@ -202,6 +204,10 @@
     "proof::said_limits::valid_at_message": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::group_width": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::group_width_message": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::edits_step::edit_clock": "rust/crates/fold-persisted/src/history/edits_step.rs",
+    "proof::edits_step::retain_clock": "rust/crates/fold-persisted/src/history/edits_step.rs",
+    "proof::edits_step::read_times": "rust/crates/fold-persisted/src/history/edits_step.rs",
+    "proof::laws::retained_edit_clocks_round_trip": "verification/verus/told/laws.rs",
     "proof::hold_and_mask_fields::retain": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
     "proof::hold_and_mask_fields::retain_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
     "proof::hold_and_mask_fields::release": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
@@ -295,6 +301,16 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "hold_window_order": {
+      "defect": "The stored hold begins at its expiry and expires at its start.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","find":"    (valid_at, expires_at)","replace":"    (expires_at, valid_at)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","function":"retain_clock","category":"postcondition not satisfied"}]
+    },
+    "hold_read_order": {
+      "defect": "Reading an edit duplicates the first timestamp over the second.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","find":"Ok(b) => Ok((a, b))","replace":"Ok(_) => Ok((a, a))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/edits_step.rs","function":"read_times","category":"postcondition not satisfied"}]
+    },
     "a_missing_field_has_a_wrong_length": {
       "defect": "A field that was left out is refused as one of a wrong length.",
       "mutate": [

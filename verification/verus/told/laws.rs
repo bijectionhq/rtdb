@@ -13,6 +13,8 @@ use crate::holds::{
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
 use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
+use crate::edits_step;
+use crate::proto::scoped_hold_edit::Command;
 use crate::folded_fields;
 use crate::hold_and_mask_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
@@ -363,6 +365,39 @@ fn a_kept_write_keeps_its_arms(row: kept_fields::WriteRow) {
     let told = kept_fields::write(kept_fields::write_message(row));
     assert(told.then == Some(sent.then) && told.otherwise == Some(sent.otherwise));
     assert(told.guards == sent.guards && told.requires == sent.requires && told.window == Some(sent.window));
+}
+
+/// M59. A retained publication takes four independent signed instants across two nested messages.
+/// Reading the required fields preserves each pair and the publication address.
+fn retained_edit_clocks_round_trip(hold: hold_and_mask_fields::RetainRow, observed: i64, history_floor: i64) {
+    let ghost sent = hold;
+    let (valid_at, expires_at) = edits_step::retain_clock(hold.valid_at, hold.expires_at);
+    let retained = hold_and_mask_fields::retain_message(hold_and_mask_fields::RetainRow {
+        id: hold.id, owner: hold.owner, basis: hold.basis, valid_at, expires_at,
+        row: hold.row, address: hold.address, publication_written: hold.publication_written,
+    });
+    let (observed_at, floor) = edits_step::edit_clock(observed, history_floor);
+    let command = Command::Retain(retained);
+    let ghost original = command;
+    let message = hold_and_mask_fields::edit_message(hold_and_mask_fields::EditRow { observed_at, floor, command });
+    let read = hold_and_mask_fields::edit(message);
+    let times = edits_step::read_times(
+        crate::needed::present("observed_at", read.observed_at),
+        crate::needed::present("floor", read.floor),
+    );
+    assert(times == Ok((observed, history_floor)));
+    assert(read.command == Some(original));
+    if let Some(Command::Retain(inner)) = read.command {
+        let row = hold_and_mask_fields::retain(inner);
+        let window = edits_step::read_times(
+            crate::needed::present("valid_at", row.valid_at),
+            crate::needed::present("expires_at", row.expires_at),
+        );
+        assert(window == Ok((sent.valid_at, sent.expires_at)));
+        assert(row.address == Some(sent.address) && row.row == Some(sent.row));
+        assert(row.id == Some(sent.id) && row.owner == Some(sent.owner));
+        assert(row.basis == Some(sent.basis) && row.publication_written == Some(sent.publication_written));
+    }
 }
 
 /// A hold is on the basis that was asked for and ends when it was to end, in both of its records.

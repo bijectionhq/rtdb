@@ -7,9 +7,26 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::canonical_ledger_field": "verification/verus/fence_turn/proof.rs",
+    "proof::raise_after_enrollment": "verification/verus/fence_turn/proof.rs",
+    "proof::fence_edits_step::ledger_field": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::valid_flag": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::issuer_changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::changed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
+    "proof::fence_edits_step::sealed": "rust/crates/fold-persisted/src/history/fence_edits_step.rs",
     "proof::turn::turn": "rust/crates/fold-persisted/src/history/fence_edits/turn.rs"
   },
   "controls": {
+    "an_absent_fence_dominates_a_raise": {
+      "defect": "The first raise is discarded as if a seal already existed.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/fence_edits_step.rs","find":"Some(whole) => whole,\n        None => false,","replace":"Some(whole) => whole,\n        None => true,"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/fence_edits_step.rs","function":"sealed","category":"postcondition not satisfied"}]
+    },
+    "a_non_stamp_loses_the_required_flag": {
+      "defect": "The writer omits the required false flag on a non-stamp.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/fence_edits_step.rs","find":"None => Some(false),","replace":"None => None,"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/fence_edits_step.rs","function":"ledger_field","category":"postcondition not satisfied"}]
+    },
     "an_operation_without_an_issuer_applies": {
       "defect": "A fence is raised for an issuer that was never enrolled.",
       "mutate": [
