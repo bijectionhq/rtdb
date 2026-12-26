@@ -10,9 +10,9 @@ use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, re
 mod snapshot_step;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 10;
+const FORMAT: u16 = 11;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 10;
+const FULL_FORMAT: u16 = 11;
 
 struct SnapshotDigest;
 

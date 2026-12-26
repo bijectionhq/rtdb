@@ -326,7 +326,7 @@ pub const MAX_RESTORE_TARGETS: usize = 1024;
 pub const MAX_INCARNATIONS: usize = 1024;
 
 /// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FloorHolder {
     /// A live history pin or durable keyed lane, holding from its feed cursor or batch.
     Hold,
@@ -341,7 +341,7 @@ pub enum FloorHolder {
 }
 
 /// The lowest cut a holder keeps readable, which a raise clamps to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FloorClamp {
     pub holder: FloorHolder,
     pub at: u64,

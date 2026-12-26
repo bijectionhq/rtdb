@@ -56,6 +56,7 @@ mod snapshot;
 pub use snapshot::MaterializedSnapshot;
 
 mod ancestry;
+mod controls;
 mod deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadlines_step;
@@ -88,7 +89,8 @@ mod source;
 mod source_step;
 
 pub use decided::DecidedSubmit;
-pub use retention::{CursorCheckpoint, CursorPin, IndexedSealedChanges};
+pub use controls::RegisterBasis;
+pub use retention::{CursorPin, IndexedSealedChanges};
 
 use engine_step::{CountAction, Covered, PriorSight, TakenImage};
 use rtdb_history::certificate::CutEvidence;

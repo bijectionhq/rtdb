@@ -830,7 +830,19 @@ Keep `DecidedSubmit::encode` for each positioned decision, including refusals.
 Install it with `install_decided` at the matching predecessor on both the live writer and recovery.
 The record exposes the exact submitted custody cover, including an observed zero, for projecting host metadata.
 When no position was taken, use `journal_refused_pins` on the original writer with that proposal and request identity.
-If present, journal and install this in-place settlement using `restore_refused_pins` at the same head.
+If present, journal and install this in-place settlement using `install_register` at the same head.
+For other pin and cursor operations take `register_basis` before the edit and call `journal_register` afterwards, even on refusal.
+A changed register costs one bounded register image and includes end-of-commit acknowledgements.
+The receiver uses `install_register` without replaying a request or renewing a grant.
+Full and materialized snapshots use version 11 and preserve live grants through their warning interval.
+
+Fold each higher clock witness with `journal_clock` and `install_clock`, including turns with no other decision.
+The record names retired receipt keys and carries the changed register if a hold or fence expired.
+Record the deadline slot changes from `journal_firing` at that witness and apply them with `install_firing`.
+Use `journal_collection` after a positioned decision and for explicit collection.
+Keep the submission, any intervening clock update and its collection in one atomic entry.
+`install_collection` checks the effective cut and clamp before retiring history.
+The host can choose the target and schedule checkpoints without reconstructing the register or the effective floor.
 Do not publish replies or expose installed changes before the group crosses its barrier.
 For recorded reads, sync the opaque record from `MemoryDatabase::journal_answers` before returning handles.
 Replay it with `restore_journal_answers` at the issuing head, before replaying later submissions.

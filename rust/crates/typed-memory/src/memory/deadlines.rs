@@ -412,6 +412,12 @@ impl MemoryDatabase {
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> Result<()> {
         self.require_live()?;
         self.witness_time(witnessed);
+        let changes = self.due_changes()?;
+        self.install_fired(changes);
+        Ok(())
+    }
+
+    pub(super) fn due_changes(&self) -> Result<BTreeMap<RowAddress, Slots>> {
         let now = self.retention.witnessed_time().0;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
         let mut changes = BTreeMap::new();
@@ -423,12 +429,13 @@ impl MemoryDatabase {
                 stage_due_armed_slot(row, slots, role, armed, now, &mut changes);
             }
         }
-        if changes.is_empty() { return Ok(()); }
+        Ok(changes)
+    }
 
-        let state = Arc::make_mut(&mut self.state);
-        apply_fired_slot_changes(state, changes);
+    pub(super) fn install_fired(&mut self, changes: BTreeMap<RowAddress, Slots>) {
+        if changes.is_empty() { return; }
+        apply_fired_slot_changes(Arc::make_mut(&mut self.state), changes);
         self.publish_head_state();
-        Ok(())
     }
 
     fn publish_head_state(&mut self) {

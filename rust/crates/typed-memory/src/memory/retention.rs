@@ -9,7 +9,7 @@ use rtdb_history::history_pin::{
     settle_pin, settling_key,
 };
 use rtdb_history::restored_claims::pin_stays;
-use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload, TokenSealer};
+use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload},
@@ -56,24 +56,6 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
     }
 }
 
-/// A refusal can release an armed placement and fence its key without taking a log position.
-/// Bind that in-place turn to the exact predecessor and the pin register's scoped request.
-struct RefusedPins;
-
-impl TokenPayload for RefusedPins {
-    const PURPOSE: &'static str = "rtdb.typed-memory/refused-pins/v1";
-    const MAX_BYTES: usize = 64;
-    fn invalid() -> Anomaly { super::snapshot::invalid() }
-}
-
-/// How an incremental checkpoint may recover a cursor without granting a new lease.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CursorCheckpoint {
-    Retired,
-    Defer,
-    Replay,
-}
-
 /// One embedded cursor enrollment under its authenticated principal and caller-chosen id.
 pub struct CursorPin {
     database: DatabaseId,
@@ -86,7 +68,7 @@ pub struct CursorPin {
 impl CursorPin {
     /// An acknowledgement changes the caller's handle only after the writer
     /// has durably published the matching retention state.
-    pub(crate) fn stage_advance(&self) -> Self {
+    pub fn stage_advance(&self) -> Self {
         Self {
             database: self.database,
             name: self.name.clone(),
@@ -104,8 +86,8 @@ impl CursorPin {
 pub(super) struct Retention {
     pub(super) floor: u64,
     holds: Shared<BTreeMap<String, HistoryPinState>>,
-    /// The cursor pins whose holder is done with the commit it stands at. A pin does not state it, and a snapshot does not
-    /// hold it, so a pin that was read back counts as inside its commit until the holder enrolls again or moves on.
+    /// Which cursor pins have consumed their commit. A checkpoint and every register decision preserve this
+    /// independently of the grant, since the last event can be acknowledged without advancing the head.
     done: Shared<BTreeSet<String>>,
     /// Names of the holds armed on each submission, in register order.
     armed: Shared<BTreeMap<[u8; 32], BTreeSet<String>>>,
@@ -250,6 +232,20 @@ impl Retention {
 
     pub(super) fn witnessed_lower(&self) -> Option<Timestamp> { self.witnessed_lo }
 
+    pub(super) fn witness(&mut self, time: Timestamp) {
+        self.witnessed_lo = self.witnessed_lo.max(Some(time));
+        self.expire();
+    }
+
+    pub(super) fn same_register(&self, next: &Self) -> bool {
+        Arc::ptr_eq(&self.holds.0, &next.holds.0) && Arc::ptr_eq(&self.done.0, &next.done.0)
+            && Arc::ptr_eq(&self.refused.0, &next.refused.0) && self.closed == next.closed
+    }
+
+    pub(super) fn install_witness(&mut self, time: Timestamp) {
+        self.witnessed_lo = Some(time);
+    }
+
     /// [`Self::witnessed_lower`] as the bound that ends a claim.
     fn lapse_bound(&self) -> Option<WitnessedLower> { self.witnessed_lo.map(WitnessedLower::from_persisted_widened) }
 
@@ -261,7 +257,7 @@ impl Retention {
         tells_no_more(floor, &self.holds, &self.done, reaction)
     }
 
-    fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> RaisedFloor<u64> {
+    pub(super) fn collection_floor(&mut self, requested: u64, reaction: Option<Version>) -> RaisedFloor<u64> {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);
         retained_floor(self.floor, requested, self.holds.values().filter_map(|pin| pin.after),
@@ -400,8 +396,7 @@ impl MemoryDatabase {
 
     /// Folds the caller's keeper-time lower bound. Commit timestamps cannot expire holds.
     pub fn witness_time(&mut self, witnessed_lo: Timestamp) {
-        self.retention.witnessed_lo = self.retention.witnessed_lo.max(Some(witnessed_lo));
-        self.retention.expire();
+        self.retention.witness(witnessed_lo);
     }
 
     /// The same live register that settles submissions owns feed read admission.
@@ -414,22 +409,6 @@ impl MemoryDatabase {
     /// ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {
         PinRegister::read(DEFAULT_PIN_LIMITS, self.retention.holds.iter(), asked, self.retention.lapse_bound())
-    }
-
-    /// Consult the same live pin and replay rule as enrollment. This never renews
-    /// a grant, infers expiry from warning time, or touches the history register.
-    pub fn checkpoint_cursor(
-        &self, client: u64, principal: &[u8], enrollment: Version, after: ChangeCursor,
-    ) -> CursorCheckpoint {
-        let name = format!("cursor:{}", feed_pin_name(principal, client));
-        let Some(pin) = self.retention.live_pin(&name) else { return CursorCheckpoint::Retired };
-        if pin.at != Some(enrollment.0) { return CursorCheckpoint::Retired; }
-        let witnessed = WitnessedUpper::from_decided(self.retention.witnessed_time());
-        if rtdb_history::history_pin::CursorPinGrant::replay(&pin, after.version(), witnessed).is_some() {
-            CursorCheckpoint::Replay
-        } else {
-            CursorCheckpoint::Defer
-        }
     }
 
     fn try_replay_cursor_pin(
@@ -678,21 +657,10 @@ impl MemoryDatabase {
         let request = Self::settling_request(principal, retry_key);
         if !self.retention.armed.contains_key(&request) || proposal.retention.armed.contains_key(&request) { return Ok(None); }
         if self.id != proposal.id || self.head != proposal.head || self.state.ancestry != proposal.state.ancestry {
-            return Err(RefusedPins::invalid());
+            return Err(super::snapshot::invalid());
         }
-        let payload = [self.state.ancestry.0, request].concat();
-        Ok(Some(TokenSealer::new(self.id).seal::<RefusedPins>(self.head, &self.key, &payload)?.into_bytes()))
-    }
-
-    /// Restore the same placement releases and key fence, without rejudging a refused submission.
-    pub fn restore_refused_pins(&mut self, record: &[u8]) -> Result<()> {
-        self.require_live()?;
-        let payload = TokenSealer::new(self.id).open::<RefusedPins>(self.head, &self.key, record)?;
-        let request: &Digest = payload.strip_prefix(self.state.ancestry.0.as_slice())
-            .and_then(|bytes| bytes.try_into().ok()).ok_or_else(RefusedPins::invalid)?;
-        if !self.retention.armed.contains_key(request) { return Err(RefusedPins::invalid()); }
-        self.retention.settle_refused(request);
-        Ok(())
+        // Capture the exact post-image. Another in-place edit can have the same head and ancestry.
+        proposal.journal_register(self.register_basis()?)
     }
 
     /// Settles the pins armed on the submission from its receipt (`rtdb_history::history_pin::settle_pin`).
@@ -747,6 +715,12 @@ impl MemoryDatabase {
     /// commit keeps them until it moves on or ends. So after an erase the caller needs no further commit, only this call and the
     /// checkpoint that [`Self::erase_status`] asks for.
     pub fn reclaim(&mut self, requested: Version) -> Result<RaisedFloor<TimedCut>> {
+        self.require_collection(requested)?;
+        let decision = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
+        Ok(self.apply_collection(decision))
+    }
+
+    pub(super) fn require_collection(&mut self, requested: Version) -> Result<()> {
         self.require_live()?;
         if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
@@ -755,13 +729,17 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A history floor is raised to a batch at or below the head"));
         }
+        Ok(())
+    }
+
+    pub(super) fn apply_collection(&mut self, decision: RaisedFloor<u64>) -> RaisedFloor<TimedCut> {
+        let RaisedFloor { floor: next_floor, clamp } = decision;
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
-        let RaisedFloor { floor: next_floor, clamp } = self.retention.collection_floor(requested.0, self.state.reaction_history_after());
         let mut ended = EndedRows::default();
         if next_floor != self.retention.floor { self.raise_floor(next_floor, &mut ended); }
         self.drop_erased_keys(&mut family, ended);
-        Ok(RaisedFloor { floor: self.timed_cut(next_floor, &self.history[&next_floor].state), clamp })
+        RaisedFloor { floor: self.timed_cut(next_floor, &self.history[&next_floor].state), clamp }
     }
 
     /// Discards the cuts below `next_floor` and notes in `ended` the rows that they erased or deleted.
@@ -803,6 +781,15 @@ pub(super) struct FrozenPins {
 }
 
 impl Retention {
+    /// Only the pin register belongs to a journal decision. Family leases stay with the live writer.
+    pub(super) fn replace_register(&mut self, next: Self) {
+        self.holds = next.holds;
+        self.done = next.done;
+        self.armed = next.armed;
+        self.refused = next.refused;
+        self.closed = next.closed;
+    }
+
     pub(super) fn freeze(&self) -> FrozenPins {
         FrozenPins {
             floor: self.floor, holds: self.holds.clone(), done: self.done.clone(), witnessed_lo: self.witnessed_lo,
@@ -811,7 +798,11 @@ impl Retention {
     }
 
     pub(super) fn decode_snapshot(input: &mut &[u8], floor: u64, head: u64) -> Result<Self> {
-        let (holds, witnessed_lo, refused, closed): (BTreeMap<String, HistoryPinState>, _, _, _) = snapshot_read!(input);
+        let (holds, witnessed_lo, refused, closed, done): (BTreeMap<String, HistoryPinState>, _, _, _, BTreeSet<String>) =
+            snapshot_read!(input);
+        if done.iter().any(|name| holds.get(name).is_none_or(|pin| pin.cursor_started.is_none())) {
+            return Err(super::snapshot::invalid());
+        }
         let mut pins = Self {
             floor, witnessed_lo, refused: Shared(Arc::new(refused)),
             closed: ClosedPins::restore(closed).ok_or_else(super::snapshot::invalid)?,
@@ -823,6 +814,7 @@ impl Retention {
             }
             pins.install(name, pin);
         }
+        pins.done = Shared(Arc::new(done));
         Ok(pins)
     }
 }
@@ -841,7 +833,7 @@ impl FrozenPins {
 
     pub(super) fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
         let closed: BTreeMap<_, _> = self.closed.entries().collect();
-        snapshot_write!(out, (&*self.holds, self.witnessed_lo, &*self.refused, closed));
+        snapshot_write!(out, (&*self.holds, self.witnessed_lo, &*self.refused, closed, &*self.done));
         Ok(())
     }
 }

@@ -195,11 +195,18 @@ fn an_unrecorded_refusal_releases_armed_pins_and_fences_the_key_across_recovery(
     assert!(decision.is_none());
     let record = before.journal_refused_pins(&proposal, &PRINCIPAL, &request.retry_key).unwrap().unwrap();
     let mut recovered = MemoryDatabase::from_full_snapshot_bytes(KEY, &whole(&before)).unwrap();
-    assert!(recovered.restore_refused_pins(&record[..record.len() - 1]).is_err());
+    assert!(recovered.install_register(&record[..record.len() - 1]).is_err());
     assert!(whole(&before) == whole(&recovered));
-    recovered.restore_refused_pins(&record).unwrap();
+    let mut different = seated();
+    different.pin_feed(FeedPinRequest {
+        database: DatabaseId([1; 16]), client_id: 2, after: different.cut().basis.version(),
+        until: Timestamp(100), class: PinClass::Durable,
+    }, b"holder", PinTerms::default(), Timestamp(3)).unwrap();
+    assert_eq!(different.cut(), before.cut());
+    assert!(different.install_register(&record).is_err());
+    recovered.install_register(&record).unwrap();
     assert!(whole(&proposal) == whole(&recovered));
-    assert!(recovered.restore_refused_pins(&record).is_err());
+    assert!(recovered.install_register(&record).is_err());
     assert!(recovered.pin_request_refused(&PRINCIPAL, &request.retry_key));
 }
 

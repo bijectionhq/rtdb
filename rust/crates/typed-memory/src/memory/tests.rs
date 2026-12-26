@@ -7360,7 +7360,16 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
     db.fire_due_deadlines(Timestamp(3)).unwrap();
     assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
 
+    let mut replay = db.fork_snapshot();
+    let clock = db.journal_clock(Timestamp(4)).unwrap().unwrap();
+    replay.install_clock(&clock).unwrap();
+    let firing = replay.journal_firing().unwrap().unwrap();
+    assert!(db.install_firing(&firing).is_err(), "different witnessed lower bound");
+    assert!(replay.install_firing(&firing[1..]).is_err());
+    replay.install_firing(&firing).unwrap();
+    assert!(replay.install_firing(&firing).is_err(), "mismatched slot predecessor");
     db.fire_due_deadlines(Timestamp(4)).unwrap();
+    assert_eq!(replay.export_full_snapshot_bytes().unwrap(), db.export_full_snapshot_bytes().unwrap());
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     // Firing updates the existing cut without a publication to refresh the family.
     db.erasures.lock().unwrap().hold_versions(DatabaseId(db.id), &db.state, &[b"unit/one".to_vec()].into()).unwrap();
@@ -9232,6 +9241,70 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
 }
 
 #[test]
+fn journaled_cursor_edits_and_collection_restore_the_register_without_a_new_grant() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    apply(&mut db, 2, vec![put(1, "first", b"one"), put(2, "second", b"two")]);
+    let mut replay = db.fork_snapshot();
+    let first = ChangeCursor::Event { version: Version(2), ordinal: NonZeroU64::MIN };
+    let before = db.register_basis().unwrap();
+    let mut pin = db.enroll_cursor(first, 7, b"reader", Timestamp(3), None).unwrap();
+    let grant = db.journal_register(before).unwrap().unwrap();
+    replay.install_register(&grant).unwrap();
+    assert_eq!(replay.export_full_snapshot_bytes().unwrap(), db.export_full_snapshot_bytes().unwrap());
+    assert!(replay.install_register(&grant).is_err());
+
+    let before = db.register_basis().unwrap();
+    db.advance_cursor_pin(&mut pin, ChangeCursor::Commit(Version(2)), Timestamp(4)).unwrap();
+    let ack = db.journal_register(before).unwrap().unwrap();
+    assert_eq!(db.cut(), replay.cut(), "an acknowledgement inside a commit can take no position");
+    replay.install_register(&ack).unwrap();
+    assert!(replay.install_register(&ack).is_err());
+    assert_eq!(replay.export_full_snapshot_bytes().unwrap(), db.export_full_snapshot_bytes().unwrap());
+    assert!(replay.retention.tells_no_more(2, None));
+
+    let target = db.cut().basis.version();
+    let collection = db.journal_collection(target).unwrap();
+    let raised = db.reclaim(target).unwrap();
+    assert_eq!(raised.clamp.unwrap().at, 2);
+    assert_eq!(replay.install_collection(&collection).unwrap(), raised);
+    let mut checkpoint = MemoryDatabase::from_snapshot_bytes([9; 32], &replay.export_snapshot_bytes().unwrap()).unwrap();
+    assert!(checkpoint.retention.tells_no_more(2, None));
+    let before = db.register_basis().unwrap();
+    db.release_cursor_pin(pin, Timestamp(5)).unwrap();
+    let release = db.journal_register(before).unwrap().unwrap();
+    checkpoint.install_register(&release).unwrap();
+    assert_eq!(checkpoint.pin_register(&[]).occupancy.read, 0);
+    assert_eq!(checkpoint.cut(), db.cut());
+    assert!(checkpoint.install_collection(&collection).is_err());
+}
+
+#[test]
+fn a_standalone_clock_decision_retires_bounded_receipts_and_lapsed_pins_without_moving_the_head() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let submit = Submit {
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::bounded(Timestamp(50), [4; 24]).unwrap(),
+        guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "once", b"unit/one")],
+    };
+    db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2)).unwrap();
+    db.enroll_cursor(ChangeCursor::Commit(Version(1)), 4, b"reader", Timestamp(3), None).unwrap();
+    let mut replay = db.fork_snapshot();
+    let through = Timestamp(i64::MAX);
+    let clock = db.journal_clock(through).unwrap().unwrap();
+    let cut = db.cut();
+    db.witness_time(through);
+    assert_eq!(db.reclaim_expired_receipts(), 1);
+    replay.install_clock(&clock).unwrap();
+    assert_eq!(replay.cut(), cut);
+    assert_eq!(replay.pin_register(&[]).occupancy.read, 0);
+    assert_eq!(replay.export_full_snapshot_bytes().unwrap(), db.export_full_snapshot_bytes().unwrap());
+    assert!(replay.install_clock(&clock).is_err());
+    assert!(replay.journal_clock(Timestamp(0)).unwrap().is_none());
+}
+
+#[test]
 fn a_cursor_enrollment_is_charged_to_its_account_and_refused_by_its_quota_before_the_class() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -9262,15 +9335,14 @@ fn a_warned_cursor_reopens_in_its_full_share_and_fences_the_old_handle() {
     assert_eq!(replay.enrollment(), old.enrollment());
     assert_eq!(replay.warning_at(), old.warning_at());
     let warning = old.warning_at();
-    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Replay);
     db.witness_time(warning);
-    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Defer);
+    db = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
+    assert_eq!(db.cut(), before);
+    assert_eq!(db.pin_register(&[]).occupancy.read, 1);
     let other = PinAccount::of(b"other", 1);
     assert!(db.enroll_cursor(after, 1, b"reader", warning, Some(other)).is_err());
     let new = db.enroll_cursor(after, 1, b"reader", warning, None).unwrap();
     assert!(new.warning_at() > warning);
-    assert_eq!(db.checkpoint_cursor(1, b"reader", old.enrollment(), after), CursorCheckpoint::Retired);
-    assert_eq!(db.checkpoint_cursor(1, b"reader", new.enrollment(), after), CursorCheckpoint::Replay);
     let later = Timestamp(warning.0 + 1);
     assert!(db.release_cursor_pin(old, later).is_err());
     let refused = db.enroll_cursor(after, 2, b"reader", later, Some(account)).err().expect("full account");
