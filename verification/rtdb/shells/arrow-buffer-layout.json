@@ -23,7 +23,15 @@
         "rust/crates/format/src/ipc/copy_input.rs"
       ],
       "require": {
-        "a COPY file is charged for the judged layout of each buffer, read from its own place": "checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?bound = add\\(bound, scaled\\(decoded, 4, 512, \"Arrow decompression allocation overflow\"\\)\\?\\)\\?;"
+        "a COPY file is charged for the judged layout of each buffer, read from its own place": "let \\(_, decoded, _\\) = checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?let bytes = decoded_buffer_bound\\(decoded\\)\\.ok_or\\(CopyInputError::Framing\\(\"Arrow decompression allocation overflow\"\\)\\)\\?;\\s*bound = add\\(bound, bytes\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/allocation.rs"
+      ],
+      "require": {
+        "COPY includes four copies of each decoded buffer and its overhead": "fn decoded_buffer_bound\\(length: usize\\) -> Option<usize> \\{ addressed\\(4 \\* length as u128 \\+ 512\\) \\}"
       }
     }
   ]

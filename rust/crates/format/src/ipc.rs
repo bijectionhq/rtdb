@@ -18,6 +18,8 @@ mod canonical_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_shape;
 pub mod copy_input;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod copy_input_step;
 pub mod copy_stream;
 mod decoded_schema;
 mod event_projection;

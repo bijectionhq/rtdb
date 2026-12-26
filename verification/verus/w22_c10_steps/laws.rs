@@ -1,6 +1,9 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{canonical_step as layout, coverage_step as cover, epoch_step, placer_step as placer};
+use crate::{
+    allocation, canonical_step as layout, copy_input_step as copy, coverage_step as cover,
+    epoch_step, pages_step, placer_step as placer,
+};
 use vstd::prelude::*;
 
 verus! {
@@ -62,6 +65,26 @@ proof fn clean_parts_make_a_clean_whole(left: Seq<u8>, right: Seq<u8>)
                 assert((left + right)[i] == right[i - left.len()]);
             }
         }
+    }
+}
+
+/// A body that ends by the footer leaves the entire closing tail untouched.
+fn body_before_footer(length: u64, tail: u64, footer: u64, body: u64, bytes: u64) {
+    if let Some(at) = pages_step::tail_start(length, tail) {
+        if footer <= at {
+            let next = allocation::copy_body_end(body, bytes, footer);
+            assert(next is Some <==> body + bytes <= footer);
+            assert(next matches Some(end) ==> end + tail <= length);
+        }
+    } else {
+        assert(length < tail);
+    }
+}
+
+fn message_fits_budget(metadata: usize, body: usize, budget: usize) {
+    match copy::framed(metadata, body) {
+        Ok(total) => assert(total <= budget <==> 64 * metadata + 4 * body <= budget),
+        Err(_) => assert(64 * metadata + 4 * body > budget),
     }
 }
 

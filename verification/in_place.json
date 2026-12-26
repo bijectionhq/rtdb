@@ -34732,6 +34732,8 @@
         "rtdb_format::ipc::column_shape::ColumnShape::buffers": "rust/crates/format/src/ipc/column_shape.rs",
         "rtdb_format::ipc::column_shape::ColumnShape::nulls_without_bitmap": "rust/crates/format/src/ipc/column_shape.rs",
         "rtdb_format::ipc::column_shape::ColumnShape::of_kind": "rust/crates/format/src/ipc/column_shape.rs",
+        "rtdb_format::ipc::copy_input_step::by_columns": "rust/crates/format/src/ipc/copy_input_step.rs",
+        "rtdb_format::ipc::copy_input_step::framed": "rust/crates/format/src/ipc/copy_input_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::child_offset": "rust/crates/format/src/ipc/decoded_schema_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::list_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
         "rtdb_format::ipc::decoded_schema::decoded_schema_step::list_window": "rust/crates/format/src/ipc/decoded_schema_step.rs",
@@ -36559,6 +36561,27 @@
           "find": "    len == 0\n}",
           "replace": "    len != 0\n}",
           "defect": "Inverts empty stored-event slice check."
+        },
+        "copy_body_charged_once": {
+          "function": "rtdb_format::ipc::copy_input_step::framed",
+          "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+          "find": "checked_allocation_mul(body, 4)",
+          "replace": "checked_allocation_mul(body, 1)",
+          "defect": "A COPY message reserves only the stored body length."
+        },
+        "copy_total_misreported_as_body": {
+          "function": "rtdb_format::ipc::copy_input_step::framed",
+          "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+          "find": "None => Err(Overflow::Total)",
+          "replace": "None => Err(Overflow::Body)",
+          "defect": "A fitting payload is blamed for overflow of the sum."
+        },
+        "copy_dictionary_as_record": {
+          "function": "rtdb_format::ipc::copy_input_step::by_columns",
+          "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+          "find": "    record && !compressed\n}",
+          "replace": "    !compressed\n}",
+          "defect": "An uncompressed dictionary uses the record descriptor bound."
         },
         "w11_can_align8_wrong": {
           "function": "rtdb_format::ipc::canonical_step::align8_padding",

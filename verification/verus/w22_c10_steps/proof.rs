@@ -16,6 +16,14 @@ mod epoch_step;
 
 #[path = "../../../rust/crates/columnar/src/documents/canonical_step.rs"]
 mod canonical_step;
+#[path = "../../../rust/crates/format/src/ipc/admission_step.rs"]
+mod admission_step;
+#[path = "../../../rust/crates/format/src/ipc/allocation.rs"]
+mod allocation;
+#[path = "../../../rust/crates/format/src/ipc/copy_input_step.rs"]
+mod copy_input_step;
+#[path = "../../../rust/crates/format/src/ipc/pages_step.rs"]
+mod pages_step;
 #[path = "../../../rust/crates/index/src/coverage_step.rs"]
 mod coverage_step;
 #[path = "../../../rust/crates/tx/src/typed/placer_step.rs"]

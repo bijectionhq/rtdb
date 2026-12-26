@@ -17,7 +17,7 @@ use crate::file_block::FileBlock;
 
 #[path = "pages_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod pages_step;
+pub(super) mod pages_step;
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 

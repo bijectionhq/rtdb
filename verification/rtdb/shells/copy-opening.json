@@ -5,6 +5,9 @@
         "rust/crates/format/src/ipc/copy_input.rs"
       ],
       "require": {
+        "COPY reads the common tail and stops each message body before the supplied boundary": "let at = tail_start\\(length, TAIL_BYTES as u64\\)[\\s\\S]*?let next = copy_body_end\\(body, body_length, end\\)",
+        "COPY charges the parsed metadata and body before selecting the descriptor bound": "let body_bytes = usize::try_from\\(body_length\\)\\.map_err\\(read_error\\)\\?;\\s*let mut bound = framed\\(length, body_bytes\\)[\\s\\S]*?if by_columns\\(record, compressed\\) && let Ok\\(descriptors\\) = record_batch_descriptor_bound\\(batch\\)",
+        "the stream forwards each message charge and record flag unchanged to the whole-input bound": "let Some\\(\\(record, bytes\\)\\) = message_allocation\\(reader, length, memory,[\\s\\S]*?\\}\\)\\? else \\{ break; \\};\\s*bound = summed\\(bound\\.with\\(bytes, record\\)\\)\\?;\\s*\\}\\s*summed\\(bound\\.total\\(\\)\\)",
         "COPY file reserves before refusing footer disagreement": "\\.cover\\(summed\\(bound\\.total\\(\\)\\)\\?\\)\\?;\\s*let layout = layout\\?;\\s*let ranges = retained_ranges\\(&file, &decoder\\);\\s*let reader = ArrowFile::from_copy_file\\(file, footer, start, layout, ranges\\)\\?;",
         "COPY file layout consumes the same parsed message as preflight": "message_allocation\\(&mut file, start, memory,[\\s\\S]*?checked\\.add_block\\(file, extent, header_end, dictionary, message\\)"
       }

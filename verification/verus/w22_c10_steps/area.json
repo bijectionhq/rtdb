@@ -28,11 +28,12 @@
     "proof::canonical_step::refuses_key": "rust/crates/columnar/src/documents/canonical_step.rs",
     "proof::canonical_step::value_window": "rust/crates/columnar/src/documents/canonical_step.rs",
     "proof::canonical_step::zeroed": "rust/crates/columnar/src/documents/canonical_step.rs",
-    "proof::copy_input_step::scaled": "rust/crates/format/src/ipc/copy_input_step.rs",
-    "proof::copy_input_step::joined": "rust/crates/format/src/ipc/copy_input_step.rs",
+    "proof::admission_step::checked_allocation_mul": "rust/crates/format/src/ipc/admission_step.rs",
+    "proof::admission_step::checked_allocation_add": "rust/crates/format/src/ipc/admission_step.rs",
+    "proof::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::pages_step::tail_start": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::copy_input_step::framed": "rust/crates/format/src/ipc/copy_input_step.rs",
-    "proof::copy_input_step::body_end": "rust/crates/format/src/ipc/copy_input_step.rs",
-    "proof::copy_input_step::tail_start": "rust/crates/format/src/ipc/copy_input_step.rs",
     "proof::copy_input_step::by_columns": "rust/crates/format/src/ipc/copy_input_step.rs",
     "proof::coverage_step::holds_time": "rust/crates/index/src/coverage_step.rs",
     "proof::coverage_step::gives_back": "rust/crates/index/src/coverage_step.rs",
@@ -51,12 +52,40 @@
     "proof::laws::packed_values_lie_side_by_side": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::clean_parts_make_a_clean_whole": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::framing_grows_with_the_message": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::body_before_footer": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::message_fits_budget": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::rows_are_fetched_only_where_entries_fail": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_partition_goes_before_the_rest": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::an_untimed_table_needs_no_slices": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_larger_bound_keeps_every_key": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
+    "w22_c10_short_body_charge": {
+      "defect": "COPY pays for three copies of the body instead of four.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+        "find": "checked_allocation_mul(body, 4)",
+        "replace": "checked_allocation_mul(body, 3)"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+        "function": "framed",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c10_compressed_descriptor_bound": {
+      "defect": "A compressed record takes the plain column bound.",
+      "mutate": [{
+        "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+        "find": "    record && !compressed\n}",
+        "replace": "    record\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/ipc/copy_input_step.rs",
+        "function": "by_columns",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c10_epoch_dated_genesis": {
       "defect": "A genesis cut accepts an explicit timestamp.",
       "mutate": [{

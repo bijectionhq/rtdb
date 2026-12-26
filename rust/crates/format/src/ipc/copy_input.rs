@@ -10,10 +10,12 @@ use rtdb_value::error::Anomaly;
 
 use super::{
     admission::{BufferLayoutError, FileLayout, NOT_A_COUNT, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
-    admission_step::{checked_allocation_add, checked_allocation_mul},
+    admission_step::checked_allocation_add,
     allocation::{CopyCost, copy_body_end, copy_metadata, decoded_buffer_bound, row_descriptors},
     buffer_layout::LayoutFault,
+    copy_input_step::{Overflow, by_columns, framed},
     funded::sole_grant,
+    pages::pages_step::tail_start,
     read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
@@ -54,7 +56,7 @@ where
     F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
 {
     let mut bound = CopyCost::of(BASE);
-    let at = length.checked_sub(TAIL_BYTES as u64).ok_or(CopyInputError::Framing("Arrow file has no footer"))?;
+    let at = tail_start(length, TAIL_BYTES as u64).ok_or(CopyInputError::Framing("Arrow file has no footer"))?;
     file.seek(SeekFrom::Start(at)).map_err(read_error)?;
     let mut tail = [0; TAIL_BYTES];
     file.read_exact(&mut tail).map_err(read_error)?;
@@ -138,13 +140,14 @@ fn message_allocation<R: Read + Seek>(
         .ok_or(CopyInputError::Framing("IPC body exceeds file"))?;
     let record = message.header_as_record_batch().is_some();
     let body_bytes = usize::try_from(body_length).map_err(read_error)?;
-    let mut bound = add(
-        copy_metadata(length, 0).ok_or(CopyInputError::Framing("IPC metadata allocation overflow"))?,
-        checked_allocation_mul(body_bytes, 4).ok_or(CopyInputError::Framing("IPC body allocation overflow"))?,
-    )?;
+    let mut bound = framed(length, body_bytes).map_err(|why| CopyInputError::Framing(match why {
+        Overflow::Metadata => "IPC metadata allocation overflow",
+        Overflow::Body => "IPC body allocation overflow",
+        Overflow::Total => "COPY allocation overflow",
+    }))?;
     if let Some(batch) = stream_batch_header(&message) {
         let compressed = batch.compression().is_some();
-        if record && !compressed && let Ok(descriptors) = record_batch_descriptor_bound(batch) {
+        if by_columns(record, compressed) && let Ok(descriptors) = record_batch_descriptor_bound(batch) {
             bound = add(bound, descriptors)?;
         } else if let Some(nodes) = batch.nodes() {
             for node in nodes {

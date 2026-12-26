@@ -14239,6 +14239,7 @@ rust/crates/format/src/ipc/canonical.rs	write_stream	shell	thin canonical Arrow 
 rust/crates/format/src/ipc/canonical.rs	write_with_last_byte	shell	thin canonical Arrow V5 IPC encoder wrapper delegating pure file/block offsets, 8-byte alignment, metadata ordering, and buffer slice bounds to canonical_step/column_shape/patch_room/slice_rules
 rust/crates/format/src/ipc/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
 rust/crates/format/src/ipc/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
+rust/crates/format/src/ipc/copy_input.rs	stream_decoder_bound	shell	Seeks to the start, forwards each header to the cache and passes each message charge and record flag to CopyCost until message_allocation signals completion.
 rust/crates/format/src/ipc/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
 rust/crates/format/src/ipc/copy_stream.rs	parts	shell	Borrows the encoded prefix, metadata, padding and data of the already framed message.
 rust/crates/format/src/ipc/decoded_schema.rs	adapt	shell	enters schema adaptation with zones retained
