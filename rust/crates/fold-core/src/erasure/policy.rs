@@ -146,7 +146,7 @@ impl EraseInflight {
     /// than the ceiling plus `T_INFLIGHT` (Lean `RTDB.Erase.Inflight.cutoff_from_stamp`, Logkeeper `Stamp.cutoff_bounded`):
     /// a fast writer clock delays an erase's admission, never its cutoff.
     pub fn deadline(self, t_e: Timestamp) -> Timestamp {
-        lapse::arm(t_e, self.0).unwrap_or(t_e)
+        bound_step::inflight_cutoff(t_e, lapse::arm(t_e, self.0))
     }
 
     /// The keeper time strictly before which the erase admitted at `t_e` must have become visible to every capture for
@@ -162,7 +162,7 @@ impl EraseInflight {
     const MARGIN_MICROS: u64 = Self::DELIVERY_MARGIN.as_micros() as u64;
 
     /// `T_INFLIGHT` in whole microseconds, as an erase's entry records it. One that did not fit would leave no time.
-    fn recorded_micros(self) -> u64 { u64::try_from(self.0.as_micros()).unwrap_or(0) }
+    fn recorded_micros(self) -> u64 { bound_step::recorded_budget(self.0.as_micros()) }
 
     /// The erase acknowledgement bound (formerly Premise ledger X-16), checked: `witnessed_upper` is the upper bound of
     /// a fresh keeper round started after the erase became visible, so true time at visibility is at or below it (X-7).
@@ -376,6 +376,8 @@ mod tests {
     fn an_in_flight_window_past_the_range_is_refused_not_held_open() {
         let inflight = EraseInflight::DEFAULT;
         let hour = i64::try_from(HOUR.as_micros()).unwrap();
+        assert_eq!(super::bound_step::recorded_budget(u64::MAX as u128), u64::MAX);
+        assert_eq!(super::bound_step::recorded_budget(u64::MAX as u128 + 1), 0);
         assert_eq!(inflight.deadline(Timestamp(5)), Timestamp(5 + hour));
         assert_eq!(inflight.deadline(Timestamp(i64::MAX - hour)), Timestamp(i64::MAX));
         let late = Timestamp(i64::MAX - hour + 1);

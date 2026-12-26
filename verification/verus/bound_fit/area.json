@@ -11,6 +11,8 @@
     "rust/crates/fold-core/src/erasure/policy.rs"
   ],
   "required_functions": {
+    "proof::bound_step::recorded_budget": "rust/crates/fold-core/src/erasure/bound_step.rs",
+    "proof::bound_step::inflight_cutoff": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::bounded_micros": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::plan_before": "rust/crates/fold-core/src/erasure/bound_step.rs",
     "proof::bound_step::collection_key": "rust/crates/fold-core/src/erasure/bound_step.rs",
@@ -23,6 +25,40 @@
     "proof::laws::an_erase_is_collected_after_the_last_work_that_misses_it": "verification/verus/bound_fit/laws.rs"
   },
   "controls": {
+    "unrepresentable_budget_gives_maximum_grace": {
+      "defect": "A duration that cannot be recorded grants the largest delivery budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "if duration <= u64::MAX as u128 { duration as u64 } else { 0 }",
+          "replace": "if duration <= u64::MAX as u128 { duration as u64 } else { u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "recorded_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unarmed_deadline_stays_open": {
+      "defect": "An unrepresentable cutoff keeps work alive past the erase admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "        None => admission,",
+          "replace": "        None => Timestamp(i64::MAX),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "inflight_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_oversized_duration_wraps": {
       "defect": "A duration longer than the entire timestamp range can shrink to zero.",
       "mutate": [

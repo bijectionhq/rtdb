@@ -61,3 +61,22 @@ pub(super) fn collects(key: Timestamp, end: Option<Timestamp>) -> bool {
         None => true,
     }
 }
+
+/// An unrepresentable in-flight bound leaves no delivery time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if duration <= u64::MAX { duration as int } else { 0int },
+))]
+pub(super) fn recorded_budget(duration: u128) -> u64 {
+    if duration <= u64::MAX as u128 { duration as u64 } else { 0 }
+}
+
+/// If arming fails, work missing the erase has no grace period.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match armed { Some(end) => end, None => admission },
+))]
+pub(super) fn inflight_cutoff(admission: Timestamp, armed: Option<Timestamp>) -> Timestamp {
+    match armed {
+        Some(end) => end,
+        None => admission,
+    }
+}

@@ -1363,7 +1363,7 @@ rust/crates/fold-core/src/ancestry.rs	rust/crates/fold-core	kernel+test	5	2	2	0	
 rust/crates/fold-core/src/digest.rs	rust/crates/fold-core	kernel+test	6	0	0	0	0	0	0	5	1	0	0	0	-
 rust/crates/fold-core/src/each_step.rs	rust/crates/fold-core	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	each_entry;shown_fragments
 rust/crates/fold-core/src/erasure/bind_step.rs	rust/crates/fold-core	kernel	9	8	0	0	0	0	0	0	0	1	8	0	bound_erases;closed_bounds
-rust/crates/fold-core/src/erasure/bound_step.rs	rust/crates/fold-core	kernel	7	7	0	0	0	0	0	0	0	0	7	0	bound_fit
+rust/crates/fold-core/src/erasure/bound_step.rs	rust/crates/fold-core	kernel	9	9	0	0	0	0	0	0	0	0	9	0	bound_fit
 rust/crates/fold-core/src/erasure/closed_bounds.rs	rust/crates/fold-core	kernel	4	4	0	0	0	0	0	0	0	0	4	0	closed_bounds
 rust/crates/fold-core/src/erasure/closed_runs.rs	rust/crates/fold-core	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/fold-core/src/erasure/closes_step.rs	rust/crates/fold-core	kernel	3	2	0	0	0	0	0	0	0	1	2	0	closed_units
@@ -1381,7 +1381,7 @@ rust/crates/fold-core/src/erasure/mask/mask_step.rs	rust/crates/fold-core	kernel
 rust/crates/fold-core/src/erasure/mask_step.rs	rust/crates/fold-core	kernel+test	7	2	1	0	0	0	0	0	1	3	3	0	compaction_step;deadline_rebuild;ledger_mark;masked_row;page_slots;restored_wake
 rust/crates/fold-core/src/erasure/missed_step.rs	rust/crates/fold-core	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	missed_erases
 rust/crates/fold-core/src/erasure/named_walk.rs	rust/crates/fold-core	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	named_versions
-rust/crates/fold-core/src/erasure/policy.rs	rust/crates/fold-core	kernel+test	33	0	0	3	0	4	0	10	16	0	0	0	-
+rust/crates/fold-core/src/erasure/policy.rs	rust/crates/fold-core	kernel+test	33	0	0	3	0	2	0	12	16	0	0	0	-
 rust/crates/fold-core/src/erasure/posting_step.rs	rust/crates/fold-core	kernel	2	1	0	0	0	0	0	0	0	1	1	0	bound_erases;closed_bounds;resolved_posting
 rust/crates/fold-core/src/forget_rule.rs	rust/crates/fold-core	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	publication_rule
 rust/crates/fold-core/src/publish.rs	rust/crates/fold-core	kernel+test	6	0	0	2	0	0	0	0	4	0	0	0	-
