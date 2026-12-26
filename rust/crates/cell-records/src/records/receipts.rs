@@ -1,6 +1,7 @@
 //! Lifecycle receipt identity, admission, and recorded settlement.
 
 use crate::standing::ReceiptKey;
+use rtdb_value::ordered_hex::{hex_bytes, parse_hex_bytes};
 use super::*;
 
 /// Checked evidence for the original completion of a Resume.
@@ -131,7 +132,8 @@ pub enum LifecycleOutcome {
 impl LifecycleOutcome {
     /// True iff this receipt admits attaching `child` (replaces wire-byte `ReceiptFormat::admits_fork`).
     pub fn admits_fork(&self, child: Db) -> bool {
-        matches!(self, Self::Forked { child: recorded, .. } if *recorded == child)
+        let recorded = if let Self::Forked { child, .. } = self { Some(child.0.as_u128()) } else { None };
+        receipt_write_step::reserved_child(recorded, child.0.as_u128())
     }
 }
 
@@ -144,14 +146,13 @@ pub struct ForkRetryKey {
 
 impl ForkRetryKey {
     pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let parts = bytes.split_first_chunk::<8>().and_then(|(issued, nonce)| Some((issued, <[u8; 24]>::try_from(nonce).ok()?)));
-        let Some((issued, nonce)) = parts else {
+        let parts = rtdb_value::big_endian::split(bytes).and_then(|(word, nonce)| Some((word, <[u8; 24]>::try_from(nonce).ok()?)));
+        let Some((word, nonce)) = parts else {
             return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key is 32 bytes"));
         };
-        let issued_at_millis = i64::from_be_bytes(*issued);
-        if issued_at_millis < 0 {
+        let Some(issued_at_millis) = receipt_write_step::fork_stamp(word) else {
             return Err(Anomaly::from_code(crate::errors::FORK_RETRY_TIME, "A fork retry key uses a nonnegative Unix millisecond timestamp"));
-        }
+        };
         Ok(Self { issued_at_millis, nonce })
     }
 
@@ -166,7 +167,7 @@ impl ForkRetryKey {
         ReceiptKey {
             issued_at_millis: self.issued_at_millis,
             principal: principal.to_owned(),
-            key: hex_lower(&self.wire_bytes()),
+            key: hex_bytes(&self.wire_bytes()),
         }
     }
 
@@ -179,16 +180,9 @@ impl ForkRetryKey {
 
     /// The fork retry key `reservation` was derived from, when it is exactly one fork reservation's receipt key.
     pub fn of_reservation(reservation: &ReceiptKey) -> Option<Self> {
-        let hex = reservation.key.as_bytes();
-        if hex.len() != 64 {
-            return None;
-        }
-        let mut wire = [0; 32];
-        for (byte, pair) in wire.iter_mut().zip(hex.chunks_exact(2)) {
-            *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-        }
+        let wire = parse_hex_bytes::<32>(&reservation.key)?;
         let key = Self::from_wire(&wire).ok()?;
-        (key.receipt_key(&reservation.principal) == *reservation).then_some(key)
+        receipt_write_step::same_fork_stamp(key.issued_at_millis, reservation.issued_at_millis).then_some(key)
     }
 }
 
@@ -273,12 +267,8 @@ pub struct RetryId {
     pub key: String,
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 impl RetryId {
     pub fn new(principal: &str, key: &[u8]) -> Self {
-        Self { principal: hex_lower(&Sha256::digest(principal.as_bytes())), key: hex_lower(key) }
+        Self { principal: hex_bytes(&Sha256::digest(principal.as_bytes())), key: hex_bytes(key) }
     }
 }

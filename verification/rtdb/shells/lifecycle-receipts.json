@@ -2,6 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell-records/src/records/receipts.rs"
+      ],
+      "require": {
+        "only a fork outcome supplies the recorded child for attachment": "pub fn admits_fork\\(&self, child: Db\\) -> bool \\{\\s*let recorded = if let Self::Forked \\{ child, \\.\\. \\} = self \\{ Some\\(child\\.0\\.as_u128\\(\\)\\) \\} else \\{ None \\};\\s*receipt_write_step::reserved_child\\(recorded, child\\.0\\.as_u128\\(\\)\\)\\s*\\}",
+        "the fork key carries a big-endian timestamp and exactly 24 bytes of nonce": "let parts = rtdb_value::big_endian::split\\(bytes\\)\\.and_then\\(\\|\\(word, nonce\\)\\| Some\\(\\(word, <\\[u8; 24\\]>::try_from\\(nonce\\)\\.ok\\(\\)\\?\\)\\)\\);\\s*let Some\\(\\(word, nonce\\)\\) = parts else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*let Some\\(issued_at_millis\\) = receipt_write_step::fork_stamp\\(word\\) else \\{\\s*return Err\\([^;]+;\\s*\\};\\s*Ok\\(Self \\{ issued_at_millis, nonce \\}\\)",
+        "the fork receipt encodes the whole original key under the given principal": "bytes\\[\\.\\.8\\]\\.copy_from_slice\\(&self\\.issued_at_millis\\.to_be_bytes\\(\\)\\);\\s*bytes\\[8\\.\\.\\]\\.copy_from_slice\\(&self\\.nonce\\);\\s*bytes\\s*\\}\\s*pub fn receipt_key\\(self, principal: &str\\) -> ReceiptKey \\{\\s*ReceiptKey \\{\\s*issued_at_millis: self\\.issued_at_millis,\\s*principal: principal\\.to_owned\\(\\),\\s*key: hex_bytes\\(&self\\.wire_bytes\\(\\)\\),",
+        "a fork reservation reopens only the canonical key and its own issue time": "let wire = parse_hex_bytes::<32>\\(&reservation\\.key\\)\\?;\\s*let key = Self::from_wire\\(&wire\\)\\.ok\\(\\)\\?;\\s*receipt_write_step::same_fork_stamp\\(key\\.issued_at_millis, reservation\\.issued_at_millis\\)\\.then_some\\(key\\)\\s*\\}",
+        "discard records its answer outside the original fork key": "let fork = self\\.receipt_key\\(principal\\);\\s*ReceiptKey \\{ key: format!\\(\"discard-\\{\\}\", fork\\.key\\), \\.\\.fork \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/lifecycle.rs"
       ],
       "require": {

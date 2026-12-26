@@ -16,6 +16,32 @@ pub(super) struct HeldReceipt {
     pub(super) ordered_again: bool,
 }
 
+/// A fork stamp is an unsigned big-endian word in the nonnegative half of signed Unix milliseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> word as int <= i64::MAX as int,
+    out matches Some(millis) ==> millis as int == word as int,
+))]
+pub(super) fn fork_stamp(word: u64) -> Option<i64> {
+    if word > i64::MAX as u64 { None } else { Some(word as i64) }
+}
+
+/// A reservation cannot extend the retry window by changing its separately recorded time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (decoded == recorded)))]
+// lean-link: receipt_write = RTDB.Cell.ReceiptRace.sameExpiry
+pub(super) fn same_fork_stamp(decoded: i64, recorded: i64) -> bool {
+    decoded == recorded
+}
+
+/// Only a fork outcome supplies a child, and that outcome admits exactly its own child.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (recorded == Some(requested))))]
+// lean-link: receipt_write = RTDB.Cell.ReceiptRace.grantsFork
+pub(super) fn reserved_child(recorded: Option<u128>, requested: u128) -> bool {
+    match recorded {
+        Some(child) => child == requested,
+        None => false,
+    }
+}
+
 /// Finishing and withdrawing an order both need its own still unfinished receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_request && !finished)))]
 // lean-link: receipt_write = RTDB.Cell.ReceiptRace.unfinishedOf

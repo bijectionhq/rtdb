@@ -5,6 +5,19 @@ namespace RTDB.Link.receipt_write
 
 open RTDB.Cell
 
+theorem link_same_fork_stamp (decoded recorded : Int) :
+    same_fork_stamp decoded recorded ↔ ReceiptRace.sameExpiry decoded recorded := by
+  simp only [same_fork_stamp, ReceiptRace.sameExpiry_iff]
+
+theorem link_reserved_child (held : ReceiptRace.Receipt (Option Nat)) (child : Nat) :
+    reserved_child (held.outcome.bind id) child ↔ ReceiptRace.grantsFork held child := by
+  cases h : held.outcome <;> simp [reserved_child, ReceiptRace.grantsFork, h]
+
+theorem an_admitted_fork_survives_cleanup (held : ReceiptRace.Receipt (Option Nat)) (child fingerprint : Nat)
+    (granted : reserved_child (held.outcome.bind id) child) :
+    ReceiptRace.cleanupReceipt ReceiptRace.Guards.code fingerprint (some held) = some held :=
+  ReceiptRace.granted_child_survives_cleanup ((link_reserved_child held child).mp granted) fingerprint
+
 theorem link_unfinished_of {Out : Type} (fingerprint : Nat) (held : ReceiptRace.Receipt Out) :
     unfinished_of (decide (held.fingerprint = fingerprint)) held.outcome.isSome ↔
       ReceiptRace.unfinishedOf fingerprint (some held) = true := by
@@ -17,5 +30,8 @@ theorem cleanup_changes_iff_unfinished {Out : Type} (fingerprint : Nat) (held : 
     (link_unfinished_of fingerprint held).symm
 
 #print axioms link_unfinished_of
+#print axioms link_same_fork_stamp
+#print axioms link_reserved_child
+#print axioms an_admitted_fork_survives_cleanup
 
 end RTDB.Link.receipt_write

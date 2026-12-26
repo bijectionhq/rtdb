@@ -1,7 +1,8 @@
 {
   "summary": "What may still be written into a lifecycle receipt that stands. The outcome is recorded once, the fork deadline and the mark of a second attempt once and only before the outcome, and neither on the receipt of another request.",
   "caller_sources": [
-    "rust/crates/cell-records/src/records.rs"
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/receipts.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,6 +12,10 @@
     "laws"
   ],
   "required_functions": {
+    "proof::receipt_write_step::fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::same_fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::receipt_write_step::reserved_child": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "proof::laws::a_fork_cannot_be_retimed_or_redirected": "verification/verus/receipt_write/laws.rs",
     "proof::receipt_write_step::unfinished_of": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "proof::receipt_write_step::finishing": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "proof::receipt_write_step::reserving": "rust/crates/cell-records/src/records/receipt_write_step.rs",
@@ -20,6 +25,57 @@
     "proof::laws::the_first_deadline_stays": "verification/verus/receipt_write/laws.rs"
   },
   "controls": {
+    "the_last_fork_timestamp_is_lost": {
+      "defect": "A fork key at the last nonnegative millisecond is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "if word > i64::MAX as u64",
+          "replace": "if word >= i64::MAX as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "fork_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reservation_outlives_its_key": {
+      "defect": "A later recorded issue time extends the life of a fork key.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    decoded == recorded\n",
+          "replace": "    decoded <= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "same_fork_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_child_uses_the_fork": {
+      "defect": "A receipt for one child allows attaching another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "Some(child) => child == requested,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "function": "reserved_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cleanup_takes_another_request": {
       "defect": "The caller gives back the unfinished receipt of a different request under its key.",
       "mutate": [

@@ -175,6 +175,38 @@ def finishApplies (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Ou
 def cleanupReceipt (g : Guards) (fingerprint : Nat) (receipt : Option (Receipt Out)) : Option (Receipt Out) :=
   if g.cleanupGuard then (if unfinishedOf fingerprint receipt then none else receipt) else none
 
+/-- The wire key and its reservation must expire at the same watermarks. -/
+def sameExpiry (decoded recorded : Int) : Prop :=
+  ∀ watermark : Int, decoded ≤ watermark ↔ recorded ≤ watermark
+
+theorem sameExpiry_iff (decoded recorded : Int) : sameExpiry decoded recorded ↔ decoded = recorded := by
+  constructor
+  · intro same
+    exact Int.le_antisymm ((same recorded).mpr (Int.le_refl recorded)) ((same decoded).mp (Int.le_refl decoded))
+  · rintro rfl
+    exact fun _ => Iff.rfl
+
+theorem same_expiry_preserves_admission {decoded recorded : Int} (same : sameExpiry decoded recorded)
+    (now skew watermark : Int) :
+    checks (Out := Out) decoded now skew watermark = checks recorded now skew watermark := by
+  rw [(sameExpiry_iff _ _).mp same]
+
+/-- In a finished receipt only a fork outcome carries a child.
+The outer option distinguishes unfinished receipts from finished orders of other kinds. -/
+def grantsFork (held : Receipt (Option Nat)) (child : Nat) : Prop :=
+  held.outcome = some (some child)
+
+theorem granted_child_survives_cleanup {held : Receipt (Option Nat)} {child : Nat}
+    (granted : grantsFork held child) (fingerprint : Nat) :
+    cleanupReceipt Guards.code fingerprint (some held) = some held := by
+  unfold grantsFork at granted
+  simp [cleanupReceipt, Guards.code, unfinishedOf, granted]
+
+theorem a_receipt_grants_only_one_child {held : Receipt (Option Nat)} {a b : Nat}
+    (first : grantsFork held a) (second : grantsFork held b) : a = b := by
+  unfold grantsFork at first second
+  exact Option.some.inj (Option.some.inj (first.symm.trans second))
+
 /-- A cleanup changes exactly those receipts on which the same request can still finish. -/
 theorem cleanup_changes_iff_finish_applies (fingerprint : Nat) (receipt : Option (Receipt Out)) :
     cleanupReceipt Guards.code fingerprint receipt ≠ receipt ↔

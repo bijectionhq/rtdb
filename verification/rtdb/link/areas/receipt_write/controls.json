@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_later_stamp_replaces_the_original",
+    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "find": "out == (decoded == recorded)",
+    "replace": "out == (decoded <= recorded)",
+    "theorem": "link_same_fork_stamp"
+  },
+  {
+    "name": "a_non_fork_grants_a_child",
+    "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+    "find": "out == (recorded == Some(requested))",
+    "replace": "out == (recorded == Some(requested) || recorded == None)",
+    "theorem": "link_reserved_child"
+  },
+  {
     "name": "a_different_request_can_finish",
     "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
     "find": "out == (same_request && !finished)",

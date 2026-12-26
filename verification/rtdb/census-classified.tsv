@@ -4011,6 +4011,13 @@ rust/crates/cell-records/src/records/receipt_reclamation.rs	sweep_expired_receip
 rust/crates/cell-records/src/records/receipt_reclamation.rs	sweep_is_idle	shell	reads the stored sweep for `policy_widened`, `is_swept` and `is_idle`
 rust/crates/cell-records/src/records/receipt_reclamation.rs	swept_row	shell	builds the next row from `pass_bound`, `swept_through` and `sweeps_again`
 rust/crates/cell-records/src/records/receipt_reclamation.rs	unreferred_receipt	shell	tells whether something refers to a receipt that was read
+rust/crates/cell-records/src/records/receipts.rs	admits_fork	shell	projects the child of a Forked outcome for reserved_child
+rust/crates/cell-records/src/records/receipts.rs	discard_receipt_key	shell	prefixes the same principal's fork key with the separate discard namespace
+rust/crates/cell-records/src/records/receipts.rs	from_wire	shell	big_endian::split reads the word, the array conversion checks the nonce width and fork_stamp checks the signed range
+rust/crates/cell-records/src/records/receipts.rs	new	shell	encodes the principal digest and retry key using the shared lowercase hexadecimal codec
+rust/crates/cell-records/src/records/receipts.rs	of_reservation	shell	parse_hex_bytes requires canonical spelling and same_fork_stamp checks the decoded issue time against the reservation
+rust/crates/cell-records/src/records/receipts.rs	receipt_key	shell	copies the timestamp and principal and hex encodes all 32 bytes of the key
+rust/crates/cell-records/src/records/receipts.rs	wire_bytes	shell	places the original big-endian timestamp and nonce in adjacent fixed-width fields
 rust/crates/cell-records/src/records/routes.rs	append_route_page	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	armed_timer	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step
 rust/crates/cell-records/src/records/routes.rs	attach_in_pool	shell	thin route-journal wrapper delegating pure guard, retirement, and page checks to routes_step

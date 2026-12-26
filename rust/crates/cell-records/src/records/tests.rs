@@ -241,6 +241,14 @@ fn fork_retry_key_has_a_single_timestamp_and_nonce_encoding() {
     assert_eq!(key.wire_bytes(), bytes);
     assert_eq!(key.receipt_key("caller").issued_at_millis, 123);
     assert!(ForkRetryKey::from_wire(&bytes[..24]).is_err());
+    assert!(ForkRetryKey::from_wire(&[0; 33]).is_err());
+    for millis in [0_i64, i64::MAX] {
+        bytes[..8].copy_from_slice(&millis.to_be_bytes());
+        let key = ForkRetryKey::from_wire(&bytes).unwrap();
+        let receipt = key.receipt_key("caller");
+        assert_eq!(receipt.issued_at_millis, millis);
+        assert_eq!(ForkRetryKey::of_reservation(&receipt).unwrap().wire_bytes(), bytes);
+    }
     bytes[0] = 0xff;
     assert!(ForkRetryKey::from_wire(&bytes).is_err());
 }
@@ -255,10 +263,11 @@ fn a_fork_reservation_names_exactly_one_retry_key() {
     let uppercase = ReceiptKey { key: reservation.key.to_uppercase(), ..reservation.clone() };
     let other_time = ReceiptKey { issued_at_millis: 124, ..reservation.clone() };
     let short = ReceiptKey { key: reservation.key[..62].to_owned(), ..reservation.clone() };
+    let signed_digit = ReceiptKey { key: format!("+0{}", &reservation.key[2..]), ..reservation.clone() };
     let attach = ReceiptKey { key: format!("attach-{}", reservation.key), ..reservation };
     let discard = key.discard_receipt_key("caller");
     assert_eq!((discard.issued_at_millis, discard.principal.as_str()), (123, "caller"));
-    for refused in [uppercase, other_time, short, attach, discard] {
+    for refused in [uppercase, other_time, short, signed_digit, attach, discard] {
         assert_eq!(ForkRetryKey::of_reservation(&refused), None);
     }
 }
@@ -670,6 +679,9 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     assert!(records.begin_receipt(&pool, &rkey, &initial).await.unwrap().is_ok());
     let outcome = LifecycleOutcome::Forked { child: db, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] };
     assert!(outcome.admits_fork(db));
+    assert!(!outcome.admits_fork(Db(Uuid::from_u128(db.0.as_u128() ^ 1))));
+    let other = LifecycleOutcome::QuarantineCleared { database: db };
+    assert!(!other.admits_fork(db));
     let finished = records.finish_receipt(&pool, &rkey, [3; 32], outcome.clone()).await.unwrap();
     assert!(matches!(finished, UpdateOutcome::Applied(Tagged { value, .. }) if value.outcome == Some(outcome)));
     assert!(matches!(records.advance_receipt_watermark(&pool, 500).await.unwrap(), UpdateOutcome::Applied(_)));

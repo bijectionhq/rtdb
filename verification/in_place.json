@@ -13711,8 +13711,11 @@
         "rtdb_cell_records::records::receipt_reclamation::receipt_reclamation_step::still_asks": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_records::records::receipt_reclamation::receipt_reclamation_step::visit": "rust/crates/cell-records/src/records/receipt_reclamation/receipt_reclamation_step.rs",
         "rtdb_cell_records::records::receipt_write_step::finishing": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+        "rtdb_cell_records::records::receipt_write_step::fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::receipt_write_step::repeating": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+        "rtdb_cell_records::records::receipt_write_step::reserved_child": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::receipt_write_step::reserving": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+        "rtdb_cell_records::records::receipt_write_step::same_fork_stamp": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::receipt_write_step::unfinished_of": "rust/crates/cell-records/src/records/receipt_write_step.rs",
         "rtdb_cell_records::records::records_step::birth_blocked_by_recorded_end": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::destroyed_store_matches": "rust/crates/cell-records/src/records/records_step.rs",
@@ -14121,6 +14124,24 @@
           "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
           "find": "    same_request && !finished\n",
           "replace": "    same_request\n"
+        },
+        "the_last_fork_timestamp_is_lost": {
+          "function": "rtdb_cell_records::records::receipt_write_step::fork_stamp",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "if word > i64::MAX as u64",
+          "replace": "if word >= i64::MAX as u64"
+        },
+        "a_reservation_outlives_its_key": {
+          "function": "rtdb_cell_records::records::receipt_write_step::same_fork_stamp",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "    decoded == recorded\n",
+          "replace": "    decoded <= recorded\n"
+        },
+        "another_child_uses_the_fork": {
+          "function": "rtdb_cell_records::records::receipt_write_step::reserved_child",
+          "file": "rust/crates/cell-records/src/records/receipt_write_step.rs",
+          "find": "Some(child) => child == requested,",
+          "replace": "Some(_) => true,"
         },
         "cleanup_takes_another_request": {
           "function": "rtdb_cell_records::records::receipt_write_step::unfinished_of",
