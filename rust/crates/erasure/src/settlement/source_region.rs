@@ -36,6 +36,11 @@ pub open spec fn purges(settled_here: bool, region_outstanding: bool) -> bool {
     settled_here && !region_outstanding
 }
 
+// lean-link: source_region = RTDB.Erase.ReplacedRegion.carriedReady
+pub open spec fn carried_ready(destroyed: bool, pending: bool) -> bool {
+    destroyed && !pending
+}
+
 }
 
 /// `settled_here` says that every line of the receipt settled in this storage domain, and `region_outstanding`
@@ -53,4 +58,15 @@ pub(super) fn purge_standing(settled_here: bool, region_outstanding: bool) -> Pu
     } else {
         PurgeStanding::Purged
     }
+}
+
+/// An empty loss register cannot establish an import. A partial set of statements still names a debt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Purged <==> carried_ready(destroyed, pending),
+        out is SourceOutstanding <==> pending,
+        out is Owed <==> !pending && !destroyed,
+))]
+pub(super) fn carried_standing(destroyed: bool, pending: bool) -> PurgeStanding {
+    purge_standing(destroyed || pending, pending)
 }

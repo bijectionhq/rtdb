@@ -1,5 +1,12 @@
 [
   {
+    "name": "one_statement_clears_all_losses",
+    "file": "rust/crates/erasure/src/settlement/source_region.rs",
+    "find": "    destroyed && !pending",
+    "replace": "    destroyed",
+    "theorem": "link_carried_ready"
+  },
+  {
     "name": "lost_region_forgotten",
     "file": "rust/crates/erasure/src/settlement/source_region.rs",
     "find": "    settled_here && !region_outstanding\n",

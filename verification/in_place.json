@@ -18426,6 +18426,7 @@
         "rtdb_erasure::settlement::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
         "rtdb_erasure::settlement::settlement_step::summed": "rust/crates/erasure/src/settlement_step.rs",
+        "rtdb_erasure::settlement::source_region::carried_standing": "rust/crates/erasure/src/settlement/source_region.rs",
         "rtdb_erasure::settlement::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
         "rtdb_erasure::storage::storage_step::archive_inputs": "rust/crates/erasure/src/storage_step.rs",
         "rtdb_erasure::storage::storage_step::deadline_source": "rust/crates/erasure/src/storage_step.rs",

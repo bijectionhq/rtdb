@@ -10,12 +10,47 @@
     "laws"
   ],
   "required_functions": {
+    "proof::source_region::carried_standing": "rust/crates/erasure/src/settlement/source_region.rs",
     "proof::source_region::purge_standing": "rust/crates/erasure/src/settlement/source_region.rs",
     "proof::laws::an_imported_family_waits_for_a_statement": "verification/verus/source_region/laws.rs",
     "proof::laws::a_region_is_named_only_after_everything_here_settled": "verification/verus/source_region/laws.rs",
     "proof::laws::a_family_no_region_holds_is_purged_by_its_receipt": "verification/verus/source_region/laws.rs"
   },
   "controls": {
+    "partial_statements_clear_import": {
+      "defect": "One statement excuses a second outstanding region.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "purge_standing(destroyed || pending, pending)",
+          "replace": "purge_standing(destroyed || pending, pending && !destroyed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "function": "carried_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_register_proves_import": {
+      "defect": "No region was recorded but the replacement claims settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "find": "purge_standing(destroyed || pending, pending)",
+          "replace": "purge_standing(true, pending)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement/source_region.rs",
+          "function": "carried_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_lost_region_is_forgotten": {
       "defect": "An erase of an imported family is purged while the lost region still holds its rows.",
       "mutate": [

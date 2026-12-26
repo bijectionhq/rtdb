@@ -31,6 +31,13 @@ namespace RTDB.Erase.ReplacedRegion
 /-- When an erase is purged. -/
 def purges (settledHere replaced : Bool) : Bool := settledHere && !replaced
 
+/-- A replacement needs at least one recorded loss and no outstanding loss. -/
+def carriedReady (destroyed pending : Bool) : Bool := purges (destroyed || pending) pending
+
+theorem carried_ready_iff (destroyed pending : Bool) :
+    carriedReady destroyed pending = true ↔ destroyed = true ∧ pending = false := by
+  cases destroyed <;> cases pending <;> decide
+
 inductive Region
   | here
   | lost

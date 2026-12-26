@@ -160,7 +160,7 @@
         "rust/crates/erasure/src/settlement/carried.rs"
       ],
       "require": {
-        "the receipt of a carried erase waits for the statement about every lost region": "LostRegions::read\\(self\\.store, replacement\\)\\.await\\?;[\\s\\S]*?match \\(purge_standing\\(imported, !lost\\.outstanding\\.is_empty\\(\\)\\), evidence\\.record_at\\(\\)\\) \\{"
+        "the receipt of a carried erase waits for the statement about every lost region": "LostRegions::read\\(self\\.store, replacement\\)\\.await\\?;[\\s\\S]*?evidence\\.lost_regions = lost\\.destroyed;\\s*let standing = carried_standing\\(!evidence\\.lost_regions\\.is_empty\\(\\), !lost\\.outstanding\\.is_empty\\(\\)\\);\\s*let state = match \\(standing, evidence\\.record_at\\(\\)\\) \\{"
       }
     }
   ]

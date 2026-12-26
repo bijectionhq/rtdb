@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{ErasureRecords, RetiredErase, lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, purge_standing}};
+use super::{ErasureRecords, RetiredErase, lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, carried_standing}};
 
 impl ErasureRecords<'_> {
     /// The erase of this issuer at `position` as `replacement` can answer for it, a database of the family that an import bore
@@ -34,9 +34,8 @@ impl ErasureRecords<'_> {
             durable: None, family_mask_digest: None,
         }.evidence();
         evidence.lost_regions = lost.destroyed;
-        // This storage domain owes nothing as soon as it knows a lost region: a family without one was never imported.
-        let imported = !lost.outstanding.is_empty() || !evidence.lost_regions.is_empty();
-        let state = match (purge_standing(imported, !lost.outstanding.is_empty()), evidence.record_at()) {
+        let standing = carried_standing(!evidence.lost_regions.is_empty(), !lost.outstanding.is_empty());
+        let state = match (standing, evidence.record_at()) {
             (PurgeStanding::Purged, Some(observed)) => ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence },
             (standing, _) => ErasureState::Pending {
                 erased, requested_at, target, erase_by, family_masked: true,

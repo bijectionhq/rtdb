@@ -7,6 +7,12 @@ theorem link_purges (settledHere regionOutstanding : Bool) :
     purges settledHere regionOutstanding ↔ RTDB.Erase.ReplacedRegion.purges settledHere regionOutstanding = true := by
   cases settledHere <;> cases regionOutstanding <;> simp [purges, RTDB.Erase.ReplacedRegion.purges]
 
+theorem link_carried_ready (destroyed pending : Bool) :
+    carried_ready destroyed pending ↔ RTDB.Erase.ReplacedRegion.carriedReady destroyed pending = true := by
+  rw [RTDB.Erase.ReplacedRegion.carried_ready_iff]
+  cases destroyed <;> cases pending <;> simp [carried_ready]
+
+#print axioms link_carried_ready
 #print axioms link_purges
 
 end RTDB.Link.source_region
