@@ -24,14 +24,8 @@
     "proof::zone_peers_step::admitted": "rust/crates/cell/src/zone_peers_step.rs",
     "proof::zone_peers_step::routed": "rust/crates/cell/src/zone_peers_step.rs",
     "proof::zone_peers_step::roster": "rust/crates/cell/src/zone_peers_step.rs",
-    "proof::stored_step::needs_copy": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::with_cell": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::copy_cell": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::copy_rows": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::keep_declared": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::masked": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::owns_items": "rust/crates/columnar/src/documents/stored_step.rs",
-    "proof::stored_step::item_width": "rust/crates/columnar/src/documents/stored_step.rs",
+    "proof::rows_only_step::base_charge": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
+    "proof::rows_only_step::add_estimate": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "proof::incidents_step::series_count": "rust/crates/host/src/metrics/incidents_step.rs",
     "proof::incidents_step::series_bytes": "rust/crates/host/src/metrics/incidents_step.rs",
     "proof::incidents_step::with_overhead": "rust/crates/host/src/metrics/incidents_step.rs",
@@ -56,14 +50,11 @@
     "proof::declared_key_step::predecessor": "rust/crates/typed/src/changes/declared_key_step.rs",
     "proof::declared_key_step::encoded": "rust/crates/typed/src/changes/declared_key_step.rs",
     "proof::declared_key_step::message": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::dated_work_step::after_minimum": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::before_maximum": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::finite": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::window_end": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::representable": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::narrow": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::finite_end": "rust/crates/typed/src/erase/dated_work_step.rs",
-    "proof::dated_work_step::fixed_expiry": "rust/crates/typed/src/erase/dated_work_step.rs",
+    "proof::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::committed_origin": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::laws::a_published_identity_is_reused": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::copy_charges_do_not_depend_on_row_order": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::the_fallback_follows_every_registered_key": "verification/verus/w26_c20_steps/laws.rs",
@@ -74,6 +65,21 @@
     "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
   },
   "controls": {
+    "copy_charges_second_row_twice": {
+      "defect": "The reverse traversal estimates the second row twice.",
+      "mutate": [{"file":"verification/verus/w26_c20_steps/laws.rs","find":"Some(first) => rows_only_step::add_estimate(first, a),","replace":"Some(first) => rows_only_step::add_estimate(first, b),"}],
+      "expect": [{"file":"verification/verus/w26_c20_steps/laws.rs","function":"copy_charges_do_not_depend_on_row_order","category":"assertion failed"}]
+    },
+    "expiry_ignores_window": {
+      "defect": "A positive lifetime is replaced by a zero-length window.",
+      "mutate": [{"file":"verification/verus/w26_c20_steps/laws.rs","find":"earliest_end::fixed_expiry(mint, window)","replace":"earliest_end::fixed_expiry(mint, 0)"}],
+      "expect": [{"file":"verification/verus/w26_c20_steps/laws.rs","function":"a_fixed_window_ends_strictly_after_mint","category":"assertion failed"}]
+    },
+    "overflow_retries_at_one_tick": {
+      "defect": "An unrepresentable larger expiry is retried at a single tick.",
+      "mutate": [{"file":"verification/verus/w26_c20_steps/laws.rs","find":"earliest_end::fixed_expiry(mint, larger)","replace":"earliest_end::fixed_expiry(mint, 1)"}],
+      "expect": [{"file":"verification/verus/w26_c20_steps/laws.rs","function":"a_larger_window_cannot_recover_an_overflow","category":"assertion failed"}]
+    },
     "w26_c20_zone_peers_read_failure": {
       "defect": "Restarts the cache on a read failure other than a missing file.",
       "mutate": [

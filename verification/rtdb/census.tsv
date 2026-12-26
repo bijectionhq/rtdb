@@ -1103,7 +1103,7 @@ rust/crates/columnar/src/read_rules.rs	rust/crates/columnar	kernel+test	9	5	0	0	
 rust/crates/columnar/src/row_runs.rs	rust/crates/columnar	kernel+test	25	16	1	1	0	0	0	2	5	0	16	0	probe_rows;row_runs;unnest_runs
 rust/crates/columnar/src/row_window.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	row_window
 rust/crates/columnar/src/rows_only.rs	rust/crates/columnar	kernel	38	0	0	0	0	0	0	38	0	0	0	0	-
-rust/crates/columnar/src/rows_only/rows_only_step.rs	rust/crates/columnar	kernel	17	13	3	0	0	0	0	0	0	1	16	0	w14_c03_steps
+rust/crates/columnar/src/rows_only/rows_only_step.rs	rust/crates/columnar	kernel	17	13	3	0	0	0	0	0	0	1	16	0	w14_c03_steps;w26_c20_steps
 rust/crates/columnar/src/rows_only/tests.rs	rust/crates/columnar	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/columnar/src/run_ends.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	value_columns;w21_c11_steps
 rust/crates/columnar/src/run_slice.rs	rust/crates/columnar	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	run_slice
@@ -4558,7 +4558,7 @@ rust/crates/typed/src/erase/binding/unit.rs	rust/crates/typed	kernel	1	1	0	0	0	0
 rust/crates/typed/src/erase/binding/verdict.rs	rust/crates/typed	kernel+test	18	0	0	0	0	2	0	8	2	6	0	0	-
 rust/crates/typed/src/erase/binding/verdict_step.rs	rust/crates/typed	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w21_c10_steps
 rust/crates/typed/src/erase/dated_work.rs	rust/crates/typed	kernel+test	18	0	0	6	0	1	0	0	9	2	0	0	-
-rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	5	1	4	0	0	0	0	0	0	0	5	0	typed_steps
+rust/crates/typed/src/erase/dated_work/earliest_end.rs	rust/crates/typed	kernel	5	1	4	0	0	0	0	0	0	0	5	0	typed_steps;w26_c20_steps
 rust/crates/typed/src/erase/hold_cover.rs	rust/crates/typed	kernel+test	10	1	8	0	0	0	0	0	1	0	9	0	hold_cover
 rust/crates/typed/src/erase/member_reply.rs	rust/crates/typed	kernel+test	7	4	1	0	0	0	0	0	1	1	5	0	family_member
 rust/crates/typed/src/erase/open_units.rs	rust/crates/typed	kernel+test	5	0	2	0	0	0	0	0	2	1	2	0	-
