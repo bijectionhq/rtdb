@@ -3127,7 +3127,7 @@ rust/crates/query-operators/src/keys/number_word.rs	rust/crates/query-operators	
 rust/crates/query-operators/src/keys/purpose.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	key_purpose
 rust/crates/query-operators/src/keys/selection.rs	rust/crates/query-operators	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
 rust/crates/query-operators/src/lib.rs	rust/crates/query-operators	kernel	7	0	0	0	0	6	0	1	0	0	0	0	-
-rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	12	0	0	0	0	11	0	0	0	1	0	0	-
+rust/crates/query-operators/src/list.rs	rust/crates/query-operators	kernel	12	0	0	0	0	6	0	5	0	1	0	0	-
 rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	12	0	0	2	0	10	0	0	0	0	0	0	-
 rust/crates/query-operators/src/literals/tests.rs	rust/crates/query-operators	test	1	0	0	0	0	0	0	0	1	0	0	0	-
@@ -3148,7 +3148,7 @@ rust/crates/query-operators/src/result/tests.rs	rust/crates/query-operators	test
 rust/crates/query-operators/src/row_batch_policy.rs	rust/crates/query-operators	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/query-operators/src/row_batch_policy/demand.rs	rust/crates/query-operators	kernel+test	9	7	0	0	0	0	0	0	2	0	7	0	row_batch_policy
 rust/crates/query-operators/src/row_chains.rs	rust/crates/query-operators	kernel+test	17	16	0	0	0	0	0	0	1	0	13	0	row_chains;take_once
-rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	11	5	2	0	0	0	0	0	4	0	7	0	row_slice
+rust/crates/query-operators/src/row_slice.rs	rust/crates/query-operators	kernel+test	14	7	2	0	0	0	0	0	5	0	9	0	row_slice
 rust/crates/query-operators/src/row_tiles.rs	rust/crates/query-operators	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	row_tiles
 rust/crates/query-operators/src/run_starts.rs	rust/crates/query-operators	kernel+test	8	5	0	0	0	0	0	0	3	0	5	0	run_starts
 rust/crates/query-operators/src/runtime_schema.rs	rust/crates/query-operators	kernel+test	35	0	0	9	0	11	0	6	8	1	0	0	-

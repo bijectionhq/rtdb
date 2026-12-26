@@ -167,6 +167,26 @@ impl RowSlice {
     }
 }
 
+/// Even a zero page request must make progress on a nonempty list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out > 0, out == (if requested == 0 { 1usize } else { requested }),
+))]
+pub(crate) fn page_width(requested: usize) -> usize {
+    if requested == 0 { 1 } else { requested }
+}
+
+/// The same exclusive end for materialized, packed, computed and integer-series pages.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (if offset + width < len { offset + width } else { len as int }),
+        offset <= len ==> offset <= out <= len,
+        offset < len && width > 0 ==> offset < out,
+))]
+pub(crate) fn page_end(offset: usize, width: usize, len: usize) -> usize {
+    let end = offset.saturating_add(width);
+    if end < len { end } else { len }
+}
+
 /// Only an indexed series can skip its final short page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -211,6 +231,14 @@ pub(crate) fn ordinal_span(previous: i64, len: u64) -> Option<(i64, i64)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_pages_progress_and_stop_at_the_last_row() {
+        assert_eq!(page_end(0, page_width(0), 3), 1);
+        assert_eq!(page_end(1, page_width(1), 3), 2);
+        assert_eq!(page_end(2, page_width(usize::MAX), 3), 3);
+        assert_eq!(page_end(3, page_width(1), 3), 3);
+    }
 
     #[test]
     fn only_a_known_series_end_allows_a_short_skip() {

@@ -11,6 +11,8 @@
     "proof::row_slice::RowSlice::a_page_moves_the_bounds": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
+    "proof::row_slice::page_width": "rust/crates/query-operators/src/row_slice.rs",
+    "proof::row_slice::page_end": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
     "proof::row_slice::RowSlice::new": "rust/crates/query-operators/src/row_slice.rs",
@@ -20,6 +22,57 @@
     "proof::row_slice::RowSlice::take": "rust/crates/query-operators/src/row_slice.rs"
   },
   "controls": {
+    "zero_width_list_page": {
+      "defect": "A zero width leaves rows unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if requested == 0 { 1 } else { requested }",
+          "replace": "if requested == 0 { 0 } else { requested }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "page_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_page_loses_offset": {
+      "defect": "The second page ends at the width instead of advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "let end = offset.saturating_add(width);",
+          "replace": "let end = width;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "list_page_past_end": {
+      "defect": "A short last page reaches beyond the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if end < len { end } else { len }",
+          "replace": "if end < len { end } else { end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "short_list_skip": {
       "defect": "A non-indexed list skips a partial page.",
       "mutate": [

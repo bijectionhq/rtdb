@@ -10,7 +10,7 @@ use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch,
 use rtdb_plan::OrdinalityScope;
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
-use crate::{expression_execution::ExpressionExecution, invalid};
+use crate::{expression_execution::ExpressionExecution, invalid, row_slice::{page_end, page_width}};
 
 pub fn batch_from_packed_list(
     array: ArrayRef, field: Arc<ArrowField>, mut reservation: Arc<MemoryReservation>,
@@ -66,19 +66,19 @@ pub struct ListCursor<W> {
 
 impl<W: BatchWork + Send + 'static> ListCursor<W> {
     pub fn from_values(values: Vec<Value>, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Values(values), _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
+        Self { source: ListSource::Values(values), _reservation: reservation, offset: 0, page_rows: page_width(page_rows), context }
     }
 
     pub fn from_packed(array: ArrayRef, field: Arc<ArrowField>, backing: Arc<MemoryReservation>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Packed { array, field, backing }, _reservation: None, offset: 0, page_rows: page_rows.max(1), context }
+        Self { source: ListSource::Packed { array, field, backing }, _reservation: None, offset: 0, page_rows: page_width(page_rows), context }
     }
 
     pub fn from_series(source: Series, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Series(source), _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
+        Self { source: ListSource::Series(source), _reservation: reservation, offset: 0, page_rows: page_width(page_rows), context }
     }
 
     pub fn from_expressions(cells: Vec<Program>, execution: ExpressionExecution, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Expressions { cells, execution }, _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
+        Self { source: ListSource::Expressions { cells, execution }, _reservation: reservation, offset: 0, page_rows: page_width(page_rows), context }
     }
 }
 
@@ -89,14 +89,14 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
         let memory = self.context.memory();
         let (column, charge, len) = match &mut self.source {
             ListSource::Values(values) => {
-                let end = self.offset.saturating_add(self.page_rows).min(values.len());
+                let end = page_end(self.offset, self.page_rows, values.len());
                 let slice = values.get(self.offset..end).unwrap_or_default();
                 if slice.is_empty() { return Ok(None); }
                 let (column, charge) = pack_evaluated_column(slice, memory)?;
                 (column, charge, slice.len())
             }
             ListSource::Packed { array, field, backing } => {
-                let len = (array.len() - self.offset).min(self.page_rows);
+                let len = page_end(self.offset, self.page_rows, array.len()) - self.offset;
                 if len == 0 { return Ok(None); }
                 let reservation = memory.reserve(512)?;
                 let page = batch_from_packed_list(array.slice(self.offset, len), Arc::clone(field), reservation, Some(Arc::clone(backing)))?;
@@ -104,7 +104,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
                 return Ok(Some(page));
             }
             ListSource::Expressions { cells, execution } => {
-                let end = self.offset.saturating_add(self.page_rows).min(cells.len());
+                let end = page_end(self.offset, self.page_rows, cells.len());
                 let page = cells.get(self.offset..end).unwrap_or_default();
                 if page.is_empty() { return Ok(None); }
                 let scope = AllocationScope::new(memory)?;
@@ -120,7 +120,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
             }
             ListSource::Series(Series::Null) => return Ok(None),
             ListSource::Series(Series::Integer(series)) => {
-                let len = (series.row_count() - self.offset).min(self.page_rows);
+                let len = page_end(self.offset, self.page_rows, series.row_count()) - self.offset;
                 if len == 0 { return Ok(None); }
                 let (column, charge) = ordinal_column_by(len, "value", self.context.as_ref(), |index| series.at(self.offset + index))?;
                 (column, charge, len)

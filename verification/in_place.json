@@ -41599,6 +41599,8 @@
         "rtdb_query_operators::row_chains::a_walk_is_not_empty": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_chains::an_item_moves_no_link": "rust/crates/query-operators/src/row_chains.rs",
         "rtdb_query_operators::row_slice::complete_rows": "rust/crates/query-operators/src/row_slice.rs",
+        "rtdb_query_operators::row_slice::page_width": "rust/crates/query-operators/src/row_slice.rs",
+        "rtdb_query_operators::row_slice::page_end": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::ordinal_span": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::a_finished_slice_keeps_nothing": "rust/crates/query-operators/src/row_slice.rs",
         "rtdb_query_operators::row_slice::RowSlice::a_page_and_the_rest": "rust/crates/query-operators/src/row_slice.rs",
@@ -41920,6 +41922,24 @@
           "file": "rust/crates/query-operators/src/keys/batch/list_node.rs",
           "find": "Self::Cell(*reader, *start + at)",
           "replace": "Self::Cell(*reader, *start)"
+        },
+        "zero_width_list_page": {
+          "function": "rtdb_query_operators::row_slice::page_width",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if requested == 0 { 1 } else { requested }",
+          "replace": "if requested == 0 { 0 } else { requested }"
+        },
+        "list_page_loses_offset": {
+          "function": "rtdb_query_operators::row_slice::page_end",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "let end = offset.saturating_add(width);",
+          "replace": "let end = width;"
+        },
+        "list_page_past_end": {
+          "function": "rtdb_query_operators::row_slice::page_end",
+          "file": "rust/crates/query-operators/src/row_slice.rs",
+          "find": "if end < len { end } else { len }",
+          "replace": "if end < len { end } else { end }"
         },
         "short_list_skip": {
           "function": "rtdb_query_operators::row_slice::complete_rows",
