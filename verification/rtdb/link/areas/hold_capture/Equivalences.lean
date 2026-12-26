@@ -24,10 +24,10 @@ def pairOf : CutPair → HoldCapture.CutPair
   | .Hot observed segment => .hot observed segment
   | .Changed => .changed
 
-theorem link_stream_settles_spec (pair : CutPair) (scoped : Bool) (lease : Option Nat)
+theorem link_stream_settles_spec (pair : CutPair) (isScoped : Bool) (lease : Option Nat)
     (epoch : Nat) (covered : Bool) :
-    stream_settles_spec pair scoped lease epoch covered ↔
-      HoldCapture.streamSettles (pairOf pair) scoped lease epoch covered := by
+    stream_settles_spec pair isScoped lease epoch covered ↔
+      HoldCapture.streamSettles (pairOf pair) isScoped lease epoch covered := by
   cases pair <;> cases lease <;>
     simp [stream_settles_spec, superseded, HoldCapture.streamSettles, pairOf]
 

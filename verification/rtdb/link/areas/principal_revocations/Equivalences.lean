@@ -12,7 +12,7 @@ theorem link_acts (member revoked : Bool) :
 theorem link_complete_page_spec (unreadable : Nat) (missingNames : Bool) (prefixes : Nat) :
     complete_page_spec unreadable missingNames prefixes ↔
       PrincipalRevocations.completePage unreadable missingNames prefixes = true := by
-  cases missingNames <;> simp [complete_page_spec, PrincipalRevocations.completePage, and_assoc]
+  cases missingNames <;> simp [complete_page_spec, PrincipalRevocations.completePage]
 
 theorem link_identified_row_spec (identity : Nat) (sameCell : Bool) :
     identified_row_spec identity sameCell ↔ PrincipalRevocations.identified identity sameCell = true := by

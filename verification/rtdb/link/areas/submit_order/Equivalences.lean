@@ -61,7 +61,7 @@ theorem scope_readback (held : Option Nat) (tuples : Nat) :
 
 theorem link_binds_target (database key blinded fenced : Bool) :
     binds_target database key blinded fenced ↔ Submission.publicationTarget database key blinded fenced := by
-  cases blinded <;> cases fenced <;> simp [binds_target, Submission.publicationTarget, and_assoc]
+  cases blinded <;> cases fenced <;> simp [binds_target, Submission.publicationTarget]
 
 theorem link_write_lineage_spec (named primary alternative : Bool) :
     write_lineage_spec named primary alternative ↔ Submission.lineageFrame named primary alternative := by
@@ -93,7 +93,7 @@ theorem publication_split (left right : Bool) (a b c d : Nat) :
 
 theorem link_is_alone (operations guards : Nat) (alternative timed : Bool) :
     is_alone operations guards alternative timed ↔ Submission.isolated operations guards alternative timed := by
-  cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated, and_assoc]
+  cases alternative <;> cases timed <;> simp [is_alone, Submission.isolated]
 
 theorem link_is_filled (entries limit : Nat) :
     is_filled entries limit ↔ Submission.filled entries limit := by
@@ -102,7 +102,7 @@ theorem link_is_filled (entries limit : Nat) :
 theorem link_tells_only_its_cut (guards : Nat) (alternative : Bool) (cancelled : Nat) (erases : Bool) :
     tells_only_its_cut guards alternative cancelled erases ↔
       Submission.cutOnly guards alternative cancelled erases := by
-  cases alternative <;> cases erases <;> simp [tells_only_its_cut, Submission.cutOnly, and_assoc]
+  cases alternative <;> cases erases <;> simp [tells_only_its_cut, Submission.cutOnly]
 
 theorem link_binds_later (primary alternative conditional binds : Bool) :
     binds_later primary alternative conditional binds ↔

@@ -34,24 +34,24 @@ inductive CutPair where
   | hot (observed : Option Nat) (segment : Nat)
   | changed
 
-def streamSettles (pair : CutPair) (scoped : Bool) (lease : Option Nat) (epoch : Nat)
+def streamSettles (pair : CutPair) (isScoped : Bool) (lease : Option Nat) (epoch : Nat)
     (covered : Bool) : Prop :=
   match pair with
   | .cold stored through => stored = through
   | .hot observed segment =>
       observed = some segment ∧
-        (covered = true ∨ (scoped = true ∧ ∃ held, lease = some held ∧ held < epoch))
+        (covered = true ∨ (isScoped = true ∧ ∃ held, lease = some held ∧ held < epoch))
   | .changed => False
 
 theorem opening_needs_a_matching_successor (observed : Option Nat) (segment : Nat)
-    (scoped : Bool) (held epoch : Nat) :
-    streamSettles (.hot observed segment) scoped (some held) epoch false ↔
-      observed = some segment ∧ scoped = true ∧ held < epoch := by
+    (isScoped : Bool) (held epoch : Nat) :
+    streamSettles (.hot observed segment) isScoped (some held) epoch false ↔
+      observed = some segment ∧ isScoped = true ∧ held < epoch := by
   simp [streamSettles]
 
-theorem coverage_cannot_repair_a_changed_cut (scoped : Bool) (lease : Option Nat) (epoch : Nat) :
-    ¬ streamSettles .changed scoped lease epoch true ∧
-    ∀ stored through, stored ≠ through → ¬ streamSettles (.cold stored through) scoped lease epoch true := by
+theorem coverage_cannot_repair_a_changed_cut (isScoped : Bool) (lease : Option Nat) (epoch : Nat) :
+    ¬ streamSettles .changed isScoped lease epoch true ∧
+    ∀ stored through, stored ≠ through → ¬ streamSettles (.cold stored through) isScoped lease epoch true := by
   simp [streamSettles]
 
 end RTDB.Writer.HoldCapture

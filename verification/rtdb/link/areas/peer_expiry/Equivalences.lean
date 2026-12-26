@@ -49,7 +49,7 @@ theorem admission_precedes_end {reading time notAfter behind : Nat} {usable : Bo
   obtain ⟨wall, valid⟩ := (link_stands_at _ _ _).mp accepted
   refine ⟨valid, no_use_follows_the_end skew ?_⟩
   unfold Live
-  omega
+  exact Int.ofNat_lt.mp wall
 
 theorem link_peer_window (elapsed lifetime : Nat) (usable : Bool) (wall endpoint : Int) :
     peer_window elapsed lifetime usable wall endpoint ↔ beforeExpiry elapsed lifetime usable wall endpoint := by
@@ -63,7 +63,7 @@ theorem poll_precedes_end {elapsed lifetime reading time notAfter behind : Nat} 
   obtain ⟨remaining, wall, _⟩ := (link_peer_window _ _ _ _ _).mp live
   refine ⟨remaining, no_use_follows_the_end skew ?_⟩
   unfold Live
-  omega
+  exact Int.ofNat_lt.mp wall
 
 /-- A poll accepted by both production gates keeps tick order, cannot cross the
 monotonic deadline and still leaves time after suspension and wall clock skew. -/

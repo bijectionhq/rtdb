@@ -27,7 +27,17 @@ theorem link_revisit_at (told : Bool) (due later : Int) :
 
 theorem link_sooner (held : Option Int) (candidate : Int) :
     sooner held candidate = Unrooted.earlier held candidate := by
-  cases held <;> simp [sooner, Unrooted.earlier, Int.min_def] <;> grind
+  cases held with
+  | none =>
+    unfold sooner Unrooted.earlier
+    dsimp only [Option.getD]
+    rw [Int.min_eq_left (by omega : candidate ≤ candidate)]
+  | some held =>
+    unfold sooner Unrooted.earlier
+    dsimp only [Option.getD]
+    by_cases h : held ≤ candidate
+    · rw [ite_eq_left h, Int.min_eq_left h]
+    · rw [ite_eq_right h, Int.min_eq_right (by omega : candidate ≤ held)]
 
 #print axioms link_reader_takes
 #print axioms link_still_published

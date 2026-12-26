@@ -38,6 +38,7 @@ theorem reconstruct (held view : Key → Option Row) (complete : covers held vie
   | none => simp [addition, h, Option.or]
   | some row => exact ((covers_iff held view).mp complete k row h).symm
 
+omit [DecidableEq Row] in
 /-- Replaying the same observation emits no second receipt for any principal. -/
 theorem replay (view : Key → Option Row) : addition view view = fun _ => none := by
   funext k

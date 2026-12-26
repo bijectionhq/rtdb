@@ -138,7 +138,7 @@ pub(super) fn spells_key(text: &[u8]) -> bool {
 
 /// Whether a subject names someone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(blank || has_nul),
+    ensures out == !(blank || has_nul),
 ))]
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.subject
 pub(super) fn subject_stands(blank: bool, has_nul: bool) -> bool {
@@ -174,9 +174,7 @@ pub(crate) fn recordable(version: u32, identifier: &[u8; 32], actor: RecordedAct
 
 /// Whether an issuer is a plain web origin or path. User information, a query and a fragment could name one issuer twice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out ==> web && host,
-        out <==> web && host && !(user_info || query || fragment),
+    ensures out == (web && host && !(user_info || query || fragment)),
 ))]
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.issuer
 pub(super) fn issuer_stands(web: bool, host: bool, user_info: bool, query: bool, fragment: bool) -> bool {
@@ -186,7 +184,7 @@ pub(super) fn issuer_stands(web: bool, host: bool, user_info: bool, query: bool,
 /// Whether a selector names a member of this realm. `home` says whether the Cell that it names is this one, and is `None`
 /// for a selector that names no Cell.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> valid && home != Some(false),
+    ensures out == (valid && home != Some(false)),
 ))]
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.inRealm
 pub(super) fn admits_here(valid: bool, home: Option<bool>) -> bool {
@@ -198,7 +196,7 @@ pub(super) fn admits_here(valid: bool, home: Option<bool>) -> bool {
 
 /// Whether `members` selectors, `valid` of them valid, are a restricted audience.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> valid > 0 && valid == members,
+    ensures out == (valid > 0 && valid == members),
 ))]
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.wholeAudience
 pub(super) fn audience_stands(members: usize, valid: usize) -> bool {

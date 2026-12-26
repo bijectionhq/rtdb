@@ -100,14 +100,14 @@ theorem pruning_preserves_reads {α : Type} (mode : InputUse) (columns : List α
   rw [List.filter_filter]
   apply List.filter_congr
   intro c _
-  cases mode <;> cases h : read c <;> simp [asks, h]
+  cases mode <;> cases read c <;> simp [asks]
 
 /-- Unused volatile expressions retain their order and number alongside the requested outputs. -/
 theorem pruning_preserves_outputs {α : Type} (columns : List α) (required volatile : α → Bool) :
     let kept := columns.filter fun c => keepsOutput (required c) (volatile c)
     kept.filter required = columns.filter required ∧ kept.filter volatile = columns.filter volatile := by
   constructor <;> rw [List.filter_filter] <;> apply List.filter_congr <;> intro c _ <;>
-    cases hr : required c <;> cases hv : volatile c <;> simp [keepsOutput, hr, hv]
+    cases required c <;> cases volatile c <;> simp [keepsOutput]
 
 /-- An input with a column cannot become a zero-column join input. -/
 theorem join_retains_a_witness {α : Type} (first : α) (rest requested : List α) :

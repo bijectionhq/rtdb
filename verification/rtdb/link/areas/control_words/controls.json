@@ -114,8 +114,8 @@
   {
     "name": "admission_discards_keeper_delay",
     "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
-    "find": "    else { hi_micros + term_micros + behind_micros }\n",
-    "replace": "    else { hi_micros + term_micros }\n",
+    "find": "    else { hi_micros as int + term_micros as int + behind_micros as int }\n",
+    "replace": "    else { hi_micros as int + term_micros as int }\n",
     "theorem": "link_last_acceptance"
   },
   {

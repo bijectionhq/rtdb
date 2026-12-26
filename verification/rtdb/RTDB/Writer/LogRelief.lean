@@ -145,7 +145,9 @@ theorem projected_cut (l : Load) (pressure : l.pressed = true)
     relief { l with cut := false } = some .cut := by
   have hp : ({ l with cut := false } : Load).pressed = true := pressure
   have he : (({ l with cut := false } : Load).due || ({ l with cut := false } : Load).worth) = true := eligible
-  simp [relief, hp, he, live, pending]
+  unfold relief
+  rw [hp, he]
+  simp [live, pending]
 
 /-- A live segment eligible for relief under pressure cannot skip a new cut
 unless a published root reaches the noted head. -/

@@ -16,8 +16,8 @@ pub type AfterApply<T> = Result<T, MayStand>;
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> ended is Ok,
     ended matches Ok(done) ==> out == Ok::<T, Anomaly>(done),
-    ended matches Err(failed) && !stands ==> out == Err::<T, Anomaly>(failed),
-    ended matches Err(failed) && stands ==> (out matches Err(told) && told.leaves_open() && told.kind == failed.kind
+    ended matches Err(failed) ==> !stands ==> out == Err::<T, Anomaly>(failed),
+    ended matches Err(failed) ==> stands ==> (out matches Err(told) && told.leaves_open() && told.kind == failed.kind
         && told.code == failed.code),
 ))]
 pub fn behind_what_stands<T>(stands: bool, ended: super::Result<T>) -> super::Result<T> {

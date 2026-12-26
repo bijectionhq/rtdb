@@ -96,7 +96,7 @@ pub(super) fn entropy_message() -> &'static str {
 
 /// A wait interrupted by a turn starts a new timer only under the each-turn policy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> waiting > 0 && (!first_only || !acquired),
+    out == (waiting > 0 && (!first_only || !acquired)),
 ))]
 // lean-link: act_watch = RTDB.System.ActWatch.timed
 pub(super) fn timed_wait(first_only: bool, acquired: bool, waiting: u32) -> bool {

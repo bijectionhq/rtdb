@@ -584,7 +584,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(decreases_to!(left.tree() => left.tree().members[at as int]));
+            crate::tree::member_decreases(left.tree(), at as int);
             assert(every(ways.among, left.tree().members[at as int]) && every(ways.among, right.tree().members[at as int]));
         }
         #[cfg(verus_keep_ghost)]
@@ -720,7 +720,7 @@ where F: Fn(&T, &T) -> bool + Copy, K: Fn(&T, &T) -> Kinds + Copy {
         let member = left.member(at);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(decreases_to!(left.tree() => left.tree().members[at as int]));
+            crate::tree::member_decreases(left.tree(), at as int);
             assert(every(ways.among, ours[at as int]));
         }
         #[cfg(verus_keep_ghost)]

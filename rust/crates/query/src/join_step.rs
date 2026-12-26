@@ -46,8 +46,8 @@ pub open spec fn stored(flushed: Option<i64>) -> int {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Neither <==> kind is Cross,
-        out == BuildSide::Fewer { level: false } <==> kind is Left,
-        out == BuildSide::Fewer { level: true } <==> kind is Right,
+        (out == BuildSide::Fewer { level: false }) <==> kind is Left,
+        (out == BuildSide::Fewer { level: true }) <==> kind is Right,
         out == BuildSide::Fixed(true) <==> kind is Inner || kind is Full,
 ))]
 pub(super) fn build_side(kind: JoinKind) -> BuildSide {

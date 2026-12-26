@@ -39,6 +39,7 @@
     "file": "rust/crates/effects/src/plaintext_hold.rs",
     "find": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us < hold_us",
     "replace": "pub open spec fn still_held_spec(age_us: nat, hold_us: nat) -> bool {\n    age_us <= hold_us",
-    "theorem": "link_still_held_spec"
+    "theorem": "link_still_held_spec",
+    "also_fails": ["shipped_owner_meets_bound"]
   }
 ]

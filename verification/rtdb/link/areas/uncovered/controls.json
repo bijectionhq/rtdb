@@ -4,6 +4,7 @@
     "file": "rust/crates/log/src/uncovered.rs",
     "find": "    head + ahead < covered + limit\n",
     "replace": "    head + ahead <= covered + limit\n",
-    "theorem": "link_admits"
+    "theorem": "link_admits",
+    "also_fails": ["wave_prefix"]
   }
 ]

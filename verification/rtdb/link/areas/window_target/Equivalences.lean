@@ -60,7 +60,7 @@ theorem link_stable_order (keys : Ordering) (candidate cutoff : Nat) :
 
 theorem link_wins_slot (held limit : Nat) (better : Bool) :
     wins_slot held limit better ↔ RTDB.Query.PartitionedTopK.winsSlot held limit better := by
-  cases better <;> simp [wins_slot, RTDB.Query.PartitionedTopK.winsSlot, and_assoc]
+  cases better <;> simp [wins_slot, RTDB.Query.PartitionedTopK.winsSlot]
 
 #print axioms link_stable_order
 #print axioms link_wins_slot

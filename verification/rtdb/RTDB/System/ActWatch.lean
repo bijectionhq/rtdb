@@ -14,7 +14,7 @@ theorem a_break_discards_every_timer (firstOnly acquired : Bool) :
 theorem policies_differ_only_after_a_turn (acquired : Bool) (waiting : Nat) :
     (timed false acquired waiting ∧ ¬ timed true acquired waiting) ↔
       0 < waiting ∧ acquired = true := by
-  cases acquired <;> simp [timed]
+  cases acquired <;> simp [timed] <;> omega
 
 theorem overlapping_waits_keep_the_same_timer (firstOnly acquired : Bool) (others : Nat) :
     timed firstOnly acquired (others + 1) ↔ timed firstOnly acquired 1 := by

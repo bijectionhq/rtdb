@@ -178,7 +178,7 @@ theorem link_selection_omitted (held selected live : Nat)
   cases held <;> simp_all [selection_omitted, FeedReplaced.says]
 
 theorem link_selection_expired (held selected live : Nat)
-    (withinSelection : live ≤ selected) (withinHistory : selected ≤ held) :
+    (_withinSelection : live ≤ selected) (_withinHistory : selected ≤ held) :
     selection_expired selected live ↔
       FeedReplaced.says (.written false) held selected live = .expired := by
   by_cases expired : live < selected

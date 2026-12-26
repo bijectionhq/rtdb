@@ -501,7 +501,7 @@
         },
         {
           "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
-          "find": "out <==> (same_class && !same_column)",
+          "find": "out == (same_class && !same_column)",
           "replace": "out <==> same_class"
         }
       ],

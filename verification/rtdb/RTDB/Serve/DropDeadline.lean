@@ -219,7 +219,7 @@ theorem a_read_of_the_target_reaches_its_fence {head : Head} {s : Statement} {po
 theorem a_different_register_has_its_own_positions (head : Head) (db pos cut : Nat)
     (other : db ≠ head.database) :
     justified head (.noneStands db pos (some cut)) ↔ head.fence = some cut := by
-  cases h : head.fence <;> simp [justified, overFence, other, h, RTDB.Reclaim.Kernel.dropFence, eq_comm]
+  cases h : head.fence <;> simp [justified, overFence, other, h, RTDB.Reclaim.Kernel.dropFence] <;> exact Eq.comm
 
 structure DropProof where
   replyDeadline : Int

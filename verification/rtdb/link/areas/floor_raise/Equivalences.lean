@@ -77,7 +77,7 @@ theorem raise_excludes_replay (found : Found) (head : Head) (candidate other : C
       (other.position ≤ candidate.position → raiseAnnex updated updated.version other = none) := by
   have won := ((link_may_raise found head candidate position same).mp allowed).2
   refine ⟨_, won, ?_, ?_⟩
-  · simp [raiseAnnex, Nat.ne_of_lt (Nat.lt_succ_self head.version)]
+  · simp [raiseAnnex]
   · intro order
     simp [raiseAnnex, Nat.not_lt.mpr order]
 

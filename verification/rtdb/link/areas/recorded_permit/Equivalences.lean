@@ -28,7 +28,7 @@ theorem link_recordable_spec (version : Nat) (missing : Bool) (actor : RecordedA
     simp [recordable_spec, RecordedPermit.supported, originOf, and_assoc]
   | Development blank nul =>
     cases blank <;> cases nul <;>
-      simp [recordable_spec, RecordedPermit.supported, RecordedPermit.subject, originOf, and_assoc]
+      simp [recordable_spec, RecordedPermit.supported, RecordedPermit.subject, originOf]
 
 theorem link_subject_stands (blank nul : Bool) :
     subject_stands blank nul ↔ RecordedPermit.subject blank nul := by

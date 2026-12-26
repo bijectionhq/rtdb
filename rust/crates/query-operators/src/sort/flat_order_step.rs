@@ -11,7 +11,7 @@ verus! {
 pub open spec fn bit_word(value: bool) -> u64 { if value { 1 } else { 0 } }
 
 pub open spec fn comparison(left: u64, right: u64) -> i8 {
-    if left < right { -1 } else if left > right { 1 } else { 0 }
+    if left < right { -1i8 } else if left > right { 1i8 } else { 0i8 }
 }
 
 pub open spec fn padded(bytes: Seq<u8>, at: int) -> u8 {
@@ -20,7 +20,7 @@ pub open spec fn padded(bytes: Seq<u8>, at: int) -> u8 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!variable_bytes && !fixed_bytes),
+    ensures out == (!variable_bytes && !fixed_bytes),
 ))]
 // lean-link: bound_cutoff = RTDB.Query.RankCutoff.wordDecides
 pub(super) fn word_decides(variable_bytes: bool, fixed_bytes: bool) -> bool {

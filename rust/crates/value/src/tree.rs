@@ -28,6 +28,11 @@ verus! {
 
 pub ghost struct Tree<H> { pub head: H, pub members: Seq<Tree<H>> }
 
+pub proof fn member_decreases<H>(parent: Tree<H>, at: int)
+    requires 0 <= at < parent.members.len(),
+    ensures decreases_to!(parent => parent.members[at]),
+{}
+
 pub trait Shape {
     type Head;
 
@@ -271,7 +276,7 @@ pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: 
     while at < many && at < more {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(left.tree() => left.tree().members[at as int])); }
+        proof! { member_decreases(left.tree(), at as int); }
         let said = walk(&one, &other, step);
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -316,7 +321,7 @@ pub fn agree<T: Node, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T, ri
     while at < many {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(left.tree() => left.tree().members[at as int])); }
+        proof! { member_decreases(left.tree(), at as int); }
         let said = agree(&one, &other, step);
         all = and(all, said);
         #[cfg(verus_keep_ghost)]

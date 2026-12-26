@@ -83,7 +83,9 @@ theorem redaction_iff (positioned originated empty : Bool) (bytes : Option Nat) 
       | false => rfl
       | true => cases (show Operation.redacted = Operation.delete from deletion rfl)
   · rintro ⟨identity, nonempty, rfl, rfl⟩
-    exact ⟨fun _ => ⟨identity, nonempty⟩, fun _ h => by cases h, fun h => by cases h⟩
+    refine ⟨fun _ => ⟨identity, nonempty⟩, ?_, ?_⟩
+    · intro _ h; cases h
+    · intro h; cases h
 
 /-- Carrying units together with an admission pins the operation and requires actual bytes. -/
 theorem with_units (op : Operation) (positioned originated empty : Bool) (bytes : Nat) :

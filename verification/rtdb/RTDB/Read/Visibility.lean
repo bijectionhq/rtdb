@@ -91,7 +91,7 @@ theorem protected_winner_requires_label (reader : ReadScope) (restricted : reade
   cases reader with
   | publicOnly => rfl
   | unrestricted => exact (restricted rfl).elim
-  | scoped => exact hidden
+  | «scoped» => exact hidden
 
 #print axioms protected_winner_requires_label
 
@@ -114,7 +114,7 @@ def seeksPublication (standing timed : Bool) : Prop := timed = true ∧ standing
 theorem a_publication_after_admission_requires_a_timed_hold (position least : Nat) (standing timed : Bool) :
     (¬ missesFloor position least ∧ seeksPublication standing timed) ↔
       least ≤ position ∧ standing = true ∧ timed = true := by
-  simp [missesFloor, seeksPublication, and_comm, and_left_comm, and_assoc]
+  simp [missesFloor, seeksPublication, and_comm, and_assoc]
 
 /-- Row images have an additional guard before the ordinary per-table label check. -/
 def hidesUnlabelled (governed byLabel : Bool) : Bool := byLabel && !governed

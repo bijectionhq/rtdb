@@ -100,8 +100,9 @@ theorem link_omitted (expected : Nat) :
   · rintro h ⟨i, hi⟩
     omega
   · intro h
-    by_contra positive
-    exact h ⟨0, by omega⟩
+    cases expected with
+    | zero => rfl
+    | succ n => exact False.elim (h ⟨0, Nat.zero_lt_succ n⟩)
 
 /-- In the presence of exact decoding, omission and absence of decoded byte positions coincide. -/
 theorem omitted_iff_no_decoded_bytes (expected decoded : Nat) (exactSize : decoded_exact expected decoded) :

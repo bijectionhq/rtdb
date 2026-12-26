@@ -2,29 +2,29 @@
   {
     "name": "a_nan_can_normalize_a_score",
     "file": "rust/crates/text/src/score/counts.rs",
-    "find": "0 < bits && bits <= 9218868437227405312",
-    "replace": "0 < bits && bits < 9223372036854775808",
+    "find": "0u64 < bits && bits <= 9218868437227405312u64",
+    "replace": "0u64 < bits && bits < 9223372036854775808u64",
     "theorem": "link_positive_average"
   },
   {
     "name": "a_short_prefix_retains_all_candidates",
     "file": "rust/crates/text/src/score/counts.rs",
-    "find": "    if prefix < candidates { prefix } else { candidates }",
-    "replace": "    if prefix < candidates { candidates } else { candidates }",
+    "find": "out == if prefix < candidates { prefix } else { candidates }",
+    "replace": "out == if prefix < candidates { candidates } else { candidates }",
     "theorem": "link_retained"
   },
   {
     "name": "a_missing_interval_has_a_strict_gap",
     "file": "rust/crates/text/src/score/counts.rs",
-    "find": "None => tied,",
-    "replace": "None => true,",
+    "find": "None => tied }",
+    "replace": "None => true }",
     "theorem": "link_keeps_order"
   },
   {
     "name": "a_strictly_separated_outsider_requires_a_tie",
     "file": "rust/crates/text/src/score/counts.rs",
-    "find": "Some(above) => tied || above,",
-    "replace": "Some(above) => tied && above,",
+    "find": "Some(strict) => tied || strict,",
+    "replace": "Some(strict) => tied && strict,",
     "theorem": "link_keeps_order"
   },
   {

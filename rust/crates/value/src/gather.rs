@@ -183,7 +183,7 @@ where S: Fn(&T) -> Result<Gather, E> + Copy, F: Fn(u32, u32) -> u32 + Copy, A: F
     while at < many {
         let one = value.member(at);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(value.tree() => value.tree().members[at as int])); }
+        proof! { crate::tree::member_decreases(value.tree(), at as int); }
         #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(by) }
         let said = gather(&one, says, fold, add);

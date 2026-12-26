@@ -35,7 +35,8 @@ theorem link_past (lower expiry : Nat) (floor : Option Nat) :
 theorem link_judge_target_spec (lower expiry : Nat) (floor : Option Nat) (opened : Bool) :
     judge_target_spec (lower : Int) (floor.map fun t => (t : Int)) (expiry : Int) opened ↔
       AdmitsTarget (clockOf lower floor) expiry opened := by
-  simp [judge_target_spec, AdmitsTarget, link_past]
+  unfold judge_target_spec AdmitsTarget
+  rw [link_past]
 
 theorem link_risen (lower : Nat) (floor : Option Nat) :
     risen (floor.map fun time => (time : Int)) (lower : Int) = ((retire (clockOf lower floor)).retiredThrough : Int) := by

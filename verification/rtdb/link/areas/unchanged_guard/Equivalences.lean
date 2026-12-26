@@ -25,7 +25,7 @@ theorem link_is_of_window_spec (since through : Nat) (registry wholesale redacte
     is_of_window_spec since through registry wholesale redacted ↔
       UnchangedAnswer.EvidenceWindow since through registry wholesale redacted := by
   cases registry <;> cases wholesale <;> cases redacted <;>
-    simp [is_of_window_spec, held_by, UnchangedAnswer.EvidenceWindow, UnchangedAnswer.NoneAfter, and_assoc]
+    simp [is_of_window_spec, held_by, UnchangedAnswer.EvidenceWindow, UnchangedAnswer.NoneAfter]
 
 theorem link_tells_of_an_erase_spec (since : Nat) (redacted : Option Nat) :
     tells_of_an_erase_spec since redacted ↔ UnchangedAnswer.DisclosesErase since redacted := by

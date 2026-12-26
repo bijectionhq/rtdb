@@ -142,9 +142,9 @@ theorem strict_scan_has_one_binding {queries bindings : Nat} {prior same certifi
     ((link_scan_window _ _ _).mp scan)
 
 theorem scope_and_cut {cell pool : Bool} {activation selected width version : Nat} {position : Option Nat}
-    (scoped : in_scope cell pool activation selected) (cut : selection_cut width position version) :
+    (inScope : in_scope cell pool activation selected) (cut : selection_cut width position version) :
     cell = true ∧ pool = true ∧ activation = selected ∧ width = 16 ∧ position = some version := by
-  obtain ⟨c, p, a⟩ := (link_in_scope _ _ _ _).mp scoped
+  obtain ⟨c, p, a⟩ := (link_in_scope _ _ _ _).mp inScope
   exact ⟨c, p, a, (link_selection_cut _ _ _).mp cut⟩
 
 theorem no_successor_after_open_end {start : Nat} (fits : start < 2 ^ 64) (ordered : Bool) :

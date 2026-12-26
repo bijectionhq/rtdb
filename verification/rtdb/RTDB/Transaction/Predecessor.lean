@@ -256,7 +256,7 @@ theorem a_live_probe_requires_a_cut_after_birth {birth issued ceiling : Nat} {ow
 
 theorem a_live_probe_covers_both_issuance_and_its_own_mark {birth issued ceiling mark : Nat} :
     liveProbe birth issued ceiling (some mark) ↔ birth < issued ∧ max issued mark ≤ ceiling := by
-  simp [liveProbe, Nat.max_le, and_assoc]
+  simp [liveProbe, Nat.max_le]
 
 theorem a_missing_table_answers_each_probe {defined : Bool} {asked count : Nat} :
     missingProbes defined asked = some count ↔ defined = false ∧ asked = count := by

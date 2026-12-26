@@ -64,11 +64,21 @@ theorem link_binding_clock_spec (assignment : Option Int) (head : Int) :
 
 theorem link_census_time_spec (grant : Option Int) (clock floor : Int) :
     census_time_spec grant clock floor = Predecessor.censusTime grant clock floor := by
-  cases grant <;> simp [census_time_spec, Predecessor.censusTime, Int.max_def] <;> grind
+  cases grant with
+  | some time => simp [census_time_spec, Predecessor.censusTime]
+  | none =>
+    simp only [census_time_spec, Predecessor.censusTime, Option.getD, Int.max_def]
+    split <;> (try split) <;> omega
 
 theorem link_mint_clock_spec (census : Int) (retired : Option Int) :
     mint_clock_spec census retired = Predecessor.mintClock census retired := by
-  cases retired <;> simp [mint_clock_spec, Predecessor.mintClock, Int.max_def] <;> grind
+  cases retired with
+  | none =>
+    simp only [mint_clock_spec, Predecessor.mintClock, Option.getD, Int.max_def]
+    split <;> omega
+  | some bound =>
+    simp only [mint_clock_spec, Predecessor.mintClock, Option.getD, Int.max_def]
+    split <;> (try split) <;> omega
 
 theorem link_ends_in_spec (expiry basis : Int) (through : Option Int) :
     ends_in_spec expiry basis through ↔ Predecessor.expired expiry basis through := by
@@ -184,7 +194,7 @@ theorem link_copied_spec (own prior : Option Bool) (absent : Bool) :
 theorem link_same_round_spec (same_meta catalog mask : Bool) (pinned applied : Nat) (assigned time : Int) :
     same_round_spec same_meta catalog mask pinned applied assigned time ↔
       Predecessor.sameRound same_meta catalog mask pinned applied assigned time := by
-  cases same_meta <;> cases catalog <;> cases mask <;> simp [same_round_spec, Predecessor.sameRound, and_assoc]
+  cases same_meta <;> cases catalog <;> cases mask <;> simp [same_round_spec, Predecessor.sameRound]
 
 theorem link_active (current : Option Nat) (epoch : Nat) :
     active current epoch ↔ Predecessor.groupActive current epoch := by

@@ -46,7 +46,8 @@
     "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "find": "{ requested > held }",
     "replace": "{ requested >= held }",
-    "theorem": "link_limits_raise_spec"
+    "theorem": "link_limits_raise_spec",
+    "also_fails": ["link_raise_end_spec"]
   },
   {
     "name": "pass_a_binding_hold",

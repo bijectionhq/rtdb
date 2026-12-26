@@ -89,7 +89,7 @@ theorem head_read_reaches (start recorded commit : Nat) (cursor sealEnd : Option
     · exact Nat.le_trans head (Nat.le_max_left _ _)
     · exact Nat.le_trans sealed (Nat.le_max_right _ _)
   unfold unreported
-  rw [if_pos (Nat.lt_of_lt_of_le past within)]
+  rw [ite_eq_left (Nat.lt_of_lt_of_le past within)]
 
 /-- The feed entries reported by a subscriber that has reported everything through `held`. -/
 def follow : Nat → List Nat → List Nat

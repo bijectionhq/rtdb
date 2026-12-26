@@ -44,8 +44,8 @@ pub(super) fn opening_floor(current: Option<u64>) -> NextFloor {
 /// The last instant at which a keeper that runs `behind_micros` late may accept an append that was allowed at `hi_micros`
 /// for `term_micros`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (
-    if hi_micros + term_micros + behind_micros > i64::MAX { i64::MAX as int }
-    else { hi_micros + term_micros + behind_micros }
+    if hi_micros as int + term_micros as int + behind_micros as int > i64::MAX as int { i64::MAX as int }
+    else { hi_micros as int + term_micros as int + behind_micros as int }
 )))]
 // lean-link: control_words = RTDB.Cell.StoreAdmission.acceptanceEnd
 pub(super) fn last_acceptance(hi_micros: i64, term_micros: u32, behind_micros: u64) -> i64 {

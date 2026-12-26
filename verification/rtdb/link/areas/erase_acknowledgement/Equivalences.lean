@@ -25,8 +25,7 @@ theorem search_has_an_instant (previous : Option Int) (latest : Int) :
   · rintro ⟨instant, above, bounded⟩
     refine ⟨?_, Int.le_refl latest⟩
     intro held same
-    have earlier := above held same
-    omega
+    exact Int.lt_of_lt_of_le (above held same) bounded
 
 /-- The code refuses a deadline past the timestamp range. Within it the code decides what the model decides. -/
 theorem link_in_reserve (time upper : Int) (recorded margin : Nat) :

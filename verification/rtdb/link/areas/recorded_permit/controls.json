@@ -9,8 +9,8 @@
   {
     "name": "a_partial_audience_opens",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "members > 0 && valid == members",
-    "replace": "members > 0 && valid > 0",
+    "find": "ensures out == (valid > 0 && valid == members),",
+    "replace": "ensures out == (members > 0 && valid > 0),",
     "theorem": "link_audience_stands"
   },
   {
@@ -30,22 +30,22 @@
   {
     "name": "a_local_name_may_contain_nul",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "    !blank && !has_nul\n",
-    "replace": "    !blank\n",
+    "find": "ensures out == !(blank || has_nul),",
+    "replace": "ensures out == !blank,",
     "theorem": "link_subject_stands"
   },
   {
     "name": "an_issuer_can_have_user_info",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "web && host && !user_info && !query && !fragment",
-    "replace": "web && host && !query && !fragment",
+    "find": "ensures out == (web && host && !(user_info || query || fragment)),",
+    "replace": "ensures out == (web && host && !(query || fragment)),",
     "theorem": "link_issuer_stands"
   },
   {
     "name": "a_foreign_cell_may_open_the_actor",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "Some(here) => valid && here,",
-    "replace": "Some(here) => valid,",
+    "find": "ensures out == (valid && home != Some(false)),",
+    "replace": "ensures out == valid,",
     "theorem": "link_admits_here"
   }
 ]

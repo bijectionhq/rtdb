@@ -36,7 +36,7 @@ pub enum RowFate<P, E> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         read matches RowRead::NoAnswer(why) ==> out == RowFate::<P, E>::Again(why),
-        read matches RowRead::Unread(place) && shown ==> out == RowFate::<P, E>::Refused(place),
+        read matches RowRead::Unread(place) ==> shown ==> out == RowFate::<P, E>::Refused(place),
         out is Taken <==> read is Whole && shown,
         out is Hidden <==> !(read is NoAnswer) && !shown,
 ))]

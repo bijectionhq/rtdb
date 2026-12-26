@@ -350,7 +350,7 @@ theorem link_search_credit (passed : Bool) (read : Option Nat) :
 theorem link_search_owed (units : Nat) (deferred : Bool) (erased : Nat) (searched : Option Nat) (gone : Bool) :
     search_owed units deferred erased searched gone ↔ Review.SearchOwed units deferred erased searched gone := by
   cases deferred <;> cases searched <;> cases gone <;>
-    simp [search_owed, Review.SearchOwed, Review.AnswersForRows, Review.Asked, and_assoc]
+    simp [search_owed, Review.SearchOwed, Review.AnswersForRows, Review.Asked]
 
 theorem link_shared_findings (missed : Nat) (unfinished : Bool) :
     shared_findings missed unfinished = Review.sharedFindings missed unfinished := by
@@ -358,7 +358,7 @@ theorem link_shared_findings (missed : Nat) (unfinished : Bool) :
 
 theorem link_roots_remain (live pending : Nat) (birth : Bool) (listed : Nat) :
     roots_remain live pending birth listed ↔ Review.HasRoot live pending birth listed := by
-  simp [roots_remain, Review.HasRoot]
+  simp [roots_remain, Review.HasRoot, or_assoc]
 
 theorem link_may_lack_birth (fork disposal : Option Bool) :
     may_lack_birth fork disposal ↔ Review.MayLackBirth fork disposal := by

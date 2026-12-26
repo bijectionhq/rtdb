@@ -22,10 +22,48 @@ theorem link_agrees_spec (decision ceiling assigned witness : Int) :
   unfold agrees_spec EraseAdmission.witnessed
   omega
 
+private theorem if_lt_eq_min (a b : Int) : (if a < b then a else b) = min a b := by
+  rw [Int.min_def]
+  split <;> split <;> omega
+
+private theorem if_lt_eq_max (a b : Int) : (if a < b then b else a) = max a b := by
+  rw [Int.max_def]
+  split <;> split <;> omega
+
+private theorem min_self_eq (a : Int) : min a a = a := by
+  rw [Int.min_def]
+  split <;> omega
+
+private theorem min_comm_eq (a b : Int) : min a b = min b a := by
+  rw [Int.min_def, Int.min_def]
+  split <;> split <;> omega
+
+private theorem min_assoc_eq (a b c : Int) : min (min a b) c = min a (min b c) := by
+  by_cases h1 : a ≤ b <;> by_cases h2 : b ≤ c <;> by_cases h3 : a ≤ c <;>
+    simp [Int.min_def, h1, h2, h3] <;> omega
+
 theorem link_resolution_deadline_spec (commit legal : Int) (family first : Option Int) :
     resolution_deadline_spec commit legal family first = EraseAdmission.resolutionDeadline commit legal family first := by
-  cases family <;> cases first <;>
-    simp [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Int.min_def, Int.max_def] <;> grind
+  cases family with
+  | none =>
+    cases first with
+    | none =>
+      simp only [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Option.getD,
+        if_lt_eq_max, min_self_eq]
+    | some prior =>
+      simp only [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Option.getD,
+        if_lt_eq_min, if_lt_eq_max]
+      rw [min_comm_eq prior legal, ← min_assoc_eq, min_self_eq]
+  | some issued =>
+    cases first with
+    | none =>
+      simp only [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Option.getD,
+        if_lt_eq_min, if_lt_eq_max]
+      rw [min_comm_eq issued legal, ← min_assoc_eq, min_self_eq]
+    | some prior =>
+      simp only [resolution_deadline_spec, EraseAdmission.resolutionDeadline, Option.getD,
+        if_lt_eq_min, if_lt_eq_max]
+      rw [min_comm_eq prior (min issued legal), min_comm_eq issued legal, min_assoc_eq]
 
 theorem link_keep_copy_spec {E : Type} [Nonempty E] (answer : Except E Bool) :
     keep_copy_spec answer = EraseAdmission.retainCopy answer := by

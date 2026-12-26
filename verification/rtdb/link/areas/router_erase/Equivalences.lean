@@ -49,7 +49,26 @@ theorem link_standing_table_spec (dropped same : Bool) :
 
 theorem link_bounded (now legal : Int) (waiting : Option Int) :
     bounded now legal waiting = Router.deadline now legal waiting := by
-  cases waiting <;> simp [bounded, Router.deadline, Int.max_def, Int.min_def] <;> grind
+  cases waiting with
+  | none =>
+    unfold bounded Router.deadline
+    dsimp only [Option.getD]
+    rw [Int.min_eq_left (by omega : legal ≤ legal)]
+    by_cases h : legal < now
+    · rw [ite_eq_left h, Int.max_eq_left (Int.le_of_lt h)]
+    · rw [ite_eq_right h, Int.max_eq_right (Int.not_lt.mp h)]
+  | some parent =>
+    unfold bounded Router.deadline
+    dsimp only [Option.getD]
+    by_cases h1 : parent < legal
+    · rw [ite_eq_left h1, Int.min_eq_right (Int.le_of_lt h1)]
+      by_cases h2 : parent < now
+      · rw [ite_eq_left h2, Int.max_eq_left (Int.le_of_lt h2)]
+      · rw [ite_eq_right h2, Int.max_eq_right (Int.not_lt.mp h2)]
+    · rw [ite_eq_right h1, Int.min_eq_left (Int.not_lt.mp h1)]
+      by_cases h2 : legal < now
+      · rw [ite_eq_left h2, Int.max_eq_left (Int.le_of_lt h2)]
+      · rw [ite_eq_right h2, Int.max_eq_right (Int.not_lt.mp h2)]
 
 #print axioms link_unknown_place_spec
 #print axioms link_includes_place_spec

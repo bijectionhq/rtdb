@@ -220,7 +220,7 @@ theorem link_live_ancestor (sameRoot : Bool) (ancestor born : Nat) (inherited : 
 
 theorem link_completes (drained : Bool) (visits rows : Nat) :
     completes drained visits rows ↔ RTDB.Read.FamilyIntake.completed drained visits rows := by
-  cases drained <;> simp [completes, RTDB.Read.FamilyIntake.completed, and_assoc]
+  cases drained <;> simp [completes, RTDB.Read.FamilyIntake.completed]
 
 theorem link_scan_budget (visits rows bytes limit : Nat) :
     scan_budget visits rows bytes limit ↔ RTDB.Read.FamilyIntake.funded visits rows bytes limit := by

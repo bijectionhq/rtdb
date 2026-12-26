@@ -75,8 +75,8 @@ theorem overlap_iff_shared_instant (a₀ a₁ b₀ b₁ : Int) (a : a₀ ≤ a�
   constructor
   · intro overlapping
     by_cases earlier : a₀ ≤ b₀
-    · exact ⟨b₀, ⟨earlier, overlapping.2⟩, le_rfl, b⟩
-    · exact ⟨a₀, ⟨le_rfl, a⟩, by omega, overlapping.1⟩
+    · exact ⟨b₀, ⟨earlier, overlapping.2⟩, Int.le_refl _, b⟩
+    · exact ⟨a₀, ⟨Int.le_refl _, a⟩, by omega, overlapping.1⟩
   · rintro ⟨t, ⟨_, _⟩, _, _⟩
     omega
 

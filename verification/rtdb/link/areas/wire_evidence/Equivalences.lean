@@ -67,7 +67,7 @@ theorem admitted_answer_has_no_witness (parts : List Component) (recorded : Bool
 
 theorem link_within_budget (many : Bool) (frame memory : Nat) :
     within_budget many frame memory ↔ decoderBudget many frame memory := by
-  cases many <;> simp [within_budget, decoderBudget, and_assoc]
+  cases many <;> simp [within_budget, decoderBudget]
 
 theorem link_one_page (complete speculative audit : Bool) (answers : Nat) :
     one_page complete speculative audit answers ↔ committedPage complete speculative audit answers := by

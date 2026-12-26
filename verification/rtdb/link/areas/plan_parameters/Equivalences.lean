@@ -9,14 +9,14 @@ theorem link_covers_slots (slots values : Nat) :
     covers_slots slots values ↔ Parameters.coversSlots slots values :=
   (Parameters.covers_iff slots values).symm
 
-theorem link_parameter_number (i : Nat) : parameter_number i = Parameters.sqlNumber i := rfl
+theorem link_parameter_number (i : Nat) : parameter_number i = Parameters.sqlNumber i := by
+  simp [parameter_number, Parameters.sqlNumber]
 
 theorem link_bound_value_spec {V : Type} [Nonempty V] (values : List V) (index : Nat) :
     bound_value_spec values index = Parameters.lookup values index := by
   by_cases inside : index < values.length
-  · simp [bound_value_spec, Parameters.lookup, inside, seqIndex, List.getElem?_eq_getElem inside]
-  · simp [bound_value_spec, Parameters.lookup, Parameters.sqlNumber, inside,
-      List.getElem?_eq_none (Nat.le_of_not_gt inside)]
+  · simp [bound_value_spec, Parameters.lookup, inside, seqIndex]
+  · simp [bound_value_spec, Parameters.lookup, Parameters.sqlNumber, inside]
 
 theorem link_relation_parameter_count_spec (highest : Option Nat) :
     relation_parameter_count_spec highest = Parameters.slotCount highest := by

@@ -18,21 +18,24 @@
     "file": "rust/crates/keys/src/family_head/retired_floor.rs",
     "find": "Some(floor) => expiry <= floor, None => false }",
     "replace": "Some(floor) => expiry < floor, None => false }",
-    "theorem": "link_past"
+    "theorem": "link_past",
+    "also_fails": ["link_expiry_after_retirement"]
   },
   {
     "name": "a_floor_falls",
     "file": "rust/crates/keys/src/family_head/retired_floor.rs",
     "find": "Some(floor) => if floor < lower { lower } else { floor }, None => lower }",
     "replace": "Some(floor) => lower, None => lower }",
-    "theorem": "link_risen"
+    "theorem": "link_risen",
+    "also_fails": ["link_expiry_after_retirement"]
   },
   {
     "name": "retirement_expires_a_future_binding",
     "file": "rust/crates/keys/src/family_head/retired_floor.rs",
     "find": "else { floor }, None => lower }",
     "replace": "else { floor }, None => lower + 1 }",
-    "theorem": "link_expiry_after_retirement"
+    "theorem": "link_expiry_after_retirement",
+    "also_fails": ["link_risen"]
   },
   {
     "name": "still_live_but_closed",

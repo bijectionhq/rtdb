@@ -39,7 +39,7 @@ theorem link_vector_mode_spec (asked : Option VectorMode) (served : VectorMode) 
 theorem link_admits_vector_exactness (full precise approximate maximum outside : Bool) :
     admits_vector_exactness full precise approximate maximum outside ↔
       PageLaws.vectorExactness full precise approximate maximum outside := by
-  cases full <;> cases precise <;> cases approximate <;> simp [admits_vector_exactness, PageLaws.vectorExactness, or_assoc]
+  cases full <;> cases precise <;> cases approximate <;> simp [admits_vector_exactness, PageLaws.vectorExactness]
 
 theorem link_admits_vector_counts (examined beyond : Nat) (ceiling : Bool) :
     admits_vector_counts examined beyond ceiling ↔ PageLaws.vectorCounts examined beyond ceiling := by

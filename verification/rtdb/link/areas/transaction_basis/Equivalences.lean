@@ -170,7 +170,10 @@ theorem link_resolution_of (answer : ExplicitSession.BatchAnswer) :
 
 theorem link_judged (settled : Bool) (result : ExplicitSession.Resolution) :
     judged settled (foundOf result) = judgmentOf (ExplicitSession.judgedAt settled result) := by
-  cases settled <;> cases result <;> simp [judged, foundOf, judgmentOf, ExplicitSession.judgedAt]
+  cases settled <;> cases result <;>
+    (unfold judged foundOf judgmentOf ExplicitSession.judgedAt
+     dsimp only
+     split <;> simp_all)
 
 theorem link_resolves_again_spec (shown : Bool) :
     resolves_again_spec shown ↔ ExplicitSession.mayResolveAgain shown = true := by
@@ -178,8 +181,19 @@ theorem link_resolves_again_spec (shown : Bool) :
 
 theorem link_heard (failure : Option ExplicitSession.Failure) (request : ExplicitSession.Request) :
     heard (failure.map failureOf) (requestOf request) = replyOf (ExplicitSession.replyTo failure request) := by
-  rcases failure with _ | ⟨_ | _⟩ <;> cases request <;>
-    simp [heard, failureOf, requestOf, replyOf, ExplicitSession.replyTo]
+  cases failure with
+  | none =>
+    rw [Option.map_none]
+    cases request <;>
+      (unfold heard requestOf replyOf ExplicitSession.replyTo
+       dsimp only
+       (repeat' split) <;> simp_all)
+  | some f =>
+    rw [Option.map_some]
+    cases f <;> cases request <;>
+      (unfold heard failureOf requestOf replyOf ExplicitSession.replyTo
+       dsimp only
+       (repeat' split) <;> simp_all)
 
 theorem link_zone_moved (stands : ExplicitSession.Stands) :
     zone_moved (standsOf stands) = zoneOf (ExplicitSession.zoneTarget stands) := by

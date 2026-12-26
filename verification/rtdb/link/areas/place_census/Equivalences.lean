@@ -57,7 +57,7 @@ theorem link_held_resume (database : Bool) (previous current : Nat) (context : B
 theorem link_range_admitted (enrollment : Bool) (lower witness upper : Nat) (table : Bool) :
     range_admitted enrollment lower witness upper table ↔
       PlaceCensus.admissible enrollment lower witness upper table := by
-  cases enrollment <;> cases table <;> simp [range_admitted, PlaceCensus.admissible, and_assoc]
+  cases enrollment <;> cases table <;> simp [range_admitted, PlaceCensus.admissible]
 
 theorem link_page_fits (requested capacity : Nat) :
     page_fits requested capacity ↔ PlaceCensus.pageFits requested capacity := by
@@ -73,11 +73,11 @@ theorem link_names_place (length capacity : Nat) :
     names_place length capacity ↔ PlaceCensus.namesPlace length capacity := by
   simp only [names_place, PlaceCensus.namesPlace, PlaceCensus.pageFits]
   constructor
-  · rintro ⟨positive, bounded⟩
-    exact ⟨positive, fun i hi => Nat.lt_of_lt_of_le hi bounded⟩
-  · rintro ⟨positive, fits⟩
-    have bound := fits capacity
-    exact ⟨positive, by omega⟩
+  · intro h
+    exact ⟨by omega, fun i hi => by omega⟩
+  · intro h
+    have bound := h.2 capacity
+    omega
 
 theorem link_is_kept (lower floor : Nat) :
     is_kept lower floor ↔ PlaceCensus.kept lower floor := by

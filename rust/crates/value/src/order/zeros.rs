@@ -28,6 +28,11 @@ pub(super) open spec fn width(zeros: Zeros) -> int {
     match zeros { Zeros::Scalar(_) => 0, Zeros::Members(members) => members.len() as int }
 }
 
+proof fn member_decreases(zeros: Zeros, members: Vec<Zeros>, at: int)
+    requires zeros == Zeros::Members(members), 0 <= at < members@.len(),
+    ensures decreases_to!(zeros => members@[at]),
+{}
+
 /// The scalars below the members from `at` on.
 pub(super) open spec fn listed_from(zeros: Zeros, at: int) -> Seq<bool>
     decreases zeros, width(zeros) - at,
@@ -185,7 +190,7 @@ fn list(zeros: &Zeros, out: &mut Vec<bool>) {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = out@; }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(decreases_to!(*zeros => members@[at as int])); }
+        proof! { member_decreases(*zeros, *members, at as int); }
         list(&members[at], out);
         #[cfg(verus_keep_ghost)]
         proof! {

@@ -579,7 +579,7 @@ theorem covered_keeps_head {previous : Option Nat} {number checkpoint : Nat}
     (valid : follows previous number checkpoint) (skip : covered number checkpoint) :
     head (some number) checkpoint = head previous checkpoint := by
   unfold covered at skip
-  rw [advance valid, if_pos skip, Nat.add_zero]
+  rw [advance valid, ite_eq_left skip, Nat.add_zero]
 
 inductive Scan (checkpoint : Nat) : Option Nat → List Nat → Option Nat → Prop where
   | empty {previous} : Scan checkpoint previous [] previous

@@ -89,14 +89,16 @@ theorem bounded_directory_selection (owner candidate start stop key : List UInt8
       have shorter : xs.length = ys.length := by simpa using width
       rcases Std.lt_trichotomy y x with lower | rfl | higher
       · have different : x ≠ y := fun same => by subst x; exact UInt8.lt_irrefl _ lower
-        simp [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
-          RTDB.System.Compose.compare_byte_key_cons, lower, different]
+        simp only [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
+          List.cons_append, RTDB.System.Compose.compare_byte_key_cons]
+        simp [lower, different]
       · simpa [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
           RTDB.System.Compose.compare_byte_key_cons, UInt8.lt_irrefl] using ih ys shorter
       · have different : x ≠ y := fun same => by subst x; exact UInt8.lt_irrefl _ higher
         have notLower : ¬ y < x := UInt8.lt_asymm higher
-        simp [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
-          RTDB.System.Compose.compare_byte_key_cons, notLower, higher, different]
+        simp only [RTDB.Read.Changes.contains, RTDB.Read.Changes.before, Option.all,
+          List.cons_append, RTDB.System.Compose.compare_byte_key_cons]
+        simp [notLower, higher, different]
 
 #print axioms link_precedes
 #print axioms bytes_before_compare

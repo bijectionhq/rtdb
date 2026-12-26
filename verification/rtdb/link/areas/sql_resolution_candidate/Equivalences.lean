@@ -15,7 +15,7 @@ theorem link_counter_sum_is_bounded (spec : BoundedAdd) (current : Int64) :
 theorem link_allows_step (spec : BoundedAdd) (current : Int64) (before live unexpired accepted : Bool) :
     allows_step before ⟨current.toInt, spec.delta.toInt, spec.min.toInt, spec.max.toInt, live, unexpired, accepted⟩ ↔
       spec.writesCell current before live unexpired accepted := by
-  simp [allows_step, BoundedAdd.writesCell, link_counter_sum_is_bounded spec current, and_assoc]
+  simp [allows_step, BoundedAdd.writesCell, link_counter_sum_is_bounded spec current]
 
 def baseOf : BoundedAdd.Base → Base
   | .written => .Written

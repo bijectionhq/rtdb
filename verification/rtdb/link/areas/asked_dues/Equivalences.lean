@@ -28,7 +28,7 @@ theorem link_departure_spec (moved handoff : Bool) :
 
 theorem link_remote_request_spec (ownPool : Bool) (works limit : Nat) :
     remote_request_spec ownPool works limit ↔ AskedDues.remoteRequest ownPool works limit = true := by
-  cases ownPool <;> simp [remote_request_spec, AskedDues.remoteRequest, and_assoc]
+  cases ownPool <;> simp [remote_request_spec, AskedDues.remoteRequest]
 
 theorem link_ended (own terminal : Bool) :
     ended own terminal ↔ AskedDues.localEnd own terminal = true := by

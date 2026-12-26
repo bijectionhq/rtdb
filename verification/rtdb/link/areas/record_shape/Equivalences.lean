@@ -38,7 +38,7 @@ theorem link_text_section_allowed_spec (sameCut admitted : Bool) :
 
 theorem link_text_erase_allowed_spec (erases sameCut admitted covered : Bool) :
     text_erase_allowed_spec erases sameCut admitted covered ↔ RecordShape.correction erases sameCut admitted covered := by
-  simp [text_erase_allowed_spec, link_text_section_allowed_spec, RecordShape.correction, and_comm, and_left_comm, and_assoc]
+  simp [text_erase_allowed_spec, link_text_section_allowed_spec, RecordShape.correction, and_comm, and_assoc]
 
 theorem link_addresses_match_spec (position version database owner : Nat) :
     addresses_match_spec position version database owner ↔ RecordShape.addresses position version database owner := by

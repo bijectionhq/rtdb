@@ -103,7 +103,7 @@ theorem signed_cell_roundtrip {bits sign : Int} (lo : 0 ≤ bits) (hi : bits < 2
     simp only [signedCell, ite_eq_left high, ite_eq_left neg]
     omega
   · simp only [signedCell, ite_eq_right high, ite_eq_right (Int.not_lt.mpr lo)]
-    omega
+    exact ⟨by omega, by omega, trivial⟩
 
 theorem signed_cell_injective {a b sign : Int} (alo : 0 ≤ a) (ahi : a < 2 * sign)
     (blo : 0 ≤ b) (bhi : b < 2 * sign) (same : signedCell a sign = signedCell b sign) : a = b := by

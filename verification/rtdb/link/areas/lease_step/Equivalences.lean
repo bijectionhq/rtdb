@@ -15,8 +15,8 @@ theorem link_covers_arrival (asked finished : Nat) :
   unfold covers_arrival KeyringLease.coversArrival
   omega
 
-theorem link_has_margin (now until half : Nat) :
-    has_margin now until half ↔ KeyringLease.hasMargin now until half := by
+theorem link_has_margin (now limit half : Nat) :
+    has_margin now limit half ↔ KeyringLease.hasMargin now limit half := by
   unfold has_margin KeyringLease.hasMargin
   omega
 

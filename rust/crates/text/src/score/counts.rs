@@ -351,12 +351,14 @@ pub(super) fn term_index(term: usize, frequency: u32) -> Option<usize> {
 ))]
 // lean-link: text_scoring = RTDB.Query.TextScoring.contributing
 pub(super) fn nonzero_weight(bits: u64) -> Option<u64> {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert((1u64 << 63) == 9223372036854775808u64) by (bit_vector); }
     if bits == 0 || bits == 1u64 << 63 { None } else { Some(bits) }
 }
 
 /// The scorer compares against zero, so positive infinity passes but neither zero nor any NaN does.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (0 < bits && bits <= 0x7ff0_0000_0000_0000u64),
+    out == (0u64 < bits && bits <= 9218868437227405312u64),
 ))]
 // lean-link: text_scoring = RTDB.Query.Binary64.strictlyPositive
 pub(super) fn positive_average(bits: u64) -> bool {
@@ -398,9 +400,7 @@ pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) ->
 
 /// Candidate positions after the retained prefix are unordered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == retained_count(prefix, candidates),
     out == if prefix < candidates { prefix } else { candidates },
-    out <= candidates, out <= prefix,
 ))]
 // lean-link: text_scoring = RTDB.Query.TextScoring.retainedSize
 pub(super) fn retained(prefix: usize, candidates: usize) -> usize {
@@ -457,7 +457,9 @@ pub(super) fn every_outsider<T, F: Fn(&T) -> (bool, Option<bool>)>(rows: &[T], c
 }
 
 /// Equal scoring inputs need no interval comparison. Any other pair needs strict separation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == certifies(tied, separated)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match separated { Some(strict) => tied || strict, None => tied },
+))]
 // lean-link: text_scoring = RTDB.Query.TextScoring.pairSafe
 pub(super) fn keeps_order(tied: bool, separated: Option<bool>) -> bool {
     match separated {

@@ -2,8 +2,8 @@
   {
     "name": "binary_prefix_is_a_full_key",
     "file": "rust/crates/query-operators/src/sort/flat_order_step.rs",
-    "find": "    !variable_bytes && !fixed_bytes\n",
-    "replace": "    !variable_bytes\n",
+    "find": "ensures out == (!variable_bytes && !fixed_bytes),",
+    "replace": "ensures out == (!variable_bytes),",
     "theorem": "link_word_decides"
   },
   {
