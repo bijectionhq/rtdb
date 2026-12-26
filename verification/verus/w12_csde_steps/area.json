@@ -9,6 +9,7 @@
     "rust/crates/cell/src/decide.rs",
     "rust/crates/cell/src/head_access.rs",
     "rust/crates/cell/src/head_access/floors.rs",
+    "rust/crates/cell/src/head_access/remote_idle_beacon.rs",
     "rust/crates/cell/src/head_access/route_view.rs",
     "rust/crates/cell/src/lifecycle/acts/birth.rs",
     "rust/crates/erasure/src/passes/erasure/swap.rs"
@@ -109,6 +110,10 @@
     "proof::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::idle_request": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::idle_advance": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::idle_retry": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::head_access_step::idle_reply": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::sealed_binding_uses_terminal": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::quarantine_end_excuses": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::archive_floor_raises": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -1654,6 +1659,74 @@
         {
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "function": "archive_floor_raises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_idle_asks_terminal": {
+      "defect": "A terminal archive requests an idle mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "!(terminal || after < home || after > applied || through <= applied)",
+          "replace": "!(after < home || after > applied || through <= applied)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "idle_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_idle_advance_on_tie": {
+      "defect": "A remote mark at the checked position refreshes the archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(position) => position > applied, None => false",
+          "replace": "Some(position) => position >= applied, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "idle_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_idle_retry_protocol_failure": {
+      "defect": "A non-transport failure spends another attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !peer_io || tried >= attempts { None }",
+          "replace": "if tried >= attempts { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "idle_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w12_ha_idle_position_omitted": {
+      "defect": "An idle mark missing its position is treated as an empty reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(0, Ok(_)) => IdleReply::MissingPosition,",
+          "replace": "(0, Ok(_)) => IdleReply::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "function": "idle_reply",
           "category": "postcondition not satisfied"
         }
       ]

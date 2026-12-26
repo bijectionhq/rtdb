@@ -9206,6 +9206,10 @@
         "rtdb_cell::head_access::head_access_step::floor_bound": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::held_offset": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::held_refusal": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::idle_request": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::idle_advance": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::idle_retry": "rust/crates/cell/src/head_access/head_access_step.rs",
+        "rtdb_cell::head_access::head_access_step::idle_reply": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::remaining_interest": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::incarnation_floor": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::predecessor_descends": "rust/crates/cell/src/head_access/head_access_step.rs",
@@ -10944,6 +10948,30 @@
           "file": "rust/crates/cell/src/head_access/head_access_step.rs",
           "find": "    in_force > current_floor\n}",
           "replace": "    in_force >= current_floor\n}"
+        },
+        "w12_ha_idle_asks_terminal": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_request",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "!(terminal || after < home || after > applied || through <= applied)",
+          "replace": "!(after < home || after > applied || through <= applied)"
+        },
+        "w12_ha_idle_advance_on_tie": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_advance",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "Some(position) => position > applied, None => false",
+          "replace": "Some(position) => position >= applied, None => false"
+        },
+        "w12_ha_idle_retry_protocol_failure": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_retry",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "if !peer_io || tried >= attempts { None }",
+          "replace": "if tried >= attempts { None }"
+        },
+        "w12_ha_idle_position_omitted": {
+          "function": "rtdb_cell::head_access::head_access_step::idle_reply",
+          "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+          "find": "(0, Ok(_)) => IdleReply::MissingPosition,",
+          "replace": "(0, Ok(_)) => IdleReply::Empty,"
         },
         "w12_ha_held_page_at_end": {
           "function": "rtdb_cell::head_access::head_access_step::held_offset",

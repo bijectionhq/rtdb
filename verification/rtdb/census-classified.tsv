@@ -5174,6 +5174,7 @@ rust/crates/cell/src/handoff.rs	seal_successor	shell	asks the ranked successor t
 rust/crates/cell/src/handoff.rs	take_staged_for	shell	removes the seat only for a matching origin
 rust/crates/cell/src/head_access.rs	admitted	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	admitted_birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
+rust/crates/cell/src/head_access.rs	advance_idle_owner_time	shell	idle_request gates a held seat or authenticated hot Home request and idle_advance compares a remote mark to the checked archive
 rust/crates/cell/src/head_access.rs	binding	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	birth_feed_key	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	cell	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
@@ -5268,6 +5269,11 @@ rust/crates/cell/src/head_access/logical_census.rs	unread_totals	shell	names the
 rust/crates/cell/src/head_access/owner_archive.rs	clear_family	shell	passes the basis of the home to clear_family of the handle, which decides
 rust/crates/cell/src/head_access/owner_archive.rs	cursor_time	shell	passes the call to surviving_data_time; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), state (cell/src/residency.rs)
 rust/crates/cell/src/head_access/owner_archive.rs	live_owner_head	shell	passes the owner to current_counter_owner; open callees: current_counter_owner (this file)
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	call_error	shell	translates gRPC permission, protocol and transport statuses to typed anomalies under n1-idle-floor
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	channel	shell	resolves each connection through peer_of and dials the live Home with the same database and budget
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	idle_owner_time	shell	carries the requested version and returns the decoded in-band error or the result of mark_of
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	mark_of	shell	maps the complete idle_reply decision to its typed mark or missing-field anomaly
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	request	shell	runs the same RPC under the common deadline and waits only on the next attempt authorized by idle_retry
 rust/crates/cell/src/head_access/route_view.rs	answer	shell	projects the page at held_offset or the original refusal when held_refusal permits it
 rust/crates/cell/src/head_access/route_view.rs	default	shell	constructs the empty pool monitor and its bounded semaphore
 rust/crates/cell/src/head_access/route_view.rs	drop	shell	applies remaining_interest to the registered pool and position and removes empty maps

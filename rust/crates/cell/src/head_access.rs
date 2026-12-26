@@ -629,8 +629,9 @@ impl HeadAccess {
     pub async fn advance_idle_owner_time(
         &self, pool: &str, archive: &OwnerArchive, after: Version, through: Version,
     ) -> Result<bool> {
-        if archive.terminal || after < archive.home.cut().basis.version() || after > archive.applied || through <= archive.applied
-        {
+        if !head_access_step::idle_request(
+            archive.terminal, archive.home.cut().basis.version().0, after.0, archive.applied.0, through.0,
+        ) {
             return Ok(false);
         }
         let database = Uuid::from_bytes(archive.home.cut().basis.database_id());
@@ -645,7 +646,8 @@ impl HeadAccess {
         if !matches!(observed.value, Head::Hot { .. }) {
             return Ok(false);
         }
-        Ok(beacon.request(DatabaseId::from(database), through).await?.is_some_and(|mark| mark.at > archive.applied))
+        let mark = beacon.request(DatabaseId::from(database), through).await?;
+        Ok(head_access_step::idle_advance(archive.applied.0, mark.map(|mark| mark.at.0)))
     }
 
     /// Opens an owner archive without waking Home or taking either writer seat.

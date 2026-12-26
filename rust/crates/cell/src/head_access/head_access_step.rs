@@ -241,6 +241,75 @@ pub fn remaining_interest(count: usize) -> Option<usize> {
     if count <= 1 { None } else { Some(count - 1) }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: idle_owner = RTDB.Cell.IdleOwner.eligible
+pub open spec fn idle_request_spec(terminal: bool, home: u64, after: u64, applied: u64, through: u64) -> bool {
+    !terminal && home <= after && after <= applied && applied < through
+}
+
+// lean-link: idle_owner = RTDB.Cell.IdleOwner.advances
+pub open spec fn idle_advance_spec(applied: u64, mark: Option<u64>) -> bool {
+    match mark {
+        Some(position) => applied < position,
+        None => false,
+    }
+}
+
+// lean-link: idle_owner = RTDB.Cell.IdleOwner.mayRetry
+pub open spec fn idle_retry_spec(peer_io: bool, tried: usize, attempts: usize) -> bool {
+    peer_io && tried < attempts
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == idle_request_spec(terminal, home, after, applied, through),
+))]
+pub fn idle_request(terminal: bool, home: u64, after: u64, applied: u64, through: u64) -> bool {
+    !(terminal || after < home || after > applied || through <= applied)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == idle_advance_spec(applied, mark),
+))]
+pub fn idle_advance(applied: u64, mark: Option<u64>) -> bool {
+    match mark { Some(position) => position > applied, None => false }
+}
+
+/// The first call is already included in the number tried.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> idle_retry_spec(peer_io, tried, attempts),
+        out matches Some(next) ==> next == tried + 1 && next <= attempts,
+))]
+pub fn idle_retry(peer_io: bool, tried: usize, attempts: usize) -> Option<usize> {
+    if !peer_io || tried >= attempts { None } else { Some(tried + 1) }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum IdleReply<E> {
+    Empty,
+    MissingPosition,
+    MissingTime(E),
+    Mark(u64, i64),
+}
+
+/// A zero position denotes no mark. An explicitly reported zero time is still a witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match time {
+        Ok(micros) => if position == 0 { IdleReply::MissingPosition } else { IdleReply::Mark(position, micros) },
+        Err(refused) => if position == 0 { IdleReply::Empty } else { IdleReply::MissingTime(refused) },
+    },
+))]
+pub fn idle_reply<E>(position: u64, time: Result<i64, E>) -> IdleReply<E> {
+    match (position, time) {
+        (0, Err(_)) => IdleReply::Empty,
+        (0, Ok(_)) => IdleReply::MissingPosition,
+        (_, Err(refused)) => IdleReply::MissingTime(refused),
+        (_, Ok(micros)) => IdleReply::Mark(position, micros),
+    }
+}
+
 /// Whether `sealed_binding` answers from the recorded terminal decision rather than routed binding.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (has_terminal && has_replay),

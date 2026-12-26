@@ -1,0 +1,23 @@
+[
+  {
+    "name": "ask_even_when_the_archive_covers_the_target",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "after <= applied && applied < through",
+    "replace": "after <= applied && applied <= through",
+    "theorem": "link_idle_request_spec"
+  },
+  {
+    "name": "an_unchanged_mark_refreshes_the_archive",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "Some(position) => applied < position,",
+    "replace": "Some(position) => applied <= position,",
+    "theorem": "link_idle_advance_spec"
+  },
+  {
+    "name": "the_last_attempt_can_still_retry",
+    "file": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "find": "peer_io && tried < attempts",
+    "replace": "peer_io && tried <= attempts",
+    "theorem": "link_idle_retry_spec"
+  }
+]

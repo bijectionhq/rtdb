@@ -11,7 +11,7 @@ use rtdb_wire::{error_codec::decode_anomaly, idle_owner::{IDLE_OWNER_TIME_PATH, 
 use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use rtdb_writer::writer::IdleMark;
 
-use super::IdleBeacon;
+use super::{IdleBeacon, head_access_step::{self, IdleReply}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
 use crate::{peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES, mark_codec::MarkCodec}, pool_reads::HomeRoute};
 
@@ -57,14 +57,12 @@ impl IdleBeacon for RemoteIdleBeacon {
         let expired = || Anomaly::from_code(HOME_UNREACHABLE, "The idle-owner request reached its deadline");
         let mut tried = 1;
         loop {
-            match budget.run(idle_owner_time(channel.clone(), through)).await.ok_or_else(expired)? {
-                Err(error) if matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)) && tried < HOME_ATTEMPTS => {
-                    tried += 1;
-                    if !budget.retry_after(Duration::from_millis(10u64 << tried.min(6))).await {
-                        return Err(expired());
-                    }
-                }
-                answer => return answer,
+            let answer = budget.run(idle_owner_time(channel.clone(), through)).await.ok_or_else(expired)?;
+            let peer_io = answer.as_ref().is_err_and(|error| matches!(error.kind, Kind::Unavailable(UnavailableKind::PeerIo)));
+            let Some(next) = head_access_step::idle_retry(peer_io, tried, HOME_ATTEMPTS) else { return answer };
+            tried = next;
+            if !budget.retry_after(Duration::from_millis(10u64 << tried.min(6))).await {
+                return Err(expired());
             }
         }
     }
@@ -88,15 +86,12 @@ async fn idle_owner_time(channel: Channel, through: Version) -> Result<Option<Id
 
 /// The mark that the peer tells of. A mark says its position and its time, and an answer with neither says that there is none.
 fn mark_of(reply: &MarkReply) -> Result<Option<IdleMark>> {
-    if reply.w == 0 {
-        return match reply.time_micros {
-            None => Ok(None),
-            Some(_) => Err(Anomaly::from_code(UNKNOWN_CALL, "A shard peer told the time of a mark without its position")),
-        };
+    match head_access_step::idle_reply(reply.w, present("mark.time_micros", reply.time_micros)) {
+        IdleReply::Empty => Ok(None),
+        IdleReply::MissingPosition => Err(Anomaly::from_code(UNKNOWN_CALL, "A shard peer told the time of a mark without its position")),
+        IdleReply::MissingTime(refused) => Err(Anomaly::from_code(UNKNOWN_CALL, format!("A shard peer told no whole mark: {refused}"))),
+        IdleReply::Mark(position, time) => Ok(Some(IdleMark { at: Version(position), time: Timestamp(time) })),
     }
-    let time = present("mark.time_micros", reply.time_micros)
-        .map_err(|refused| Anomaly::from_code(UNKNOWN_CALL, format!("A shard peer told no whole mark: {refused}")))?;
-    Ok(Some(IdleMark { at: Version(reply.w), time: Timestamp(time) }))
 }
 
 fn call_error(status: Status) -> Anomaly {
@@ -111,6 +106,28 @@ fn call_error(status: Status) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_live_archive_with_a_gap_can_use_a_new_remote_mark() {
+        assert!(head_access_step::idle_request(false, 4, 4, 7, 8));
+        assert!(head_access_step::idle_request(false, 4, 7, 7, 8));
+        assert!(!head_access_step::idle_request(true, 4, 7, 7, 8));
+        assert!(!head_access_step::idle_request(false, 4, 3, 7, 8));
+        assert!(!head_access_step::idle_request(false, 4, 8, 7, 9));
+        assert!(!head_access_step::idle_request(false, 4, 7, 7, 7));
+        assert!(!head_access_step::idle_advance(7, None));
+        assert!(!head_access_step::idle_advance(7, Some(7)));
+        assert!(head_access_step::idle_advance(7, Some(8)));
+    }
+
+    #[test]
+    fn only_peer_io_retries_and_the_first_call_spends_one_attempt() {
+        assert_eq!(head_access_step::idle_retry(false, 1, HOME_ATTEMPTS), None);
+        assert_eq!(head_access_step::idle_retry(true, 1, HOME_ATTEMPTS), Some(2));
+        assert_eq!(head_access_step::idle_retry(true, 4, HOME_ATTEMPTS), Some(5));
+        assert_eq!(head_access_step::idle_retry(true, 5, HOME_ATTEMPTS), None);
+        assert_eq!(head_access_step::idle_retry(true, usize::MAX, usize::MAX), None);
+    }
 
     #[test]
     fn a_mark_without_its_time_or_its_position_is_refused() {

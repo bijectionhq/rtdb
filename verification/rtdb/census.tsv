@@ -697,7 +697,7 @@ rust/crates/cell/src/followers/followers_step.rs	rust/crates/cell	kernel	13	11	0
 rust/crates/cell/src/fresh.rs	rust/crates/cell	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/cell/src/handoff.rs	rust/crates/cell	kernel+test	37	0	0	6	0	1	1	13	15	1	0	0	-
 rust/crates/cell/src/handoff_step.rs	rust/crates/cell	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w19_c19_steps
-rust/crates/cell/src/head_access.rs	rust/crates/cell	kernel+test	78	0	0	12	0	3	0	55	5	3	0	0	-
+rust/crates/cell/src/head_access.rs	rust/crates/cell	kernel+test	78	0	0	12	0	2	0	56	5	3	0	0	-
 rust/crates/cell/src/head_access/audience.rs	rust/crates/cell	kernel	8	0	0	6	0	1	0	0	0	1	0	0	-
 rust/crates/cell/src/head_access/due_page.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	due_page
 rust/crates/cell/src/head_access/ended.rs	rust/crates/cell	kernel+test	26	0	0	1	0	0	0	16	6	3	0	0	-
@@ -707,7 +707,7 @@ rust/crates/cell/src/head_access/fired_databases.rs	rust/crates/cell	kernel+test
 rust/crates/cell/src/head_access/floors.rs	rust/crates/cell	kernel+test	18	0	0	0	0	2	0	4	11	1	0	0	-
 rust/crates/cell/src/head_access/footprint.rs	rust/crates/cell	kernel	9	0	0	2	0	4	0	1	0	2	0	0	-
 rust/crates/cell/src/head_access/fork_attachable.rs	rust/crates/cell	kernel	3	0	0	0	0	2	0	0	0	1	0	0	-
-rust/crates/cell/src/head_access/head_access_step.rs	rust/crates/cell	kernel	26	15	4	0	0	0	0	0	0	7	19	0	w12_csde_steps
+rust/crates/cell/src/head_access/head_access_step.rs	rust/crates/cell	kernel	31	16	7	0	0	0	0	0	0	8	23	0	w12_csde_steps
 rust/crates/cell/src/head_access/judge_step.rs	rust/crates/cell	kernel+test	7	3	0	0	0	0	0	0	3	1	3	0	deadline_judgement
 rust/crates/cell/src/head_access/listed_deadlines.rs	rust/crates/cell	kernel	10	0	0	4	0	4	0	0	0	2	0	0	-
 rust/crates/cell/src/head_access/listed_deadlines/tests.rs	rust/crates/cell	test	17	0	0	0	0	0	0	0	17	0	0	0	-
@@ -715,7 +715,7 @@ rust/crates/cell/src/head_access/logical_census.rs	rust/crates/cell	kernel	22	0	
 rust/crates/cell/src/head_access/logical_census/logical_census_step.rs	rust/crates/cell	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w18_c06_steps
 rust/crates/cell/src/head_access/logical_census/tests.rs	rust/crates/cell	test	58	0	0	0	0	0	0	0	58	0	0	0	-
 rust/crates/cell/src/head_access/owner_archive.rs	rust/crates/cell	kernel	15	0	0	7	0	5	0	3	0	0	0	0	-
-rust/crates/cell/src/head_access/remote_idle_beacon.rs	rust/crates/cell	kernel+test	7	0	0	1	0	5	0	0	1	0	0	0	-
+rust/crates/cell/src/head_access/remote_idle_beacon.rs	rust/crates/cell	kernel+test	9	0	0	1	0	0	0	5	3	0	0	0	-
 rust/crates/cell/src/head_access/route_view.rs	rust/crates/cell	kernel+test	14	0	0	1	0	0	2	6	5	0	0	0	-
 rust/crates/cell/src/head_access/row_deadlines.rs	rust/crates/cell	kernel+test	47	0	0	5	0	2	0	32	4	4	0	0	-
 rust/crates/cell/src/head_access/row_deadlines/row_deadlines_step.rs	rust/crates/cell	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w15_c07_steps

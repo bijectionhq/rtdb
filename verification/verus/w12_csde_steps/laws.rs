@@ -273,6 +273,14 @@ fn head_access_step_invariants_hold(in_force: u64, current_floor: u64) {
     let none = head_access_step::remaining_interest(1);
     assert(before is None && last == Some(2usize) && spent is None);
     assert(!at_floor && !another && one == Some(1usize) && none is None);
+    let ask = head_access_step::idle_request(false, 2, 4, 4, 5);
+    let stale = head_access_step::idle_advance(4, Some(4));
+    let final_try = head_access_step::idle_retry(true, 4, 5);
+    let exhausted = head_access_step::idle_retry(true, 5, 5);
+    let zero = head_access_step::idle_reply(5, Ok::<i64, ()>(0));
+    let partial = head_access_step::idle_reply(0, Ok::<i64, ()>(0));
+    assert(ask && !stale && final_try == Some(5usize) && exhausted is None);
+    assert(zero == head_access_step::IdleReply::<()>::Mark(5, 0) && partial is MissingPosition);
     let sb_no = head_access_step::sealed_binding_uses_terminal(true, false);
     let qe_yes = head_access_step::quarantine_end_excuses(false, true);
     let af = head_access_step::archive_floor_raises(in_force, current_floor);
