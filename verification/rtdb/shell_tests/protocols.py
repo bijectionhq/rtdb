@@ -1916,8 +1916,20 @@ class ProtocolsShellTests(ShellCase):
     def test_change_receipts_name_the_page_database_and_event_commit(self):
         self.check_rejected_replacements(
             "change-feed", "a hosted change receipt agrees with its page database and event commit",
-            "cut.database_id != *database || cut.position != Some(at)",
-            ("cut.position != Some(at)", "cut.database_id != *database"),
+            "commit.database_id == cut.database_id, commit.position, at, interest,",
+            ("true, commit.position, at, interest,", "commit.database_id == cut.database_id, Some(at), at, interest,",
+             "commit.database_id == cut.database_id, commit.position, at, 0,"),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a hosted change receipt agrees with its page database and event commit",
+            "page.after_event.as_ref() != after_event", ("false",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a hosted event is disclosed only under its live table and selection grant",
+            "of_table, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),",
+            ("true, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),",
+             "of_table, None, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),",
+             "of_table, transition, true, event.event.is_some(), event_images(event, ids_only),"),
         )
 
     def test_ordered_cursor_acknowledgement_is_bounded_and_can_settle_without_a_write(self):
@@ -1961,16 +1973,29 @@ class ProtocolsShellTests(ShellCase):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
         self.check_rejected_replacements(
             "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
-            "if event_pages && last_position != Some(position) {", ("if event_pages {",),
+            "delivery::charge(deliveries, most, last == Some(key))", ("delivery::charge(deliveries, most, false)",),
         )
         self.check_rejected_replacements(
             "change-feed", "the exposed positioned page counts one delivery per ordered receipt and interest",
-            "map(|after| position > (after", ("map(|after| position >= (after",),
+            "resume.map(|start| key > start)", ("resume.map(|start| key >= start)",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a live page uses the requested window and limits before selecting evidence and checking disclosure",
+            "admit_page(page, window, after_event, open.event_limits)",
+            ("admit_page(page, window, None, open.event_limits)", "admit_page(page, window, after_event, None)"),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a live page uses the requested window and limits before selecting evidence and checking disclosure",
+            "page.inherited.is_some(), admitted.advances,", ("page.inherited.is_some(), true,",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a live page uses the requested window and limits before selecting evidence and checking disclosure",
+            "change_groups(page, interests, through)", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "change-feed", "the exposed positioned page enforces its delivery and full encoded field budgets",
-            "rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows)",
-            ("rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &[])",),
+            "encoded_fields_len(&page.groups, &page.rows)",
+            ("encoded_fields_len(&page.groups, &[])",),
         )
         self.check_rejected_replacements(
             "change-feed", "the row change size includes full protobuf envelopes of groups and shared images",

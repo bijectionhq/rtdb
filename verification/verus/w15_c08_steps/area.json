@@ -45,6 +45,7 @@
     "proof::fields_step::certificate_alone": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::anchored": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::time_stated": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+    "proof::fields_step::event_disclosed": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::images_asked": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
     "proof::fields_step::longest_key": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
@@ -76,6 +77,11 @@
     "proof::columnar_step::decimal_scale": "rust/crates/typed/src/submit/columnar/columnar_step.rs"
   },
   "controls": {
+    "a_transition_escapes_its_selection": {
+      "defect": "A table interest receives a selection transition without the grant.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","find":"of_table && !matches!(transition, Some(false)) && receipt","replace":"of_table && receipt"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/fields/fields_step.rs","function":"event_disclosed","category":"postcondition not satisfied"}]
+    },
     "w15_c08_followers_seats": {
       "defect": "Lets a process follow more databases than there can be permits.",
       "mutate": [

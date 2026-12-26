@@ -265,6 +265,7 @@
         "rtdb_adapter_api::typed::changes::changes_step::may_be_split": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::may_lack": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::naming_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+        "rtdb_adapter_api::typed::changes::changes_step::page_delivery": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::series_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -1949,6 +1950,12 @@
           "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
           "find": "Kind::Other => !later,",
           "replace": "Kind::Other => true,"
+        },
+        "w17_c08_changes_page_delivery": {
+          "function": "rtdb_adapter_api::typed::changes::changes_step::page_delivery",
+          "file": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+          "find": "if same_database && commit == at",
+          "replace": "if same_database && commit <= at"
         },
         "w17_c08_changes_range_stands": {
           "function": "rtdb_adapter_api::typed::changes::changes_step::range_stands",
@@ -3817,6 +3824,7 @@
         "rtdb_adapter_server::protocol::fields::fields_step::born_at": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::both_named": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::certificate_alone": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+        "rtdb_adapter_server::protocol::fields::fields_step::event_disclosed": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::feed_name": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::id_sized": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
         "rtdb_adapter_server::protocol::fields::fields_step::images_asked": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
@@ -4062,6 +4070,7 @@
         "rtdb_adapter_server::verbs::answer_step::progress": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::rose": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+        "rtdb_adapter_server::verbs::change_step::live_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::owner_proves": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::page_fits": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
@@ -4334,6 +4343,12 @@
           "file": "rust/crates/adapter-server/src/protocol/lapse_step.rs",
           "find": "(at as i128 - now as i128) as u64 } else { 0 }",
           "replace": "(at as i128 - now as i128) as u64 } else { 1 }"
+        },
+        "a_live_page_skips_inheritance": {
+          "function": "rtdb_adapter_server::verbs::change_step::live_proof",
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "(false, false, true) => LiveProof::Inheritance,",
+          "replace": "(false, false, true) => LiveProof::Seal,"
         },
         "a_log_cut_is_suppressed": {
           "function": "rtdb_adapter_server::verbs::submitted_step::refusal_answer",
@@ -6672,6 +6687,12 @@
           "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
           "find": "    certified && !sealed && !framed && !genesis\n",
           "replace": "    certified && !sealed && !genesis\n"
+        },
+        "w15_c08_fields_event_disclosed": {
+          "function": "rtdb_adapter_server::protocol::fields::fields_step::event_disclosed",
+          "file": "rust/crates/adapter-server/src/protocol/fields/fields_step.rs",
+          "find": "&& receipt && event && images\n",
+          "replace": "&& event && images\n"
         },
         "w15_c08_fields_feed_name": {
           "function": "rtdb_adapter_server::protocol::fields::fields_step::feed_name",

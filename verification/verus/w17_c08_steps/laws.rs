@@ -5,6 +5,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Fragments with the same writer key still have distinct delivery coordinates for different interests.
+fn delivery_names_its_interest(key: [u8; 32], at: u64, first: u64, second: u64) {
+    let left = changes_step::page_delivery(Some(key), true, Some(at), at, first);
+    let right = changes_step::page_delivery(Some(key), true, Some(at), at, second);
+    assert(left == Some((key, first)) && right == Some((key, second)));
+    assert(left == right <==> first == second);
+}
+
 /// Images of one stream keep their distance in the table, so no two references become one.
 proof fn placing_keeps_images_apart(one: int, other: int, offset: int)
     ensures

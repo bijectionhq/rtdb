@@ -10,6 +10,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::change_step::live_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::laws::owner_resume": "verification/verus/change_page_fit/laws.rs",
+    "proof::laws::oversized_page": "verification/verus/change_page_fit/laws.rs",
     "proof::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::change_step::page_fits": "rust/crates/adapter-server/src/verbs/change_step.rs",
     "proof::change_step::owner_proves": "rust/crates/adapter-server/src/verbs/change_step.rs",
@@ -22,6 +25,16 @@
     "proof::laws::direct_evidence": "verification/verus/change_page_fit/laws.rs"
   },
   "controls": {
+    "owner_stands_still": {
+      "defect": "A page with no cursor progress releases its owner evidence.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/change_step.rs","find":"if advances { LiveProof::Owner } else { LiveProof::Refuse }","replace":"LiveProof::Owner"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/change_step.rs","function":"live_proof","category":"postcondition not satisfied"}]
+    },
+    "inheritance_bypasses_the_owner": {
+      "defect": "An owner claim on an inherited page is allowed to bypass owner validation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/change_step.rs","find":"| (true, true, true) => LiveProof::Refuse,","replace":"=> LiveProof::Refuse, (true, true, true) => LiveProof::Inheritance,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/change_step.rs","function":"live_proof","category":"postcondition not satisfied"}]
+    },
     "rejects_full_page": {
       "defect": "The reader loses a page exactly at its positive group limit.",
       "mutate": [

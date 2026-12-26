@@ -167,6 +167,20 @@ pub(super) fn receipt_stands(key: usize, position: Option<u64>, at: u64) -> bool
     }
 }
 
+/// Only a full writer key at the page database and group commit can name a delivery.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> key is Some && same_database && position == Some(at),
+    out matches Some(pair) ==> key == Some(pair.0) && pair.1 == interest,
+))]
+pub(super) fn page_delivery(
+    key: Option<[u8; 32]>, same_database: bool, position: Option<u64>, at: u64, interest: u64,
+) -> Option<([u8; 32], u64)> {
+    match (key, position) {
+        (Some(key), Some(commit)) if same_database && commit == at => Some((key, interest)),
+        _ => None,
+    }
+}
+
 /// Whether the group at `at` can be a part of a split one: the first that follows an event of the page before, or the last
 /// of a page that ends at an event. A page that does not say where it ends may split any group.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

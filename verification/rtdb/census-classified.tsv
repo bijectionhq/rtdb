@@ -537,6 +537,7 @@ rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answe
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
+rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Projects wire coordinates and event shapes to page_delivery and Window::admit, checks range marks and passes full encoded bytes and admitted deliveries to within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	check_group	shell	may_be_split decides; asks the three shapes of each event
 rust/crates/adapter-api/src/typed/changes.rs	check_layout	shell	columns_complete decides; compares the type of each column
 rust/crates/adapter-api/src/typed/changes.rs	check_receipt	shell	receipt_stands decides
@@ -2015,12 +2016,9 @@ rust/crates/adapter-server/src/protocol/fences.rs	reply	shell	Transcribes Swappe
 rust/crates/adapter-server/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
 rust/crates/adapter-server/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
-rust/crates/adapter-server/src/protocol/fields.rs	change_groups	shell	fields_step::group_advances decides the order of the commits
+rust/crates/adapter-server/src/protocol/fields.rs	change_groups	shell	Compares live range marks and projects each registered table, transition target, receipt and image grant into event_disclosed.
 rust/crates/adapter-server/src/protocol/fields.rs	database_id	shell	fields_step::id_sized decides
-rust/crates/adapter-server/src/protocol/fields.rs	deliver	shell	reads the events of a commit in turn
-rust/crates/adapter-server/src/protocol/fields.rs	deliver_event	shell	changes::owed decides whether the event is due; counts one delivery for each receipt and interest
 rust/crates/adapter-server/src/protocol/fields.rs	event_images	shell	fields_step::images_asked decides
-rust/crates/adapter-server/src/protocol/fields.rs	event_shaped	shell	asks for each shape of an event
 rust/crates/adapter-server/src/protocol/fields.rs	exact_writer_seal	shell	refuses a seal that commits nothing
 rust/crates/adapter-server/src/protocol/fields.rs	feed_interval	shell	fields_step::interval_fits decides
 rust/crates/adapter-server/src/protocol/fields.rs	fork_birth_proves	shell	fields_step::born_at decides
@@ -2032,11 +2030,9 @@ rust/crates/adapter-server/src/protocol/fields.rs	outcome_cut	shell	compares the
 rust/crates/adapter-server/src/protocol/fields.rs	pool_feed_scope	shell	asks for the pool, the count, the lengths and distinct intervals in turn
 rust/crates/adapter-server/src/protocol/fields.rs	pool_watch_position	shell	asks for the scope and the intervals, and decodes the position
 rust/crates/adapter-server/src/protocol/fields.rs	read_provenance	shell	judges the cut, its origin and its seal in turn
-rust/crates/adapter-server/src/protocol/fields.rs	received	shell	compares the receipt with the page and the commit
 rust/crates/adapter-server/src/protocol/fields.rs	require	shell	turns a false into the refusal
 rust/crates/adapter-server/src/protocol/fields.rs	require_at_most	shell	shape_step::at_most decides
 rust/crates/adapter-server/src/protocol/fields.rs	require_pair	shell	shape_step::pair decides; open callees: require (this file)
-rust/crates/adapter-server/src/protocol/fields.rs	require_shown	shell	fields_step::partly_shown decides; asks for the table, the selection and the shapes
 rust/crates/adapter-server/src/protocol/fields.rs	require_token	shell	shape_step::token decides; open callees: require (this file)
 rust/crates/adapter-server/src/protocol/fields.rs	reserved_uuid	shell	refuses the nil id
 rust/crates/adapter-server/src/protocol/fields.rs	retry_identity	shell	passes the call on with its own arguments; open callees: retry_key_from_wire (adapter-api/src/typed/submit.rs)
@@ -2046,7 +2042,6 @@ rust/crates/adapter-server/src/protocol/fields.rs	seal_kind	shell	compares the k
 rust/crates/adapter-server/src/protocol/fields.rs	sealed	shell	passes over evidence that is not there
 rust/crates/adapter-server/src/protocol/fields.rs	sealed_at	shell	opens the frame at the cut, or judges the seal alone where no frame is given
 rust/crates/adapter-server/src/protocol/fields.rs	serving_scope_reply	shell	fields_step::both_named decides
-rust/crates/adapter-server/src/protocol/fields.rs	stops	shell	fields_step::stops_within decides
 rust/crates/adapter-server/src/protocol/fields.rs	table	shell	fields_step::both_named decides
 rust/crates/adapter-server/src/protocol/fields.rs	valid_read_cut	shell	fields_step::time_stated decides
 rust/crates/adapter-server/src/protocol/fields.rs	verified_exact_seal	shell	decodes and verifies the seal
@@ -2397,6 +2392,7 @@ rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs/data.rs	answer_erased	shell	checks database identity with outcome_cut and delegates the proof fields to erased_evidence
 rust/crates/adapter-server/src/verbs/data.rs	applied	shell	checks the cut and fences, projects frame and decision widths to reply_step and verifies the Exact frame with exact_applied_frame
+rust/crates/adapter-server/src/verbs/data.rs	change_page	shell	Binds the database and feed terms to page_fits and admit_page, dispatches live_proof to the corresponding witness check and uses change_groups for disclosure.
 rust/crates/adapter-server/src/verbs/data.rs	erased_late	shell	filters by names_erasures then delegates to the applied frame verifier
 rust/crates/adapter-server/src/verbs/data.rs	fence_noop	shell	checks the cut and fence values with their decoders and projects all other Applied fields into fence_only
 rust/crates/adapter-server/src/verbs/data.rs	handoff_cut	shell	passes the handoff through outcome_cut and valid_read_cut
@@ -2457,7 +2453,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	restore_chain_reply	shell	veri
 rust/crates/adapter-server/src/verbs/directory.rs	restore_marks	shell	own_cut and restore_told decide
 rust/crates/adapter-server/src/verbs/directory.rs	retained_floor_reply	shell	maps admit_retained failure to the internal directory status
 rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the cell of the first served scope
-rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
+rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	Checks the requested page and owner or seal evidence, then calls admit_page on the whole-commit window before change_groups.
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
 rust/crates/adapter-server/src/verbs/directory.rs	suspension_stands	shell	Resolves the database through serving_scope_reply and passes the writer epoch and retry_key result to suspension_bound

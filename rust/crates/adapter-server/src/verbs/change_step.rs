@@ -87,6 +87,32 @@ pub(super) fn owner_proves(claim: Option<OwnerClaim>, through: u64, end: Option<
     claim.version >= through && within && certified && claim.timed == claim.witnessed
 }
 
+/// The witness a live feed must validate after admitting the delivery order.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum LiveProof {
+    Owner,
+    Inheritance,
+    Seal,
+    Refuse,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Owner <==> scoped && owner && !inherited && advances,
+    out is Inheritance <==> !scoped && !owner && inherited,
+    out is Seal <==> !scoped && !owner && !inherited,
+    out is Refuse <==> scoped != owner || (scoped && (inherited || !advances)),
+))]
+pub(super) fn live_proof(scoped: bool, owner: bool, inherited: bool, advances: bool) -> LiveProof {
+    match (scoped, owner, inherited) {
+        (true, true, false) => if advances { LiveProof::Owner } else { LiveProof::Refuse },
+        (false, false, true) => LiveProof::Inheritance,
+        (false, false, false) => LiveProof::Seal,
+        (true, false, _) | (false, true, _) | (true, true, true) => LiveProof::Refuse,
+    }
+}
+
 /// The remaining validation for a sealed page outside an owner-scoped feed.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -140,6 +166,17 @@ mod tests {
         through: 9, certificate: None, owner: None, inherited: false, framed: false, sealed: false, exact: false, groups: 2,
     };
     const FEED: FeedTerms = FeedTerms { after: 4, end: None, groups: 0, evidence: true };
+
+    #[test]
+    fn a_live_owner_must_advance_and_cannot_borrow_inherited_evidence() {
+        assert_eq!(live_proof(true, true, false, true), LiveProof::Owner);
+        assert_eq!(live_proof(true, true, false, false), LiveProof::Refuse);
+        assert_eq!(live_proof(true, true, true, true), LiveProof::Refuse);
+        assert_eq!(live_proof(true, false, false, true), LiveProof::Refuse);
+        assert_eq!(live_proof(false, true, true, true), LiveProof::Refuse);
+        assert_eq!(live_proof(false, false, true, false), LiveProof::Inheritance);
+        assert_eq!(live_proof(false, false, false, false), LiveProof::Seal);
+    }
 
     #[test]
     fn certificates_preclude_other_proofs_and_only_bare_genesis_skips_seal_validation() {

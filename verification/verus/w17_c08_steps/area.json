@@ -24,6 +24,8 @@
     "proof::changes_step::series_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::range_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::receipt_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::changes_step::page_delivery": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
+    "proof::laws::delivery_names_its_interest": "verification/verus/w17_c08_steps/laws.rs",
     "proof::changes_step::may_be_split": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::loss_in_range": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::changes_step::stream_end": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -88,6 +90,16 @@
     "proof::laws::an_analyzer_adds_one_argument": "verification/verus/w17_c08_steps/laws.rs"
   },
   "controls": {
+    "wrong_page_database": {
+      "defect": "A receipt of another database reaches the delivery counter.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"if same_database && commit == at","replace":"if commit == at"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"page_delivery","category":"postcondition not satisfied"}]
+    },
+    "collapsed_delivery_interests": {
+      "defect": "One writer key collapses the deliveries of all interests.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","find":"=> Some((key, interest)),","replace":"=> Some((key, 0)),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/changes/changes_step.rs","function":"page_delivery","category":"postcondition not satisfied"}]
+    },
     "w17_c08_changes_transition_stands": {
       "defect": "Refuses the evidence of a put that matched no row.",
       "mutate": [

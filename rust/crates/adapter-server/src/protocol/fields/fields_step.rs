@@ -104,6 +104,14 @@ pub(super) fn time_stated(position: u64, timed: bool) -> bool {
     position != 0 || !timed
 }
 
+/// A transition may only be disclosed to a selection. Every event needs its table, receipt and image grant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (of_table && transition != Some(false) && receipt && event && images),
+))]
+pub(super) fn event_disclosed(of_table: bool, transition: Option<bool>, receipt: bool, event: bool, images: bool) -> bool {
+    of_table && !matches!(transition, Some(false)) && receipt && event && images
+}
+
 /// Whether an event brings images that its interest asked for. An interest in ids gets no row, and only a put or a delete
 /// has rows from before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -115,6 +123,18 @@ pub(super) fn images_asked(shown: Shown, before: bool, ids_only: bool) -> bool {
         Shown::Delete => !(before && ids_only),
         Shown::Other => !before,
     }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn disclosing_a_transition_requires_the_selection_as_well_as_the_event_grant() {
+    assert!(event_disclosed(true, None, true, true, true));
+    assert!(event_disclosed(true, Some(true), true, true, true));
+    assert!(!event_disclosed(true, Some(false), true, true, true));
+    assert!(!event_disclosed(false, Some(true), true, true, true));
+    assert!(!event_disclosed(true, Some(true), false, true, true));
+    assert!(!event_disclosed(true, Some(true), true, false, true));
+    assert!(!event_disclosed(true, Some(true), true, true, false));
 }
 
 /// Whether a birth began at the stated cut. One without a point began empty.

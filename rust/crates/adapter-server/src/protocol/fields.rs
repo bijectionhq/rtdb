@@ -222,10 +222,13 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
         let interest = event.interest.ok_or_else(invalid_changes)?;
         let selection = interests.get(interest).ok_or_else(invalid_changes)?;
         let of_table = event.table.as_ref().is_some_and(|table| typed_wire::table_to_wire(&selection.table) == *table);
-        let selected = event.transition.is_none()
-            || matches!(interests.target(interest), Some(super::interests::Target::Selection(_)));
+        let transition = event.transition.as_ref().map(|_| {
+            matches!(interests.target(interest), Some(super::interests::Target::Selection(_)))
+        });
         let ids_only = selection.projection == rtdb_typed::interest::ChangeProjection::Ids;
-        if !of_table || !selected || event.writer_receipt.is_none() || event.event.is_none() || !event_images(event, ids_only) {
+        if !step::event_disclosed(
+            of_table, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),
+        ) {
             return Err(invalid_changes());
         }
     }

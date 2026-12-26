@@ -179,11 +179,10 @@ pub fn admit_page(
             let interest = event.interest.ok_or(InvalidPage::Receipt)?;
             let Some(receipt) = &event.writer_receipt else { return Ok(None); };
             let commit = receipt.commit.as_ref().ok_or(InvalidPage::Receipt)?;
-            if commit.database_id != cut.database_id || commit.position != Some(at) {
-                return Err(InvalidPage::Receipt);
-            }
-            let key: [u8; 32] = receipt.event_key.as_ref().try_into().map_err(|_| InvalidPage::Receipt)?;
-            Ok(limits.map(|_| (key, interest)))
+            let delivery = changes_step::page_delivery(
+                receipt.event_key.as_ref().try_into().ok(), commit.database_id == cut.database_id, commit.position, at, interest,
+            ).ok_or(InvalidPage::Receipt)?;
+            Ok(limits.map(|_| delivery))
         })))
     }))?;
     if page.range_completeness.iter().any(|mark| mark.complete_through != admitted.complete_through) {
@@ -668,6 +667,36 @@ fn decode_transition(value: &proto::ChangeTransition) -> Result<ChangeTransition
 mod tests {
     use super::*;
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, ValidTime, Value};
+
+    #[test]
+    fn a_delivery_keeps_its_database_commit_and_interest_across_fragments() {
+        use rtdb_typed::changes::{ChangeLimits, page::{InvalidPage, Window}};
+
+        let window = Window { after: 3, through: Some(4), groups: 1 };
+        let limits = ChangeLimits { groups: 1, events: 2, bytes: 1 };
+        let cut = proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: Some(4), time_micros: Some(41) };
+        let event = proto::RowEvent {
+            interest: Some(0), event: Some(proto::row_event::Event::Touched(proto::Empty {})),
+            writer_receipt: Some(proto::ChangeWriterReceipt {
+                commit: Some(cut.clone()), event_key: Bytes::from_static(&[2; 32]), write_admission: None,
+            }),
+            ..Default::default()
+        };
+        let mut page = proto::RowChangePage {
+            after: 3, through: Some(cut), groups: vec![proto::RowChangeGroup { at: Some(4), events: vec![event.clone(), event] }],
+            ..Default::default()
+        };
+        let read = |page: &proto::RowChangePage| admit_page(page, window, None, Some(limits));
+        assert_eq!(read(&page).unwrap().deliveries, 1);
+        page.groups[0].events[1].interest = Some(1);
+        assert_eq!(read(&page), Err(InvalidPage::ByteLimit));
+        page.groups[0].events[1].interest = Some(0);
+        page.groups[0].events[1].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = None;
+        assert_eq!(read(&page), Err(InvalidPage::Receipt));
+        page.groups[0].events.truncate(1);
+        page.through.as_mut().unwrap().database_id = Bytes::from_static(&[3; 16]);
+        assert_eq!(read(&page), Err(InvalidPage::Receipt));
+    }
 
     #[test]
     fn only_the_last_valid_reference_takes_the_decoded_image() {

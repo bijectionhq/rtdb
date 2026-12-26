@@ -12,7 +12,7 @@ use crate::protocol::{
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
 use super::answer_step::{FenceExtras, erased_evidence, fence_only, outcome_position};
-use super::change_step::{FeedTerms, PageClaim, page_fits};
+use super::change_step::{FeedTerms, LiveProof, PageClaim, live_proof, page_fits};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_step;
@@ -206,19 +206,21 @@ pub(crate) fn change_page<A>(
     let window = rtdb_typed::changes::page::Window { after, through: open.through, groups: open.limit_groups };
     let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
         .map_err(|_| invalid())?;
-    if open.owner_scope.is_some() {
-        if !super::directory::owner_change_evidence(page, through, open.through) || !admitted.advances {
-            return Err(invalid());
+    match live_proof(
+        open.owner_scope.is_some(), page.owner_complete_through.is_some(), page.inherited.is_some(), admitted.advances,
+    ) {
+        LiveProof::Refuse => return Err(invalid()),
+        LiveProof::Owner => {
+            if !super::directory::owner_change_evidence(page, through, open.through) { return Err(invalid()); }
         }
-    } else {
-        if page.owner_complete_through.is_some() { return Err(invalid()); }
-        if page.inherited.is_some() {
+        LiveProof::Inheritance => {
             rtdb_adapter_api::evidence::certificate::verify_inherited_page(page, open.database.0, after).map_err(|_| invalid())?;
-        } else {
-            sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
         }
-        if reply_step::needs_exact_seal(page.inherited.is_some(), open.cut_evidence, page.certificate.is_some(), through) {
-            seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
+        LiveProof::Seal => {
+            sealed_at(page.sealed.as_ref(), page.frame.as_ref(), cut)?;
+            if reply_step::needs_exact_seal(page.inherited.is_some(), open.cut_evidence, page.certificate.is_some(), through) {
+                seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
+            }
         }
     }
     change_groups(page, interests, through)

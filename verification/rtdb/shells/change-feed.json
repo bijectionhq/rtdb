@@ -97,15 +97,24 @@
         "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
-        "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let deliveries = change_groups\\(page, interests, through, open\\.event_limits\\.is_some\\(\\)\\)\\?;\\s*if let Some\\(limits\\) = open\\.event_limits \\{\\s*let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len\\(&page\\.groups, &page\\.rows\\);\\s*if !within_limits\\(deliveries, limits\\.event_limit\\(\\), bytes, limits\\.byte_limit\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+        "a live page uses the requested window and limits before selecting evidence and checking disclosure": "(?s)let window = rtdb_typed::changes::page::Window \\{ after, through: open\\.through, groups: open\\.limit_groups \\};\\s*let admitted = rtdb_adapter_api::typed::changes::admit_page\\(page, window, after_event, open\\.event_limits\\)\\s*\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*match live_proof\\(\\s*open\\.owner_scope\\.is_some\\(\\), page\\.owner_complete_through\\.is_some\\(\\), page\\.inherited\\.is_some\\(\\), admitted\\.advances,\\s*\\) \\{\\s*LiveProof::Refuse => return Err\\(invalid\\(\\)\\),\\s*LiveProof::Owner => \\{\\s*if !super::directory::owner_change_evidence\\(page, through, open\\.through\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*\\}\\s*LiveProof::Inheritance => \\{\\s*rtdb_adapter_api::evidence::certificate::verify_inherited_page\\(page, open\\.database\\.0, after\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*\\}\\s*LiveProof::Seal => \\{\\s*sealed_at\\(page\\.sealed\\.as_ref\\(\\), page\\.frame\\.as_ref\\(\\), cut\\)\\?;\\s*if reply_step::needs_exact_seal\\(page\\.inherited\\.is_some\\(\\), open\\.cut_evidence, page\\.certificate\\.is_some\\(\\), through\\) \\{\\s*seal_kind\\(page\\.sealed\\.as_ref\\(\\), proto::SealKind::Exact\\)\\?;\\s*\\}\\s*\\}\\s*\\}\\s*change_groups\\(page, interests, through\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/fields.rs"
+        "rust/crates/adapter-api/src/typed/changes.rs"
       ],
       "require": {
-        "the exposed positioned page counts one delivery per ordered receipt and interest": "(?s)let position = \\(receipt\\.event_key\\.as_ref\\(\\), interest\\);.*?let past = page\\.after_event\\.as_ref\\(\\)\\.map\\(\\|after\\| position > \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\)\\);\\s*if !rtdb_typed::changes::owed\\(at, page\\.after, past\\)\\s*\\|\\| event_pages && last_position\\.is_some_and\\(\\|last\\| position < last\\)\\s*\\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*if event_pages && last_position != Some\\(position\\) \\{\\s*deliveries \\+= 1;\\s*\\}\\s*last_position = Some\\(position\\);"
+        "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let admitted = window\\.admit\\(page\\.after, through, order, page\\.groups\\.iter\\(\\)\\.map\\(\\|group\\| \\{.*?if let Some\\(limits\\) = limits && !within_limits\\(\\s*admitted\\.deliveries, limits\\.event_limit\\(\\), encoded_fields_len\\(&page\\.groups, &page\\.rows\\), limits\\.byte_limit\\(\\),\\s*\\) \\{\\s*return Err\\(InvalidPage::ByteLimit\\);\\s*\\}\\s*Ok\\(admitted\\)",
+        "a hosted change receipt agrees with its page database and event commit": "(?s)if page\\.after_event\\.as_ref\\(\\) != after_event \\|\\| !may_name_events\\(limits\\.is_some\\(\\), after_event\\.is_some\\(\\), page\\.through_event\\.is_some\\(\\)\\).*?after: after_event\\.map\\(position\\)\\.transpose\\(\\)\\?,\\s*end: page\\.through_event\\.as_ref\\(\\)\\.map\\(position\\)\\.transpose\\(\\)\\?, events: limits\\.events,.*?let interest = event\\.interest\\.ok_or\\(InvalidPage::Receipt\\)\\?;\\s*let Some\\(receipt\\) = &event\\.writer_receipt else \\{ return Ok\\(None\\); \\};\\s*let commit = receipt\\.commit\\.as_ref\\(\\)\\.ok_or\\(InvalidPage::Receipt\\)\\?;\\s*let delivery = changes_step::page_delivery\\(\\s*receipt\\.event_key\\.as_ref\\(\\)\\.try_into\\(\\)\\.ok\\(\\), commit\\.database_id == cut\\.database_id, commit\\.position, at, interest,\\s*\\)\\.ok_or\\(InvalidPage::Receipt\\)\\?;\\s*Ok\\(limits\\.map\\(\\|_\\| delivery\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/changes/page.rs"
+      ],
+      "require": {
+        "the exposed positioned page counts one delivery per ordered receipt and interest": "(?s)let mut deliveries = 0;.*?previous = Some\\(at\\);\\s*last = None;\\s*for entry in entries \\{\\s*match \\(limit, entry\\?\\) \\{\\s*\\(None, None\\) => \\{\\}\\s*\\(Some\\(most\\), Some\\(key\\)\\) => \\{\\s*if !delivery::owed\\(at, after, resume\\.map\\(\\|start\\| key > start\\)\\)\\s*\\|\\| last\\.is_some_and\\(\\|prior\\| key < prior\\)\\s*\\{\\s*return Err\\(InvalidPage::Receipt\\);\\s*\\}\\s*deliveries = delivery::charge\\(deliveries, most, last == Some\\(key\\)\\)\\s*\\.ok_or\\(InvalidPage::DeliveryLimit\\)\\?;\\s*last = Some\\(key\\);\\s*\\}\\s*\\(None, Some\\(_\\)\\) \\| \\(Some\\(_\\), None\\) => return Err\\(InvalidPage::Receipt\\),"
       }
     },
     {
@@ -187,7 +196,7 @@
         "rust/crates/adapter-server/src/protocol/fields.rs"
       ],
       "require": {
-        "a hosted change receipt agrees with its page database and event commit": "receipt\\.event_key\\.len\\(\\) != 32 \\|\\| receipt\\.commit\\.as_ref\\(\\)\\.is_none_or\\(\\|cut\\| \\{\\s*cut\\.database_id != \\*database \\|\\| cut\\.position != Some\\(at\\)",
+        "a hosted event is disclosed only under its live table and selection grant": "(?s)let interest = event\\.interest\\.ok_or_else\\(invalid_changes\\)\\?;\\s*let selection = interests\\.get\\(interest\\)\\.ok_or_else\\(invalid_changes\\)\\?;\\s*let of_table = event\\.table\\.as_ref\\(\\)\\.is_some_and\\(\\|table\\| typed_wire::table_to_wire\\(&selection\\.table\\) == \\*table\\);\\s*let transition = event\\.transition\\.as_ref\\(\\)\\.map\\(\\|_\\| \\{\\s*matches!\\(interests\\.target\\(interest\\), Some\\(super::interests::Target::Selection\\(_\\)\\)\\)\\s*\\}\\);\\s*let ids_only = selection\\.projection == rtdb_typed::interest::ChangeProjection::Ids;\\s*if !step::event_disclosed\\(\\s*of_table, transition, event\\.writer_receipt\\.is_some\\(\\), event\\.event\\.is_some\\(\\), event_images\\(event, ids_only\\),\\s*\\) \\{\\s*return Err\\(invalid_changes\\(\\)\\);",
         "a receipt-bound erased address carries no row key": "matches!\\(event\\.event, Some\\(Event::ErasedAddress\\(_\\)\\)\\) && \\(!event\\.place\\.is_empty\\(\\) \\|\\| !event\\.id\\.is_empty\\(\\)\\)"
       }
     },
