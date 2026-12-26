@@ -1696,10 +1696,11 @@ rust/crates/fold-persisted/src/history/named_line.rs	rust/crates/fold-persisted	
 rust/crates/fold-persisted/src/history/named_line/judged_step.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	stated_loss
 rust/crates/fold-persisted/src/history/named_line/named_step.rs	rust/crates/fold-persisted	kernel	2	1	0	0	0	0	0	0	0	1	1	0	lane_birth;named_step;stated_loss
 rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	named_step
-rust/crates/fold-persisted/src/history/owner_counters.rs	rust/crates/fold-persisted	kernel	28	0	0	3	0	5	0	19	0	1	0	0	-
+rust/crates/fold-persisted/src/history/owner_counters.rs	rust/crates/fold-persisted	kernel+test	29	0	0	3	0	0	0	24	1	1	0	0	-
 rust/crates/fold-persisted/src/history/owner_counters/step.rs	rust/crates/fold-persisted	kernel+test	37	20	0	0	0	0	0	0	8	9	20	0	owner_counter_step
 rust/crates/fold-persisted/src/history/owner_counters/tests.rs	rust/crates/fold-persisted	test	13	0	0	0	0	0	0	0	13	0	0	0	-
 rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-persisted	kernel	13	0	0	0	0	2	0	11	0	0	0	0	-
+rust/crates/fold-persisted/src/history/owner_counters_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	owner_counter_step;w24_c16_steps
 rust/crates/fold-persisted/src/history/pins.rs	rust/crates/fold-persisted	kernel+test	49	0	0	0	0	0	0	26	23	0	0	0	-
 rust/crates/fold-persisted/src/history/pins/placing.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
 rust/crates/fold-persisted/src/history/pins/register_step.rs	rust/crates/fold-persisted	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w19_c02_steps
@@ -1786,7 +1787,8 @@ rust/crates/fold-persisted/src/live/state/tests.rs	rust/crates/fold-persisted	te
 rust/crates/fold-persisted/src/live/state/time_step.rs	rust/crates/fold-persisted	kernel	7	7	0	0	0	0	0	0	0	0	7	0	live_cut
 rust/crates/fold-persisted/src/live/transaction.rs	rust/crates/fold-persisted	kernel+test	55	0	0	4	0	0	0	50	1	0	0	0	-
 rust/crates/fold-persisted/src/live/transaction/index_step.rs	rust/crates/fold-persisted	kernel	4	2	0	0	0	0	0	0	0	2	2	0	index_edit
-rust/crates/fold-persisted/src/live/transaction/pending.rs	rust/crates/fold-persisted	kernel	7	0	0	1	0	5	0	1	0	0	0	0	-
+rust/crates/fold-persisted/src/live/transaction/pending.rs	rust/crates/fold-persisted	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
+rust/crates/fold-persisted/src/live/transaction/pending_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
 rust/crates/fold-persisted/src/live/transaction/placement.rs	rust/crates/fold-persisted	kernel	7	0	0	0	0	4	0	3	0	0	0	0	-
 rust/crates/fold-persisted/src/live/transaction/placing_step.rs	rust/crates/fold-persisted	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	staged_write
 rust/crates/fold-persisted/src/live/transaction/tests.rs	rust/crates/fold-persisted	test	41	0	0	0	0	0	0	0	41	0	0	0	-

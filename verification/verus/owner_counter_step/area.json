@@ -8,6 +8,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::same_batch_add_reopens_pending": "verification/verus/owner_counter_step/proof.rs",
+    "proof::step::found": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+    "proof::owner_counters_step::batch_standing": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
+    "proof::owner_counters_step::add_amount": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
+    "proof::owner_counters_step::new_pending": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
+    "proof::owner_counters_step::noted": "rust/crates/fold-persisted/src/history/owner_counters_step.rs",
     "proof::step::read_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::write_image": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
     "proof::step::snapshot_address": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
@@ -34,6 +40,16 @@
     "proof::total_canonical": "verification/verus/owner_counter_step/proof.rs"
   },
   "controls": {
+    "same_batch_changes_the_close": {
+      "defect": "A later add inherits the earlier total even across different closing times.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs","find":"if closes == close_at && attempt == 0 { Some(amount) }","replace":"if attempt == 0 { Some(amount) }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters/step.rs","function":"found","category":"postcondition not satisfied"}]
+    },
+    "a_new_snapshot_starts_as_a_retry": {
+      "defect": "The first pending image loses first-attempt status before being stored.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/owner_counters_step.rs","find":"    (amount, closes, 0)","replace":"    (amount, closes, 1)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/owner_counters_step.rs","function":"new_pending","category":"postcondition not satisfied"}]
+    },
     "false_retirement": {
       "defect": "A false retirement marker discards an outstanding counter.",
       "mutate": [

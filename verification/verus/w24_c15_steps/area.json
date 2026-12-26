@@ -64,6 +64,7 @@
     "proof::laws::only_a_present_term_with_weight_contributes": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::the_length_test_never_decides_equal_for_distinct_names": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_new_number_fits_the_reachable_set": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::assembly_capacity_is_independent_of_page_order": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::exactly_one_batch_path_applies": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_refusal_cannot_stage_a_batch": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs",

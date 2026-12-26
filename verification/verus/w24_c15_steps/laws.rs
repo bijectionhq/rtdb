@@ -48,6 +48,23 @@ proof fn a_new_number_fits_the_reachable_set(count: usize, limit: usize)
 {
 }
 
+/// Either order refuses a sum outside the row count domain, including overflow at the first page.
+fn assembly_capacity_is_independent_of_page_order(events: usize, one: usize, two: usize) {
+    let forward = match pending_step::total(events, one) {
+        Some(n) => pending_step::total(n, two),
+        None => None,
+    };
+    let reverse = match pending_step::total(events, two) {
+        Some(n) => pending_step::total(n, one),
+        None => None,
+    };
+    assert(forward == reverse);
+    assert(forward is Some <==> events + one + two <= usize::MAX);
+    if let Some(rows) = forward {
+        assert(rows == events + one + two);
+    }
+}
+
 proof fn exactly_one_batch_path_applies(count: usize, only_batches: bool)
     ensures
         !(pending_step::can_join(count, only_batches) && pending_step::can_reuse(count, only_batches)),

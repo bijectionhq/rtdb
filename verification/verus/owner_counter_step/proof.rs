@@ -7,6 +7,8 @@ pub mod big_endian;
 #[path = "../../../rust/crates/value/src/signed_bytes.rs"]
 pub mod signed_bytes;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/owner_counters_step.rs"]
+mod owner_counters_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters/step.rs"]
 mod step;
 
@@ -86,6 +88,32 @@ fn image_round_trip(image: &Image, close_at: i64, limit: usize) -> (out: Result<
         if let Ok(found) = read { same_image(*image, found); }
     }
     read
+}
+
+/// M59. A second add to a planned address sees the first amount at exactly its closing time.
+/// Its snapshot reopens with the accumulated total and the original first wake.
+fn same_batch_add_reopens_pending(first: u128, delta: u64, closes: i64, requested: i64, limit: usize)
+    requires first > 0, closes > 0,
+{
+    let standing = owner_counters_step::batch_standing(closes, first);
+    let prior = step::found(Some(standing), requested);
+    assert(prior is Some <==> requested == closes);
+    if let Some(amount) = prior {
+        assert(amount == first);
+        let sum = owner_counters_step::add_amount(amount, delta);
+        assert(sum is Some <==> first + delta <= u128::MAX);
+        if let Some(total) = sum {
+            let (amount, due_micros, attempt) = owner_counters_step::new_pending(total, closes);
+            let image = Image::Pending { amount, due_micros, attempt };
+            let restored = image_round_trip(&image, closes, limit);
+            assert(restored == Ok(Image::Pending { amount: total, due_micros: closes, attempt: 0 }));
+            if let Ok(Image::Pending { amount: held, due_micros: due, attempt: tries }) = restored {
+                let index = owner_counters_step::noted(Some((held, due, tries)));
+                assert(held == first + delta);
+                assert(index == (Some(closes), true));
+            }
+        }
+    }
 }
 
 fn image_canonical(bytes: &[u8], state: Option<Stored>, close_at: i64, limit: usize) {

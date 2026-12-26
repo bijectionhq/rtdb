@@ -408,6 +408,11 @@ fn adds_stop_at_the_window_end_and_the_amount_limit() {
     assert!(!owner_counters_step::accepts_add(true, 7, 7));
     assert_eq!(owner_counters_step::add_amount(u128::MAX - 1, 1), Some(u128::MAX));
     assert_eq!(owner_counters_step::add_amount(u128::MAX, 1), None);
+    let planned = owner_counters_step::batch_standing(7, u128::MAX - 1);
+    assert_eq!(step::found(Some(planned), 8), None);
+    assert_eq!(step::found(Some(planned), 7), Some(u128::MAX - 1));
+    let fresh = owner_counters_step::new_pending(u128::MAX, 7);
+    assert_eq!(owner_counters_step::noted(Some(fresh)), (Some(7), true));
     assert!(!owner_counters_step::can_enter(Some(7), 7));
 }
 
