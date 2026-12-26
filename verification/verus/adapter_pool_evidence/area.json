@@ -1,12 +1,17 @@
 {
-  "summary": "Pool evidence binds a signer scope, a member request, an inclusive skew-adjusted deadline and publication reply framing.",
+  "summary": "Pool evidence binds a signer scope, a member request, an inclusive skew-adjusted deadline, publication reply framing and the exact fields of each database end cause.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
+    "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/adapter-api/src/evidence/member_read.rs",
     "rust/crates/adapter-api/src/evidence/publication.rs"
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::pool_step::write_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::pool_step::read_end": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+    "proof::laws::end_round_trip": "verification/verus/adapter_pool_evidence/laws.rs",
+    "proof::laws::canonical_end": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::pool_step::commitment_shape": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::complete_payload": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::publication_reply": "rust/crates/adapter-api/src/evidence/pool_step.rs",
@@ -18,6 +23,16 @@
     "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
   },
   "controls": {
+    "end_drop_times_swapped": {
+      "defect": "A drop signs its lower bound as its unreadability deadline.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(1, unreadable_by, dropped_at, ordered, None, None),", "replace": "(1, dropped_at, unreadable_by, ordered, None, None),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "write_end", "category": "postcondition not satisfied"}]
+    },
+    "end_loss_with_order": {
+      "defect": "A loss carrying an unrelated drop order is accepted.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "(3, None, None, None, Some(successor), shared) =>", "replace": "(3, None, None, _, Some(successor), shared) =>"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "function": "read_end", "category": "postcondition not satisfied"}]
+    },
     "publication_empty": {
       "defect": "The signer accepts an empty publication payload.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": " && length != 0", "replace": ""}],

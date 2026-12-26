@@ -80,3 +80,74 @@ pub(super) fn complete_payload(declared: u64, received: usize, digest_matches: b
 pub(super) fn publication_reply(same_database: bool, has_outcome: bool) -> bool {
     same_database && has_outcome
 }
+
+/// The cause of an End, with the time, order, successor and shared cut carried intact.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum EndCause<T, O, D, C> {
+    /// Dropped, discarded or expired.
+    Dropped {
+        /// By when its data is unreadable.
+        unreadable_by: Option<T>,
+        /// The drop was admitted at this time or later.
+        dropped_at: Option<T>,
+        /// The order that made this End, or that nobody ordered it.
+        /// Whoever acts on what the order stood on compares it to the order on the head.
+        ordered: Option<O>,
+    },
+    /// A terminal seal or a split ended it.
+    Ended,
+    /// Declared lost. The successor carries on what they share.
+    Lost { successor: D, shared: Option<C> },
+}
+
+pub(super) type EndFields<T, O, D, C> = (u8, Option<T>, Option<T>, Option<O>, Option<D>, Option<C>);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn fields<T, O, D, C>(cause: EndCause<T, O, D, C>) -> EndFields<T, O, D, C> {
+    match cause {
+        EndCause::Dropped { unreadable_by, dropped_at, ordered } =>
+            (1u8, unreadable_by, dropped_at, ordered, None, None),
+        EndCause::Ended => (2u8, None, None, None, None, None),
+        EndCause::Lost { successor, shared } => (3u8, None, None, None, Some(successor), shared),
+    }
+}
+
+pub(super) open spec fn end_shape<T, O, D, C>(wire: EndFields<T, O, D, C>) -> bool {
+    (wire.0 == 1 && wire.4 is None && wire.5 is None)
+    || (wire.0 == 2 && wire.1 is None && wire.2 is None && wire.3 is None && wire.4 is None && wire.5 is None)
+    || (wire.0 == 3 && wire.1 is None && wire.2 is None && wire.3 is None && wire.4 is Some)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == fields(cause),
+))]
+pub(super) fn write_end<T, O, D, C>(cause: EndCause<T, O, D, C>) -> EndFields<T, O, D, C> {
+    match cause {
+        EndCause::Dropped { unreadable_by, dropped_at, ordered } =>
+            (1, unreadable_by, dropped_at, ordered, None, None),
+        EndCause::Ended => (2, None, None, None, None, None),
+        EndCause::Lost { successor, shared } => (3, None, None, None, Some(successor), shared),
+    }
+}
+
+/// Each tag admits only its own fields. A loss must also name the successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> end_shape(wire),
+        out matches Some(cause) ==> fields(cause) == wire,
+))]
+pub(super) fn read_end<T, O, D, C>(wire: EndFields<T, O, D, C>) -> Option<EndCause<T, O, D, C>> {
+    match wire {
+        (1, unreadable_by, dropped_at, ordered, None, None) =>
+            Some(EndCause::Dropped { unreadable_by, dropped_at, ordered }),
+        (2, None, None, None, None, None) => Some(EndCause::Ended),
+        (3, None, None, None, Some(successor), shared) => Some(EndCause::Lost { successor, shared }),
+        _ => None,
+    }
+}

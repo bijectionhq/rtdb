@@ -35,7 +35,7 @@ rust/crates/adapter-api/src/evidence/commit.rs	rust/crates/adapter-api	kernel	2	
 rust/crates/adapter-api/src/evidence/cut.rs	rust/crates/adapter-api	kernel+test	14	0	0	1	0	10	0	2	1	0	0	0	-
 rust/crates/adapter-api/src/evidence/cut/ancestry.rs	rust/crates/adapter-api	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	erase_ancestry
 rust/crates/adapter-api/src/evidence/cut/judge.rs	rust/crates/adapter-api	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	answer_evidence
-rust/crates/adapter-api/src/evidence/database_end.rs	rust/crates/adapter-api	kernel	13	0	0	1	0	11	0	0	0	1	0	0	-
+rust/crates/adapter-api/src/evidence/database_end.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	1	1	0	0	0	-
 rust/crates/adapter-api/src/evidence/edep.rs	rust/crates/adapter-api	kernel+test	26	0	0	0	0	17	0	1	7	1	0	0	-
 rust/crates/adapter-api/src/evidence/floors.rs	rust/crates/adapter-api	kernel+test	41	0	0	0	0	7	0	23	11	0	0	0	-
 rust/crates/adapter-api/src/evidence/floors/admission_step.rs	rust/crates/adapter-api	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	answer_fit;w18_c10_steps
@@ -43,7 +43,7 @@ rust/crates/adapter-api/src/evidence/floors/floors_step.rs	rust/crates/adapter-a
 rust/crates/adapter-api/src/evidence/member_read.rs	rust/crates/adapter-api	kernel+test	13	0	0	1	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/mod.rs	rust/crates/adapter-api	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/adapter-api/src/evidence/observation.rs	rust/crates/adapter-api	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	fresh_observation
-rust/crates/adapter-api/src/evidence/pool_step.rs	rust/crates/adapter-api	kernel	8	8	0	0	0	0	0	0	0	0	8	0	adapter_pool_evidence
+rust/crates/adapter-api/src/evidence/pool_step.rs	rust/crates/adapter-api	kernel	11	10	0	0	0	0	0	0	0	1	10	0	adapter_pool_evidence
 rust/crates/adapter-api/src/evidence/publication.rs	rust/crates/adapter-api	kernel+test	12	0	0	0	0	10	0	0	2	0	0	0	-
 rust/crates/adapter-api/src/evidence/purge.rs	rust/crates/adapter-api	kernel+test	16	0	0	0	0	8	0	0	7	1	0	0	-
 rust/crates/adapter-api/src/evidence/read_selection.rs	rust/crates/adapter-api	kernel+test	10	0	0	2	0	7	0	0	1	0	0	0	-

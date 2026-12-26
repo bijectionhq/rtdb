@@ -1,4 +1,4 @@
-use crate::pool_step::{binds_clock, write_clock};
+use crate::pool_step::{EndCause, EndFields, binds_clock, end_shape, read_end, write_clock, write_end};
 use vstd::prelude::*;
 
 verus! {
@@ -15,6 +15,23 @@ fn clock_round_trip(
 {
     let signed = write_clock(original, uncertainty);
     binds_clock(same_database, signed, cut, bounds)
+}
+
+/// M59: all three cause tags preserve every payload, including absent order or cut.
+fn end_round_trip<T, O, D, C>(cause: EndCause<T, O, D, C>) -> (out: Option<EndCause<T, O, D, C>>)
+    ensures out == Some(cause),
+{
+    read_end(write_end(cause))
+}
+
+/// M59: every accepted field layout is already the canonical encoding of that cause.
+fn canonical_end<T, O, D, C>(wire: EndFields<T, O, D, C>) -> (out: Option<EndFields<T, O, D, C>>)
+    ensures out == (if end_shape(wire) { Some(wire) } else { None }),
+{
+    match read_end(wire) {
+        Some(cause) => Some(write_end(cause)),
+        None => None,
+    }
 }
 
 }

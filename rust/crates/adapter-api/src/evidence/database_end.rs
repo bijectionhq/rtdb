@@ -15,16 +15,13 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::observation::{Asked, Stale};
+use super::{observation::{Asked, Stale}, pool_step};
 
 pub const DATABASE_END_INVALID: Code = Code::new("rtdb.adapter/database-end-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// The statement is signed as it must be, and it answers another request or is too old. The caller asks again.
 pub const DATABASE_END_NOT_CURRENT: Code = Code::new("rtdb.adapter/database-end-not-current", Kind::Incorrect(IncorrectKind::Invalid));
 
 const FIELDS: u64 = 16;
-const DROPPED: u8 = 1;
-const ENDED: u8 = 2;
-const LOST: u8 = 3;
 
 /// The highest position that a lost database and its successor share, and the time of its last batch at or below it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,23 +31,7 @@ pub struct SharedCut {
 }
 
 /// How a database ended. A fact that nobody recorded is `None`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatedCause {
-    /// Dropped, discarded or expired.
-    Dropped {
-        /// By when its data is unreadable.
-        unreadable_by: Option<Timestamp>,
-        /// A lower bound: the drop was admitted at this time or later.
-        dropped_at: Option<Timestamp>,
-        /// The order that made this End, or that nobody ordered it. The head shows the same order, and whoever acts on what the
-        /// order stood on compares the two.
-        ordered: Option<DropOrdered>,
-    },
-    /// A terminal seal or a split ended it. The databases that its order named carry the data on.
-    Ended,
-    /// Declared lost. The successor carries on what they share.
-    Lost { successor: Uuid, shared: Option<SharedCut> },
-}
+pub type StatedCause = pool_step::EndCause<Timestamp, DropOrdered, Uuid, SharedCut>;
 
 /// One statement of `pool`, and no more than that. The End itself is on the head of the database.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,11 +76,7 @@ impl Signable for DatabaseEnd {
 
     fn encode_cbor(&self) -> Vec<u8> {
         let Self { signer_version, stated } = self;
-        let (cause, unreadable_by, dropped_at, ordered, successor, shared) = match stated.cause {
-            StatedCause::Dropped { unreadable_by, dropped_at, ordered } => (DROPPED, unreadable_by, dropped_at, ordered, None, None),
-            StatedCause::Ended => (ENDED, None, None, None, None, None),
-            StatedCause::Lost { successor, shared } => (LOST, None, None, None, Some(successor), shared),
-        };
+        let (cause, unreadable_by, dropped_at, ordered, successor, shared) = pool_step::write_end(stated.cause);
         super::cbor(|out| {
             out.array(FIELDS).str(&stated.cell).str(&stated.pool).u64(*signer_version)
                 .bytes(stated.database.as_bytes()).bytes(&stated.birth_key_digest).u8(cause)
@@ -147,12 +124,7 @@ impl Signable for DatabaseEnd {
         let challenge = input.bytes()?.try_into().ok()?;
         let observed_at = time(&mut input)?;
         if !input.finished() { return None; }
-        let cause = match (cause, unreadable_by, dropped_at, ordered, successor, shared) {
-            (DROPPED, unreadable_by, dropped_at, ordered, None, None) => StatedCause::Dropped { unreadable_by, dropped_at, ordered },
-            (ENDED, None, None, None, None, None) => StatedCause::Ended,
-            (LOST, None, None, None, Some(successor), shared) => StatedCause::Lost { successor, shared },
-            _ => return None,
-        };
+        let cause = pool_step::read_end((cause, unreadable_by, dropped_at, ordered, successor, shared))?;
         Some(Self { signer_version, stated: EndStatedByPool {
             cell, pool, database, birth_key_digest, cause, head_version, position, recorded_at, challenge, observed_at,
         } })
@@ -228,7 +200,7 @@ pub fn verify_kept_end_statement(
 /// What the signer of `slot` stated for `cell` and `pool` about this birth of the database, at any time.
 fn stated_about(signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, about: AskedDatabase<'_>) -> Result<EndStatedByPool> {
     let DatabaseEnd { signer_version, stated } = Signed::<DatabaseEnd>::from_bytes(signed)?.verify(slot.key())?;
-    if stated.cell != cell || stated.pool != pool || signer_version != slot.version() {
+    if !pool_step::in_scope(stated.cell == cell, stated.pool == pool, signer_version, slot.version()) {
         return Err(invalid("The statement names another cell, pool or version of the signer"));
     }
     if stated.database != about.database || stated.birth_key_digest != birth_key_digest(about.database, about.birth_key) {
@@ -245,4 +217,27 @@ fn not_current(stale: Stale) -> Anomaly {
         Stale::Undated | Stale::TooOld => "The statement of the end was made too long ago",
         Stale::Ahead => "The statement of the end has a time too far ahead of this clock",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn end_tags_reject_foreign_fields_and_loss_requires_a_successor() {
+        let successor = Some(Uuid::from_u128(77));
+        let shared = Some(SharedCut { position: 0, time: None });
+        for fields in [
+            (0, None, None, None, None, None),
+            (1, None, None, None, successor, None),
+            (1, None, None, None, None, shared),
+            (2, Some(Timestamp(0)), None, None, None, None),
+            (2, None, None, Some(DropOrdered::ByNobody), None, None),
+            (3, None, None, None, None, shared),
+            (3, None, Some(Timestamp(0)), None, successor, shared),
+            (4, None, None, None, successor, shared),
+        ] {
+            assert_eq!(pool_step::read_end(fields), None);
+        }
+    }
 }

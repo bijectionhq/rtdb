@@ -99,6 +99,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_read_page	shell	refus
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_agrees and core::verify_single_log_owner_cut decide; picks the decoder by the kind of read
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	signed_cut decides over the fields that the evidence must hold; open callees: required (adapter-api/src/evidence/certificate.rs), signed_cut (this file), present (this file)
 rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	signed_cut decides over the fields that the page must hold; open callees: signed_cut (this file), present (this file), required (adapter-api/src/evidence/certificate.rs)
+rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	packages the statement with the signer version and returns its signed bytes
 rust/crates/adapter-api/src/evidence/edep.rs	admit_page	shell	admit and check_footprints decide; open callees: admit (this file), page_position (this file), check_footprints (this file)
 rust/crates/adapter-api/src/evidence/floors.rs	decode_cbor	shell	gives the fields of read_statement their names
 rust/crates/adapter-api/src/evidence/floors.rs	encode_cbor	shell	passes the fields of the seal to write_statement
