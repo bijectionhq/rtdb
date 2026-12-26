@@ -2920,7 +2920,7 @@ rust/crates/net/src/contract.rs	rust/crates/net	test	28	0	0	0	0	0	0	0	28	0	0	0	-
 rust/crates/net/src/faulty.rs	rust/crates/net	out-of-scope	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/net/src/lib.rs	rust/crates/net	kernel	44	0	0	10	0	2	8	23	0	1	0	0	-
 rust/crates/net/src/listen.rs	rust/crates/net	kernel+test	31	0	0	4	0	5	6	7	8	1	0	0	-
-rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	8	7	0	0	0	0	0	0	0	1	7	0	listen_step
+rust/crates/net/src/listen/listen_step.rs	rust/crates/net	kernel	10	9	0	0	0	0	0	0	0	1	9	0	listen_step
 rust/crates/net/src/memory.rs	rust/crates/net	kernel	8	0	0	3	0	0	0	5	0	0	0	0	-
 rust/crates/net/src/net_step.rs	rust/crates/net	kernel	15	13	2	0	0	0	0	0	0	0	15	0	w16_c03_steps
 rust/crates/net/src/tcp.rs	rust/crates/net	kernel+test	17	0	0	5	0	0	2	9	1	0	0	0	-

@@ -19,7 +19,10 @@
     "proof::listen_step::same_protocol": "rust/crates/net/src/listen/listen_step.rs",
     "proof::laws::free_permits_select_arrival": "verification/verus/listen_step/laws.rs",
     "proof::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
-    "proof::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs"
+    "proof::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::alarm_budget": "verification/verus/listen_step/laws.rs",
+    "proof::listen_step::capacity": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
     "missing_negotiated_protocol": {
@@ -171,6 +174,40 @@
         {
           "file": "rust/crates/net/src/listen/listen_step.rs",
           "function": "clock_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_listener_pool": {
+      "defect": "A zero setting leaves both permit pools permanently empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if configured == 0 { 1 } else { configured }",
+          "replace": "configured"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restart_alarm_budget": {
+      "defect": "The listener arms a full timeout even though some of the wait has elapsed.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if now < since { 0 } else { now - since }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "elapsed",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,8 +1,21 @@
 // The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
-use crate::listen_step::{Arrival, admit, arrival, late, occupied, overdue, waiting, waits_since};
+use crate::listen_step::{Arrival, admit, arrival, elapsed, late, occupied, overdue, waiting, waits_since};
 use vstd::prelude::*;
 
 verus! {
+
+/// Until the deadline, a monotonic sample leaves exactly the unspent alarm budget.
+pub fn alarm_budget(since: u64, now: u64, limit: u64)
+    requires since <= now,
+{
+    let spent = elapsed(since, now);
+    let expired = overdue(Some(since), now, limit);
+    assert(expired <==> spent >= limit);
+    if !expired {
+        let left = limit - spent;
+        assert(left > 0 && now + left == since + limit);
+    }
+}
 
 /// Relate the two semaphore observations to the decision at the point of admission.
 pub fn free_permits_select_arrival(places: u64, service: u64, refusal: u64)

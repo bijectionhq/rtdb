@@ -4,6 +4,9 @@
       "paths": ["rust/crates/net/src/listen.rs"],
       "require": {
         "TLS admission checks the negotiated protocol before serving": "(?s)ListenerMode::Tls \\{ acceptance, alpn_protocols \\} => \\{.*?let stream = match stream\\.secure_server\\(acceptance, within\\)\\.await \\{.*?if !listen_step::permits_alpn\\(alpn_protocols, stream\\.alpn_protocol\\(\\)\\) \\{\\s*metrics\\.alpn_mismatches\\.fetch_add\\(1, Ordering::Relaxed\\);[^{}]*?return;\\s*\\}\\s*stream\\s*\\}\\s*\\};\\s*serve\\(stream\\)\\.await;",
+        "service capacity comes from the configured limit": "permits: Arc::new\\(Semaphore::new\\(listen_step::capacity\\(config\\.max_connections\\)\\)\\)",
+        "refusals use the same configured limit": "let places = listen_step::capacity\\(self\\.config\\.max_connections\\);\\s*let refusals = Arc::new\\(Semaphore::new\\(places\\)\\);",
+        "the alarm deducts elapsed time": "let left = self\\.limit\\.saturating_sub\\(Duration::from_nanos\\(listen_step::elapsed\\(since, now\\)\\)\\);",
         "the listener samples free permits from each pool": "let held = move \\|of: &Semaphore\\| listen_step::occupied\\(places as u64, of\\.available_permits\\(\\) as u64\\);",
         "the listener uses the saturated clock": "fn nanos\\(span: Duration\\) -> u64 \\{ listen_step::clock_nanos\\(span\\.as_nanos\\(\\)\\) \\}",
         "the listener gives a place as its step says": "(?s)let arrival = listen_step::admit\\(held\\(&self\\.permits\\), held\\(&refusals\\), places as u64\\);\\s*let permit = match arrival \\{\\s*Arrival::Serve => self\\.permits\\.clone\\(\\)\\.try_acquire_owned\\(\\)\\.ok\\(\\),\\s*Arrival::Refuse \\| Arrival::Close => None,",

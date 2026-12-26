@@ -39,6 +39,22 @@ pub open spec fn late(since: Option<u64>, now: u64, limit: u64) -> bool {
 
 } // verus!
 
+/// Service and refusal pools share the same nonzero capacity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out >= 1, configured == 0 ==> out == 1, configured > 0 ==> out == configured,
+))]
+pub(super) fn capacity(configured: usize) -> usize {
+    if configured == 0 { 1 } else { configured }
+}
+
+/// Time charged against a pending alarm, even if a clock sample goes backwards.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures now < since ==> out == 0, now >= since ==> out + since == now,
+))]
+pub(super) fn elapsed(since: u64, now: u64) -> u64 {
+    if now < since { 0 } else { now - since }
+}
+
 /// The occupied places in one of the listener's two permit pools.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <= places,

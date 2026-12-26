@@ -132,7 +132,7 @@ impl Wait {
             return false;
         };
         if listen_step::overdue(self.since, now, nanos(self.limit)) { return true; }
-        let left = self.limit.saturating_sub(Duration::from_nanos(now.saturating_sub(since)));
+        let left = self.limit.saturating_sub(Duration::from_nanos(listen_step::elapsed(since, now)));
         let alarm = self.alarm.get_or_insert_with(|| {
             let monotonic = Arc::clone(monotonic);
             Box::pin(async move { monotonic.sleep(left).await })
@@ -216,7 +216,7 @@ impl Listening {
         Self {
             listener,
             mode: Arc::new(mode),
-            permits: Arc::new(Semaphore::new(config.max_connections.max(1))),
+            permits: Arc::new(Semaphore::new(listen_step::capacity(config.max_connections))),
             config,
             metrics,
             monotonic,
@@ -251,7 +251,7 @@ impl Listening {
         let refuse = Arc::new(refuse);
         let mut tasks = JoinSet::new();
         let connections = CancellationToken::new();
-        let places = self.config.max_connections.max(1);
+        let places = listen_step::capacity(self.config.max_connections);
         let refusals = Arc::new(Semaphore::new(places));
         // Only this loop takes places, so what it reads as free stays free until it takes it.
         let held = move |of: &Semaphore| listen_step::occupied(places as u64, of.available_permits() as u64);
@@ -332,7 +332,11 @@ impl Listening {
 
 #[test]
 fn permit_and_clock_projections_saturate_without_wrapping() {
-    use listen_step::occupied;
+    use listen_step::{capacity, elapsed, occupied};
+    assert_eq!(capacity(0), 1);
+    assert_eq!(capacity(9), 9);
+    assert_eq!(elapsed(11, 10), 0);
+    assert_eq!(elapsed(11, 25), 14);
     assert_eq!(occupied(3, 0), 3);
     assert_eq!(occupied(3, 1), 2);
     assert_eq!(occupied(3, 4), 0);

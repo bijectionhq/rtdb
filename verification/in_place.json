@@ -38462,6 +38462,8 @@
     },
     "rust/crates/net": {
       "required": {
+        "rtdb_net::listen::listen_step::capacity": "rust/crates/net/src/listen/listen_step.rs",
+        "rtdb_net::listen::listen_step::elapsed": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::occupied": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::clock_nanos": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
@@ -38486,6 +38488,18 @@
         "rtdb_net::net_step::wall_usable": "rust/crates/net/src/net_step.rs"
       },
       "controls": {
+        "zero_listener_pool": {
+          "function": "rtdb_net::listen::listen_step::capacity",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if configured == 0 { 1 } else { configured }",
+          "replace": "configured"
+        },
+        "restart_alarm_budget": {
+          "function": "rtdb_net::listen::listen_step::elapsed",
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "if now < since { 0 } else { now - since }",
+          "replace": "0"
+        },
         "available_counted_as_held": {
           "function": "rtdb_net::listen::listen_step::occupied",
           "file": "rust/crates/net/src/listen/listen_step.rs",
