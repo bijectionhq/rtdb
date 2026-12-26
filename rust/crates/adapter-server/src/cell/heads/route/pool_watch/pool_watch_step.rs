@@ -77,6 +77,40 @@ pub(crate) fn checkpoint_at(sealed: bool, through: u64, at: u64, same_chain: boo
     through == at && same_chain && sealed
 }
 
+/// The cut and serving scope independently name the cursor database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cell && pool && scope_id && cut_id && epoch > 0 && epoch <= version),
+))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.cursorScope
+pub(crate) fn cursor_scope(cell: bool, pool: bool, scope_id: bool, cut_id: bool, epoch: u64, version: u64) -> bool {
+    cell && pool && scope_id && cut_id && epoch != 0 && epoch <= version
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior { None => true, Some(v) => v < next },
+))]
+// lean-link: watch_opening = RTDB.Read.WatchOpening.headAdvances
+pub(crate) fn head_advances(prior: Option<u64>, next: u64) -> bool {
+    match prior {
+        None => true,
+        Some(version) => next > version,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (count > 0 && count <= limit),
+))]
+pub(crate) fn split_extent(count: usize, limit: usize) -> bool {
+    count != 0 && count <= limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!parent && distinct == count),
+))]
+pub(crate) fn split_children(parent: bool, distinct: usize, count: usize) -> bool {
+    distinct == count && !parent
+}
+
 /// An undelivered prior advance takes precedence even over a missing observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if overdue { Err(incomplete) } else { Ok(change) },
@@ -239,6 +273,26 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_scope_and_version_bound_the_next_head() {
+        assert!(cursor_scope(true, true, true, true, 1, 1));
+        assert!(!cursor_scope(true, true, true, true, 0, 1));
+        assert!(!cursor_scope(true, true, true, true, 2, 1));
+        for missing in 0..4 {
+            assert!(!cursor_scope(missing != 0, missing != 1, missing != 2, missing != 3, 1, 1));
+        }
+        assert!(head_advances(None, 0));
+        assert!(head_advances(Some(0), 1));
+        assert!(!head_advances(Some(1), 0));
+        assert!(!head_advances(Some(u64::MAX), u64::MAX));
+        assert!(!split_extent(0, 2));
+        assert!(!split_extent(3, 2));
+        assert!(split_extent(2, 2));
+        assert!(!split_children(true, 2, 2));
+        assert!(!split_children(false, 1, 2));
+        assert!(split_children(false, 2, 2));
+    }
 
     #[test]
     fn terminal_frames_preserve_the_batch_and_refuse_both_tag_mismatches() {

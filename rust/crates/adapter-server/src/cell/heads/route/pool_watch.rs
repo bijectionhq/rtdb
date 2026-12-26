@@ -889,7 +889,7 @@ fn links_head(
     is_lost: bool,
     head: &proto::PoolWatchHead,
 ) -> Reply<bool> {
-    if state.head.as_ref().is_some_and(|before| head.version <= before.version) {
+    if !pool_watch_step::head_advances(state.head.as_ref().map(|before| before.version), head.version) {
         return Err(incomplete());
     }
     let previous = cursor_head(verifier, db, state)?;
@@ -931,13 +931,11 @@ pub(super) fn cursor_head(
     let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
     let cut = last.cut.as_ref().ok_or_else(incomplete)?.told().map_err(|_| incomplete())?;
     let id = db.db.0.to_be_bytes();
-    if scope.cell != db.cell.as_str()
-        || scope.pool != db.pool.name.as_str()
-        || coordinates.database_id.as_ref() != id
-        || cut.database != id
-        || coordinates.writer_epoch == 0
-        || coordinates.writer_epoch > last.version
-    {
+    if !pool_watch_step::cursor_scope(
+        scope.cell == db.cell.as_str(), scope.pool == db.pool.name.as_str(),
+        coordinates.database_id.as_ref() == id, cut.database == id,
+        coordinates.writer_epoch, last.version,
+    ) {
         return Err(incomplete());
     }
     let at = Lsn(cut.position);
@@ -988,6 +986,9 @@ pub(super) fn cursor_head(
                     EndCause::Terminal { last, held, memo: Bytes::new() }
                 }
                 Cause::Split(split) => {
+                    if !pool_watch_step::split_extent(split.successors.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS) {
+                        return Err(incomplete());
+                    }
                     let successors: Vec<(DbRef, [u8; 32])> = split
                         .successors
                         .iter()
@@ -999,15 +1000,11 @@ pub(super) fn cursor_head(
                             Ok((DbRef { cell: db.cell.clone(), pool, db: id }, digest))
                         })
                         .collect::<Reply<Vec<_>>>()?;
-                    if !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&successors.len())
-                        || successors.iter().any(|(successor, _)| successor.same_database(db))
-                        || successors
-                            .iter()
-                            .map(|(successor, _)| successor.db.0)
-                            .collect::<std::collections::BTreeSet<_>>()
-                            .len()
-                            != successors.len()
-                    {
+                    let distinct = successors.iter().map(|(child, _)| child.db.0)
+                        .collect::<std::collections::BTreeSet<_>>().len();
+                    if !pool_watch_step::split_children(
+                        successors.iter().any(|(child, _)| child.same_database(db)), distinct, successors.len(),
+                    ) {
                         return Err(incomplete());
                     }
                     EndCause::Split { successors }

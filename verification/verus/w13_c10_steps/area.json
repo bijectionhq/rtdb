@@ -36,6 +36,12 @@
     "proof::pool_watch_step::checkpoint_at": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::laws::terminal_round_trip": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::terminal_reencodes": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::pool_watch_step::cursor_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::head_advances": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::split_extent": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::split_children": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::resumed_writer_bound": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::split_roster": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::observe_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -426,6 +432,26 @@
         "function": "retry_head",
         "category": "postcondition not satisfied"
       }]
+    },
+    "watch_epoch_beyond_head": {
+      "defect": "A cursor names a writer beyond the observed head.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"epoch != 0 && epoch <= version","replace":"epoch != 0"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"cursor_scope","category":"postcondition not satisfied"}]
+    },
+    "watch_discards_prior": {
+      "defect": "A head can regress behind the cursor.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"Some(version) => next > version,","replace":"Some(version) => next != version,"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"head_advances","category":"postcondition not satisfied"}]
+    },
+    "watch_split_empty": {
+      "defect": "The reader reconstructs a split with no successor.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"count != 0 && count <= limit","replace":"count <= limit"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"split_extent","category":"postcondition not satisfied"}]
+    },
+    "watch_split_self": {
+      "defect": "A distinct list includes its parent as a child.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"distinct == count && !parent","replace":"distinct == count"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"split_children","category":"postcondition not satisfied"}]
     },
     "terminal_drops_held_batch": {
       "defect": "A terminal answer with a held batch is reported as genesis alone.",

@@ -41,6 +41,23 @@ theorem held_version_not_repeated (version fallback : Nat) :
     unreported (heldVersion (some version) fallback) version = none := by
   simp [unreported, heldVersion]
 
+/-- Both database projections must agree with the database selected by this feed. -/
+def cursorScope (cell pool scopeId cutId : Bool) (epoch version : Nat) : Prop :=
+  cell = true ∧ pool = true ∧ scopeId = true ∧ cutId = true ∧ 0 < epoch ∧ epoch ≤ version
+
+def headAdvances (prior : Option Nat) (next : Nat) : Prop :=
+  ∀ v, prior = some v → v < next
+
+theorem resumed_writer {cell pool scopeId cutId : Bool} {epoch version next : Nat}
+    (bound : cursorScope cell pool scopeId cutId epoch version)
+    (advance : headAdvances (some version) next) :
+    0 < epoch ∧ epoch < next ∧ unreported version next = some next := by
+  obtain ⟨_, _, _, _, positive, within⟩ := bound
+  have past := advance version rfl
+  exact ⟨positive, Nat.lt_of_le_of_lt within past, by simp [unreported, past]⟩
+
+#print axioms resumed_writer
+
 def canAdvance (ended : Option Bool) : Prop := ended ≠ some true
 
 def needsProof (admitted : Option Bool) : Prop := admitted = some false

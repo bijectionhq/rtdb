@@ -1179,6 +1179,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cell_item_bytes_re
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	check_transport	shell	maps the transport limit and first-item verdict to a feed refusal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	counter_scopes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cursor	shell	assembles directory feed fields and maps keeper results to wire answers
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	cursor_head	shell	reopens typed head fields through cursor_scope, open_terminal and bounded distinct split checks, validates genesis and delegates authentication to verify_head at the recorded cut
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	database_cursors	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	ended_kind	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	expired	shell	assembles directory feed fields and maps keeper results to wire answers
@@ -1189,7 +1190,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	incomplete	shell	a
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	keeper_fault	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	key_ranges	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	last_seal	shell	authenticates the prior seal under the database genesis
-rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	links_head	shell	passes authenticated cursor evidence to the continuity verifier
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	links_head	shell	checks head_advances on the prior and next versions before passing authenticated cursor evidence to the continuity verifier
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	position	shell	reads the feed position and releases it under the renewed principal
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	position_bytes	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	push	shell	accounts for replaced lifecycle fields and delegates page admission to room

@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A resumed head can advance only past the writer that owns the matching cut.
+fn resumed_writer_bound(cell: bool, pool: bool, scope: bool, cut: bool, writer: u64, version: u64, next: u64) {
+    let bound = watch::cursor_scope(cell, pool, scope, cut, writer, version);
+    let advances = watch::head_advances(Some(version), next);
+    assert(bound && advances ==> cell && pool && scope && cut && 0 < writer <= version < next);
+    assert(bound && writer == u64::MAX ==> !advances);
+}
+
+/// The count is checked before constructing the successor list.
+fn split_roster(count: usize, limit: usize, parent: bool, distinct: usize) {
+    let fits = watch::split_extent(count, limit);
+    let children = watch::split_children(parent, distinct, count);
+    assert((fits && children) <==> (0 < distinct <= limit && distinct == count && !parent));
+}
+
 /// M59 for terminal segment framing, with the authenticated payloads left opaque.
 fn terminal_round_trip<G: Copy, B: Copy>(last: Option<G>, held: Option<B>) {
     match watch::terminal_form(last, held) {

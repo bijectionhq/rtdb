@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_cursor_uses_another_scope",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "cell && pool && scope_id && cut_id && epoch > 0",
+    "replace": "cell && pool && cut_id && epoch > 0",
+    "theorem": "link_cursor_scope"
+  },
+  {
+    "name": "repeated_head_counts_as_an_advance",
+    "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "find": "None => true, Some(v) => v < next",
+    "replace": "None => true, Some(v) => v <= next",
+    "theorem": "link_head_advances"
+  },
+  {
     "name": "a_first_read_ignores_an_end",
     "file": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "find": "ensures out == if by_id || ended { 0u64 } else { version },",

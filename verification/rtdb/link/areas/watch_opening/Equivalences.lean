@@ -28,6 +28,27 @@ theorem link_held_version (known : Option Nat) (unheld : Nat) :
     held_version known unheld = RTDB.Read.WatchOpening.heldVersion known unheld := by
   cases known <;> simp [held_version, RTDB.Read.WatchOpening.heldVersion]
 
+theorem link_cursor_scope (cell pool scopeId cutId : Bool) (epoch version : Nat) :
+    cursor_scope cell pool scopeId cutId epoch version ↔
+      RTDB.Read.WatchOpening.cursorScope cell pool scopeId cutId epoch version := by
+  simp [cursor_scope, RTDB.Read.WatchOpening.cursorScope, and_assoc]
+
+theorem link_head_advances (prior : Option Nat) (next : Nat) :
+    head_advances prior next ↔ RTDB.Read.WatchOpening.headAdvances prior next := by
+  cases prior <;> simp [head_advances, RTDB.Read.WatchOpening.headAdvances]
+
+theorem admitted_cursor_progress {cell pool scopeId cutId : Bool} {epoch version next : Nat}
+    (bound : cursor_scope cell pool scopeId cutId epoch version)
+    (advance : head_advances (some version) next) :
+    0 < epoch ∧ epoch < next ∧ unreported version next = some next := by
+  rw [link_unreported]
+  exact RTDB.Read.WatchOpening.resumed_writer ((link_cursor_scope _ _ _ _ _ _).mp bound)
+    ((link_head_advances _ _).mp advance)
+
+#print axioms link_cursor_scope
+#print axioms link_head_advances
+#print axioms admitted_cursor_progress
+
 theorem link_can_advance (ended : Option Bool) :
     can_advance ended ↔ RTDB.Read.WatchOpening.canAdvance ended := by
   cases ended with
