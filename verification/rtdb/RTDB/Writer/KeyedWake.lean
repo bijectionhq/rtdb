@@ -93,6 +93,36 @@ theorem checked_history_covers_recorded_progress {E : Type} {retained : Bool}
   obtain ⟨_, caught, covered, _⟩ := checked_history_is_enrolled checked
   exact ⟨caught, Nat.le_trans caught covered⟩
 
+inductive SourceFact where
+  | maskedOrAbsent
+  | owner
+  | recorded
+  | busy
+
+inductive SourceClass where
+  | live
+  | retire
+  | withhold
+
+def assignedClass (fact : SourceFact) (next : Option SourceClass) : Option SourceClass :=
+  match fact with
+  | .maskedOrAbsent => some .retire
+  | .owner => some .live
+  | .recorded => next
+  | .busy => some .withhold
+
+def retiredSource {T : Type} (source : T) : SourceClass → Option T
+  | .retire => some source
+  | .live | .withhold => none
+
+theorem selected_for_retirement_iff {T : Type} (source kept : T)
+    (fact : SourceFact) (next : Option SourceClass) :
+    (assignedClass fact next).bind (retiredSource source) = some kept ↔
+      source = kept ∧ (fact = .maskedOrAbsent ∨ (fact = .recorded ∧ next = some .retire)) := by
+  cases next with
+  | none => cases fact <;> simp [assignedClass, retiredSource]
+  | some decision => cases fact <;> cases decision <;> simp [assignedClass, retiredSource]
+
 inductive Names where
   | place
   | table

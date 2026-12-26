@@ -121933,6 +121933,7 @@
         "rtdb_writer::pipeline::writer::erase_hold::hold_step::decision": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
         "rtdb_writer::pipeline::writer::erase_hold::hold_step::next": "rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs",
         "rtdb_writer::pipeline::writer::firing_gate::class_step::arm_class": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+        "rtdb_writer::pipeline::writer::firing_gate::class_step::assigned_class": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
         "rtdb_writer::pipeline::writer::firing_gate::class_step::complete": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
         "rtdb_writer::pipeline::writer::firing_gate::class_step::retired_source": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::event_ordinal": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
@@ -124076,6 +124077,12 @@
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
           "find": "if last < commit { last } else { commit }",
           "replace": "if last < commit { commit } else { last }"
+        },
+        "a_recorded_source_reuses_the_first_decision": {
+          "function": "rtdb_writer::pipeline::writer::firing_gate::class_step::assigned_class",
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "find": "let decision = decisions[*at];",
+          "replace": "let decision = decisions[0];"
         },
         "an_erased_series_edit_disappears": {
           "function": "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::series_edit",

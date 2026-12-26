@@ -38608,6 +38608,10 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	waits_for_reserve	shell	thin
 rust/crates/writer/src/pipeline/writer/decisions.rs	write_held_copies	shell	thin resolve-stage wrapper delegating retry, fault-classification, pre-resolved, and wave-sizing decisions to decision_step
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	closes_append_bound	shell	Dispatches Open and UntilDecided directly. Only the common keeper lapse rule can open a dated hold.
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	observe	shell	Converts an erase-stamp refusal to the armed deadline or an unbounded wait, then applies decision and next to the observed member.
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	decide	shell	The test-support Answering port repeats its supplied class once per recorded source with a fixture observation.
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	gate	shell	Withholds on busy custody, submits the recorded subsequence once and passes its checked answer to assigned_class in order. Maps arm_class and retired_source to the caller's verdict.
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	require_current	shell	The test-support Answering port returns its fixed successful observation without consulting grant roots.
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	withheld	shell	The test-support Answering port constructs its fixed typed Unavailable refusal.
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	authority_unavailable	shell	builds one refusal
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	changed_commits	shell	passes the call on under the limit
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	changed_series	shell	passes the call on under the limit

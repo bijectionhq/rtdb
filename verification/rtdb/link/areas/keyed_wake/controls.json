@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_recorded_event_ignores_its_observation",
+    "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+    "find": "SourceFact::Recorded => next,",
+    "replace": "SourceFact::Recorded => Some(SourceClass::Live),",
+    "theorem": "link_assigned_class_spec"
+  },
+  {
+    "name": "a_withheld_event_is_selected_for_retirement",
+    "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+    "find": "SourceClass::Withhold => None,\n        SourceClass::Live => None,",
+    "replace": "SourceClass::Withhold => Some(source),\n        SourceClass::Live => None,",
+    "theorem": "link_retired_source_spec"
+  },
+  {
     "name": "a_selected_place_is_hidden_by_an_erased_edit",
     "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
     "find": "if selected { Some(Names::Place) }",

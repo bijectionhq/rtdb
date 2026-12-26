@@ -1,8 +1,22 @@
 // What the class of a gated arm promises its sources.
-use crate::class_step::{SourceClass, arm_class, complete, retired_source};
+use crate::class_step::{SourceClass, SourceFact, arm_class, assigned_class, complete, retired_source};
 use vstd::prelude::*;
 
 verus! {
+
+/// Neither a masked source nor an owner order spends a decision intended for a recorded source.
+fn interleaved_events_keep_their_own_class(decisions: &[SourceClass], start: usize)
+    requires start < decisions@.len(),
+{
+    let mut at = start;
+    let masked = assigned_class(SourceFact::MaskedOrAbsent, decisions, &mut at);
+    let owner = assigned_class(SourceFact::Owner, decisions, &mut at);
+    assert(masked == Some(SourceClass::Retire) && owner == Some(SourceClass::Live));
+    assert(at == start);
+    let recorded = assigned_class(SourceFact::Recorded, decisions, &mut at);
+    assert(recorded == Some(decisions@[start as int]));
+    assert(at == start + 1);
+}
 
 /// A complete authority answer has a decision at each recorded position and no decision outside that range.
 fn authority_positions_agree(decided: usize, recorded: usize, at: usize) {

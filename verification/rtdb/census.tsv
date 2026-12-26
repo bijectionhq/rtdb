@@ -5574,8 +5574,8 @@ rust/crates/writer/src/pipeline/writer/desk_step.rs	rust/crates/writer	kernel	10
 rust/crates/writer/src/pipeline/writer/duty_step.rs	rust/crates/writer	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w17_c06_steps
 rust/crates/writer/src/pipeline/writer/erase_hold.rs	rust/crates/writer	kernel+test	9	0	0	0	0	1	0	2	6	0	0	0	-
 rust/crates/writer/src/pipeline/writer/erase_hold/hold_step.rs	rust/crates/writer	kernel	4	0	2	0	0	0	0	0	0	2	2	0	-
-rust/crates/writer/src/pipeline/writer/firing_gate.rs	rust/crates/writer	kernel+test	26	0	0	0	0	4	0	0	18	4	0	0	-
-rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs	rust/crates/writer	kernel	4	3	0	0	0	0	0	0	0	1	3	0	firing_class
+rust/crates/writer/src/pipeline/writer/firing_gate.rs	rust/crates/writer	kernel+test	27	0	0	0	0	0	0	4	19	4	0	0	-
+rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs	rust/crates/writer	kernel	6	2	2	0	0	0	0	0	0	2	4	0	firing_class
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	rust/crates/writer	kernel+test	42	0	0	0	0	2	0	24	14	2	0	0	-
 rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs	rust/crates/writer	kernel	13	9	2	0	0	0	0	0	0	2	11	0	w16_c02_steps
 rust/crates/writer/src/pipeline/writer/future_size_tests.rs	rust/crates/writer	test	2	0	0	0	0	0	0	0	2	0	0	0	-

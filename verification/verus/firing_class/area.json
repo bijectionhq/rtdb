@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::class_step::assigned_class": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+    "proof::laws::interleaved_events_keep_their_own_class": "verification/verus/firing_class/laws.rs",
     "proof::class_step::complete": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
     "proof::class_step::retired_source": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
     "proof::laws::authority_positions_agree": "verification/verus/firing_class/laws.rs",
@@ -14,6 +16,40 @@
     "proof::laws::an_arm_is_retired_only_for_a_retired_source": "verification/verus/firing_class/laws.rs"
   },
   "controls": {
+    "a_decision_is_used_twice": {
+      "defect": "A recorded event leaves its observation for the next event, which can hide a revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "find": "            *at += 1;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "function": "assigned_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_event_defaults_to_live": {
+      "defect": "An exhausted decision list permits another recorded source.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "find": "if *at >= decisions.len() { return None; }",
+          "replace": "if *at >= decisions.len() { return Some(SourceClass::Live); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs",
+          "function": "assigned_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "surplus_decisions_are_accepted": {
       "defect": "The authority supplies classes for more than the recorded sources and the gate ignores the surplus.",
       "mutate": [

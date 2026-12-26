@@ -1,13 +1,13 @@
 //! The firing gate: the all-or-nothing re-authorization of every source a reaction arm consumes.
 //!
-//! The gate is a Passive Object. Its rule is the pure [`gate`] over the classified sources of one sealed prefix and
-//! one authority observation; the writer's own task builds its inputs against the ordered predecessor and calls it
+//! The gate is a Passive Object. It assigns one authority observation to the recorded sources of a sealed prefix
+//! and folds the resulting classes. The writer builds its inputs against the ordered predecessor and calls it
 //! once per attempt, after the exact-retry dedupe and the structural lane check and before arm judgment.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod class_step;
-use class_step::arm_class;
+use class_step::{SourceFact, arm_class};
 pub use class_step::SourceClass;
 
 use rtdb_fold_persisted::history::RetirementObservation;
@@ -129,7 +129,7 @@ pub async fn gate<C: Clone + Send + Sync>(
         SourceEvidence::Recorded { event, admission, labels } => Some(RecordedSource {
             event: *event, enrollment: source.enrollment, firing: source.firing, admission, labels,
         }),
-        _ => None,
+        SourceEvidence::Masked | SourceEvidence::Absent | SourceEvidence::Owner(_) | SourceEvidence::CustodyBusy => None,
     }).collect::<Vec<_>>();
     let differs = || Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, "The firing authority decided a different set of sources");
     let (observation, classes) = match authority.decide(target, &recorded).await? {
@@ -139,13 +139,16 @@ pub async fn gate<C: Clone + Send + Sync>(
         Observed::Drift(refusal) => return Ok(GateVerdict::Drift(refusal)),
     };
     drop(recorded);
-    let mut decided = classes.into_iter();
-    let classes = sources.iter().map(|source| Ok(match &source.evidence {
-        SourceEvidence::Masked | SourceEvidence::Absent => SourceClass::Retire,
-        SourceEvidence::Owner(_) => SourceClass::Live,
-        SourceEvidence::Recorded { .. } => decided.next().ok_or_else(differs)?,
-        SourceEvidence::CustodyBusy => SourceClass::Withhold,
-    })).collect::<Result<Vec<_>>>()?;
+    let mut at = 0;
+    let classes = sources.iter().map(|source| {
+        let fact = match &source.evidence {
+            SourceEvidence::Masked | SourceEvidence::Absent => SourceFact::MaskedOrAbsent,
+            SourceEvidence::Owner(_) => SourceFact::Owner,
+            SourceEvidence::Recorded { .. } => SourceFact::Recorded,
+            SourceEvidence::CustodyBusy => SourceFact::Busy,
+        };
+        class_step::assigned_class(fact, &classes, &mut at).ok_or_else(differs)
+    }).collect::<Result<Vec<_>>>()?;
     Ok(match arm_class(&classes) {
         SourceClass::Withhold => GateVerdict::Withhold(authority.withheld()),
         SourceClass::Live => GateVerdict::Live,
@@ -268,6 +271,21 @@ mod tests {
             source(3, SourceEvidence::Owner(OwnerOrder::FamilyEraseResolution))];
         assert!(matches!(run(sources, &authority).unwrap(), GateVerdict::Live));
         assert_eq!(authority.calls(), [1], "one observation decides every recorded source");
+    }
+
+    #[test]
+    fn only_a_recorded_source_takes_the_next_decision() {
+        let authority = Authority::answering(decided(vec![SourceClass::Live, SourceClass::Retire]));
+        let sources = vec![
+            source(1, SourceEvidence::Masked), source(2, recorded(1)),
+            source(3, SourceEvidence::Owner(OwnerOrder::HeldCopies)),
+            source(4, SourceEvidence::Absent), source(5, recorded(2)),
+        ];
+        assert_eq!(retired(run(sources, &authority).unwrap()), [1, 4, 5]);
+        assert_eq!(authority.calls(), [2]);
+        let mut at = 0;
+        assert_eq!(class_step::assigned_class(SourceFact::Recorded, &[], &mut at), None);
+        assert_eq!(at, 0);
     }
 
     #[test]

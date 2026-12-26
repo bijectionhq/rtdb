@@ -42,6 +42,25 @@ theorem link_member_start_spec (retained : Bool) (consumed complete enrolledAt :
       · simp [startOf, member_start_spec, KeyedWake.memberStart, earlier, before,
           Nat.max_eq_left (Nat.le_of_not_lt before)]
 
+def factOf : SourceFact → KeyedWake.SourceFact
+  | .MaskedOrAbsent => .maskedOrAbsent
+  | .Owner => .owner
+  | .Recorded => .recorded
+  | .Busy => .busy
+
+def classOf : SourceClass → KeyedWake.SourceClass
+  | .Live => .live
+  | .Retire => .retire
+  | .Withhold => .withhold
+
+theorem link_assigned_class_spec (fact : SourceFact) (next : Option SourceClass) :
+    (assigned_class_spec fact next).map classOf = KeyedWake.assignedClass (factOf fact) (next.map classOf) := by
+  cases fact <;> rfl
+
+theorem link_retired_source_spec {T : Type} [Nonempty T] (source : T) (decision : SourceClass) :
+    retired_source_spec source decision = KeyedWake.retiredSource source (classOf decision) := by
+  cases decision <;> rfl
+
 def namesOf : Names → KeyedWake.Names
   | .Place => .place
   | .Table => .table
@@ -72,6 +91,9 @@ theorem link_combined {H : Type} [Nonempty H] (held : Option H) (wake : Wake) :
   cases held <;> cases wake <;> rfl
 
 #print axioms link_enrolled
+#print axioms link_assigned_class_spec
+#print axioms link_retired_source_spec
+#print axioms KeyedWake.selected_for_retirement_iff
 #print axioms link_series_edit_spec
 #print axioms link_may_count_as_erased_spec
 #print axioms KeyedWake.selected_commit_requires_its_entry

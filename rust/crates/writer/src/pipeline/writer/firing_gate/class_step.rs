@@ -9,10 +9,68 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: keyed_wake
 pub enum SourceClass {
     Live,
     Retire,
     Withhold,
+}
+
+/// What the predecessor alone says about a source. Only Recorded consumes an authority decision.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: keyed_wake
+pub(super) enum SourceFact {
+    MaskedOrAbsent,
+    Owner,
+    Recorded,
+    Busy,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: keyed_wake = RTDB.Writer.KeyedWake.assignedClass
+pub(super) open spec fn assigned_class_spec(fact: SourceFact, next: Option<SourceClass>) -> Option<SourceClass> {
+    match fact {
+        SourceFact::Recorded => next,
+        SourceFact::Owner => Some(SourceClass::Live),
+        SourceFact::MaskedOrAbsent => Some(SourceClass::Retire),
+        SourceFact::Busy => Some(SourceClass::Withhold),
+    }
+}
+
+// lean-link: keyed_wake = RTDB.Writer.KeyedWake.retiredSource
+pub(super) open spec fn retired_source_spec<T>(source: T, decision: SourceClass) -> Option<T> {
+    match decision {
+        SourceClass::Withhold => None,
+        SourceClass::Live => None,
+        SourceClass::Retire => Some(source),
+    }
+}
+
+}
+
+/// Assign exactly the next observation to a recorded event. A missing decision advances nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == assigned_class_spec(fact, if *old(at) < decisions@.len() {
+            Some(decisions@[*old(at) as int])
+        } else { None }),
+        *final(at) == if fact is Recorded && *old(at) < decisions@.len() { *old(at) + 1 } else { *old(at) as int },
+))]
+pub(super) fn assigned_class(fact: SourceFact, decisions: &[SourceClass], at: &mut usize) -> Option<SourceClass> {
+    match fact {
+        SourceFact::MaskedOrAbsent => Some(SourceClass::Retire),
+        SourceFact::Owner => Some(SourceClass::Live),
+        SourceFact::Busy => Some(SourceClass::Withhold),
+        SourceFact::Recorded => {
+            if *at >= decisions.len() { return None; }
+            let decision = decisions[*at];
+            *at += 1;
+            Some(decision)
+        }
+    }
 }
 
 /// The class of an arm that consumes all these sources. One that is withheld withholds the arm, so nothing is retired before
@@ -61,6 +119,7 @@ pub(super) fn complete(decided: usize, recorded: usize) -> bool {
 /// Within a retiring arm, keep the exact source whose class calls for retirement.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == retired_source_spec(source, class),
         out is Some <==> class is Retire,
         out matches Some(kept) ==> kept == source,
 ))]
