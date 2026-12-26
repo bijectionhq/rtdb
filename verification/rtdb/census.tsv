@@ -3859,8 +3859,8 @@ rust/crates/session/src/statement_batch_step.rs	rust/crates/session	kernel	9	8	0
 rust/crates/session/src/statement_read.rs	rust/crates/session	kernel+test	108	0	0	12	0	0	0	88	8	0	0	0	-
 rust/crates/session/src/statement_read/arrow_step.rs	rust/crates/session	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	statement_choices
 rust/crates/session/src/statement_read/statement_read_step.rs	rust/crates/session	kernel+test	22	15	0	0	0	0	0	0	1	6	15	0	w12_csde_steps
-rust/crates/session/src/statement_settings.rs	rust/crates/session	kernel+test	8	0	0	0	0	3	0	0	5	0	0	0	-
-rust/crates/session/src/statement_settings/token_step.rs	rust/crates/session	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	token_of_statement
+rust/crates/session/src/statement_settings.rs	rust/crates/session	kernel+test	8	0	0	0	0	2	0	1	5	0	0	0	-
+rust/crates/session/src/statement_settings/token_step.rs	rust/crates/session	kernel+test	7	0	4	0	0	0	0	0	1	2	4	0	token_of_statement
 rust/crates/session/src/statement_time.rs	rust/crates/session	kernel+test	10	0	0	1	0	0	1	4	4	0	0	0	-
 rust/crates/session/src/statement_time/limit.rs	rust/crates/session	kernel	4	4	0	0	0	0	0	0	0	0	4	0	session_values
 rust/crates/session/src/txn.rs	rust/crates/session	kernel+test	81	0	0	16	0	0	2	23	38	2	0	0	-

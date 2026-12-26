@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/statement_settings.rs"
+      ],
+      "require": {
+        "execution compares the resolved token with the admitted token and passes through the clock and cap": "let resolved = resolve_settings\\(settings, parameters, timezone, clock_fallback\\)\\?;\\s*let named = resolved\\.snapshot_token\\.as_ref\\(\\)\\.map\\(Option::as_deref\\);\\s*let clears_snapshot_token = clears_token\\(named\\.map\\(\\|token\\| token\\.is_some\\(\\)\\), named == Some\\(snapshot_token\\)\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(crate::errors::INVALID_SNAPSHOT_TOKEN, [^;]+\\)\\)\\?;\\s*Ok\\(StatementSettings \\{ clock: resolved\\.clock_time, system_time_cap: resolved\\.snapshot_time, clears_snapshot_token \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/session.rs"
+      ],
+      "require": {
+        "a SQL token cannot replace a write capture at admission": "let asks = Asks::of\\(selected\\.snapshot_token\\.as_ref\\(\\)\\.map\\(Option::is_some\\)\\);\\s*match at_admission\\(asks, basis\\.capture\\.as_ref\\(\\)\\.and_then\\(QueryCapture::claim_reads\\)\\.is_some\\(\\)\\) \\{\\s*Stands::Admitted => \\{\\}\\s*Stands::Asked => \\{\\s*basis\\.capture = None;\\s*basis\\.snapshot = Default::default\\(\\);\\s*basis\\.resume_token = selected\\.snapshot_token\\.flatten\\(\\);\\s*\\}\\s*Stands::Refused => return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::INVALID_SNAPSHOT_TOKEN,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/capture.rs"
       ],
       "require": {

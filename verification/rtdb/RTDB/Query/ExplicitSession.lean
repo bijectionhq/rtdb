@@ -316,6 +316,52 @@ def zoneTarget : Stands → ZoneTarget
   | .staged _ => .fixed
   | _ => .transaction
 
+inductive TokenRequest where
+  | absent
+  | clear
+  | redeem
+
+inductive TokenDecision where
+  | keep
+  | replace
+  | refuse
+
+def tokenRequest : Option Bool → TokenRequest
+  | none => .absent
+  | some false => .clear
+  | some true => .redeem
+
+/-- A statement can replace the snapshot only before admission and outside a write capture. -/
+def tokenBefore : TokenRequest → Bool → TokenDecision
+  | .absent, _ => .keep
+  | _, true => .refuse
+  | _, false => .replace
+
+def tokenAfter : TokenRequest → Bool → TokenDecision
+  | .absent, _ => .keep
+  | .clear, _ => .replace
+  | .redeem, true => .keep
+  | .redeem, false => .refuse
+
+/-- At execution, no answer means the named token was never redeemed for this read. -/
+def clearAtExecution (named : Option Bool) (held : Bool) : Option Bool :=
+  match tokenAfter (tokenRequest named) held with
+  | .refuse => none
+  | .replace => some true
+  | .keep => some false
+
+theorem a_write_capture_rejects_both_kinds_of_replacement (present : Bool) :
+    tokenBefore (tokenRequest (some present)) true = .refuse := by
+  cases present <;> rfl
+
+theorem only_a_null_setting_clears_the_token (named : Option Bool) (held : Bool) :
+    clearAtExecution named held = some true ↔ named = some false := by
+  rcases named with _ | ⟨_ | _⟩ <;> cases held <;> simp [clearAtExecution, tokenAfter, tokenRequest]
+
+theorem a_named_token_must_already_be_held (held : Bool) :
+    clearAtExecution (some true) held = some false ↔ held = true := by
+  cases held <;> simp [clearAtExecution, tokenAfter, tokenRequest]
+
 inductive ReadSource where
   | namedCut
   | atTime

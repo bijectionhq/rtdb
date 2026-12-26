@@ -11,9 +11,27 @@
     "proof::token_step::Asks::of": "rust/crates/session/src/statement_settings/token_step.rs",
     "proof::token_step::at_admission": "rust/crates/session/src/statement_settings/token_step.rs",
     "proof::token_step::once_admitted": "rust/crates/session/src/statement_settings/token_step.rs",
+    "proof::token_step::clears_token": "rust/crates/session/src/statement_settings/token_step.rs",
     "proof::laws::a_named_token_is_obeyed_or_refused": "verification/verus/token_of_statement/laws.rs"
   },
   "controls": {
+    "a_mismatch_executes_with_the_current_read": {
+      "defect": "A mismatching token executes on the admitted snapshot",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "Stands::Refused => None,",
+          "replace": "Stands::Refused => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "function": "clears_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cleared_token_is_taken_for_one": {
       "defect": "SNAPSHOT_TOKEN = NULL is read as a token",
       "mutate": [

@@ -26,6 +26,19 @@ class ReadShellTests(ShellCase):
             with self.subTest(original=original):
                 self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_only_the_redeemed_statement_token_may_execute(self):
+        admission = "a SQL token cannot replace a write capture at admission"
+        execution = "execution compares the resolved token with the admitted token and passes through the clock and cap"
+        for law, original, mutant in (
+            (admission, "at_admission(asks, basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some())",
+             "at_admission(asks, false)"),
+            (admission, "basis.resume_token = selected.snapshot_token.flatten();", "basis.resume_token = None;"),
+            (execution, "named == Some(snapshot_token)", "true"),
+            (execution, "named.map(|token| token.is_some())", "named.map(|_| false)"),
+            (execution, "system_time_cap: resolved.snapshot_time", "system_time_cap: None"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_held_stop_is_local_to_the_watched_work(self):
         for law, original, mutant in (
             ("creation and writer handoff detach the read and leave no work",

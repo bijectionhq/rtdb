@@ -80437,6 +80437,7 @@
         "rtdb_session::statement_read::statement_read_step::tracked_scalar_ok": "rust/crates/session/src/statement_read/statement_read_step.rs",
         "rtdb_session::statement_settings::token_step::Asks::of": "rust/crates/session/src/statement_settings/token_step.rs",
         "rtdb_session::statement_settings::token_step::at_admission": "rust/crates/session/src/statement_settings/token_step.rs",
+        "rtdb_session::statement_settings::token_step::clears_token": "rust/crates/session/src/statement_settings/token_step.rs",
         "rtdb_session::statement_settings::token_step::once_admitted": "rust/crates/session/src/statement_settings/token_step.rs",
         "rtdb_session::txn::access_step::has_access": "rust/crates/session/src/txn/access_step.rs",
         "rtdb_session::txn::access_step::lone_opens": "rust/crates/session/src/txn/access_step.rs",
@@ -80486,6 +80487,30 @@
         "rtdb_session::node_runtime::database::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs"
       },
       "controls": {
+        "statement_null_names_a_token": {
+          "function": "rtdb_session::statement_settings::token_step::Asks::of",
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "Some(false) => Self::NoToken",
+          "replace": "Some(false) => Self::Token"
+        },
+        "statement_token_replaces_a_write_capture": {
+          "function": "rtdb_session::statement_settings::token_step::at_admission",
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "if captured { Stands::Refused } else { Stands::Asked }",
+          "replace": "Stands::Asked"
+        },
+        "statement_token_disregards_redemption": {
+          "function": "rtdb_session::statement_settings::token_step::once_admitted",
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "if held { Stands::Admitted } else { Stands::Refused }",
+          "replace": "Stands::Admitted"
+        },
+        "statement_token_mismatch_keeps_read": {
+          "function": "rtdb_session::statement_settings::token_step::clears_token",
+          "file": "rust/crates/session/src/statement_settings/token_step.rs",
+          "find": "Stands::Refused => None,",
+          "replace": "Stands::Refused => Some(false),"
+        },
         "a_conflict_after_a_read_resolves_again": {
           "function": "rtdb_session::txn::basis::resolves_again",
           "file": "rust/crates/session/src/txn/basis.rs",

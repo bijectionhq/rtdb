@@ -1,0 +1,30 @@
+[
+  {
+    "name": "a_null_setting_names_a_token",
+    "file": "rust/crates/session/src/statement_settings/token_step.rs",
+    "find": "if present { Asks::Token } else { Asks::NoToken }",
+    "replace": "Asks::Token",
+    "theorem": "link_of_spec"
+  },
+  {
+    "name": "clearing_can_replace_a_write_capture",
+    "file": "rust/crates/session/src/statement_settings/token_step.rs",
+    "find": "Asks::NoToken => if !captured { Stands::Asked } else { Stands::Refused },",
+    "replace": "Asks::NoToken => Stands::Asked,",
+    "theorem": "link_at_admission_spec"
+  },
+  {
+    "name": "another_token_can_use_this_read",
+    "file": "rust/crates/session/src/statement_settings/token_step.rs",
+    "find": "if !held { Stands::Refused } else { Stands::Admitted }",
+    "replace": "Stands::Admitted",
+    "theorem": "link_once_admitted_spec"
+  },
+  {
+    "name": "an_omitted_setting_clears_the_token",
+    "file": "rust/crates/session/src/statement_settings/token_step.rs",
+    "find": "None => Some(false),",
+    "replace": "None => Some(true),",
+    "theorem": "link_clears_token_spec"
+  }
+]

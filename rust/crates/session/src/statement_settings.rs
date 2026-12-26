@@ -21,7 +21,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use token_step::{Asks, Stands, once_admitted};
+use token_step::clears_token;
 
 /// Typed statement settings resolved by the session before opening execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,13 +107,8 @@ pub(crate) fn execution_settings(
 ) -> Result<StatementSettings> {
     let resolved = resolve_settings(settings, parameters, timezone, clock_fallback)?;
     let named = resolved.snapshot_token.as_ref().map(Option::as_deref);
-    let clears_snapshot_token = match once_admitted(Asks::of(named.map(|token| token.is_some())), named == Some(snapshot_token)) {
-        Stands::Admitted => false,
-        Stands::Asked => true,
-        Stands::Refused => {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"));
-        }
-    };
+    let clears_snapshot_token = clears_token(named.map(|token| token.is_some()), named == Some(snapshot_token))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"))?;
     Ok(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
 }
 
