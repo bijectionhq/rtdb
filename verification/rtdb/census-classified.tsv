@@ -15362,7 +15362,6 @@ rust/crates/geometry/src/generator.rs	exact_operand	shell	builds the value from 
 rust/crates/geometry/src/generator.rs	finite	shell	builds the value from its own arguments
 rust/crates/geometry/src/generator.rs	from	shell	builds the value from its own arguments
 rust/crates/geometry/src/generator.rs	geographic	shell	validates through the crate and maps its refusal
-rust/crates/geometry/src/generator.rs	holds	shell	calls the operation of the term and keeps what generator_step says of its sides
 rust/crates/geometry/src/generator.rs	invoke	shell	parses the request and hands it on; the limits and the evaluation answer
 rust/crates/geometry/src/generator.rs	join	shell	writes the boundary that boundary_kind chose
 rust/crates/geometry/src/generator.rs	leaf	shell	validates through the crate and maps its refusal
@@ -15839,7 +15838,6 @@ rust/crates/geometry/src/topology.rs	part_contacts	shell	coordinates exact arc p
 rust/crates/geometry/src/topology.rs	parts_overlap	shell	checks contacts then vertex containment before refining intersecting pieces
 rust/crates/geometry/src/topology.rs	piece_middle	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	point_box	shell	coordinates exact arc predicates and charges the geometry work account
-rust/crates/geometry/src/topology.rs	points	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	pole_of	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	pole_sides	shell	coordinates exact arc predicates and charges the geometry work account
 rust/crates/geometry/src/topology.rs	polygon_area	shell	coordinates exact arc predicates and charges the geometry work account
