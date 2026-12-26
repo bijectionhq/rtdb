@@ -71,7 +71,8 @@
     "proof::laws::each_part_of_numbered_rows_is_numbered": "verification/verus/w18_c06_steps/laws.rs",
     "proof::window_step::admits_heap": "rust/crates/query-operators/src/window/window_step.rs",
     "proof::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
-    "proof::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs"
+    "proof::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
+    "proof::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs"
   },
   "controls": {
     "w18_c06_record_compressible": {
@@ -848,6 +849,23 @@
         {
           "file": "rust/crates/query-operators/src/window/window_step.rs",
           "function": "page_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "numeric_rank_defect": {
+      "defect": "Reverse the NULL rank with descending order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "None => (!nulls_first, 0)",
+          "replace": "None => (descending == nulls_first, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "function": "numeric_rank",
           "category": "postcondition not satisfied"
         }
       ]

@@ -52,17 +52,16 @@ fn bind_numeric_batch<'a>(order: WindowNumericOrderColumn, batch: &'a ColumnBatc
 }
 
 fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> Option<NumericKey> {
-    const SIGN: u64 = 1 << 63;
-    let value = match value {
-        ScalarKey::Null => return Some((!order.nulls_first, 0)),
-        ScalarKey::Signed(value) if !order.float => (value as u64) ^ SIGN,
+    let word = match value {
+        ScalarKey::Null => None,
+        ScalarKey::Signed(value) if !order.float => Some(rtdb_value::index_key::signed_order(value)),
         ScalarKey::Float(value) if order.float => {
-            let bits = rtdb_value::order::TotalF64::new(value).get().to_bits();
-            if value.is_nan() { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
+            let normalized = rtdb_value::order::TotalF64::new(value);
+            Some(rtdb_value::float_order::f64_key(normalized.get()))
         }
         _ => return None,
     };
-    Some((order.nulls_first, if order.descending { !value } else { value }))
+    Some(window_step::numeric_rank(word, order.nulls_first, order.descending))
 }
 
 struct NumericKeyReader<'a> {
@@ -262,6 +261,30 @@ impl BatchCursor for TopKWindow {
             State::Ordinary(window) => poll_nested_batch(window.as_mut()).await,
             State::Finished => Ok(None),
             State::Pending { .. } => Err(crate::broken("A window selection did not run")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_window_order_preserves_null_policy_and_normalizes_float_ties() {
+        for descending in [false, true] {
+            for nulls_first in [false, true] {
+                let order = WindowNumericOrderColumn { position: 0, float: true, descending, nulls_first };
+                let rank = |key| encode_numeric_key(order, key).unwrap();
+                assert_eq!(rank(ScalarKey::Null) < rank(ScalarKey::Float(0.0)), nulls_first);
+                assert_eq!(rank(ScalarKey::Float(-0.0)), rank(ScalarKey::Float(0.0)));
+                assert_eq!(rank(ScalarKey::Float(f64::NAN)), rank(ScalarKey::Float(-f64::NAN)));
+                assert_eq!(rank(ScalarKey::Float(f64::NAN)) < rank(ScalarKey::Float(f64::INFINITY)), descending);
+                assert_eq!(encode_numeric_key(order, ScalarKey::Signed(0)), None);
+                let integer = WindowNumericOrderColumn { float: false, ..order };
+                let rank = |n| encode_numeric_key(integer, ScalarKey::Signed(n)).unwrap();
+                assert_eq!(rank(i64::MAX) < rank(i64::MIN), descending);
+                assert_eq!(encode_numeric_key(integer, ScalarKey::Float(0.0)), None);
+            }
         }
     }
 }

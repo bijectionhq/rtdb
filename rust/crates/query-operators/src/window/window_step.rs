@@ -166,6 +166,21 @@ pub(crate) fn text_cell(null_type: bool, nullable: bool, nothing: bool, utf8: bo
     }
 }
 
+/// NULL occupies its own rank independently of direction.
+/// Descending order reverses the full unsigned interval of present words.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        word is None ==> (out.0 == !nulls_first && out.1 == 0),
+        word matches Some(value) ==> (out.0 == nulls_first
+            && (if descending { out.1 + value == u64::MAX } else { out.1 == value })),
+))]
+pub(crate) fn numeric_rank(word: Option<u64>, nulls_first: bool, descending: bool) -> (bool, u64) {
+    match word {
+        None => (!nulls_first, 0),
+        Some(value) => (nulls_first, if descending { u64::MAX - value } else { value }),
+    }
+}
+
 /// The partition heap needs a nonempty bound within policy and space for its initial inventory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> 0 < count <= maximum && budget >= 256,

@@ -45973,6 +45973,7 @@
         "rtdb_query_operators::window::window_step::heap_growth": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::is_short": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::last_row": "rust/crates/query-operators/src/window/window_step.rs",
+        "rtdb_query_operators::window::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::order_storage": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::page_capacity": "rust/crates/query-operators/src/window/window_step.rs",
         "rtdb_query_operators::window::window_step::reading_rows": "rust/crates/query-operators/src/window/window_step.rs",
@@ -46380,6 +46381,12 @@
           "file": "rust/crates/query-operators/src/group_order.rs",
           "find": "        if is_null { self.null = Some(group); }\n",
           "replace": ""
+        },
+        "numeric_rank_defect": {
+          "function": "rtdb_query_operators::window::window_step::numeric_rank",
+          "file": "rust/crates/query-operators/src/window/window_step.rs",
+          "find": "None => (!nulls_first, 0)",
+          "replace": "None => (descending == nulls_first, 0)"
         },
         "ordinal_bytes_defect": {
           "function": "rtdb_query_operators::batch_shape::ordinal_bytes",

@@ -115,16 +115,16 @@ impl<'a> SortColumn<'a> {
     #[inline]
     #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of its page.")]
     pub(super) fn word(self, row: usize) -> Option<u64> {
-        const SIGN: u64 = 1 << 63;
+        use rtdb_value::index_key::signed_order;
         let present = |nulls: Option<&NullBuffer>| nulls.is_none_or(|nulls| nulls.is_valid(row));
         match self {
             Self::Key(column) => match column.cell(row) {
                 KeyCell::Null => None,
-                KeyCell::I64(value) => Some(value as u64 ^ SIGN),
+                KeyCell::I64(value) => Some(signed_order(value)),
                 KeyCell::Bool(value) => Some(u64::from(value)),
                 KeyCell::Bytes(bytes) => Some(first_word(bytes)),
             },
-            Self::I32(values, nulls) => present(nulls).then(|| i64::from(values[row]) as u64 ^ SIGN),
+            Self::I32(values, nulls) => present(nulls).then(|| signed_order(i64::from(values[row]))),
             Self::F64(values, nulls) => present(nulls).then(|| f64_key(TotalF64::new(values[row]).get())),
             Self::F32(values, nulls) => present(nulls).then(|| f64_key(TotalF64::new(f64::from(values[row])).get())),
             Self::FixedSizeBinary(array) => (!array.is_null(row)).then(|| first_word(array.value(row))),
