@@ -1607,7 +1607,7 @@ rust/crates/fold-persisted/src/history/owner_counters/wire.rs	rust/crates/fold-p
 rust/crates/fold-persisted/src/history/pins.rs	rust/crates/fold-persisted	kernel+test	49	0	0	0	0	0	0	26	23	0	0	0	-
 rust/crates/fold-persisted/src/history/pins/placing.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
 rust/crates/fold-persisted/src/history/pins/register_step.rs	rust/crates/fold-persisted	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w19_c02_steps
-rust/crates/fold-persisted/src/history/placement_values.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	3	0	1	0	0	0	0	-
+rust/crates/fold-persisted/src/history/placement_values.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	2	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/history/placement_values/range.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	settled_values
 rust/crates/fold-persisted/src/history/principal_revocations.rs	rust/crates/fold-persisted	kernel+test	18	0	0	2	0	4	0	10	2	0	0	0	-
 rust/crates/fold-persisted/src/history/reaction_retirement.rs	rust/crates/fold-persisted	kernel+test	7	0	0	0	0	4	0	0	3	0	0	0	-

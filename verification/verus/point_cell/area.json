@@ -215,8 +215,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/temporal/repr/cell_step.rs",
-          "find": "if clamp { requested } else { shown }",
-          "replace": "shown"
+          "find": "    if clamp { requested } else { shown }\n}",
+          "replace": "    shown\n}"
         }
       ],
       "expect": [
