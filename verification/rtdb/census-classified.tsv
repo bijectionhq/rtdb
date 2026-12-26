@@ -19002,7 +19002,7 @@ rust/crates/lang/src/cast.rs	sql_text_column	shell	thin type-casting shell deleg
 rust/crates/lang/src/cast.rs	temporal_or_catalog_text	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	text_form	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	text_timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
-rust/crates/lang/src/cast.rs	tick	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
+rust/crates/lang/src/cast.rs	tick	shell	Passes the admitted fractional precision to fraction_unit and the unit density to tick_step_size.
 rust/crates/lang/src/cast.rs	timestamp_ticks	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	truncate_fraction	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
 rust/crates/lang/src/cast.rs	try_apply_arrow	shell	thin type-casting shell delegating cast compatibility, precision/scale, and width-narrowing decisions to verified cast_step
@@ -19535,6 +19535,7 @@ rust/crates/lang/src/functions/volatile_effects.rs	defs	shell	Registers the two 
 rust/crates/lang/src/functions/volatile_effects.rs	eval_gen_random_uuid	shell	Fills bytes from the entropy port and installs the version and variant from bits::uuid_v4_octets
 rust/crates/lang/src/interval_cast.rs	invalid	shell	Attaches the bound start and end field names to INVALID_INTERVAL_STRING.
 rust/crates/lang/src/interval_cast.rs	multi	shell	Runs compound_pattern, reads the whole_slot and fraction_slot captures with zero for omitted fields and sends the fields and negative_sign to measured. Regex execution and capture extraction remain here.
+rust/crates/lang/src/interval_cast.rs	normalize	shell	Dispatches normalization to cut_tick, carried or with_days, resolves SECOND through fractional_precision and fraction_unit and translates refusals.
 rust/crates/lang/src/kernel.rs	eval_column	shell	Invokes or lifts the selected callback and constructs a NULL array only for the length returned by null_array_len on a declared NULL output.
 rust/crates/lang/src/kernel.rs	eval_row	shell	Invokes the callback chosen by Source::call for one row or wraps the selected batch callback in a one-row lift.
 rust/crates/lang/src/kernel.rs	fmt	shell	Writes the variant name and omits the function pointers.

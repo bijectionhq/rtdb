@@ -1,11 +1,12 @@
 {
-  "summary": "Pure Verus-verified state machines and decision steps carved out of plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service).",
+  "summary": "Each decimal place through nanoseconds splits a second into an exact number of equal steps. Pure Verus-verified state machines and decision steps carved out of plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service).",
   "caller_sources": [
     "rust/crates/plan/src/rewrite.rs",
     "rust/crates/plan/src/rules.rs",
     "rust/crates/plan/src/expr.rs",
     "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/interval_cast.rs",
     "rust/crates/lang/src/functions/comparison.rs",
     "rust/crates/sql/src/bind/query.rs",
     "rust/crates/xtql/src/bind.rs",
@@ -81,6 +82,7 @@
     "proof::cast_step::time_unit_bit_width": "rust/crates/lang/src/cast_step.rs",
     "proof::cast_step::classify_timestamp_zone_cast": "rust/crates/lang/src/cast_step.rs",
     "proof::cast_step::timestamp_rescale_coarsens": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::fraction_unit": "rust/crates/lang/src/cast_step.rs",
     "proof::cast_step::tick_step_size": "rust/crates/lang/src/cast_step.rs",
     "proof::cast_step::instant_ticks_checked": "rust/crates/lang/src/cast_step.rs",
     "proof::cast_step::date_millis_checked": "rust/crates/lang/src/cast_step.rs",
@@ -157,6 +159,32 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
+    "cast_millis_become_micros": {
+      "defect": "Three fractional places select a microsecond step.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/cast_step.rs",
+        "find": "3 => (1_000, 1_000_000),",
+        "replace": "3 => (1_000_000, 1_000),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/cast_step.rs",
+        "function": "fraction_unit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "cast_lost_nanosecond": {
+      "defect": "The smallest fraction is ten nanoseconds.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/cast_step.rs",
+        "find": "_ => (1_000_000_000, 1),",
+        "replace": "_ => (1_000_000_000, 10),"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/cast_step.rs",
+        "function": "fraction_unit",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "plan_rewrite_drops_unary_change": {
       "defect": "A unary parent keeps a child after the rewrite replaced it.",
       "mutate": [{

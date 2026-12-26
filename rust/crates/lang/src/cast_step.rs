@@ -193,6 +193,48 @@ pub(crate) fn timestamp_rescale_coarsens(to_rank: u8, from_rank: u8) -> bool {
     to_rank < from_rank
 }
 
+/// Steps per second and nanoseconds per step at a decimal precision.
+/// The caller validates the SQL precision before asking for the storage resolution.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    1 <= out.0 <= 1_000_000_000,
+    1 <= out.1 <= 1_000_000_000,
+    out.0 * out.1 == 1_000_000_000,
+    digits == 0 ==> out.0 == 1,
+    digits == 1 ==> out.0 == 10,
+    digits == 2 ==> out.0 == 100,
+    digits == 3 ==> out.0 == 1_000,
+    digits == 4 ==> out.0 == 10_000,
+    digits == 5 ==> out.0 == 100_000,
+    digits == 6 ==> out.0 == 1_000_000,
+    digits == 7 ==> out.0 == 10_000_000,
+    digits == 8 ==> out.0 == 100_000_000,
+    digits >= 9 ==> out.1 == 1,
+))]
+pub(crate) fn fraction_unit(digits: u32) -> (i64, i64) {
+    match digits {
+        0 => (1, 1_000_000_000),
+        1 => (10, 100_000_000),
+        2 => (100, 10_000_000),
+        3 => (1_000, 1_000_000),
+        4 => (10_000, 100_000),
+        5 => (100_000, 10_000),
+        6 => (1_000_000, 1_000),
+        7 => (10_000_000, 100),
+        8 => (100_000_000, 10),
+        _ => (1_000_000_000, 1),
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn each_fraction_splits_one_second_into_equal_whole_nanoseconds() {
+    for digits in 0..=9 {
+        let (per_second, nanos) = fraction_unit(digits);
+        assert_eq!(per_second, 10i64.pow(digits));
+        assert_eq!(nanos, 10i64.pow(9 - digits));
+    }
+}
+
 /// Computes the tick step `max(units_per_second / divisor, 1)` for temporal truncation.
 #[cfg_attr(verus_keep_ghost, verus_spec(step =>
     requires

@@ -2849,7 +2849,7 @@ rust/crates/lang/src/bits.rs	rust/crates/lang	kernel+test	14	7	0	0	0	0	0	0	3	4	7
 rust/crates/lang/src/calendar_fields.rs	rust/crates/lang	kernel+test	14	9	0	0	0	0	0	0	4	1	9	0	calendar_fields
 rust/crates/lang/src/call_id.rs	rust/crates/lang	kernel	4	0	0	0	0	0	0	0	0	4	0	0	-
 rust/crates/lang/src/cast.rs	rust/crates/lang	kernel+test	99	0	0	2	0	0	0	90	7	0	0	0	-
-rust/crates/lang/src/cast_step.rs	rust/crates/lang	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w10_plsx_steps
+rust/crates/lang/src/cast_step.rs	rust/crates/lang	kernel+test	20	17	0	0	0	0	0	0	1	2	17	0	w10_plsx_steps
 rust/crates/lang/src/cast_table.rs	rust/crates/lang	kernel	7	5	0	0	0	0	0	0	0	2	5	0	cast_table
 rust/crates/lang/src/catalog.rs	rust/crates/lang	kernel+test	78	0	0	5	0	0	0	62	1	10	0	0	-
 rust/crates/lang/src/catalog_step.rs	rust/crates/lang	kernel	17	12	0	0	0	0	0	0	0	5	12	0	w12_qtqtls_steps
@@ -2884,7 +2884,7 @@ rust/crates/lang/src/functions/string.rs	rust/crates/lang	kernel	60	0	0	0	0	0	0	
 rust/crates/lang/src/functions/temporal.rs	rust/crates/lang	kernel+test	68	0	0	1	0	0	0	66	1	0	0	0	-
 rust/crates/lang/src/functions/volatile_effects.rs	rust/crates/lang	kernel	3	0	0	0	0	1	0	2	0	0	0	0	-
 rust/crates/lang/src/integer_result.rs	rust/crates/lang	kernel	3	3	0	0	0	0	0	0	0	0	3	0	integer_result;operator_row
-rust/crates/lang/src/interval_cast.rs	rust/crates/lang	kernel+test	6	0	0	0	0	3	0	2	1	0	0	0	-
+rust/crates/lang/src/interval_cast.rs	rust/crates/lang	kernel+test	6	0	0	0	0	2	0	3	1	0	0	0	-
 rust/crates/lang/src/interval_field.rs	rust/crates/lang	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/lang/src/interval_fields.rs	rust/crates/lang	kernel+test	27	16	0	0	0	0	0	0	8	3	16	0	interval_fields
 rust/crates/lang/src/kernel.rs	rust/crates/lang	kernel	9	0	0	0	0	0	0	4	0	5	0	0	-

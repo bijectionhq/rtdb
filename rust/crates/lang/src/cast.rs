@@ -520,7 +520,7 @@ fn cast_to_duration_value(value: &Value, unit: TimeUnit, precision: Option<i64>)
         _ => return Err(no_cast(Kind::Duration)),
     };
     let quantum = match precision {
-        Some(precision) => 10i128.pow(9 - crate::fractional_precision(precision, false)?),
+        Some(precision) => i128::from(cast_step::fraction_unit(crate::fractional_precision(precision, false)?).1),
         None => 1,
     };
     let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
@@ -1064,7 +1064,7 @@ fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Resu
 
 /// The ticks of `unit` in one step of a fraction with `digits` digits, 1 where the unit is no finer than the step.
 fn tick(unit: TimeUnit, digits: i64) -> Result<i64> {
-    let divisor = 10i64.pow(crate::fractional_precision(digits, false)?);
+    let (divisor, _) = cast_step::fraction_unit(crate::fractional_precision(digits, false)?);
     Ok(cast_step::tick_step_size(unit.units_per_second(), divisor))
 }
 

@@ -136,7 +136,8 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
         N::Clock { tick, carry } => (tick, carry),
         N::Fractional { carry } => {
             let digits = qualifier.fractional_precision.ok_or_else(overflow)?;
-            (10i64.pow(9 - crate::fractional_precision(digits, true)?), carry)
+            let (_, tick) = crate::cast_step::fraction_unit(crate::fractional_precision(digits, true)?);
+            (tick, carry)
         }
     };
     let (days, nanos) = if carry {

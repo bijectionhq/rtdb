@@ -55752,6 +55752,7 @@
         "rtdb_lang::cast_step::instant_ticks_checked": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::leg_volatility_is_stable": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::temporal_precision_clamped": "rust/crates/lang/src/cast_step.rs",
+        "rtdb_lang::cast_step::fraction_unit": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::tick_step_size": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::time_unit_bit_width": "rust/crates/lang/src/cast_step.rs",
         "rtdb_lang::cast_step::timestamp_rescale_coarsens": "rust/crates/lang/src/cast_step.rs",
@@ -57085,6 +57086,18 @@
           "file": "rust/crates/lang/src/cast_step.rs",
           "find": "    } else if raw > 9 {\n        9",
           "replace": "    } else if raw > 9 {\n        raw"
+        },
+        "w10_plsx_steps_cast_millis_become_micros": {
+          "function": "rtdb_lang::cast_step::fraction_unit",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "3 => (1_000, 1_000_000),",
+          "replace": "3 => (1_000_000, 1_000),"
+        },
+        "w10_plsx_steps_cast_lost_nanosecond": {
+          "function": "rtdb_lang::cast_step::fraction_unit",
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "_ => (1_000_000_000, 1),",
+          "replace": "_ => (1_000_000_000, 10),"
         },
         "w10_cast_tick_step_allows_zero": {
           "function": "rtdb_lang::cast_step::tick_step_size",

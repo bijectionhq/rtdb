@@ -4592,6 +4592,7 @@ rust/crates/lang/src/integer_result.rs	integer_result	verus	keep	r-w4-query	An i
 rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
+rust/crates/lang/src/interval_cast.rs	w10_plsx_steps	verus	keep	r-w4-query	Interval SECOND uses the same nanosecond resolution as a duration at the same precision (w10_plsx_steps).	design	active
 rust/crates/lang/src/interval_field.rs	interval_fields	verus	keep	r-w4-query	The qualifier measures a single integer in its declared unit (interval_fields).	design	active
 rust/crates/lang/src/interval_field.rs	protocol_parser_steps	verus	keep	r-w4-query	The six evaluator fields are the targets of SQL interval qualifier lowering (protocol_parser_steps).	design	active
 rust/crates/lang/src/interval_field.rs	w8_qlss_steps	verus	keep	r-w1-core	Qualifier validation uses the declared SQL field directly (w8_qlss_steps).	design	active
