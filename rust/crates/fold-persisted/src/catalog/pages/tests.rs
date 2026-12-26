@@ -570,6 +570,12 @@ fn schema_slices_have_exact_extents_and_the_old_top_format_is_refused() {
     }
     assert!(root::require_schema_extent(1, 2, 1).is_ok());
     assert!(root::require_schema_extent(1, 2, width).is_ok());
+    assert!(root::require_schema_extent(usize::MAX, usize::MAX, width).is_err());
+    assert!(root::require_schema_extent(usize::MAX - 1, usize::MAX, 1).is_ok());
+    assert_eq!(root_step::schema_image_size(2, width, 1, 2 * width), None);
+    assert_eq!(root_step::schema_image_size(2, width, 1, 2 * width + 1), Some(2 * width + 1));
+    assert_eq!(root_step::schema_image_size(usize::MAX, width, 1, usize::MAX), None);
+    assert_eq!(root_step::schema_image_size(usize::MAX / width, width, width, usize::MAX), None);
 }
 
 #[tokio::test]

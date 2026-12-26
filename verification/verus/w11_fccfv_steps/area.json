@@ -16,6 +16,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::root_step::schema_extent": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+    "proof::root_step::schema_image_size": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+    "proof::laws::schema_tail_funds_every_slice": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::erase_path::kept_in_shares": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
     "proof::erase_path::erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
     "proof::erase_path::inherited_erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
@@ -129,6 +132,16 @@
     "proof::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
   },
   "controls": {
+    "a_short_interior_schema_slice_is_accepted": {
+      "defect": "A short slice before the tail shifts every later byte.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","find":"(slot + 1 == count || bytes == width)","replace":"(slot + 1 <= count || bytes == width)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","function":"schema_extent","category":"postcondition not satisfied"}]
+    },
+    "the_tail_is_free": {
+      "defect": "Only the full slices count against the schema image limit.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","find":"Some(size) if size <= limit => Some(size)","replace":"Some(size) if prefix <= limit => Some(size)"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/pages/root_step.rs","function":"schema_image_size","category":"postcondition not satisfied"}]
+    },
     "an_explicit_frontier_is_lost_on_open": {
       "defect": "The reader replaces the split stream's version by its log position.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/pages/pages_step.rs","find":"Some(value) => value, None => through","replace":"Some(_) => through, None => through"}],

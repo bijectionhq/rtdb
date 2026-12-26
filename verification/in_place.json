@@ -31221,6 +31221,8 @@
         "rtdb_fold_persisted::catalog::pages::root_step::paged_register_bound": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::saturating_add_usize": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::schema_catalog_bytes": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog::pages::root_step::schema_extent": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+        "rtdb_fold_persisted::catalog::pages::root_step::schema_image_size": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::schema_next_oid_or_max": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::schema_page_is_empty": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
         "rtdb_fold_persisted::catalog::pages::root_step::shift_is_noop": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
@@ -34166,6 +34168,18 @@
           "find": "    if schema_bytes >= register_bytes {\n        schema_bytes - register_bytes",
           "replace": "    if schema_bytes >= register_bytes {\n        schema_bytes",
           "defect": "Fails to subtract register bytes from schema page bytes."
+        },
+        "w11_rt_schema_short_prefix": {
+          "function": "rtdb_fold_persisted::catalog::pages::root_step::schema_extent",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "find": "(slot + 1 == count || bytes == width)",
+          "replace": "(slot + 1 <= count || bytes == width)"
+        },
+        "w11_rt_schema_free_tail": {
+          "function": "rtdb_fold_persisted::catalog::pages::root_step::schema_image_size",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/root_step.rs",
+          "find": "Some(size) if size <= limit => Some(size)",
+          "replace": "Some(size) if prefix <= limit => Some(size)"
         },
         "w11_rt_schema_empty_or": {
           "function": "rtdb_fold_persisted::catalog::pages::root_step::schema_page_is_empty",

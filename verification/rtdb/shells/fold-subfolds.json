@@ -13,7 +13,17 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
+        "a root pays for the whole schema before reading the prefix": "if !root_step::schema_extent\\(slot, count, bytes, SCHEMA_WIDTH\\) \\{\\s*return Err\\([\\s\\S]*?let tail = self\\.fetch\\(\\*last\\)\\.await\\?;\\s*require_schema_extent\\(full\\.len\\(\\), pages\\.len\\(\\), tail\\.len\\(\\)\\)\\?;\\s*let size = root_step::schema_image_size\\(full\\.len\\(\\), SCHEMA_WIDTH, tail\\.len\\(\\), isize::MAX as usize\\)\\s*\\.ok_or_else\\([^;]+\\?;\\s*self\\.require_memory\\(root_step::saturating_add_usize\\(registers_within, size\\), None\\)\\?;[\\s\\S]*?image\\.try_reserve_exact\\(size\\)[\\s\\S]*?let part = self\\.fetch\\(\\*page\\)\\.await\\?;\\s*require_schema_extent\\(slot, pages\\.len\\(\\), part\\.len\\(\\)\\)\\?;\\s*image\\.extend_from_slice\\(&part\\);\\s*\\}\\s*image\\.extend_from_slice\\(&tail\\);",
+        "the statistics are charged beside the head and schema before decoding": "let held = root_step::held_root_bytes\\(head\\.bytes\\.len\\(\\), schema_page\\.bytes\\.len\\(\\), bytes\\.len\\(\\)\\);\\s*store\\.require_memory\\(held, registers\\.largest\\(\\)\\)\\?;\\s*let page: StatsPage = decode\\(&bytes\\)\\?;",
         "no head opens below the retry floor its image reclaimed under": "if head\\.as_ref\\(\\)\\.is_some_and\\(\\|head\\| !self\\.root\\.fold\\.reclaimed_within\\(head\\.effective_retry_floor\\(\\)\\)\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/head_memory.rs"
+      ],
+      "require": {
+        "the head settles its existing charge in place under the lock": "let mut held = self\\.held\\.lock\\(\\);\\s*if held\\.is_none\\(\\) \\{ \\*held = self\\.node\\.try_reserve\\(0\\); \\}\\s*let Some\\(charge\\) = held\\.as_mut\\(\\)\\.and_then\\(Arc::get_mut\\) else \\{ return false \\};\\s*charge\\.settle_to\\(bytes\\)\\.is_ok\\(\\)\\s*\\}[\\s\\S]*?if self\\.hold\\(bytes\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },
     {

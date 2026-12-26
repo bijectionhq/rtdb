@@ -15,6 +15,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Every accepted prefix contributes its full width to the same size used for admission.
+fn schema_tail_funds_every_slice(full: usize, tail: usize, slot: usize, bytes: usize, limit: usize, registers: usize)
+    requires full < usize::MAX,
+{
+    let last = root_step::schema_extent(full, full + 1, tail, 262144);
+    let part = root_step::schema_extent(slot, full + 1, bytes, 262144);
+    if last && part && slot < full {
+        assert(bytes == 262144);
+        if let Some(size) = root_step::schema_image_size(full, 262144, tail, limit) {
+            assert((slot as int + 1) * 262144 <= size as int - tail as int);
+            assert(size <= limit);
+            let held = root_step::saturating_add_usize(registers, size);
+            assert(held >= size && held >= registers);
+        }
+    }
+}
+
 /// M59. A pruning section needs a positional tail even when the version uses the implicit position.
 fn catalog_frontier_round_trip(version: u64, through: u64, pruning: bool) {
     let stored = pages_step::distinct_frontier(version, through);

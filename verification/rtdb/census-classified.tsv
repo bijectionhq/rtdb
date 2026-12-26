@@ -11177,6 +11177,9 @@ rust/crates/fold-persisted/src/catalog/pages/codec.rs	require_distinct_table_oid
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	missing_admission	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	required_extension	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/catalog/pages/extension.rs	retired_layout	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	hold	shell	locks the shared reservation, obtains a unique mutable handle and passes the exact requested size to settle_to
+rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	new	shell	wraps the database and node budget in a shared handle with an empty reservation slot
+rust/crates/fold-persisted/src/catalog/pages/head_memory.rs	require	shell	maps a failed hold to the memory budget anomaly with the database and largest section
 rust/crates/fold-persisted/src/catalog/pages/read.rs	cache_key	shell	gives back what `new`, `name` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/pages/read.rs	default	shell	makes an empty cache
 rust/crates/fold-persisted/src/catalog/pages/read.rs	evict	shell	takes one page out of the maps and the count
@@ -11220,7 +11223,7 @@ rust/crates/fold-persisted/src/catalog/pages/root.rs	install	shell	thin catalog-
 rust/crates/fold-persisted/src/catalog/pages/root.rs	install_charged	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	installed	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	load_head_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
-rust/crates/fold-persisted/src/catalog/pages/root.rs	load_schema_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog/pages/root.rs	load_schema_page	shell	fetches the tail first, reserves the size from schema_image_size, checks each prefix extent and joins the slices for decode_schema
 rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_fork_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_leaf_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	localize_root_pages	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
@@ -11247,6 +11250,7 @@ rust/crates/fold-persisted/src/catalog/pages/root.rs	rename_stats	shell	thin cat
 rust/crates/fold-persisted/src/catalog/pages/root.rs	require_delta	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	require_memory	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	require_openable	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog/pages/root.rs	require_schema_extent	shell	maps a failed schema_extent check at the fixed slice width to a corrupt page
 rust/crates/fold-persisted/src/catalog/pages/root.rs	section_sizes	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	staging_image	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog/pages/root.rs	step_reachable_files	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback

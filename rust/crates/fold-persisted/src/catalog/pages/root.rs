@@ -52,7 +52,7 @@ pub(super) const SCHEMA_WIDTH: usize = 256 * 1024;
 const _: () = assert!(SCHEMA_WIDTH <= crate::catalog::roots::ROOT_PAGE_BYTES);
 
 pub(super) fn require_schema_extent(slot: usize, count: usize, bytes: usize) -> Result<()> {
-    if slot >= count || bytes == 0 || bytes > SCHEMA_WIDTH || (slot + 1 < count && bytes != SCHEMA_WIDTH) {
+    if !root_step::schema_extent(slot, count, bytes, SCHEMA_WIDTH) {
         return Err(corrupt("A checkpoint schema page has a noncanonical extent"));
     }
     Ok(())
@@ -316,8 +316,8 @@ impl PageStore {
         // Open the tail first. Its checked length gives the entire charge before allocating or reading the prefix.
         let tail = self.fetch(*last).await?;
         require_schema_extent(full.len(), pages.len(), tail.len())?;
-        let size = full.len().checked_mul(SCHEMA_WIDTH).and_then(|n| n.checked_add(tail.len()))
-            .filter(|&n| n <= isize::MAX as usize).ok_or_else(|| corrupt("The schema image exceeds the address space"))?;
+        let size = root_step::schema_image_size(full.len(), SCHEMA_WIDTH, tail.len(), isize::MAX as usize)
+            .ok_or_else(|| corrupt("The schema image exceeds the address space"))?;
         self.require_memory(root_step::saturating_add_usize(registers_within, size), None)?;
         let bytes = if full.is_empty() {
             tail
@@ -448,7 +448,8 @@ impl InstalledImage {
         let (stats_bytes, counted) = match stats_ref {
             Some(reference) => {
                 let bytes = store.fetch(reference).await?;
-                store.require_memory(head.bytes.len().saturating_add(schema_page.bytes.len()).saturating_add(bytes.len()), registers.largest())?;
+                let held = root_step::held_root_bytes(head.bytes.len(), schema_page.bytes.len(), bytes.len());
+                store.require_memory(held, registers.largest())?;
                 let page: StatsPage = decode(&bytes)?;
                 (bytes, page)
             }

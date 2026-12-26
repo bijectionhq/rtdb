@@ -11,6 +11,27 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// There is no empty slice, and a short slice must finish the image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (slot < count && 0 < bytes <= width && (bytes == width || slot + 1 == count)),
+))]
+pub fn schema_extent(slot: usize, count: usize, bytes: usize, width: usize) -> bool {
+    slot < count && bytes != 0 && bytes <= width && (slot + 1 == count || bytes == width)
+}
+
+/// The caller has already checked the tail. No prefix is allocated until the whole image fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> full as int * width as int + tail as int <= limit as int,
+    out matches Some(size) ==> size as int == full as int * width as int + tail as int,
+))]
+pub fn schema_image_size(full: usize, width: usize, tail: usize, limit: usize) -> Option<usize> {
+    let prefix = match full.checked_mul(width) { Some(bytes) => bytes, None => return None };
+    match prefix.checked_add(tail) {
+        Some(size) if size <= limit => Some(size),
+        _ => None,
+    }
+}
+
 /// Saturating `usize` addition for root memory and page-weight totals.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
