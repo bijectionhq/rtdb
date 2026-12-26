@@ -2,7 +2,7 @@
 
 use crate::{
     append_capacity_step as clock, checked_step as checked, global_generations_step as globals,
-    fixed, publish_step as publish, receipt_write_step as receipts, rank_stability_step as stability,
+    fixed, publish_step as publish, receipt_write_step as receipts, counts as stability,
 };
 use vstd::prelude::*;
 
@@ -66,7 +66,7 @@ proof fn a_later_tick_cannot_reduce_the_budget_clock(one: u64, two: u64, a: u32,
 
 proof fn taking_a_shorter_prefix_twice_is_stable(short: usize, long: usize, count: usize)
     requires short <= long,
-    ensures stability::retained(short, stability::retained(long, count)) == stability::retained(short, count),
+    ensures stability::retained_count(short, stability::retained_count(long, count)) == stability::retained_count(short, count),
 {
 }
 

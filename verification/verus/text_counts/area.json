@@ -11,6 +11,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
     "proof::counts::can_center": "rust/crates/text/src/score/counts.rs",
     "proof::counts::idf_documents": "rust/crates/text/src/score/counts.rs",
     "proof::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
@@ -22,6 +26,26 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "zero_frequency_still_has_weight": {
+      "defect": "The lower score bound can exclude a term that disappears from the corpus.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"bool { self.min == 0 }","replace":"bool { self.min < 0 }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"zero_lower_weight","category":"postcondition not satisfied"}]
+    },
+    "a_different_length_counts_as_exact": {
+      "defect": "An exact witness accepts a changed average length.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"|| now.length != self.length","replace":"|| now.length < self.length"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"exact_center","category":"invariant not satisfied before loop"}]
+    },
+    "an_out_of_range_average_is_accepted": {
+      "defect": "A rounded average outside the witness range still certifies the order.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"self.admits_counts(now, terms) && average_inside","replace":"self.admits_counts(now, terms)"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"inside_box","category":"postcondition not satisfied"}]
+    },
+    "missing_score_beats_the_prefix": {
+      "defect": "A different candidate with no score is treated as strictly below the retained prefix.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"tied || matches!(separated, Some(true))","replace":"tied || !matches!(separated, Some(false))"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"keeps_order","category":"postcondition not satisfied"}]
+    },
     "the_wrong_total_is_validated": {
       "defect": "The check swaps document count and total length when validating term frequencies.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"valid_counts(self.documents, self.length, &self.frequencies)", "replace":"valid_counts(self.length, self.documents, &self.frequencies)"}],

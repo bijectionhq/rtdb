@@ -46,6 +46,23 @@ pub(super) open spec fn valid(stats: &TextStatistics) -> bool {
     stats.documents >= 0 && stats.length >= 0 && forall|i: int| 0 <= i < stats.frequencies@.len()
         ==> 0 <= #[trigger] stats.frequencies@[i] <= stats.documents
 }
+
+pub(super) open spec fn retained_count(prefix: usize, candidates: usize) -> usize {
+    if candidates <= prefix { candidates } else { prefix }
+}
+
+pub(super) open spec fn certifies(tied: bool, separated: Option<bool>) -> bool {
+    tied || separated == Some(true)
+}
+
+pub(super) open spec fn in_bands(bounds: &TextBounds, now: &TextStatistics, terms: usize) -> bool {
+    &&& valid(now)
+    &&& now.frequencies@.len() == terms
+    &&& bounds.frequencies@.len() == terms
+    &&& bounds.documents.min <= now.documents <= bounds.documents.max
+    &&& forall|i: int| 0 <= i < terms ==>
+        bounds.frequencies@[i].min <= #[trigger] now.frequencies@[i] <= bounds.frequencies@[i].max
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -82,6 +99,9 @@ impl CountBand {
         ensures out <==> self.min <= value <= self.max,
     ))]
     pub(super) fn contains(self, value: i128) -> bool { self.min <= value && value <= self.max }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.min == 0)))]
+    pub(super) fn zero_lower_weight(self) -> bool { self.min == 0 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -149,11 +169,18 @@ pub(super) fn can_center(documents: i128, length: i128, frequencies: &[i128]) ->
 
 /// Candidate positions after the retained prefix are unordered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == retained_count(prefix, candidates),
     out == if prefix < candidates { prefix } else { candidates },
     out <= candidates, out <= prefix,
 ))]
 pub(super) fn retained(prefix: usize, candidates: usize) -> usize {
     if prefix < candidates { prefix } else { candidates }
+}
+
+/// Equal scoring inputs need no interval comparison. Any other pair needs strict separation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == certifies(tied, separated)))]
+pub(super) fn keeps_order(tied: bool, separated: Option<bool>) -> bool {
+    tied || matches!(separated, Some(true))
 }
 
 /// Try the widest box first and halve the relative tolerance at each step.
@@ -176,6 +203,32 @@ impl TextStatistics {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == valid(self)))]
     pub(super) fn valid(&self) -> bool {
         valid_counts(self.documents, self.length, &self.frequencies)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
+        valid(now) && now.documents == self.documents && now.length == self.length
+        && now.frequencies@.len() == self.frequencies@.len()
+        && forall|i: int| 0 <= i < now.frequencies@.len() ==>
+            #[trigger] now.frequencies@[i] == self.frequencies@[i]
+    )))]
+    pub(super) fn exact_center(&self, now: &Self) -> bool {
+        if !now.valid() || now.documents != self.documents || now.length != self.length
+            || now.frequencies.len() != self.frequencies.len() {
+            return false;
+        }
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                valid(now), now.documents == self.documents, now.length == self.length,
+                at <= now.frequencies@.len(), now.frequencies@.len() == self.frequencies@.len(),
+                forall|i: int| 0 <= i < at ==> #[trigger] now.frequencies@[i] == self.frequencies@[i],
+            decreases now.frequencies@.len() - at,
+        ))]
+        while at < now.frequencies.len() {
+            if now.frequencies[at] != self.frequencies[at] { return false; }
+            at += 1;
+        }
+        true
     }
 }
 
@@ -225,14 +278,16 @@ impl TextBounds {
     }
 
     /// The integer checks of a live witness. The caller also checks the scorer's rounded average.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
-        valid(now) && now.frequencies@.len() == terms && self.frequencies@.len() == terms
-        && self.documents.min <= now.documents <= self.documents.max
-        && forall|i: int| 0 <= i < terms ==>
-            self.frequencies@[i].min <= #[trigger] now.frequencies@[i] <= self.frequencies@[i].max
-    )))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == in_bands(self, now, terms)))]
     pub(super) fn admits_counts(&self, now: &TextStatistics, terms: usize) -> bool {
         now.valid() && now.frequencies.len() == terms && self.documents.contains(now.documents)
             && within_bands(&now.frequencies, &self.frequencies)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <==> (in_bands(self, now, terms) && average_inside),
+    ))]
+    pub(super) fn inside_box(&self, now: &TextStatistics, terms: usize, average_inside: bool) -> bool {
+        self.admits_counts(now, terms) && average_inside
     }
 }

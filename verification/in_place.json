@@ -70160,6 +70160,10 @@
         "rtdb_text::query::syntax::syntax_step::starts_operand": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::wildcard_fits": "rust/crates/text/src/query/syntax/syntax_step.rs",
         "rtdb_text::query::syntax::syntax_step::within": "rust/crates/text/src/query/syntax/syntax_step.rs",
+        "rtdb_text::score::counts::CountBand::zero_lower_weight": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::keeps_order": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::CountBand::around": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::CountBand::contains": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
@@ -70191,6 +70195,30 @@
         "rtdb_text::text_step::write_header": "rust/crates/text/src/text_step.rs"
       },
       "controls": {
+        "zero_frequency_still_has_weight": {
+          "function": "rtdb_text::score::counts::CountBand::zero_lower_weight",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "bool { self.min == 0 }",
+          "replace": "bool { self.min < 0 }"
+        },
+        "a_different_length_counts_as_exact": {
+          "function": "rtdb_text::score::counts::TextStatistics::exact_center",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "|| now.length != self.length",
+          "replace": "|| now.length < self.length"
+        },
+        "an_out_of_range_average_is_accepted": {
+          "function": "rtdb_text::score::counts::TextBounds::inside_box",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "self.admits_counts(now, terms) && average_inside",
+          "replace": "self.admits_counts(now, terms)"
+        },
+        "missing_score_beats_the_prefix": {
+          "function": "rtdb_text::score::counts::keeps_order",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "tied || matches!(separated, Some(true))",
+          "replace": "tied || !matches!(separated, Some(false))"
+        },
         "a_box_widens_again": {
           "function": "rtdb_text::score::counts::divisors",
           "file": "rust/crates/text/src/score/counts.rs",

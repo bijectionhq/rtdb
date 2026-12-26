@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use super::counts::TextStatistics;
-use super::counts::{CountBand, TextBounds, can_center, divisors, retained};
+use super::counts::{CountBand, TextBounds, can_center, divisors, keeps_order, retained};
 #[cfg(test)]
 use super::counts::{valid_counts, within_bands};
 use super::weights::{contribution, idf};
@@ -78,9 +78,10 @@ impl TextStability {
     /// it.
     pub fn contains(&self, now: &TextStatistics) -> bool {
         match &self.bounds {
-            None => now.valid() && self.center == *now,
-            Some(bounds) => bounds.admits_counts(now, self.center.frequencies.len())
-                && bounds.average().contains(&now.average()),
+            None => self.center.exact_center(now),
+            Some(bounds) => bounds.inside_box(
+                now, self.center.frequencies.len(), bounds.average().contains(&now.average()),
+            ),
         }
     }
 }
@@ -99,7 +100,7 @@ impl TextBounds {
         let mut upper = 0.0;
         for &(term, frequency) in &candidate.frequencies {
             let band = self.frequencies.get(term)?;
-            let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min, band.max) };
+            let lowest_idf = if band.zero_lower_weight() { 0.0 } else { idf(self.documents.min, band.max) };
             lower += contribution(lowest_idf * (1.0 - LOG_SLACK), Some(*average.start()), frequency, candidate.length);
             let highest_idf = idf(self.documents.max, band.min) * (1.0 + LOG_SLACK);
             upper += contribution(highest_idf, Some(*average.end()), frequency, candidate.length);
@@ -112,9 +113,9 @@ impl TextBounds {
         let Some((last, retained)) = prefix.split_last() else { return true; };
         let Some((lower, mut upper)) = self.score(last) else { return false; };
         for outsider in outsiders {
-            if outsider == last { continue; }
-            let below = self.score(outsider).is_some_and(|(_, outside)| lower > outside);
-            if !below { return false; }
+            let tied = outsider == last;
+            let below = if tied { None } else { self.score(outsider).map(|(_, outside)| lower > outside) };
+            if !keeps_order(tied, below) { return false; }
         }
         let mut next = last;
         for candidate in retained.iter().rev() {
@@ -190,7 +191,26 @@ mod tests {
         assert!(!bounds.admits_counts(&TextStatistics { length: -1, ..center.clone() }, 3));
         let exact = TextStability { center: center.clone(), bounds: None };
         assert!(exact.contains(&center));
+        assert!(!exact.contains(&TextStatistics { frequencies: vec![0, 64], ..center.clone() }));
+        assert!(!exact.contains(&TextStatistics { frequencies: vec![0, 65, 200], ..center.clone() }));
+        assert!(!exact.contains(&TextStatistics { documents: 201, ..center.clone() }));
+        assert!(!bounds.inside_box(&center, 3, false));
+        assert!(!bounds.inside_box(&center, 2, true));
         assert!(!exact.contains(&TextStatistics { length: 10_001, ..center }));
+    }
+
+    #[test]
+    fn an_unscoreable_outsider_cannot_certify_a_strict_order() {
+        let invalid = TextStatistics { documents: 1, length: 10, frequencies: vec![2] };
+        assert!(!invalid.exact_center(&invalid));
+        let center = TextStatistics { documents: 200, length: 10_000, frequencies: vec![7] };
+        let bounds = TextBounds::centered_on(&center, 64);
+        let last = TextCandidate { length: 1, frequencies: vec![(0, 1)] };
+        let outsider = TextCandidate { length: 1, frequencies: vec![(1, 1)] };
+        assert!(bounds.proves_order(&[last.clone(), last.clone()], 1));
+        assert!(!bounds.proves_order(&[last, outsider], 1));
+        assert!(!keeps_order(false, Some(false)));
+        assert!(keeps_order(false, Some(true)));
     }
 
     #[test]

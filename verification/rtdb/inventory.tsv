@@ -5884,8 +5884,8 @@ rust/crates/text/src/query/syntax/syntax_step.rs	w16_c02_steps	verus	keep	r-w1-c
 rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	active
 rust/crates/text/src/score/counts.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/counts.rs	w21_c03_steps	verus	keep	r-w1-core	Successive rank witnesses use nested bands, the retained prefix and every term of this query	design	active
+rust/crates/text/src/score/counts.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
 rust/crates/text/src/score/epoch.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
-rust/crates/text/src/score/rank_stability_step.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
 rust/crates/text/src/score/stability.rs	ranked_answer	verus	keep	r-w1-core	READ-PAGE-13: equal digests of a ranked group are of snapshots that show the same, but for what the projection excludes	inferred	active
 rust/crates/text/src/score/stability.rs	text_counts	verus	keep	r-w1-core	Signed corpus totals, term frequency admission and inclusive publication drift bands [spec/search.allium]	design	active
 rust/crates/text/src/score/stability.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active

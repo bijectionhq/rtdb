@@ -18,6 +18,9 @@ mod publish_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/global_generations_step.rs"]
 mod global_generations_step;
 
+#[path = "../../../rust/crates/text/src/score/counts.rs"]
+mod counts;
+
 mod laws;
 
 fn main() {}
