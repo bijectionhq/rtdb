@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/receipts/vacant_step.rs"
+      ],
+      "require": {
+        "the retained slot yields the exact stored reply including a denial": "fn taken_receipt<R, V>\\(slot: Lookup<R, V>\\) -> Option<R> \\{\\s*match slot \\{\\s*Lookup::Taken\\(stored\\) => Some\\(stored\\),\\s*Lookup::Vacant\\(_\\) => None,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/receipts/vacant.rs"
       ],
       "require": {
-        "taking a slot preserves every retained row and yields none only for a vacancy": "match self \\{\\s*Self::Taken\\(stored\\) => Some\\(stored\\),\\s*Self::Vacant\\(_\\) => None,",
+        "taking a slot preserves every retained row and yields none only for a vacancy": "pub\\(crate\\) type Slot<'v, R = Retained<StoredReceipt>> = vacant_step::Lookup<R, Vacant<'v>>;[\\s\\S]*?impl<R> Slot<'_, R> \\{\\s*pub\\(in crate::transact\\) fn taken\\(self\\) -> Option<R> \\{\\s*vacant_step::taken_receipt\\(self\\)\\s*\\}",
         "a slot is vacant only where a lookup of the view found nothing in it": "pub\\(in\\s+crate::transact\\)\\s+fn\\s+read\\(view:\\s+\\&View<'v>,\\s+anchor:\\s+Place,\\s+namespace:\\s+Option<\\[u8;\\s+32\\]>,\\s+key:\\s+\\&RetryIdentity\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+Ok\\(match\\s+find_receipt_at\\(view\\.reads,\\s+anchor,\\s+key,\\s+namespace\\)\\?\\s+\\{\\s+Some\\(stored\\)\\s+=>\\s+Self::Taken\\(stored\\),\\s+None\\s+=>\\s+Self::Vacant\\(Vacant\\s+\\{\\s+anchor,\\s+namespace,\\s+key:\\s+key\\.clone\\(\\),\\s+view:\\s+PhantomData\\s+\\}\\),\\s+\\}\\)\\s+\\}",
         "a vacant slot belongs to one view": "view:\\s+PhantomData<fn\\(\\&'v\\s+\\(\\)\\)\\s+\\->\\s+\\&'v\\s+\\(\\)>,",
         "a vacant slot is compared with the slot that the record writes": "receipts_step::can_spend\\(\\s*self\\.anchor == tx\\.anchor\\(\\),\\s*same_slot\\(self\\.key\\.as_bytes\\(\\), self\\.namespace, tx\\.receipt\\.key\\.as_bytes\\(\\), tx\\.receipt_namespace\\),\\s*\\)\\.then_some\\(LookedUp\\(\\(\\)\\)\\)",

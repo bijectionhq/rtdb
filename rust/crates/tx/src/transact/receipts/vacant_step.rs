@@ -8,6 +8,7 @@ use vstd::prelude::*;
 
 /// The caller binds V to its invariant, view-specific vacancy token.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: anchored_request
 pub enum Lookup<R, V> {
     Taken(R),
     Vacant(V),
@@ -15,7 +16,8 @@ pub enum Lookup<R, V> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn receipt<R, V>(slot: Lookup<R, V>) -> Option<R> {
+// lean-link: anchored_request = RTDB.Writer.AnchoredReceipts.takenReceipt
+pub open spec fn taken_receipt_spec<R, V>(slot: Lookup<R, V>) -> Option<R> {
     match slot {
         Lookup::Taken(value) => Some(value),
         Lookup::Vacant(_) => None,
@@ -24,7 +26,7 @@ pub open spec fn receipt<R, V>(slot: Lookup<R, V>) -> Option<R> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == receipt(slot),
+    ensures out == taken_receipt_spec(slot),
 ))]
 pub(crate) fn taken_receipt<R, V>(slot: Lookup<R, V>) -> Option<R> {
     match slot {

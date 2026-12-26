@@ -97,6 +97,18 @@ theorem link_selected_body_spec {T E : Type} [Nonempty T] [Nonempty E]
   | none => rfl
   | some result => cases result <;> rfl
 
+def slotOf {R V : Type} : Lookup R V → AnchoredReceipts.Slot R V
+  | .Taken row => .taken row
+  | .Vacant witness => .vacant witness
+
+theorem link_taken_receipt_spec {R V : Type} [Nonempty R] [Nonempty V] (slot : Lookup R V) :
+    taken_receipt_spec slot = AnchoredReceipts.takenReceipt (slotOf slot) := by
+  cases slot <;> rfl
+
+#print axioms link_taken_receipt_spec
+#print axioms AnchoredReceipts.a_retained_denial_is_occupied
+#print axioms AnchoredReceipts.only_a_vacancy_has_no_receipt
+
 theorem link_can_spend (anchor identity : Bool) :
     can_spend anchor identity ↔ AnchoredReceipts.spendable anchor identity := by
   cases anchor <;> cases identity <;> simp [can_spend, AnchoredReceipts.spendable]

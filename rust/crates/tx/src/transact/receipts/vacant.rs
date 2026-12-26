@@ -47,6 +47,15 @@ impl<R> Slot<'_, R> {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn retaining_a_refusal_is_distinct_from_missing_a_receipt() {
+    let withheld: Slot<'_, std::result::Result<u64, u64>> = Slot::Taken(Err(7));
+    assert_eq!(withheld.taken(), Some(Err(7)));
+    let empty: vacant_step::Lookup<std::result::Result<u64, u64>, ()> = vacant_step::Lookup::Vacant(());
+    assert_eq!(vacant_step::taken_receipt(empty), None);
+}
+
 impl Vacant<'_> {
     /// Spends the lookup on the decision that `tx` records. `None` when `tx` writes its receipt into another slot.
     pub(in crate::transact) fn spend(self, tx: &ResolvedTransact) -> Option<LookedUp> {

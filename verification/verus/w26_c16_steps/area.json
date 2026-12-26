@@ -65,6 +65,7 @@
     "proof::laws::a_shared_window_selects_exactly_the_skipped_prefix_remainder": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::empty_footprints_have_no_work": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::only_a_taken_slot_can_replay": "verification/verus/w26_c16_steps/laws.rs",
+    "proof::laws::a_retained_refusal_is_not_a_miss": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::a_binding_alone_requires_stage_review": "verification/verus/w26_c16_steps/laws.rs",
     "proof::laws::swapping_units_and_bindings_preserves_selection": "verification/verus/w26_c16_steps/laws.rs"
   },
@@ -476,6 +477,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_refusal_is_a_vacancy": {
+      "defect": "A withheld reply loses its retry slot.",
+      "mutate": [{"file": "verification/verus/w26_c16_steps/laws.rs", "find": "vacant_step::Lookup::Taken(Err(reason));", "replace": "vacant_step::Lookup::Vacant(());"}],
+      "expect": [{"file": "verification/verus/w26_c16_steps/laws.rs", "function": "a_retained_refusal_is_not_a_miss", "category": "assertion failed"}]
     },
     "w26_c16_vacant_taken_receipt": {
       "defect": "Drops a retained receipt during replay.",

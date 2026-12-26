@@ -240,6 +240,23 @@ def disclosure {T E : Type} : Option (Except E T) → Except E (Option T)
 
 def spendable (anchor identity : Bool) : Prop := anchor = true ∧ identity = true
 
+inductive Slot (R V : Type) where
+  | taken (row : R)
+  | vacant (witness : V)
+
+def takenReceipt {R V : Type} : Slot R V → Option R
+  | .taken row => some row
+  | .vacant _ => none
+
+theorem a_retained_denial_is_occupied {T E V : Type} (reason : E) :
+    let selected := takenReceipt (V := V) (.taken (.error reason : Except E T))
+    occupancy (E := E) (.ok selected) = .ok true ∧ disclosure selected = .error reason :=
+  ⟨rfl, rfl⟩
+
+theorem only_a_vacancy_has_no_receipt {R V : Type} (slot : Slot R V) :
+    takenReceipt slot = none ↔ ∃ witness, slot = .vacant witness := by
+  cases slot <;> simp [takenReceipt]
+
 theorem only_a_complete_miss {T E : Type} (read : Except E (Option T)) :
     occupancy read = .ok false ↔ read = .ok none := by
   cases read with

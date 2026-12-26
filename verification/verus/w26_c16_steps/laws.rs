@@ -1,5 +1,6 @@
 //! Consequences of composing the decisions in each production caller.
 
+use crate::{certificate_step, control_entries_step, spans_step, stage_rights_step, vacant_step};
 use vstd::prelude::*;
 
 verus! {
@@ -45,12 +46,18 @@ proof fn empty_footprints_have_no_work(first: usize, end: usize, writes: usize)
 }
 
 proof fn only_a_taken_slot_can_replay<R, V>(slot: vacant_step::Lookup<R, V>)
-    ensures vacant_step::receipt(slot) is Some <==> slot is Taken,
+    ensures vacant_step::taken_receipt_spec(slot) is Some <==> slot is Taken,
 {
     match slot {
         vacant_step::Lookup::Taken(_) => {},
         vacant_step::Lookup::Vacant(_) => {},
     }
+}
+
+fn a_retained_refusal_is_not_a_miss(reason: u64) {
+    let slot: vacant_step::Lookup<Result<u64, u64>, ()> = vacant_step::Lookup::Taken(Err(reason));
+    let held = vacant_step::taken_receipt(slot);
+    assert(held == Some(Err(reason)));
 }
 
 proof fn a_binding_alone_requires_stage_review<T>(write: T, bindings: usize)

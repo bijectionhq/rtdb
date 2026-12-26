@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_taken_receipt_looks_vacant",
+    "file": "rust/crates/tx/src/transact/receipts/vacant_step.rs",
+    "find": "Lookup::Taken(value) => Some(value),",
+    "replace": "Lookup::Taken(value) => None,",
+    "theorem": "link_taken_receipt_spec"
+  },
+  {
     "name": "a_failed_read_leaves_a_vacancy",
     "file": "rust/crates/tx/src/transact/receipts/receipts_step.rs",
     "find": "Err(reason) => Err(reason),",
