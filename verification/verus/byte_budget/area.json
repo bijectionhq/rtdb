@@ -30,6 +30,9 @@
     "proof::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs",
     "proof::overdraft::charge": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::overdraft::needs_turn": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::overdraft::hold": "rust/crates/budget/src/memory/overdraft.rs",
+    "proof::overdraft::repay": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::release": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
@@ -38,6 +41,57 @@
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "an_overflowing_charge_takes_the_turn": {
+      "defect": "The caller attempts to obtain a permit for an impossible charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "!held && bytes <= usize::MAX - beyond",
+          "replace": "!held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "needs_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_turn_still_admits_a_charge": {
+      "defect": "An overdraft holds bytes without retaining a permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if turn.is_none() { return Err(Refused::Lent); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partial_repayment_returns_the_turn": {
+      "defect": "The semaphore is released while an overdraft still holds bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if !keep { *turn = None; }",
+          "replace": "if !waited { *turn = None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "function": "repay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_racing_charge_saturates_the_reserve": {
       "defect": "A charge above addressable memory succeeds with less than the requested increment.",
       "mutate": [
@@ -60,8 +114,8 @@
       "mutate": [
         {
           "file": "verification/verus/byte_budget/laws.rs",
-          "find": "release(total, bytes, waited)",
-          "replace": "release(total, beyond, waited)"
+          "find": "repay(&mut balance, bytes, &mut permit, waited)",
+          "replace": "repay(&mut balance, beyond, &mut permit, waited)"
         }
       ],
       "expect": [

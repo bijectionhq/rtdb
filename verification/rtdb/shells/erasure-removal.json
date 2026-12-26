@@ -164,13 +164,13 @@
         "rust/crates/budget/src/memory.rs"
       ],
       "require": {
-        "one overdraft at a time holds bytes beyond the memory of the node": "let next = overdraft::charge\\(beyond\\.bytes, bytes\\)\\.ok_or\\(Denied::TooLarge \\{ level, bytes \\}\\)\\?;\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+beyond\\.turn\\s+=\\s+beyond\\.lent\\.upgrade\\(\\)\\.or_else\\(\\|\\|\\s+level\\.reserve_turn\\(\\)\\);\\s+\\}\\s+if\\s+beyond\\.turn\\.is_none\\(\\)\\s+\\{\\s+return Err\\(Denied::Lent \\{ level, bytes \\}\\);\\s+\\}\\s+beyond\\.bytes = next;\\s+Ok\\(\\(\\)\\)",
-        "an overdraft pays its excess before it gives room back": "let \\(repaid, left, keep\\) = overdraft::release\\(beyond\\.bytes, bytes, beyond\\.keeps_turn\\);\\s*beyond\\.bytes = left;",
+        "one overdraft at a time holds bytes beyond the memory of the node": "let Beyond \\{ bytes: balance, turn, lent, \\.\\. \\} = &mut \\*beyond;\\s*let acquired = if overdraft::needs_turn\\(\\*balance, bytes, turn\\.is_some\\(\\)\\) \\{\\s*lent\\.upgrade\\(\\)\\.or_else\\(\\|\\| level\\.reserve_turn\\(\\)\\)\\s*\\} else \\{ None \\};\\s*match overdraft::hold\\(balance, bytes, turn, acquired\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(\\(\\)\\),\\s*Err\\(overdraft::Refused::TooLarge\\) => Err\\(Denied::TooLarge \\{ level, bytes \\}\\),\\s*Err\\(overdraft::Refused::Lent\\) => Err\\(Denied::Lent \\{ level, bytes \\}\\),\\s*\\}",
+        "an overdraft pays its excess before it gives room back": "let Beyond \\{ bytes: balance, turn, keeps_turn, \\.\\. \\} = &mut \\*beyond;\\s*overdraft::repay\\(balance, bytes, turn, \\*keeps_turn\\)\\s*\\}",
         "the reads of one erase have the same limit on every node": "pub\\ fn\\ overdraft\\(self:\\ \\&Arc<Self>\\)\\ \\->\\ Arc<Self>\\ \\{\\ self\\.overdraft_within\\(ERASE_READ_BYTES,\\ Beyond::default\\(\\)\\)\\ \\}",
         "the large pages of an erase have one limit on every node and use its turn": "let turn = beyond\\.turn\\.clone\\(\\)\\.or_else\\(\\|\\| erase\\.reserve_turn\\(\\)\\)[\\s\\S]*?node\\.overdraft_within\\(ERASE_PAGE_BYTES, Beyond \\{ keeps_turn: true, turn: Some\\(turn\\), for_pages: true",
         "a node has one turn beyond its memory": "Arc::new\\(Semaphore::new\\(1\\)\\)",
         "a replay that waited for its turn is refused nothing": "self\\.overdraft_within\\(usize::MAX,\\ Beyond\\ \\{\\ keeps_turn:\\ turn\\.is_some\\(\\),\\ turn,\\ \\.\\.Beyond::default\\(\\)\\ \\}\\)",
-        "an overdraft gives its turn back with its excess": "beyond\\.bytes = left;\\s*if !keep \\{ beyond\\.turn = None; \\}\\s*repaid\\s*\\}"
+        "an overdraft gives its turn back with its excess": "fn repay\\([^{}]+\\{\\s*let mut beyond = excess\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\);\\s*let Beyond \\{ bytes: balance, turn, keeps_turn, \\.\\. \\} = &mut \\*beyond;\\s*overdraft::repay\\(balance, bytes, turn, \\*keeps_turn\\)\\s*\\}"
       }
     },
     {

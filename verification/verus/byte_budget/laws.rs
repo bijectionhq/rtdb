@@ -1,20 +1,27 @@
-use crate::overdraft::{charge, release};
+use crate::overdraft::{hold, needs_turn, release, repay};
 use vstd::prelude::*;
 
 verus! {
 
 /// A claim refused after taking the reserve returns exactly its increment.
 /// A claim too large for the reserve leaves the balance alone.
-fn rolling_back_an_excess_restores_the_balance(beyond: usize, bytes: usize, waited: bool) -> (out: usize)
-    ensures out == beyond,
+fn rolling_back_an_excess_restores_the_balance<T>(
+    beyond: usize, bytes: usize, turn: Option<T>, available: Option<T>, waited: bool,
+) -> (out: (usize, Option<T>))
+    ensures
+        out.0 == beyond,
+        beyond + bytes > usize::MAX ==> out.1 == turn,
+        beyond + bytes <= usize::MAX && (waited || beyond > 0) && turn != None ==> out.1 == turn,
+        beyond + bytes <= usize::MAX && (waited || beyond > 0) && turn == None ==> out.1 == available,
+        beyond + bytes <= usize::MAX && !waited && beyond == 0 ==> out.1 == None,
 {
-    match charge(beyond, bytes) {
-        None => beyond,
-        Some(total) => {
-            let (_, left, _) = release(total, bytes, waited);
-            left
-        }
+    let mut balance = beyond;
+    let mut permit = turn;
+    let acquired = if needs_turn(balance, bytes, permit.is_some()) { available } else { None };
+    if hold(&mut balance, bytes, &mut permit, acquired).is_ok() {
+        let _ = repay(&mut balance, bytes, &mut permit, waited);
     }
+    (balance, permit)
 }
 
 /// An overdraft holds `funded` bytes of its parent's room and `beyond` bytes more. A release of `bytes` leaves exactly the rest

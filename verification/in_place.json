@@ -7679,9 +7679,12 @@
         "rtdb_budget::memory::memory_step::up_is_beyond": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::memory_step::up_is_prepaid": "rust/crates/budget/src/memory/memory_step.rs",
         "rtdb_budget::memory::overdraft::charge": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::memory::overdraft::hold": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::memory::overdraft::needs_turn": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::release": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::memory::overdraft::repay": "rust/crates/budget/src/memory/overdraft.rs",
         "rtdb_budget::memory::room::Kind::claim": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::Room::entries": "rust/crates/budget/src/memory/room.rs",
         "rtdb_budget::memory::room::Room::make": "rust/crates/budget/src/memory/room.rs",
@@ -7785,6 +7788,24 @@
           "file": "rust/crates/budget/src/memory/levels.rs",
           "find": "else { Opened::Prepaid(guard) }",
           "replace": "else { Opened::Settled(guard) }"
+        },
+        "an_overflowing_charge_takes_the_turn": {
+          "function": "rtdb_budget::memory::overdraft::needs_turn",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "!held && bytes <= usize::MAX - beyond",
+          "replace": "!held"
+        },
+        "a_repeated_charge_loses_its_permit": {
+          "function": "rtdb_budget::memory::overdraft::hold",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if turn.is_none() { *turn = acquired; }",
+          "replace": "*turn = acquired;"
+        },
+        "a_partial_repayment_returns_the_turn": {
+          "function": "rtdb_budget::memory::overdraft::repay",
+          "file": "rust/crates/budget/src/memory/overdraft.rs",
+          "find": "if !keep { *turn = None; }",
+          "replace": "if !waited { *turn = None; }"
         },
         "a_paid_overdraft_keeps_its_turn": {
           "function": "rtdb_budget::memory::overdraft::release",

@@ -383,18 +383,20 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
         -> std::result::Result<(), Denied<'a, Counts, TenantShare, Mutex<Beyond>, Lease>>
     {
         let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = overdraft::charge(beyond.bytes, bytes).ok_or(Denied::TooLarge { level, bytes })?;
-        if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| level.reserve_turn()); }
-        if beyond.turn.is_none() { return Err(Denied::Lent { level, bytes }); }
-        beyond.bytes = next;
-        Ok(())
+        let Beyond { bytes: balance, turn, lent, .. } = &mut *beyond;
+        let acquired = if overdraft::needs_turn(*balance, bytes, turn.is_some()) {
+            lent.upgrade().or_else(|| level.reserve_turn())
+        } else { None };
+        match overdraft::hold(balance, bytes, turn, acquired) {
+            Ok(()) => Ok(()),
+            Err(overdraft::Refused::TooLarge) => Err(Denied::TooLarge { level, bytes }),
+            Err(overdraft::Refused::Lent) => Err(Denied::Lent { level, bytes }),
+        }
     }
     fn repay(&mut self, _: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> usize {
         let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (repaid, left, keep) = overdraft::release(beyond.bytes, bytes, beyond.keeps_turn);
-        beyond.bytes = left;
-        if !keep { beyond.turn = None; }
-        repaid
+        let Beyond { bytes: balance, turn, keeps_turn, .. } = &mut *beyond;
+        overdraft::repay(balance, bytes, turn, *keeps_turn)
     }
 
     fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease, settle: bool) -> (Opened<Self::Lease>, usize) {
