@@ -87,6 +87,8 @@ pub use space::{
 pub mod trajectory;
 pub mod union;
 pub mod utm;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector;
 pub mod wkb;
 
 #[cfg(test)]

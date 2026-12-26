@@ -23,7 +23,7 @@ class GeometryShellTests(ShellCase):
         result = "the final cap keeps the frame scale and the widest angle after the extent checks"
         for law, original, mutant in (
             ("cap containment compares the requested point to the current centre and edge",
-             "step::holds(dot(p, &cap.0), cap.1)", "step::holds(dot(p, p), cap.1)"),
+             "step::holds(crate::vector::dot(*p, cap.0), cap.1)", "step::holds(crate::vector::dot(*p, *p), cap.1)"),
             (project, "step::projection_bytes(value.position_count())", "step::projection_bytes(1)"),
             (project, "work.charge(step::projection_steps(keyed.len()))?;", ""),
             (result, "step::metres_per_radian(sphere,", "step::metres_per_radian(None,"),

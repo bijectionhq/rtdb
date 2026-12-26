@@ -5,7 +5,10 @@
     "rust/crates/cell-due/src/due_runner/limits.rs",
     "rust/crates/resolve/src/resolver/transaction_writes.rs",
     "rust/crates/unit-store/src/page_view.rs",
-    "rust/crates/geometry/src/construction.rs"
+    "rust/crates/geometry/src/construction.rs",
+    "rust/crates/geometry/src/arcs.rs",
+    "rust/crates/geometry/src/planar.rs",
+    "rust/crates/geometry/src/sphere.rs"
   ],
   "flags": [
     "--edition",
@@ -29,6 +32,8 @@
     "page_view_step",
     "--verify-module",
     "construction_step",
+    "--verify-module",
+    "vector",
     "--verify-module",
     "laws"
   ],
@@ -65,10 +70,14 @@
     "proof::page_view_step::patch_slot": "rust/crates/unit-store/src/page_view_step.rs",
     "proof::page_view_step::patch_number": "rust/crates/unit-store/src/page_view_step.rs",
     "proof::page_view_step::named_patch": "rust/crates/unit-store/src/page_view_step.rs",
-    "proof::construction_step::cross": "rust/crates/geometry/src/construction_step.rs",
-    "proof::construction_step::dot": "rust/crates/geometry/src/construction_step.rs",
+    "proof::vector::cross": "rust/crates/geometry/src/vector.rs",
+    "proof::vector::dot": "rust/crates/geometry/src/vector.rs",
+    "proof::vector::minor": "rust/crates/geometry/src/vector.rs",
+    "proof::vector::next_axis": "rust/crates/geometry/src/vector.rs",
+    "proof::vector::previous_axis": "rust/crates/geometry/src/vector.rs",
+    "proof::vector::cross_axes": "rust/crates/geometry/src/vector.rs",
+    "proof::laws::cross_axes_are_distinct_and_cyclic": "verification/verus/w25_c08_steps/laws.rs",
     "proof::construction_step::metres_per_radian": "rust/crates/geometry/src/construction_step.rs",
-    "proof::construction_step::minor": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::projection_bytes": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::projection_steps": "rust/crates/geometry/src/construction_step.rs",
     "proof::construction_step::stays": "rust/crates/geometry/src/construction_step.rs",
@@ -390,15 +399,54 @@
         }
       ]
     },
+    "w21_c13_sphere_next_axis": {
+      "defect": "Reuses the component being expanded.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "find": "    if i == 2 { 0 } else { i + 1 }\n",
+        "replace": "    i\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "function": "next_axis",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c13_sphere_previous_axis": {
+      "defect": "Drops the preceding component.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "find": "    if i == 0 { 2 } else { i - 1 }\n",
+        "replace": "    i\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "function": "previous_axis",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w21_c13_sphere_cross_axes": {
+      "defect": "Reverses the cross product orientation.",
+      "mutate": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "find": "    (next_axis(i), previous_axis(i))\n",
+        "replace": "    (previous_axis(i), next_axis(i))\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/geometry/src/vector.rs",
+        "function": "cross_axes",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w25_c08_construction_cross": {
       "defect": "The middle axis of the cross product has the opposite orientation.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
-        "find": "minor(a[2], a[0], b[2], b[0])",
-        "replace": "minor(a[0], a[2], b[0], b[2])"
+        "file": "rust/crates/geometry/src/vector.rs",
+        "find": "minor(a, b, 1)",
+        "replace": "minor(b, a, 1)"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
+        "file": "rust/crates/geometry/src/vector.rs",
         "function": "cross",
         "category": "postcondition not satisfied"
       }]
@@ -406,12 +454,12 @@
     "w25_c08_construction_dot": {
       "defect": "The last term of the scalar product mixes coordinates.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
+        "file": "rust/crates/geometry/src/vector.rs",
         "find": "let z = times(a[2], b[2]);",
         "replace": "let z = times(a[2], b[1]);"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
+        "file": "rust/crates/geometry/src/vector.rs",
         "function": "dot",
         "category": "postcondition not satisfied"
       }]
@@ -432,12 +480,12 @@
     "w25_c08_construction_minor": {
       "defect": "The two rounded products are added.",
       "mutate": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
-        "find": "lowered(times(a, d), times(b, c))",
-        "replace": "raised(times(a, d), times(b, c))"
+        "file": "rust/crates/geometry/src/vector.rs",
+        "find": "lowered(times(a[j], b[k]), times(a[k], b[j]))",
+        "replace": "raised(times(a[j], b[k]), times(a[k], b[j]))"
       }],
       "expect": [{
-        "file": "rust/crates/geometry/src/construction_step.rs",
+        "file": "rust/crates/geometry/src/vector.rs",
         "function": "minor",
         "category": "postcondition not satisfied"
       }]

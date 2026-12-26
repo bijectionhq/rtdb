@@ -3989,6 +3989,7 @@ rust/crates/geometry/src/admission_step.rs	w7_geometry_steps	verus	keep	r-w4-que
 rust/crates/geometry/src/arcs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	inferred	active
 rust/crates/geometry/src/arcs.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/arcs.rs	w25_c08_steps	verus	keep	r-w1-core	Arc filters use cyclic cross products and a left-associated scalar product (w25_c08_steps)	inferred	active
 rust/crates/geometry/src/arcs.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
 rust/crates/geometry/src/arcs/arc_step.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	design	active
 rust/crates/geometry/src/arcs/owners.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
@@ -4088,6 +4089,7 @@ rust/crates/geometry/src/overlay/overlay_step.rs	w18_c04_steps	verus	keep	r-w1-c
 rust/crates/geometry/src/planar.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/planar.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
 rust/crates/geometry/src/planar.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), cell-due (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	inferred	active
+rust/crates/geometry/src/planar.rs	w25_c08_steps	verus	keep	r-w1-core	Seam turns retain the cyclic order of the cross product (w25_c08_steps)	inferred	active
 rust/crates/geometry/src/planar_step.rs	w12_aigabw_steps	verus	keep	r-w1-core	W12E-AIGABW-1..9: pure Verus state machines for adapter-api (recovery_certificate), auth (oidc), identity (subject), geometry (relation, planar), blob (memory), cell-due (fired_dues), keys (recovery), and writer (directory) (w12_aigabw_steps)	design	active
 rust/crates/geometry/src/predicates.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
 rust/crates/geometry/src/predicates.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
@@ -4161,6 +4163,7 @@ rust/crates/geometry/src/spatial_tree/tiles.rs	box_tree	verus	keep	r-w4-query	No
 rust/crates/geometry/src/spatial_tree/tree_step.rs	w17_c02_steps	verus	keep	r-w1-core	W17-C02: Pure decisions for flush turns, packed trees, index sections, recovery shipments, followed reads and minted keys. (w17_c02_steps)	design	active
 rust/crates/geometry/src/spatial_tree/walks.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	design	active
 rust/crates/geometry/src/sphere.rs	w21_c13_steps	verus	keep	r-w1-core	W21-C13: Publication and recovery, route refresh, erase scope, retry framing, genesis declarations and spherical projection. (w21_c13_steps)	inferred	active
+rust/crates/geometry/src/sphere.rs	w25_c08_steps	verus	keep	r-w1-core	Spherical projection uses the same rounded vector products as cap construction (w25_c08_steps)	inferred	active
 rust/crates/geometry/src/sphere_step.rs	w21_c13_steps	verus	keep	r-w1-core	W21-C13: Publication and recovery, route refresh, erase scope, retry framing, genesis declarations and spherical projection. (w21_c13_steps)	design	active
 rust/crates/geometry/src/standardize.rs	w20_c12_steps	verus	keep	r-w1-core	W20-C12: Definition cuts, tally changes, system column policies, ranked framing, geometry normalization and job renewal. (w20_c12_steps)	inferred	active
 rust/crates/geometry/src/standardize_step.rs	w20_c12_steps	verus	keep	r-w1-core	W20-C12: Definition cuts, tally changes, system column policies, ranked framing, geometry normalization and job renewal. (w20_c12_steps)	design	active
@@ -4206,6 +4209,7 @@ rust/crates/geometry/src/union_step.rs	w21_c12_steps	verus	keep	r-w1-core	W21-C1
 rust/crates/geometry/src/union_step.rs	w22_c11_steps	verus	keep	r-w1-core	The checked contribution count determines whether a union leaf needs a retained entry (w22_c11_steps)	design	active
 rust/crates/geometry/src/utm.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	inferred	active
 rust/crates/geometry/src/utm/utm_step.rs	w23_c05_steps	verus	keep	r-w1-core	W23-C05: Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans. (w23_c05_steps)	design	active
+rust/crates/geometry/src/vector.rs	w25_c08_steps	verus	keep	r-w1-core	Cyclic coordinates select both rounded products of each minor and scalar sums round in order (w25_c08_steps)	design	active
 rust/crates/geometry/src/wkb.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	inferred	active
 rust/crates/geometry/src/wkb_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/grpc/src/admission.rs	w21_c03_steps	verus	keep	r-w1-core	W21-C03: Pure decisions for call admission, masked row evidence, rank certificates, cell numbers and installation calls. (w21_c03_steps)	inferred	active

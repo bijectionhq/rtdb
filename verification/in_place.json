@@ -48996,8 +48996,6 @@
         "rtdb_geometry::cells::id::one_of_a_level": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::quarter": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::construction::construction_step::are_in_line": "rust/crates/geometry/src/construction_step.rs",
-        "rtdb_geometry::construction::construction_step::cross": "rust/crates/geometry/src/construction_step.rs",
-        "rtdb_geometry::construction::construction_step::dot": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::frames_locally": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::has_radius": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::holds": "rust/crates/geometry/src/construction_step.rs",
@@ -49007,7 +49005,6 @@
         "rtdb_geometry::construction::construction_step::is_wider": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::lies_opposite": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::metres_per_radian": "rust/crates/geometry/src/construction_step.rs",
-        "rtdb_geometry::construction::construction_step::minor": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::opposite_longitude": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::points_away": "rust/crates/geometry/src/construction_step.rs",
         "rtdb_geometry::construction::construction_step::projection_bytes": "rust/crates/geometry/src/construction_step.rs",
@@ -49377,10 +49374,7 @@
         "rtdb_geometry::sphere::sphere_step::between_planes": "rust/crates/geometry/src/sphere_step.rs",
         "rtdb_geometry::sphere::sphere_step::bounded": "rust/crates/geometry/src/sphere_step.rs",
         "rtdb_geometry::sphere::sphere_step::can_project": "rust/crates/geometry/src/sphere_step.rs",
-        "rtdb_geometry::sphere::sphere_step::cross_axes": "rust/crates/geometry/src/sphere_step.rs",
         "rtdb_geometry::sphere::sphere_step::east_dateline": "rust/crates/geometry/src/sphere_step.rs",
-        "rtdb_geometry::sphere::sphere_step::next_axis": "rust/crates/geometry/src/sphere_step.rs",
-        "rtdb_geometry::sphere::sphere_step::previous_axis": "rust/crates/geometry/src/sphere_step.rs",
         "rtdb_geometry::standardize::standardize_step::combine": "rust/crates/geometry/src/standardize_step.rs",
         "rtdb_geometry::standardize::standardize_step::component_bytes": "rust/crates/geometry/src/standardize_step.rs",
         "rtdb_geometry::standardize::standardize_step::log_input": "rust/crates/geometry/src/standardize_step.rs",
@@ -49515,6 +49509,12 @@
         "rtdb_geometry::utm::utm_step::latitude_sign": "rust/crates/geometry/src/utm/utm_step.rs",
         "rtdb_geometry::utm::utm_step::meridian_degrees": "rust/crates/geometry/src/utm/utm_step.rs",
         "rtdb_geometry::utm::utm_step::northing_sign": "rust/crates/geometry/src/utm/utm_step.rs",
+        "rtdb_geometry::vector::cross": "rust/crates/geometry/src/vector.rs",
+        "rtdb_geometry::vector::cross_axes": "rust/crates/geometry/src/vector.rs",
+        "rtdb_geometry::vector::dot": "rust/crates/geometry/src/vector.rs",
+        "rtdb_geometry::vector::minor": "rust/crates/geometry/src/vector.rs",
+        "rtdb_geometry::vector::next_axis": "rust/crates/geometry/src/vector.rs",
+        "rtdb_geometry::vector::previous_axis": "rust/crates/geometry/src/vector.rs",
         "rtdb_geometry::wkb::wkb_step::admits_kind": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::bare_part": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::body_of": "rust/crates/geometry/src/wkb_step.rs",
@@ -51427,8 +51427,8 @@
           "replace": "    zero_length\n"
         },
         "w21_c13_sphere_cross_axes": {
-          "function": "rtdb_geometry::sphere::sphere_step::cross_axes",
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "rtdb_geometry::vector::cross_axes",
+          "file": "rust/crates/geometry/src/vector.rs",
           "find": "    (next_axis(i), previous_axis(i))\n",
           "replace": "    (previous_axis(i), next_axis(i))\n"
         },
@@ -51439,14 +51439,14 @@
           "replace": "    west_limit\n"
         },
         "w21_c13_sphere_next_axis": {
-          "function": "rtdb_geometry::sphere::sphere_step::next_axis",
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "rtdb_geometry::vector::next_axis",
+          "file": "rust/crates/geometry/src/vector.rs",
           "find": "    if i == 2 { 0 } else { i + 1 }\n",
           "replace": "    i\n"
         },
         "w21_c13_sphere_previous_axis": {
-          "function": "rtdb_geometry::sphere::sphere_step::previous_axis",
-          "file": "rust/crates/geometry/src/sphere_step.rs",
+          "function": "rtdb_geometry::vector::previous_axis",
+          "file": "rust/crates/geometry/src/vector.rs",
           "find": "    if i == 0 { 2 } else { i - 1 }\n",
           "replace": "    i\n"
         },
@@ -51755,14 +51755,14 @@
           "replace": "if used > limit {"
         },
         "w25_c08_construction_cross": {
-          "function": "rtdb_geometry::construction::construction_step::cross",
-          "file": "rust/crates/geometry/src/construction_step.rs",
-          "find": "minor(a[2], a[0], b[2], b[0])",
-          "replace": "minor(a[0], a[2], b[0], b[2])"
+          "function": "rtdb_geometry::vector::cross",
+          "file": "rust/crates/geometry/src/vector.rs",
+          "find": "minor(a, b, 1)",
+          "replace": "minor(b, a, 1)"
         },
         "w25_c08_construction_dot": {
-          "function": "rtdb_geometry::construction::construction_step::dot",
-          "file": "rust/crates/geometry/src/construction_step.rs",
+          "function": "rtdb_geometry::vector::dot",
+          "file": "rust/crates/geometry/src/vector.rs",
           "find": "let z = times(a[2], b[2]);",
           "replace": "let z = times(a[2], b[1]);"
         },
@@ -51773,10 +51773,10 @@
           "replace": "    major_axis"
         },
         "w25_c08_construction_minor": {
-          "function": "rtdb_geometry::construction::construction_step::minor",
-          "file": "rust/crates/geometry/src/construction_step.rs",
-          "find": "lowered(times(a, d), times(b, c))",
-          "replace": "raised(times(a, d), times(b, c))"
+          "function": "rtdb_geometry::vector::minor",
+          "file": "rust/crates/geometry/src/vector.rs",
+          "find": "lowered(times(a[j], b[k]), times(a[k], b[j]))",
+          "replace": "raised(times(a[j], b[k]), times(a[k], b[j]))"
         },
         "w25_c08_construction_projection_bytes": {
           "function": "rtdb_geometry::construction::construction_step::projection_bytes",

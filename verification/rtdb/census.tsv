@@ -2314,7 +2314,7 @@ rust/crates/gcs/src/lib.rs	rust/crates/gcs	out-of-scope	5	0	0	0	0	0	0	0	5	0	0	0	
 rust/crates/gcs/tests/config.rs	rust/crates/gcs	test	1	0	0	0	0	0	0	0	1	0	0	0	-
 rust/crates/geometry/src/admission_step.rs	rust/crates/geometry	kernel	33	29	3	0	0	0	0	0	0	1	32	0	w20_c11_steps;w7_geometry_steps
 rust/crates/geometry/src/affine.rs	rust/crates/geometry	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/geometry/src/arcs.rs	rust/crates/geometry	kernel+test	105	0	0	3	0	0	0	101	1	0	0	0	-
+rust/crates/geometry/src/arcs.rs	rust/crates/geometry	kernel+test	103	0	0	3	0	0	0	99	1	0	0	0	-
 rust/crates/geometry/src/arcs/arc_step.rs	rust/crates/geometry	kernel	14	14	0	0	0	0	0	0	0	0	14	0	w7_geometry_steps
 rust/crates/geometry/src/arcs/owners.rs	rust/crates/geometry	kernel	2	2	0	0	0	0	0	0	0	0	2	0	box_tree
 rust/crates/geometry/src/arcs/point.rs	rust/crates/geometry	kernel	3	3	0	0	0	0	0	0	0	0	1	0	arc_signs
@@ -2332,7 +2332,7 @@ rust/crates/geometry/src/cells/id.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0
 rust/crates/geometry/src/cells_tests.rs	rust/crates/geometry	test	24	0	0	0	0	0	0	0	24	0	0	0	-
 rust/crates/geometry/src/centroid.rs	rust/crates/geometry	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
 rust/crates/geometry/src/construction.rs	rust/crates/geometry	kernel+test	25	0	0	1	0	18	0	0	5	1	0	0	-
-rust/crates/geometry/src/construction_step.rs	rust/crates/geometry	kernel	21	21	0	0	0	0	0	0	0	0	21	0	w25_c08_steps
+rust/crates/geometry/src/construction_step.rs	rust/crates/geometry	kernel	18	18	0	0	0	0	0	0	0	0	18	0	w25_c08_steps
 rust/crates/geometry/src/encounters.rs	rust/crates/geometry	kernel+test	23	0	0	0	0	9	0	2	11	1	0	0	-
 rust/crates/geometry/src/encounters/encounter_step.rs	rust/crates/geometry	kernel	9	4	3	0	0	0	0	0	0	2	7	0	w20_c09_steps
 rust/crates/geometry/src/encounters/geodesic.rs	rust/crates/geometry	kernel+test	29	0	0	0	0	15	0	6	8	0	0	0	-
@@ -2357,7 +2357,7 @@ rust/crates/geometry/src/operations.rs	rust/crates/geometry	kernel+test	21	0	0	1
 rust/crates/geometry/src/operations_step.rs	rust/crates/geometry	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w20_c11_steps;w21_c10_steps
 rust/crates/geometry/src/overlay.rs	rust/crates/geometry	kernel	37	0	0	1	0	0	0	36	0	0	0	0	-
 rust/crates/geometry/src/overlay/overlay_step.rs	rust/crates/geometry	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w18_c04_steps
-rust/crates/geometry/src/planar.rs	rust/crates/geometry	kernel	68	0	0	1	0	0	0	67	0	0	0	0	-
+rust/crates/geometry/src/planar.rs	rust/crates/geometry	kernel	66	0	0	1	0	0	0	65	0	0	0	0	-
 rust/crates/geometry/src/planar_step.rs	rust/crates/geometry	kernel	19	16	0	0	0	0	0	0	0	3	16	0	w12_aigabw_steps
 rust/crates/geometry/src/planar_tests.rs	rust/crates/geometry	test	23	0	0	0	0	0	0	0	23	0	0	0	-
 rust/crates/geometry/src/predicates.rs	rust/crates/geometry	kernel	45	0	0	4	0	2	0	38	0	1	0	0	-
@@ -2395,8 +2395,8 @@ rust/crates/geometry/src/spatial_tree/nodes.rs	rust/crates/geometry	kernel	13	13
 rust/crates/geometry/src/spatial_tree/tiles.rs	rust/crates/geometry	kernel+test	10	7	0	0	0	0	0	0	3	0	5	0	box_tree
 rust/crates/geometry/src/spatial_tree/tree_step.rs	rust/crates/geometry	kernel+test	8	7	0	0	0	0	0	0	1	0	7	0	w17_c02_steps
 rust/crates/geometry/src/spatial_tree/walks.rs	rust/crates/geometry	kernel	7	7	0	0	0	0	0	0	0	0	2	0	box_tree
-rust/crates/geometry/src/sphere.rs	rust/crates/geometry	kernel	9	0	0	0	0	9	0	0	0	0	0	0	-
-rust/crates/geometry/src/sphere_step.rs	rust/crates/geometry	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c13_steps
+rust/crates/geometry/src/sphere.rs	rust/crates/geometry	kernel	7	0	0	0	0	7	0	0	0	0	0	0	-
+rust/crates/geometry/src/sphere_step.rs	rust/crates/geometry	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w21_c13_steps
 rust/crates/geometry/src/standardize.rs	rust/crates/geometry	kernel+test	19	0	0	0	0	12	0	4	3	0	0	0	-
 rust/crates/geometry/src/standardize_step.rs	rust/crates/geometry	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w20_c12_steps
 rust/crates/geometry/src/topology.rs	rust/crates/geometry	kernel	55	0	0	1	0	0	0	52	0	2	0	0	-
@@ -2420,6 +2420,7 @@ rust/crates/geometry/src/utm.rs	rust/crates/geometry	kernel	9	0	0	1	0	5	0	2	0	1	
 rust/crates/geometry/src/utm/utm_step.rs	rust/crates/geometry	kernel	7	5	2	0	0	0	0	0	0	0	7	0	w23_c05_steps
 rust/crates/geometry/src/utm_tests.rs	rust/crates/geometry	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/geometry/src/value_tests.rs	rust/crates/geometry	test	24	0	0	0	0	0	0	0	24	0	0	0	-
+rust/crates/geometry/src/vector.rs	rust/crates/geometry	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w25_c08_steps
 rust/crates/geometry/src/wkb.rs	rust/crates/geometry	kernel+test	36	0	0	1	0	0	0	33	1	1	0	0	-
 rust/crates/geometry/src/wkb_step.rs	rust/crates/geometry	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w16_c04_steps
 rust/crates/grpc/src/admission.rs	rust/crates/grpc	kernel+test	60	0	0	12	0	10	3	1	32	2	0	0	-

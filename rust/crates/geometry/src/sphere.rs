@@ -14,7 +14,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sphere_step;
 
-use crate::Pos;
+use crate::{vector::{cross, dot}, Pos};
 
 /// The unit vector of a position on the sphere.
 pub(crate) fn unit(p: Pos) -> [f64; 3] {
@@ -22,17 +22,6 @@ pub(crate) fn unit(p: Pos) -> [f64; 3] {
     let lat = sphere_step::bounded(p[1] < -90.0, p[1] > 90.0, -90.0, p[1], 90.0);
     let (sin_lat, cos_lat) = crate::geodesy::sincosd(lat);
     [cos_lat * cos_lon, cos_lat * sin_lon, sin_lat]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    sphere_step::axes().map(|i| {
-        let (j, k) = sphere_step::cross_axes(i);
-        a[j] * b[k] - a[k] * b[j]
-    })
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 fn norm(a: [f64; 3]) -> f64 {

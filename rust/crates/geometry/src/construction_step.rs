@@ -3,10 +3,10 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use crate::float::{at_most, is_above, lowered, raised, times};
+use crate::float::{at_most, is_above, lowered, raised};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{above, ieee, less, more, product};
+use crate::float::{above, ieee, less, more};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -25,12 +25,6 @@ pub open spec fn plain(x: f64, out: f64) -> bool { if zero(x) { out == 0.0f64 } 
 /// `out` is the longitude on the other side of the earth.
 pub open spec fn turned(longitude: f64, out: f64) -> bool {
     if above(longitude, 0.0f64) { less(longitude, 180.0f64, out) } else { more(longitude, 180.0f64, out) }
-}
-
-/// One component of the cross product, retaining both rounded products before subtraction.
-pub open spec fn determinant(a: f64, b: f64, c: f64, d: f64, out: f64) -> bool {
-    exists|ad: f64, bc: f64| #[trigger] product(a, d, ad) && #[trigger] product(b, c, bc)
-        && less(ad, bc, out)
 }
 
 }
@@ -55,45 +49,6 @@ pub(super) fn projection_bytes(points: usize) -> usize {
 ))]
 pub(super) fn projection_steps(points: usize) -> usize {
     points.saturating_mul(4)
-}
-
-/// This states the order of the machine operations, including the first rounded sum.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires ieee(),
-    ensures exists|x: f64, y: f64, z: f64, xy: f64|
-        #[trigger] product(a@[0], b@[0], x) && #[trigger] product(a@[1], b@[1], y)
-        && #[trigger] product(a@[2], b@[2], z) && #[trigger] more(x, y, xy)
-        && more(xy, z, out),
-))]
-pub(super) fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
-    let x = times(a[0], b[0]);
-    let y = times(a[1], b[1]);
-    let xy = raised(x, y);
-    let z = times(a[2], b[2]);
-    raised(xy, z)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires ieee(),
-    ensures determinant(a, b, c, d, out),
-))]
-fn minor(a: f64, b: f64, c: f64, d: f64) -> f64 {
-    lowered(times(a, d), times(b, c))
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires ieee(),
-    ensures
-        determinant(a@[1], a@[2], b@[1], b@[2], out@[0]),
-        determinant(a@[2], a@[0], b@[2], b@[0], out@[1]),
-        determinant(a@[0], a@[1], b@[0], b@[1], out@[2]),
-))]
-pub(super) fn cross(a: &[f64; 3], b: &[f64; 3]) -> [f64; 3] {
-    [
-        minor(a[1], a[2], b[1], b[2]),
-        minor(a[2], a[0], b[2], b[0]),
-        minor(a[0], a[1], b[0], b[1]),
-    ]
 }
 
 /// Whether the value is its own destination: it is empty, or the distance is zero.

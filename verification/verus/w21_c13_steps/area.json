@@ -35,9 +35,6 @@
     "proof::routing_step::unbound": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::routing_step::route_target": "rust/crates/cell-membership/src/routing_step.rs",
     "proof::sphere_step::axes": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::next_axis": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::previous_axis": "rust/crates/geometry/src/sphere_step.rs",
-    "proof::sphere_step::cross_axes": "rust/crates/geometry/src/sphere_step.rs",
     "proof::sphere_step::bounded": "rust/crates/geometry/src/sphere_step.rs",
     "proof::sphere_step::east_dateline": "rust/crates/geometry/src/sphere_step.rs",
     "proof::sphere_step::can_project": "rust/crates/geometry/src/sphere_step.rs",
@@ -70,7 +67,6 @@
     "proof::laws::only_unfinished_declarations_can_resume": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::later_observations_cannot_revive_expired_routes": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::only_the_first_lookup_can_refresh": "verification/verus/w21_c13_steps/laws.rs",
-    "proof::laws::cross_axes_are_distinct_and_cyclic": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::reversing_the_arc_keeps_the_projection_test": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::missing_place_evidence_covers_every_matching_row": "verification/verus/w21_c13_steps/laws.rs",
     "proof::laws::placed_bytes_skip_exactly_the_locality_prefix": "verification/verus/w21_c13_steps/laws.rs",
@@ -399,57 +395,6 @@
         {
           "file": "rust/crates/geometry/src/sphere_step.rs",
           "function": "axes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c13_sphere_next_axis": {
-      "defect": "Reuses the component being expanded.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "find": "    if i == 2 { 0 } else { i + 1 }\n",
-          "replace": "    i\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "function": "next_axis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c13_sphere_previous_axis": {
-      "defect": "Drops the preceding component.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "find": "    if i == 0 { 2 } else { i - 1 }\n",
-          "replace": "    i\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "function": "previous_axis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c13_sphere_cross_axes": {
-      "defect": "Reverses the cross product orientation.",
-      "mutate": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "find": "    (next_axis(i), previous_axis(i))\n",
-          "replace": "    (previous_axis(i), next_axis(i))\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/geometry/src/sphere_step.rs",
-          "function": "cross_axes",
           "category": "postcondition not satisfied"
         }
       ]

@@ -44,6 +44,7 @@ use crate::{
     },
     geodesy,
     spatial_tree::PackedBoxes,
+    vector::{cross, dot},
     CoordinateFrame,
     GeometryRefusal,
     GeometryWork,
@@ -120,18 +121,6 @@ pub(crate) fn coordinates(geographic: bool, v: Vector) -> Pos {
     } else {
         [v[0] / v[2], v[1] / v[2]]
     }
-}
-
-fn cross(a: Vector, b: Vector) -> Vector {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: Vector, b: Vector) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 fn norm(a: Vector) -> f64 {

@@ -1,4 +1,4 @@
-//! Cyclic vector indices, spherical bounds and minor-arc projection decisions.
+//! Spherical bounds and minor-arc projection decisions.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -8,14 +8,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn successor(i: usize) -> usize {
-    if i == 2 { 0 } else { (i + 1) as usize }
-}
-
-pub open spec fn predecessor(i: usize) -> usize {
-    if i == 0 { 2 } else { (i - 1) as usize }
-}
-
 pub open spec fn projects(zero: bool) -> bool {
     !zero
 }
@@ -30,30 +22,6 @@ pub open spec fn inside(start: bool, end: bool) -> bool {
 ))]
 pub(crate) fn axes() -> [usize; 3] {
     [0, 1, 2]
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires i < 3,
-    ensures out == successor(i), out < 3,
-))]
-pub(crate) fn next_axis(i: usize) -> usize {
-    if i == 2 { 0 } else { i + 1 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires i < 3,
-    ensures out == predecessor(i), out < 3,
-))]
-pub(crate) fn previous_axis(i: usize) -> usize {
-    if i == 0 { 2 } else { i - 1 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires i < 3,
-    ensures out == (successor(i), predecessor(i)), out.0 < 3, out.1 < 3,
-))]
-pub(crate) fn cross_axes(i: usize) -> (usize, usize) {
-    (next_axis(i), previous_axis(i))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

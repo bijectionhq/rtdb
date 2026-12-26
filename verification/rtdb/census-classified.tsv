@@ -16431,12 +16431,10 @@ rust/crates/geometry/src/arcs.rs	coplanar	shell	tests whether three directions a
 rust/crates/geometry/src/arcs.rs	coplanar_sign	shell	computes exact sign of 3-point orientation determinant
 rust/crates/geometry/src/arcs.rs	counterclockwise	shell	returns ring orientation derived from `left_contains`
 rust/crates/geometry/src/arcs.rs	covering	shell	computes minimal longitude covering interval via `split_seam_spans`, `merge_spans`, and `widest_gap`
-rust/crates/geometry/src/arcs.rs	cross	shell	computes `f64` 3D cross product
 rust/crates/geometry/src/arcs.rs	crossing_point	shell	computes exact intersection direction of two crossing arcs
 rust/crates/geometry/src/arcs.rs	crossing_sign	shell	thin wrapper delegating arc crossing test to verified `signs::crossing`
 rust/crates/geometry/src/arcs.rs	descent	shell	computes symbolic perturbation tie-breaker for 3-point orientation
 rust/crates/geometry/src/arcs.rs	direction	shell	converts geographic lon/lat degrees to unit sphere vector via `libm` trig
-rust/crates/geometry/src/arcs.rs	dot	shell	computes `f64` 3D dot product
 rust/crates/geometry/src/arcs.rs	dyadic_scale	shell	computes common dyadic scale exponent using verified `arc_step::is_dyadic_denom`
 rust/crates/geometry/src/arcs.rs	edge_bounds	shell	computes bounding box of an indexed edge
 rust/crates/geometry/src/arcs.rs	embed	shell	embeds geographic or cartesian point onto unit sphere / plane
@@ -16794,12 +16792,10 @@ rust/crates/geometry/src/planar.rs	check_all_parts_bounded	shell	Planar GeoJSON 
 rust/crates/geometry/src/planar.rs	classify_polygon_rings	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	close_open_pieces	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	collect_seam_latitudes	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
-rust/crates/geometry/src/planar.rs	cross	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	crossing_latitude	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	cut_line	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	cut_polygon	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	densify_line	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
-rust/crates/geometry/src/planar.rs	dot	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	edge_cut_stops	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	export_collection	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step
 rust/crates/geometry/src/planar.rs	export_line_string	shell	Planar GeoJSON import/export and seam-stitching shell delegating space, ring, depth, sheet, and pole rules to planar_step

@@ -18,6 +18,8 @@ mod transaction_writes_step;
 mod page_view_step;
 #[path = "../../../rust/crates/geometry/src/construction_step.rs"]
 mod construction_step;
+#[path = "../../../rust/crates/geometry/src/vector.rs"]
+mod vector;
 
 mod laws;
 

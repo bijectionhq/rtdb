@@ -1,9 +1,18 @@
-//! Composition laws for the decisions used by the five production callers.
+//! Composition laws for production decisions and vector axes.
 
-use crate::{construction_step as construction, gather_step as gather, limits_step as limits, page_view_step as view, picks};
+use crate::{construction_step as construction, gather_step as gather, limits_step as limits, page_view_step as view, picks, vector};
 use vstd::prelude::*;
 
 verus! {
+
+proof fn cross_axes_are_distinct_and_cyclic(i: usize)
+    requires i < 3,
+    ensures
+        vector::successor(vector::predecessor(i)) == i,
+        vector::predecessor(vector::successor(i)) == i,
+        vector::successor(i) != vector::predecessor(i),
+{
+}
 
 /// Fragments that follow one another have together the rows of the whole.
 proof fn fragments_add_up(start: int, middle: int, end: int)

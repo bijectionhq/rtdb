@@ -16,15 +16,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    arcs::{
-        self,
-        Vector,
-    },
+    arcs,
     geodesy::SEMI_MAJOR_AXIS_METRES,
     geojson,
     number,
     planar_step::{self, CutSheetMode, PlanarSpaceAction, PoleTransition},
     space::CoordinateFrame,
+    vector::{cross, dot},
     Coords,
     Geometry,
     GeometryDeclaration,
@@ -299,18 +297,6 @@ fn key(p: Pos) -> [u64; 3] {
 
 fn on_seam(p: Pos) -> bool {
     arcs::seam::Ends::new().seam(p)
-}
-
-fn cross(a: Vector, b: Vector) -> Vector {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-fn dot(a: Vector, b: Vector) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// The left turn, in radians, from the arc u→v onto the arc v→w at v.

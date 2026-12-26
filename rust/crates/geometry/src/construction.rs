@@ -2,6 +2,7 @@
 //! binary64 directly; construction never introduces an implicit grid.
 use crate::{
     geodesy,
+    vector::{cross, dot},
     Coords,
     Geometry,
     GeometryRefusal,
@@ -15,7 +16,6 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod construction_step;
 use construction_step as step;
-use construction_step::{cross, dot};
 
 pub(super) fn destination(
     value: Geometry,
@@ -178,34 +178,34 @@ fn unit_of(position: Pos, sphere: bool) -> [f64; 3] {
 }
 
 fn norm(v: [f64; 3]) -> [f64; 3] {
-    let l = dot(&v, &v).sqrt();
+    let l = dot(v, v).sqrt();
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
 fn holds(cap: &UnitCap, p: &[f64; 3]) -> bool {
-    step::holds(dot(p, &cap.0), cap.1)
+    step::holds(crate::vector::dot(*p, cap.0), cap.1)
 }
 
 fn cap_through_two(a: &[f64; 3], b: &[f64; 3]) -> UnitCap {
     let c = norm([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-    (c, dot(a, &c))
+    (c, dot(*a, c))
 }
 
 fn cap_through_three(a: &[f64; 3], b: &[f64; 3], d: &[f64; 3]) -> UnitCap {
     let x = cross(
-        &[b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-        &[d[0] - a[0], d[1] - a[1], d[2] - a[2]],
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [d[0] - a[0], d[1] - a[1], d[2] - a[2]],
     );
-    if step::are_in_line(dot(&x, &x).sqrt()) {
+    if step::are_in_line(dot(x, x).sqrt()) {
         return [cap_through_two(a, d), cap_through_two(b, d)]
             .into_iter()
             .fold(cap_through_two(a, b), |m, k| if step::is_wider(m.1, k.1) { k } else { m });
     }
     let mut c = norm(x);
-    if step::points_away(dot(&c, a)) {
+    if step::points_away(dot(c, *a)) {
         c = [-c[0], -c[1], -c[2]];
     }
-    (c, dot(a, &c))
+    (c, dot(*a, c))
 }
 
 /// Welzl's smallest cap, whose three loops are this function and the two below.
@@ -255,8 +255,8 @@ fn widest_angle(centre: &[f64; 3], points: &[[f64; 3]]) -> f64 {
     points
         .iter()
         .map(|p| {
-            let c = cross(p, centre);
-            libm::atan2(dot(&c, &c).sqrt(), dot(p, centre))
+            let c = cross(*p, *centre);
+            libm::atan2(dot(c, c).sqrt(), dot(*p, *centre))
         })
         .fold(0.0, f64::max)
 }
@@ -302,9 +302,10 @@ mod tests {
     fn cap_products_keep_axis_order_and_the_first_two_terms_round_together() {
         let a = [2.0, 3.0, 5.0];
         let b = [7.0, 11.0, 13.0];
-        assert_eq!(cross(&a, &b), [-16.0, 9.0, 1.0]);
-        assert_eq!(dot(&a, &b), 112.0);
-        assert_eq!(dot(&[1e30, -1e30, 1.0], &[1.0; 3]), 1.0);
+        assert_eq!(cross(a, b), [-16.0, 9.0, 1.0]);
+        assert_eq!(cross(b, a), [16.0, -9.0, -1.0]);
+        assert_eq!(dot(a, b), 112.0);
+        assert_eq!(dot([1e30, -1e30, 1.0], [1.0; 3]), 1.0);
         assert_eq!(step::metres_per_radian(Some(2.0), 3.0), 2.0);
         assert_eq!(step::metres_per_radian(None, 3.0), 3.0);
         assert_eq!(step::projection_steps(3), 12);

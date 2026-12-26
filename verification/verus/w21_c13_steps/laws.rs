@@ -38,15 +38,6 @@ proof fn only_the_first_lookup_can_refresh(completed: usize, next: usize)
 {
 }
 
-proof fn cross_axes_are_distinct_and_cyclic(i: usize)
-    requires i < 3,
-    ensures
-        sphere_step::successor(sphere_step::predecessor(i)) == i,
-        sphere_step::predecessor(sphere_step::successor(i)) == i,
-        sphere_step::successor(i) != sphere_step::predecessor(i),
-{
-}
-
 proof fn reversing_the_arc_keeps_the_projection_test(zero: bool, start: bool, end: bool)
     ensures (sphere_step::projects(zero) && sphere_step::inside(start, end))
         <==> (sphere_step::projects(zero) && sphere_step::inside(end, start)),
