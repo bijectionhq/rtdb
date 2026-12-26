@@ -75,6 +75,9 @@
     "proof::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::cell_delivery": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::cell_bound_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::cell_coordinate_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::witness_modes_are_disjoint": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
@@ -89,6 +92,21 @@
     "proof::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs"
   },
   "controls": {
+    "source_as_sequence": {
+      "defect": "The Cell source identifier replaces its sequence.",
+      "mutate": [{"file":"rust/crates/wire/src/admission_rule.rs","find":"Some(database) => Ok(Delivery::Cell { database, head_version, source_id, source_sequence }),","replace":"Some(database) => Ok(Delivery::Cell { database, head_version, source_id, source_sequence: source_id }),"}],
+      "expect": [{"file":"rust/crates/wire/src/admission_rule.rs","function":"cell_delivery","category":"postcondition not satisfied"}]
+    },
+    "ceiling_as_head": {
+      "defect": "The delivery reader mistakes the page limit for the head version.",
+      "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"match cell_delivery(wire, version, id, index) {","replace":"match cell_delivery(wire, limit, id, index) {"}],
+      "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"cell_bound_round_trip","category":"assertion failed"}]
+    },
+    "row_replaces_database": {
+      "defect": "An event at the correct version is attributed to another database.",
+      "mutate": [{"file":"rust/crates/wire/src/admission_rule.rs","find":"Ok(Delivery::Row { database, position, time_micros, event_key, interest })","replace":"Ok(Delivery::Row { database: [0; 16], position, time_micros, event_key, interest })"}],
+      "expect": [{"file":"rust/crates/wire/src/admission_rule.rs","function":"row_delivery","category":"postcondition not satisfied"}]
+    },
     "omit_feed_coordinate": {
       "defect": "A feed rejection becomes an ordinary byte bound when the coordinate is dropped.",
       "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let feed = delivery_limit(kind, Some(coordinate), limit);","replace":"let feed = delivery_limit(kind, None::<u64>, limit);"}],
@@ -837,8 +855,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "Some(key) => RowDelivery::Event { time_micros, key, interest },",
-          "replace": "Some(key) => RowDelivery::Event { time_micros, key, interest: 0 },"
+          "find": "Some(event_key) => Ok(Delivery::Row { database, position, time_micros, event_key, interest }),",
+          "replace": "Some(event_key) => Ok(Delivery::Row { database, position, time_micros, event_key, interest: 0 }),"
         }
       ],
       "expect": [
@@ -854,8 +872,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "None => return RowDelivery::InvalidEvent,",
-          "replace": "None => return RowDelivery::InvalidCommit,"
+          "find": "None => return Err(Malformed::InvalidEvent),",
+          "replace": "None => return Err(Malformed::InvalidCommit),"
         }
       ],
       "expect": [

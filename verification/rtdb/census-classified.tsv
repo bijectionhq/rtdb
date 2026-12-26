@@ -37215,7 +37215,7 @@ rust/crates/wire/data.rs	fmt	shell	prints kind and versions without exposing a h
 rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and missing fields into Sent
 rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
-rust/crates/wire/limit.rs	admitted_bound	shell	projects protobuf kinds and coordinates into delivery_limit, row_delivery, told and exact_bytes and translates refusals
+rust/crates/wire/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs and analytical-client/build.rs
 rust/crates/wire/src/admission.rs	decode_actor_identity	shell	decodes prost v1::Actor identity fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body

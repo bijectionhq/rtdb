@@ -1,28 +1,12 @@
 //! A delivery coordinate can only accompany a positive page byte ceiling.
-use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, RowDelivery, delivery_limit, exact_bytes, row_delivery};
+use rtdb_wire::admission_rule::{DeliveryLimit, LimitClass, cell_delivery, delivery_limit, row_delivery};
+pub use rtdb_wire::admission_rule::{Delivery, Malformed};
 use crate::data::v1::refusal::{LimitExceeded, LimitKind, feed_item_position::Position};
 
 #[derive(Debug, PartialEq)]
 pub enum Bound {
     Ordinary { kind: LimitKind, limit: Option<u64> },
     Delivery { item: Delivery, bytes: u64 },
-}
-
-#[derive(Debug, PartialEq)]
-pub enum Delivery {
-    Row { database: [u8; 16], position: u64, time_micros: i64, event_key: [u8; 32], interest: u64 },
-    Cell { database: [u8; 16], head_version: u64, source_id: u64, source_sequence: u64 },
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Malformed {
-    UnknownClass,
-    NonPage,
-    MissingBytes,
-    MissingPosition,
-    InvalidCommit,
-    InvalidEvent,
-    InvalidDatabase,
 }
 
 impl LimitExceeded {
@@ -44,18 +28,11 @@ impl LimitExceeded {
             Position::Row(row) => {
                 let commit = row.commit.as_ref().ok_or(Malformed::InvalidCommit)?.told().map_err(|_| Malformed::InvalidCommit)?;
                 let event = row.event.as_ref().map(|event| (event.event_key.as_ref(), event.interest));
-                match row_delivery(commit.position, commit.time_micros, event) {
-                    RowDelivery::InvalidCommit => return Err(Malformed::InvalidCommit),
-                    RowDelivery::InvalidEvent => return Err(Malformed::InvalidEvent),
-                    RowDelivery::Event { time_micros, key, interest } => Delivery::Row {
-                        database: commit.database, position: commit.position, time_micros, event_key: key, interest,
-                    },
-                }
+                row_delivery(commit.database, commit.position, commit.time_micros, event)?
             }
-            Position::Cell(cell) => Delivery::Cell {
-                database: exact_bytes(&cell.database_id).ok_or(Malformed::InvalidDatabase)?,
-                head_version: cell.head_version, source_id: cell.source_id, source_sequence: cell.source_sequence,
-            },
+            Position::Cell(cell) => cell_delivery(
+                &cell.database_id, cell.head_version, cell.source_id, cell.source_sequence,
+            )?,
         };
         Ok(Bound::Delivery { item, bytes })
     }
@@ -69,12 +46,46 @@ mod tests {
     #[test]
     fn row_delivery_preserves_refusal_order_and_event_identity() {
         let event = Some((&[2u8; 32][..], 7));
-        assert!(matches!(row_delivery(0, None, None), RowDelivery::InvalidCommit));
-        assert!(matches!(row_delivery(1, None, None), RowDelivery::InvalidEvent));
-        assert!(matches!(row_delivery(1, None, event), RowDelivery::InvalidCommit));
-        assert!(matches!(row_delivery(1, Some(0), Some((&[2; 31], 7))), RowDelivery::InvalidEvent));
-        assert!(matches!(row_delivery(1, Some(-1), event),
-            RowDelivery::Event { time_micros: -1, key, interest: 7 } if key == [2; 32]));
+        let database = [3; 16];
+        assert_eq!(row_delivery(database, 0, None, None), Err(Malformed::InvalidCommit));
+        assert_eq!(row_delivery(database, 1, None, None), Err(Malformed::InvalidEvent));
+        assert_eq!(row_delivery(database, 1, None, event), Err(Malformed::InvalidCommit));
+        assert_eq!(row_delivery(database, 1, Some(0), Some((&[2; 31], 7))), Err(Malformed::InvalidEvent));
+        assert_eq!(row_delivery(database, 1, Some(-1), event), Ok(Delivery::Row {
+            database, position: 1, time_micros: -1, event_key: [2; 32], interest: 7,
+        }));
+    }
+
+    #[test]
+    fn feed_coordinates_survive_protobuf_without_crossing_their_fields() {
+        use crate::data::v1::{ChangeEventPosition, Cut, refusal::feed_item_position::Row};
+        use prost::Message;
+
+        let read = |position| {
+            let reply = LimitExceeded {
+                kind: LimitKind::PageBytes as i32, limit: Some(31),
+                feed_item: Some(FeedItemPosition { position: Some(position) }),
+            };
+            LimitExceeded::decode(reply.encode_to_vec().as_slice()).unwrap().admitted_bound()
+        };
+        let row = Row {
+            commit: Some(Cut { database_id: vec![3; 16].into(), position: Some(5), time_micros: Some(-7) }),
+            event: Some(ChangeEventPosition { event_key: vec![11; 32].into(), interest: 13 }),
+        };
+        assert_eq!(read(Position::Row(row)), Ok(Bound::Delivery {
+            item: Delivery::Row { database: [3; 16], position: 5, time_micros: -7, event_key: [11; 32], interest: 13 },
+            bytes: 31,
+        }));
+        let cell = |len| Position::Cell(Cell {
+            database_id: vec![17; len].into(), head_version: 0, source_id: 23, source_sequence: u64::MAX,
+        });
+        assert_eq!(read(cell(16)), Ok(Bound::Delivery {
+            item: Delivery::Cell { database: [17; 16], head_version: 0, source_id: 23, source_sequence: u64::MAX },
+            bytes: 31,
+        }));
+        for len in [0, 15, 17] {
+            assert_eq!(read(cell(len)), Err(Malformed::InvalidDatabase));
+        }
     }
 
     #[test]

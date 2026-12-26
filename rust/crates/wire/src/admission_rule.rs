@@ -337,43 +337,86 @@ pub fn permits_footprint(unwitnessed: bool, dependency: Option<FootprintEvidence
     }
 }
 
+/// The complete coordinate of the indivisible item that exceeded the transport ceiling.
 #[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum RowDelivery {
+pub enum Delivery {
+    Row { database: [u8; 16], position: u64, time_micros: i64, event_key: [u8; 32], interest: u64 },
+    Cell { database: [u8; 16], head_version: u64, source_id: u64, source_sequence: u64 },
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Malformed {
+    UnknownClass,
+    NonPage,
+    MissingBytes,
+    MissingPosition,
     InvalidCommit,
     InvalidEvent,
-    Event { time_micros: i64, key: [u8; 32], interest: u64 },
+    InvalidDatabase,
 }
 
 /// Genesis has no event. For later positions, report a missing event before a missing time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is InvalidCommit <==> position == 0 || (event is Some && time is None),
-        out is InvalidEvent <==> position > 0 && match event {
+        out == Err(Malformed::InvalidCommit) <==> position == 0 || (event is Some && time is None),
+        out == Err(Malformed::InvalidEvent) <==> position > 0 && match event {
             None => true,
             Some((bytes, _)) => time is Some && bytes@.len() != 32,
         },
-        out matches RowDelivery::Event { time_micros, key, interest } ==>
-            position > 0 && time == Some(time_micros) && match event {
-                None => false,
-                Some((bytes, id)) => key@ == bytes@ && interest == id,
-            },
+        out is Ok <==> position > 0 && time is Some && match event {
+            None => false,
+            Some((bytes, _)) => bytes@.len() == 32,
+        },
+        out matches Ok(item) ==> match item {
+            Delivery::Row { database: db, position: at, time_micros, event_key, interest } =>
+                db == database && at == position && time == Some(time_micros) && match event {
+                    None => false,
+                    Some((bytes, id)) => event_key@ == bytes@ && interest == id,
+                },
+            Delivery::Cell { .. } => false,
+        },
 ))]
-pub fn row_delivery(position: u64, time: Option<i64>, event: Option<(&[u8], u64)>) -> RowDelivery {
+pub fn row_delivery(
+    database: [u8; 16], position: u64, time: Option<i64>, event: Option<(&[u8], u64)>,
+) -> Result<Delivery, Malformed> {
     if position == 0 {
-        return RowDelivery::InvalidCommit;
+        return Err(Malformed::InvalidCommit);
     }
     let (bytes, interest) = match event {
         Some(pair) => pair,
-        None => return RowDelivery::InvalidEvent,
+        None => return Err(Malformed::InvalidEvent),
     };
     let time_micros = match time {
         Some(t) => t,
-        None => return RowDelivery::InvalidCommit,
+        None => return Err(Malformed::InvalidCommit),
     };
     match exact_bytes::<32>(bytes) {
-        Some(key) => RowDelivery::Event { time_micros, key, interest },
-        None => RowDelivery::InvalidEvent,
+        Some(event_key) => Ok(Delivery::Row { database, position, time_micros, event_key, interest }),
+        None => Err(Malformed::InvalidEvent),
+    }
+}
+
+/// A Cell item names its head and source independently, even when either is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Err(Malformed::InvalidDatabase) <==> bytes@.len() != 16,
+        out is Ok <==> bytes@.len() == 16,
+        out matches Ok(item) ==> match item {
+            Delivery::Row { .. } => false,
+            Delivery::Cell { database, head_version: head, source_id: id, source_sequence: sequence } =>
+                database@ == bytes@ && head == head_version && id == source_id && sequence == source_sequence,
+        },
+))]
+pub fn cell_delivery(
+    bytes: &[u8], head_version: u64, source_id: u64, source_sequence: u64,
+) -> Result<Delivery, Malformed> {
+    match exact_bytes::<16>(bytes) {
+        Some(database) => Ok(Delivery::Cell { database, head_version, source_id, source_sequence }),
+        None => Err(Malformed::InvalidDatabase),
     }
 }
 

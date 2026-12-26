@@ -121321,6 +121321,7 @@
       "required": {
         "rtdb_wire::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::authority_form": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::cell_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
@@ -121494,6 +121495,18 @@
           "find": "    depth.checked_sub(1)",
           "replace": "    Some(depth)"
         },
+        "source_as_sequence": {
+          "function": "rtdb_wire::admission_rule::cell_delivery",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Some(database) => Ok(Delivery::Cell { database, head_version, source_id, source_sequence }),",
+          "replace": "Some(database) => Ok(Delivery::Cell { database, head_version, source_id, source_sequence: source_id }),"
+        },
+        "row_replaces_database": {
+          "function": "rtdb_wire::admission_rule::row_delivery",
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "Ok(Delivery::Row { database, position, time_micros, event_key, interest })",
+          "replace": "Ok(Delivery::Row { database: [0; 16], position, time_micros, event_key, interest })"
+        },
         "genesis_delivery": {
           "function": "rtdb_wire::admission_rule::row_delivery",
           "file": "rust/crates/wire/src/admission_rule.rs",
@@ -121503,8 +121516,8 @@
         "lost_interest": {
           "function": "rtdb_wire::admission_rule::row_delivery",
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "Some(key) => RowDelivery::Event { time_micros, key, interest },",
-          "replace": "Some(key) => RowDelivery::Event { time_micros, key, interest: 0 },"
+          "find": "Some(event_key) => Ok(Delivery::Row { database, position, time_micros, event_key, interest }),",
+          "replace": "Some(event_key) => Ok(Delivery::Row { database, position, time_micros, event_key, interest: 0 }),"
         },
         "marker_accepted_for_witnessed_read": {
           "function": "rtdb_wire::admission_rule::permits_footprint",
@@ -121521,8 +121534,8 @@
         "missing_event_precedence": {
           "function": "rtdb_wire::admission_rule::row_delivery",
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "None => return RowDelivery::InvalidEvent,",
-          "replace": "None => return RowDelivery::InvalidCommit,"
+          "find": "None => return Err(Malformed::InvalidEvent),",
+          "replace": "None => return Err(Malformed::InvalidCommit),"
         },
         "packed_body_free": {
           "function": "rtdb_wire::fields_rule::charge_skipped",

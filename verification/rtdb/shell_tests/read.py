@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class ReadShellTests(ShellCase):
+    def test_delivery_refusal_projects_the_original_coordinate(self):
+        self.check_rejected_replacements(
+            "change-feed", "only a recognized page byte limit can identify a delivery",
+            "_ => LimitClass::Other,", ("_ => LimitClass::PageBytes,",),
+        )
+        law = "a positive delivery ceiling is paired with the original row or Cell coordinate"
+        for original, mutant in (
+            ("delivery_limit(class, self.feed_item.as_ref(), self.limit)", "delivery_limit(class, None, self.limit)"),
+            ("event.event_key.as_ref(), event.interest", "event.event_key.as_ref(), commit.position"),
+            ("commit.database, commit.position, commit.time_micros", "commit.database, bytes, commit.time_micros"),
+            ("cell.head_version, cell.source_id, cell.source_sequence", "cell.head_version, cell.source_sequence, cell.source_id"),
+            ("Ok(Bound::Delivery { item, bytes })", "Ok(Bound::Delivery { item, bytes: 1 })"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
+
     def test_database_read_floor_and_refresh_monitor(self):
         floor = "read admission preserves the selected tables and both cut coordinates through each refusal"
         release = "ending a refresh gives back the turn before waking all waiters"

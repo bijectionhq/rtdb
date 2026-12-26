@@ -2,7 +2,7 @@
 //! admission proof-level requirements, fixed-width byte extraction, and sole pool-target header cardinality.
 
 use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number, ActorProof, AuthorityArm, PROOF_NAMED, PROOF_PROVED};
-use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
+use crate::admission_rule::{cell_delivery, delivery_limit, row_delivery, Delivery, DeliveryLimit, LimitClass, Malformed};
 use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
 use crate::admission_rule::{PositionForm, position_form, read_position};
 use crate::admission_rule::{exact_bytes, identifier_bytes, identifies};
@@ -216,27 +216,69 @@ fn coordinate_excludes_ordinary(kind: LimitClass, coordinate: u64, limit: Option
 
 /// A positive page ceiling carries the exact row coordinate into event decoding.
 /// Neither the limit nor the position can substitute for the event interest.
-fn row_bound_preserves_identity(position: u64, ceiling: u64, time: i64, bytes: &[u8], interest: u64)
+fn row_bound_preserves_identity(
+    database: [u8; 16], position: u64, ceiling: u64, time: i64, bytes: &[u8], interest: u64,
+)
     requires position > 0, ceiling > 0, bytes@.len() == 32,
 {
     let bound = delivery_limit(LimitClass::PageBytes, Some(position), Some(ceiling));
     assert(bound == DeliveryLimit::Bytes(position, ceiling));
     if let DeliveryLimit::Bytes(at, _) = bound {
-        let row = row_delivery(at, Some(time), Some((bytes, interest)));
-        assert(row is Event);
-        assert(row matches RowDelivery::Event { time_micros, key, interest: id } ==>
-            time_micros == time && key@ == bytes@ && id == interest);
+        match row_delivery(database, at, Some(time), Some((bytes, interest))) {
+            Ok(Delivery::Row { database: db, position: version, time_micros, event_key, interest: id }) => {
+                let key = identifier_bytes(&event_key);
+                assert(db == database && version == position);
+                assert(time_micros == time && key@ == bytes@ && id == interest);
+            },
+            Ok(Delivery::Cell { .. }) | Err(_) => assert(false),
+        }
     }
 }
 
 /// A present event with a malformed key cannot be read as a row at any position.
-fn malformed_event_key_never_crosses(position: u64, time: Option<i64>, bytes: &[u8], interest: u64)
+fn malformed_event_key_never_crosses(
+    database: [u8; 16], position: u64, time: Option<i64>, bytes: &[u8], interest: u64,
+)
     requires bytes@.len() != 32,
 {
-    let row = row_delivery(position, time, Some((bytes, interest)));
-    assert(!(row is Event));
-    assert(row is InvalidCommit <==> position == 0 || time is None);
-    assert(row is InvalidEvent <==> position > 0 && time is Some);
+    let row = row_delivery(database, position, time, Some((bytes, interest)));
+    assert(row is Err);
+    assert(row == Err(Malformed::InvalidCommit) <==> position == 0 || time is None);
+    assert(row == Err(Malformed::InvalidEvent) <==> position > 0 && time is Some);
+}
+
+/// M59. Reopening a Cell rejection keeps all three source fields independent of the page ceiling.
+fn cell_bound_round_trip(database: &[u8; 16], head: u64, source: u64, sequence: u64, ceiling: u64)
+    requires ceiling > 0,
+{
+    let wire = identifier_bytes(database);
+    let bound = delivery_limit(LimitClass::PageBytes, Some((head, source, sequence)), Some(ceiling));
+    match bound {
+        DeliveryLimit::Bytes((version, id, index), limit) => {
+            assert(limit == ceiling);
+            match cell_delivery(wire, version, id, index) {
+                Ok(Delivery::Cell { database: db, head_version, source_id, source_sequence }) => {
+                    assert(db =~= *database);
+                    assert(head_version == head && source_id == source && source_sequence == sequence);
+                },
+                Ok(Delivery::Row { .. }) | Err(_) => assert(false),
+            }
+        },
+        _ => assert(false),
+    }
+}
+
+/// M59. A Cell coordinate re-encodes exactly or fails with a database width error.
+fn cell_coordinate_reencodes(bytes: &[u8], head: u64, source: u64, sequence: u64) {
+    match cell_delivery(bytes, head, source, sequence) {
+        Ok(Delivery::Cell { database, head_version, source_id, source_sequence }) => {
+            let wire = identifier_bytes(&database);
+            assert(wire@ == bytes@ && bytes@.len() == 16);
+            assert(head_version == head && source_id == source && source_sequence == sequence);
+        },
+        Ok(Delivery::Row { .. }) => assert(false),
+        Err(reason) => assert(reason == Malformed::InvalidDatabase && bytes@.len() != 16),
+    }
 }
 
 /// M59. Even a syntactically invalid set is routed intact to the revision parser.

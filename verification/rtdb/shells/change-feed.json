@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/wire/limit.rs"],
+      "require": {
+        "only a recognized page byte limit can identify a delivery": "pub fn admitted_bound\\(&self\\) -> Result<Bound, Malformed> \\{\\s*let kind = LimitKind::try_from\\(self\\.kind\\)\\.map_err\\(\\|_\\| Malformed::UnknownClass\\)\\?;\\s*let class = match kind \\{\\s*LimitKind::Unspecified => LimitClass::Unknown,\\s*LimitKind::PageBytes => LimitClass::PageBytes,\\s*_ => LimitClass::Other,\\s*\\};\\s*let \\(item, bytes\\) = match delivery_limit\\(class,",
+        "a positive delivery ceiling is paired with the original row or Cell coordinate": "let \\(item, bytes\\) = match delivery_limit\\(class, self\\.feed_item\\.as_ref\\(\\), self\\.limit\\) \\{\\s*DeliveryLimit::UnknownClass => return Err\\(Malformed::UnknownClass\\),\\s*DeliveryLimit::Ordinary => return Ok\\(Bound::Ordinary \\{ kind, limit: self\\.limit \\}\\),\\s*DeliveryLimit::NonPage => return Err\\(Malformed::NonPage\\),\\s*DeliveryLimit::MissingBytes => return Err\\(Malformed::MissingBytes\\),\\s*DeliveryLimit::Bytes\\(item, bytes\\) => \\(item, bytes\\),\\s*\\};\\s*let item = match item\\.position\\.as_ref\\(\\)\\.ok_or\\(Malformed::MissingPosition\\)\\? \\{\\s*Position::Row\\(row\\) => \\{\\s*let commit = row\\.commit\\.as_ref\\(\\)\\.ok_or\\(Malformed::InvalidCommit\\)\\?\\.told\\(\\)\\.map_err\\(\\|_\\| Malformed::InvalidCommit\\)\\?;\\s*let event = row\\.event\\.as_ref\\(\\)\\.map\\(\\|event\\| \\(event\\.event_key\\.as_ref\\(\\), event\\.interest\\)\\);\\s*row_delivery\\(commit\\.database, commit\\.position, commit\\.time_micros, event\\)\\?\\s*\\}\\s*Position::Cell\\(cell\\) => cell_delivery\\(\\s*&cell\\.database_id, cell\\.head_version, cell\\.source_id, cell\\.source_sequence,\\s*\\)\\?,\\s*\\};\\s*Ok\\(Bound::Delivery \\{ item, bytes \\}\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/database/src/feeds/definitions.rs"
       ],
