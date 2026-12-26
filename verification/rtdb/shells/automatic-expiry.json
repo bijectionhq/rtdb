@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/expiry/invitation.rs"
+      ],
+      "require": {
+        "the pending arm belongs to the same invitation until answered": "let mut invited = self\\.invited\\(\\);\\s*let at = writer_owes\\(\\*invited, next, row, now\\)\\?;\\s*\\*invited = Invited::At\\(at\\);\\s*Some\\(Arming \\{ pending: Some\\(self\\.clone\\(\\)\\), at \\}\\)",
+        "only an unanswered drop leaves expiry to the seat": "fn answered\\(mut self\\) \\{ self\\.pending = None; \\}[\\s\\S]*?fn drop\\(&mut self\\) \\{\\s*if let Some\\(invitation\\) = &self\\.pending \\{ \\*invitation\\.invited\\(\\) = Invited::Unanswered; \\}",
+        "the locked invitation remembers exactly what the fire returns": "let mut invited = self\\.invited\\(\\);\\s*let again = fired\\(\\*invited, next, now\\);\\s*\\*invited = after_fire\\(again\\);\\s*again\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {

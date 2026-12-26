@@ -26,5 +26,19 @@
     "find": "            None => false,\n            Some(other) => at <= other,",
     "replace": "            None => true,\n            Some(other) => at <= other,",
     "theorem": "link_first"
+  },
+  {
+    "name": "an_elapsed_due_covers_a_new_expiry",
+    "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+    "find": "known || now < due",
+    "replace": "known || now <= due",
+    "theorem": "link_covered_arm_spec"
+  },
+  {
+    "name": "a_future_fire_forgets_its_due",
+    "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+    "find": "Some(due) => Invited::At(due),",
+    "replace": "Some(due) => Invited::Never,",
+    "theorem": "link_after_fire_spec"
   }
 ]

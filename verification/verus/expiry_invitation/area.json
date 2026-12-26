@@ -1,5 +1,5 @@
 {
-  "summary": "When the row expiry due of an open database is armed and what it answers. writer_owes arms it before the first expiring row unless one is ahead, seat_owes moves it at a visit, fired names its next time while the writer lives, and review_at puts it an hour behind the expiry. Outside: the queue itself, and a clock that the writer and the seat read on one node.",
+  "summary": "When the row expiry due of an open database is armed and what it answers. covered_arm keeps pending work with the seat, writer_owes schedules the first uncovered expiry, after_fire records exactly the returned deadline, seat_owes moves it at a visit, fired names its next time while the writer lives, and review_at puts it an hour behind the expiry. Outside: the queue itself, and a clock that the writer and the seat read on one node.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/expiry/invitation.rs"
   ],
@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::invitation_step::after_fire": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+    "proof::laws::a_settled_fire_releases_the_next_claim": "verification/verus/expiry_invitation/laws.rs",
+    "proof::invitation_step::covered_arm": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
     "proof::invitation_step::review_at": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
     "proof::invitation_step::writer_owes": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
     "proof::invitation_step::seat_owes": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
@@ -17,13 +20,30 @@
     "proof::laws::a_visit_makes_up_for_a_failed_arm": "verification/verus/expiry_invitation/laws.rs"
   },
   "controls": {
-    "a_due_that_came_still_stands": {
-      "defect": "The first expiring row relies on a due that has already come.",
+    "expiry_rearmed_at_equality": {
+      "defect": "The seat replaces the same on-time invitation.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
-          "find": "Invited::At(at) => now < at || next.is_some(),",
-          "replace": "Invited::At(at) => true,"
+          "find": "if at > latest || now",
+          "replace": "if at >= latest || now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "seat_owes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_known_index_forgotten": {
+      "defect": "The writer forgets that an expiry is known.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "if covered_arm(invited, next.is_some(), now)",
+          "replace": "if covered_arm(invited, false, now)"
         }
       ],
       "expect": [
@@ -34,19 +54,70 @@
         }
       ]
     },
-    "the_first_row_arms_nothing": {
-      "defect": "The first expiring row arms no due.",
+    "expiry_fired_deadline_forgotten": {
+      "defect": "The fire returns a deadline but forgets to retain it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
-          "find": "Invited::Never => false,",
-          "replace": "Invited::Never => true,"
+          "find": "Some(at) => Invited::At(at),",
+          "replace": "Some(at) => Invited::Never,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
-          "function": "writer_owes",
+          "function": "after_fire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_pending_arm_reissued": {
+      "defect": "An unanswered arm loses its handoff to the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Invited::Unanswered => true,\n        Invited::Never => false,",
+          "replace": "Invited::Unanswered => false,\n        Invited::Never => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "covered_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_due_that_came_still_stands": {
+      "defect": "The first expiring row relies on a due that has already come.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Invited::At(at) => now < at || known,",
+          "replace": "Invited::At(at) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "covered_arm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_row_arms_nothing": {
+      "defect": "The first expiring row arms no due.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Invited::Never => false,\n    }",
+          "replace": "Invited::Never => true,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "covered_arm",
           "category": "postcondition not satisfied"
         }
       ]

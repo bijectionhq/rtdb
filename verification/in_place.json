@@ -122856,6 +122856,8 @@
         "rtdb_writer::pipeline::erasure::owed_run::a_publication_stands_until_the_mark": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
         "rtdb_writer::pipeline::erasure::owed_run::begin": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
         "rtdb_writer::pipeline::erasure::owed_run::the_mark_comes_last": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+        "rtdb_writer::pipeline::expiry::invitation_step::after_fire": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+        "rtdb_writer::pipeline::expiry::invitation_step::covered_arm": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
         "rtdb_writer::pipeline::expiry::invitation_step::fired": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
         "rtdb_writer::pipeline::expiry::invitation_step::review_at": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
         "rtdb_writer::pipeline::expiry::invitation_step::seat_owes": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
@@ -124154,6 +124156,30 @@
           "file": "rust/crates/writer/src/image_export/cut_step.rs",
           "find": "if position != cut || time != requested {",
           "replace": "if position != cut {"
+        },
+        "expiry_known_index_forgotten": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::writer_owes",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "if covered_arm(invited, next.is_some(), now)",
+          "replace": "if covered_arm(invited, false, now)"
+        },
+        "expiry_rearmed_at_equality": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::seat_owes",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "if at > latest || now",
+          "replace": "if at >= latest || now"
+        },
+        "expiry_fired_deadline_forgotten": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::after_fire",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Some(at) => Invited::At(at),",
+          "replace": "Some(at) => Invited::Never,"
+        },
+        "expiry_pending_arm_reissued": {
+          "function": "rtdb_writer::pipeline::expiry::invitation_step::covered_arm",
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Invited::Unanswered => true,\n        Invited::Never => false,",
+          "replace": "Invited::Unanswered => false,\n        Invited::Never => false,"
         },
         "export_failed_receipt_read": {
           "function": "rtdb_writer::image_export::export_step::receipt_status",

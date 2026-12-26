@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use super::invitation_step::{Invited, fired, seat_owes, writer_owes};
+use super::invitation_step::{Invited, after_fire, fired, seat_owes, writer_owes};
 
 #[derive(Clone, Debug)]
 pub struct ExpiryInvitation(Arc<Mutex<Invited>>);
@@ -23,7 +23,7 @@ impl ExpiryInvitation {
         let mut invited = self.invited();
         let at = writer_owes(*invited, next, row, now)?;
         *invited = Invited::At(at);
-        Some(Arming { invitation: self.clone(), at, answered: false })
+        Some(Arming { pending: Some(self.clone()), at })
     }
 
     /// When a visit of the seat has to arm the due for the expiry at `next`.
@@ -35,27 +35,26 @@ impl ExpiryInvitation {
     pub fn fired(&self, next: Option<i64>, now: i64) -> Option<i64> {
         let mut invited = self.invited();
         let again = fired(*invited, next, now);
-        *invited = again.map_or(Invited::Never, Invited::At);
+        *invited = after_fire(again);
         again
     }
 }
 
 /// An arm on its way. Dropped without an answer, it leaves the due to the next visit of the seat.
 pub(in crate::pipeline) struct Arming {
-    invitation: ExpiryInvitation,
+    pending: Option<ExpiryInvitation>,
     at: i64,
-    answered: bool,
 }
 
 impl Arming {
     pub(in crate::pipeline) fn at(&self) -> i64 { self.at }
 
-    pub(in crate::pipeline) fn answered(mut self) { self.answered = true; }
+    pub(in crate::pipeline) fn answered(mut self) { self.pending = None; }
 }
 
 impl Drop for Arming {
     fn drop(&mut self) {
-        if !self.answered { *self.invitation.invited() = Invited::Unanswered; }
+        if let Some(invitation) = &self.pending { *invitation.invited() = Invited::Unanswered; }
     }
 }
 
@@ -95,6 +94,20 @@ mod tests {
         shared.claim(None, 9_000, now).unwrap().answered();
         assert_eq!(shared.owed(9_000, now), None);
         assert!(shared.claim(None, 9_500, now).is_none());
+    }
+
+    #[test]
+    fn only_a_dropped_claim_leaves_the_new_due_to_the_seat() {
+        let shared = ExpiryInvitation::default();
+        let pending = shared.claim(None, 100, 0).unwrap();
+        assert_eq!(shared.fired(Some(90), 10), Some(90 + REVIEW));
+        pending.answered();
+        assert_eq!(shared.owed(90, 20), None);
+        shared.forget();
+        let pending = shared.claim(None, 100, 0).unwrap();
+        assert_eq!(shared.fired(Some(90), 10), Some(90 + REVIEW));
+        drop(pending);
+        assert_eq!(shared.owed(90, 20), Some(90 + REVIEW));
     }
 
     #[test]

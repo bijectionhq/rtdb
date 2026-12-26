@@ -1852,4 +1852,27 @@ theorem a_row_deadline_dropped_while_suspended_never_fires_after_resume :
 
 end Controls
 
+inductive Invitation where
+  | never
+  | unanswered
+  | armed (due : Int)
+
+def armCovered (invitation : Invitation) (known : Bool) (now : Int) : Prop :=
+  match invitation with
+  | .never => False
+  | .unanswered => True
+  | .armed due => now < due ∨ known = true
+
+def afterFire : Option Int → Invitation
+  | none => .never
+  | some due => .armed due
+
+theorem a_fire_covers_an_inflight_append (again : Option Int) (now : Int) :
+    armCovered (afterFire again) false now ↔ ∃ due, again = some due ∧ now < due := by
+  cases again <;> simp [armCovered, afterFire]
+
+theorem an_unanswered_arm_stays_with_the_seat (known : Bool) (now : Int) :
+    armCovered .unanswered known now := by
+  exact True.intro
+
 end RTDB.Due.Report

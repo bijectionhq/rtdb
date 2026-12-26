@@ -82,4 +82,22 @@ theorem link_first (a b : Option Int) : first a b = Report.minOpt a b := by
 #print axioms link_applied
 #print axioms link_first
 
+def invitationOf : Invited → Report.Invitation
+  | .Never => .never
+  | .Unanswered => .unanswered
+  | .At due => .armed due
+
+theorem link_covered_arm_spec (invited : Invited) (known : Bool) (now : Int) :
+    covered_arm_spec invited known now ↔ Report.armCovered (invitationOf invited) known now := by
+  cases invited <;> cases known <;> simp [covered_arm_spec, Report.armCovered, invitationOf]
+
+theorem link_after_fire_spec (againAt : Option Int) :
+    invitationOf (after_fire_spec againAt) = Report.afterFire againAt := by
+  cases againAt <;> rfl
+
+#print axioms link_covered_arm_spec
+#print axioms link_after_fire_spec
+#print axioms Report.a_fire_covers_an_inflight_append
+#print axioms Report.an_unanswered_arm_stays_with_the_seat
+
 end RTDB.Link.due_report

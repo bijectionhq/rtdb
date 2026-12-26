@@ -37782,10 +37782,12 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	unit_erased	shell	builds the val
 rust/crates/writer/src/pipeline/erasure/hold.rs	whole_masks_of	shell	reads the masking ledger and hands its answer on
 rust/crates/writer/src/pipeline/erasure/hold.rs	with_capture_masks	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/expiry.rs	sweep_error	shell	Wraps the supplied diagnostic in the fixed EXPIRY_SWEEP refusal
+rust/crates/writer/src/pipeline/expiry/invitation.rs	answered	shell	Consumes the guard and releases its pending invitation without writing over a concurrent fire.
+rust/crates/writer/src/pipeline/expiry/invitation.rs	default	shell	Allocates the shared invitation with no known due.
+rust/crates/writer/src/pipeline/expiry/invitation.rs	drop	shell	Writes Unanswered only through a still-owned invitation under automatic-expiry.
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
 rust/crates/writer/src/pipeline/expiry/owner.rs	arm	shell	installs both the next deadline and its retry pause from owner_step::arm
 rust/crates/writer/src/pipeline/expiry/owner.rs	automatic_expiry_index	shell	opens the index over the store of the writer
-rust/crates/writer/src/pipeline/expiry/owner.rs	claim_invitation	shell	passes the call on with its own arguments; open callees: claim (writer/src/pipeline/expiry/invitation.rs)
 rust/crates/writer/src/pipeline/expiry/owner.rs	defer_row_expiry	shell	defers by the constant pause
 rust/crates/writer/src/pipeline/expiry/owner.rs	defer_row_expiry_by	shell	sets the pause on the monotonic clock
 rust/crates/writer/src/pipeline/expiry/owner.rs	ended_entries	shell	has_ended decides for each entry; reads the shown ends of each table

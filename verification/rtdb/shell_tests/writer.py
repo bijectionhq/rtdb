@@ -10,6 +10,19 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_expiry_claim_and_fire_keep_one_locked_invitation(self):
+        claim = "the pending arm belongs to the same invitation until answered"
+        drop = "only an unanswered drop leaves expiry to the seat"
+        fire = "the locked invitation remembers exactly what the fire returns"
+        for law, original, mutant in (
+            (claim, "pending: Some(self.clone())", "pending: None"),
+            (claim, "writer_owes(*invited, next, row, now)", "writer_owes(*invited, None, row, now)"),
+            (drop, "self.pending = None;", ""),
+            (drop, "*invitation.invited() = Invited::Unanswered;", "*invitation.invited() = Invited::Never;"),
+            (fire, "*invited = after_fire(again);", "*invited = after_fire(None);"),
+        ):
+            self.check_rejected_replacements("automatic-expiry", law, original, (mutant,))
+
     def test_export_does_not_skip_a_publication_or_turn_receipt_failures_into_evidence(self):
         receipt = "the receipt belongs to the exact database and position and a read failure survives"
         suffix = "the suffix contributes every publication at its own position"

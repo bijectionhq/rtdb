@@ -1,5 +1,5 @@
 // The row expiry due of an open database (`rtdb_writer` `ExpiryInvitation`).
-use crate::invitation_step::{Invited, ahead, fired, seat_owes, writer_owes};
+use crate::invitation_step::{Invited, after_fire, ahead, fired, seat_owes, writer_owes};
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +21,8 @@ pub fn a_fire_keeps_the_due_of_an_append_on_its_way(invited: Invited, row: i64, 
     if let Some(at) = writer_owes(invited, None, row, now) {
         let again = fired(Invited::At(at), None, now);
         assert(again == Some(at));
+        let recorded = after_fire(again);
+        assert(recorded == Invited::At(at));
     }
 }
 
@@ -30,6 +32,16 @@ pub fn a_standing_due_costs_no_write(at: i64, next: Option<i64>, row: i64, now: 
 {
     let owed = writer_owes(Invited::At(at), next, row, now);
     assert(owed is None);
+}
+
+pub fn a_settled_fire_releases_the_next_claim(at: i64, now: i64, row: i64)
+    requires at <= now,
+{
+    let again = fired(Invited::At(at), None, now);
+    let recorded = after_fire(again);
+    assert(recorded is Never);
+    let next = writer_owes(recorded, None, row, now);
+    assert(next is Some);
 }
 
 /// A visit of the seat makes up for an arm that got no answer.
