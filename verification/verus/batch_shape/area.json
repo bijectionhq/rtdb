@@ -9,6 +9,7 @@
     "rust/crates/query-operators/src/list_collection.rs",
     "rust/crates/query-operators/src/cross.rs",
     "rust/crates/query-operators/src/cursors.rs",
+    "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query-operators/src/materialized.rs",
     "rust/crates/query-operators/src/unnest.rs"
   ],
@@ -26,6 +27,11 @@
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::literal_offset": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::literal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::literal_field": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
@@ -34,6 +40,71 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "gather_omits_incoming": {
+      "defect": "Cover only the source pages buffered before this one arrived.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "Some(count) => count.checked_mul(entry)",
+        "replace": "Some(_) => held.checked_mul(entry)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "gather_inventory",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "gather_overfills": {
+      "defect": "Stop only when the incoming page alone reaches the threshold.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "Some(rows) => Some((rows, full(rows)))",
+        "replace": "Some(rows) => Some((rows, full(incoming)))"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "gather_extent",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_refuse_last_offset": {
+      "defect": "Reject a binary payload ending at the last representable offset.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "Some(end) if end <= i32::MAX as usize",
+        "replace": "Some(end) if end < i32::MAX as usize"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "literal_offset",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_drop_header": {
+      "defect": "Skip the fixed allocation in the literal page inventory.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "Some(total) => total.checked_add(4096)",
+        "replace": "Some(total) => Some(total)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "literal_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "values_skip_field": {
+      "defect": "Charge only the descriptor of a borrowed Arrow field.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "Some(descriptors) => descriptors.checked_add(field)",
+        "replace": "Some(descriptors) => Some(descriptors)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "literal_field",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "replay_drops_header": {
       "defect": "Retain a page without charging the descriptor.",
       "mutate": [{

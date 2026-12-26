@@ -52117,10 +52117,15 @@
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::gather_extent": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::gather_inventory": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::key_inventory": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::key_span": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::literal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::literal_field": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::literal_offset": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
@@ -52929,6 +52934,36 @@
           "file": "rust/crates/query-operators/src/flat_keys/cell.rs",
           "find": "    rows == expected && same_type && metadata == 0",
           "replace": "    rows == expected && same_type"
+        },
+        "gather_omits_incoming": {
+          "function": "rtdb_query_operators::batch_shape::gather_inventory",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(count) => count.checked_mul(entry)",
+          "replace": "Some(_) => held.checked_mul(entry)"
+        },
+        "gather_overfills": {
+          "function": "rtdb_query_operators::batch_shape::gather_extent",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(rows) => Some((rows, full(rows)))",
+          "replace": "Some(rows) => Some((rows, full(incoming)))"
+        },
+        "values_refuse_last_offset": {
+          "function": "rtdb_query_operators::batch_shape::literal_offset",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(end) if end <= i32::MAX as usize",
+          "replace": "Some(end) if end < i32::MAX as usize"
+        },
+        "values_drop_header": {
+          "function": "rtdb_query_operators::batch_shape::literal_bytes",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(total) => total.checked_add(4096)",
+          "replace": "Some(total) => Some(total)"
+        },
+        "values_skip_field": {
+          "function": "rtdb_query_operators::batch_shape::literal_field",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(descriptors) => descriptors.checked_add(field)",
+          "replace": "Some(descriptors) => Some(descriptors)"
         },
         "replay_drops_header": {
           "function": "rtdb_query_operators::batch_shape::retain_page",

@@ -58,6 +58,32 @@ pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
     if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
 }
 
+/// A gathered batch keeps one source and span per input page, including the incoming page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (held < usize::MAX && (held + 1) * entry <= usize::MAX),
+        out matches Some(bytes) ==> bytes == (held + 1) * entry,
+))]
+pub(crate) fn gather_inventory(held: usize, entry: usize) -> Option<usize> {
+    match held.checked_add(1) {
+        Some(count) => count.checked_mul(entry),
+        None => None,
+    }
+}
+
+/// Stop gathering at the first whole page that takes the row count to at least one hundred.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> buffered + incoming <= usize::MAX,
+        out matches Some((rows, stop)) ==> (rows == buffered + incoming && (stop <==> buffered + incoming >= 100)),
+))]
+pub(crate) fn gather_extent(buffered: usize, incoming: usize) -> Option<(usize, bool)> {
+    match buffered.checked_add(incoming) {
+        Some(rows) => Some((rows, full(rows))),
+        None => None,
+    }
+}
+
 /// Buffered rows and bytes are charged together, including the descriptor of every page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -90,7 +116,7 @@ pub(crate) fn retain_page(held: ReplaySize, page: ReplaySize, header: usize, lim
     if rows > limit.rows || bytes > limit.bytes { None } else { Some(ReplaySize { rows, bytes }) }
 }
 
-/// Commit the returned cursor only after the caller has cloned the requested page.
+/// The indexed page and its exact successor, or end of input.
 #[allow(clippy::indexing_slicing, reason = "The index is below the replay length.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -101,6 +127,49 @@ pub(crate) fn retain_page(held: ReplaySize, page: ReplaySize, header: usize, lim
 ))]
 pub(crate) fn replay_page<T>(pages: &[T], at: usize) -> Option<(&T, usize)> {
     if at < pages.len() { Some((&pages[at], at + 1)) } else { None }
+}
+
+/// UTF-8 and binary VALUES columns use nonnegative signed 32-bit offsets.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> used + added <= i32::MAX,
+        out matches Some(end) ==> end == used + added,
+))]
+pub(crate) fn literal_offset(used: usize, added: usize) -> Option<usize> {
+    match used.checked_add(added) {
+        Some(end) if end <= i32::MAX as usize => Some(end),
+        _ => None,
+    }
+}
+
+/// The VALUES inventory uses one slot per column and each bound column uses one slot per row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> slots * 256 + payload + 4096 <= usize::MAX,
+        out matches Some(bytes) ==> bytes == slots * 256 + payload + 4096,
+))]
+pub(crate) fn literal_bytes(slots: usize, payload: usize) -> Option<usize> {
+    let inventory = match slots.checked_mul(256) {
+        Some(bytes) => bytes,
+        None => return None,
+    };
+    match inventory.checked_add(payload) {
+        Some(total) => total.checked_add(4096),
+        None => None,
+    }
+}
+
+/// Each borrowed Arrow field adds its schema and one descriptor to the page reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> held + 512 + field <= usize::MAX,
+        out matches Some(bytes) ==> bytes == held + 512 + field,
+))]
+pub(crate) fn literal_field(held: usize, field: usize) -> Option<usize> {
+    match held.checked_add(512) {
+        Some(descriptors) => descriptors.checked_add(field),
+        None => None,
+    }
 }
 
 /// A run returned by columnar picks can borrow this single batch only on page zero.
@@ -242,6 +311,30 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn gathering_counts_whole_pages_and_checks_both_inventory_bounds() {
+        assert_eq!(gather_extent(9, 90), Some((99, false)));
+        assert_eq!(gather_extent(9, 91), Some((100, true)));
+        assert_eq!(gather_extent(9, 98), Some((107, true)));
+        assert_eq!(gather_extent(1, usize::MAX), None);
+        assert_eq!(gather_inventory(1, 24), Some(48));
+        assert_eq!(gather_inventory(usize::MAX, 0), None);
+        assert_eq!(gather_inventory(1, usize::MAX / 2 + 1), None);
+    }
+
+    #[test]
+    fn values_offsets_and_reservation_limits_are_inclusive() {
+        let last = i32::MAX as usize;
+        assert_eq!(literal_offset(last - 1, 1), Some(last));
+        assert_eq!(literal_offset(last, 1), None);
+        assert_eq!(literal_offset(usize::MAX, 1), None);
+        assert_eq!(literal_bytes(1, usize::MAX - 4352), Some(usize::MAX));
+        assert_eq!(literal_bytes(1, usize::MAX - 4351), None);
+        assert_eq!(literal_bytes(usize::MAX / 256 + 1, 0), None);
+        assert_eq!(literal_field(256, usize::MAX - 768), Some(usize::MAX));
+        assert_eq!(literal_field(256, usize::MAX - 767), None);
+    }
 
     #[test]
     fn replay_charges_empty_pages_and_spills_after_either_limit() {

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::batch_shape::{Coalesce, coalesce, full};
+use crate::batch_shape::{Coalesce, coalesce, gather_extent, gather_inventory};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
@@ -49,16 +49,17 @@ impl<W: BatchWork + Send + ?Sized> BatchCursor for CoalescingBatches<W> {
             let entry_bytes = std::mem::size_of::<Arc<ColumnBatch>>()
                 + std::mem::size_of::<std::ops::Range<usize>>()
                 + std::mem::size_of::<ColumnBatch>();
-            let bytes = (sources.len() + 1).checked_mul(entry_bytes).ok_or_else(size_error)?;
+            let bytes = gather_inventory(sources.len(), entry_bytes).ok_or_else(size_error)?;
             let lease = match &mut inventory {
                 Some(reservation) => reservation,
                 slot => slot.insert(memory.reserve(0)?),
             };
             crate::sole(lease)?.cover(bytes)?;
             spans.push(0..batch.len);
-            rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
+            let (total, stop) = gather_extent(rows, batch.len).ok_or_else(size_error)?;
+            rows = total;
             sources.push(Arc::new(batch));
-            if full(rows) { break; }
+            if stop { break; }
         }
         rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }

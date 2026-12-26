@@ -5,7 +5,11 @@ use rtdb_plan::{Expr, PhysicalNode, PhysicalOperator, Schema};
 use rtdb_columnar::BatchWork;
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
-use crate::{expression_execution::ExpressionExecution, invalid};
+use crate::{
+    batch_shape::{literal_bytes, literal_field, literal_offset, replay_page},
+    expression_execution::ExpressionExecution,
+    invalid,
+};
 
 use rtdb_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_error};
 
@@ -52,7 +56,7 @@ pub async fn materialize_columns(
     if rows.is_empty() { return Ok(None); }
     let memory = execution.context.memory();
     let size = || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow");
-    let _inventory = memory.reserve(width.checked_mul(256).and_then(|size| size.checked_add(4096)).ok_or_else(size)?)?;
+    let _inventory = memory.reserve(literal_bytes(width, 0).ok_or_else(size)?)?;
     if rows.len() > 1 && width != 0 {
         match materialize_bound_rows(rows, width, execution) {
             Ok(Some(batch)) => return Ok(Some(batch)),
@@ -142,7 +146,7 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
 
     let cell = |row: &[Expr]| row.get(position).and_then(|expr| bound_table_cell(expr, execution));
     let Some((first, _)) = rows.first().and_then(|row| cell(row)) else { return Ok(None); };
-    let mut remaining = i32::MAX as usize;
+    let mut used = 0usize;
     let mut nulls = 0;
     for (index, row) in rows.iter().enumerate() {
         execution.context.check_cancelled_at(index)?;
@@ -158,8 +162,8 @@ pub fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Expre
             DataType::Binary => array.as_binary::<i32>().value_length(row) as usize,
             _ => 0,
         };
-        let Some(bytes) = remaining.checked_sub(payload) else { return Ok(None); };
-        remaining = bytes;
+        let Some(end) = literal_offset(used, payload) else { return Ok(None); };
+        used = end;
     }
     Ok(Some(nulls))
 }
@@ -260,9 +264,8 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Expressi
             };
             payload = payload.checked_add(bytes).ok_or_else(size)?;
         }
-        if i32::try_from(payload).is_err() { return Ok(None); }
-        let bytes = rows.len().checked_mul(256).and_then(|bytes| bytes.checked_add(payload))
-            .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size)?;
+        let Some(payload) = literal_offset(0, payload) else { return Ok(None); };
+        let bytes = literal_bytes(rows.len(), payload).ok_or_else(size)?;
         let reservation = memory.reserve(bytes)?;
         let array = if nulls == rows.len() {
             arrow_array::new_null_array(&DataType::Null, rows.len())
@@ -298,11 +301,11 @@ impl rtdb_columnar::BatchCursor for ArrowLiteralCursor {
         use rtdb_columnar::{Column, ColumnBatch};
         self.context.check_cancelled()?;
         let PhysicalOperator::ArrowLiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected Arrow literal pages")); };
-        let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
-        self.next += 1;
+        let Some((page, next)) = replay_page(pages.pages(), self.next) else { return Ok(None); };
+        self.next = next;
         let batch = page.as_record_batch();
         let bytes = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {
-            bytes.checked_add(512).and_then(|bytes| bytes.checked_add(field.size()))
+            literal_field(bytes, field.size())
                 .ok_or_else(|| invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow"))
         })?;
         let reservation = match page.schema_reservation() {
@@ -327,8 +330,8 @@ impl LiteralBatchCursor {
 impl rtdb_columnar::BatchCursor for LiteralBatchCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         let PhysicalOperator::LiteralPages { pages } = self.physical.operator() else { return Err(invalid(crate::errors::PAGE_SOURCE, "Expected literal pages")); };
-        let Some(rows) = pages.get(self.next) else { return Ok(None); };
-        self.next += 1;
+        let Some((rows, next)) = replay_page(pages, self.next) else { return Ok(None); };
+        self.next = next;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;
         if batch.is_some() { return Ok(batch); }
         rtdb_columnar::ColumnBatch::empty_with_width(self.width, self.execution.context.memory()).map(Some)
