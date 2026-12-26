@@ -316,6 +316,10 @@
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::class_rows": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::read_holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::settlement": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::write_holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::named": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
@@ -447,6 +451,30 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
           "replace": "same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
+        },
+        "adapter_pin_counts_class_rows": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::class_rows",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "Some((&rows[0], &rows[1], &rows[2]))",
+          "replace": "Some((&rows[0], &rows[1], &rows[1]))"
+        },
+        "adapter_pin_counts_read_holding": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::read_holding",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "return Err(HoldingProblem::MissingExpiry);",
+          "replace": "return Ok((pins, time, 0));"
+        },
+        "adapter_pin_counts_settlement": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::settlement",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "(None, _) => Err(SettlementProblem::Receipt),",
+          "replace": "(None, _) => Err(SettlementProblem::Fence),"
+        },
+        "adapter_pin_counts_write_holding": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::write_holding",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "(Some(count(pins)), Some(time), Some(expiry))",
+          "replace": "(Some(count(pins)), Some(expiry), Some(expiry))"
         },
         "adapter_pin_counts_count": {
           "function": "rtdb_adapter_api::typed::retention::pin_step::count",

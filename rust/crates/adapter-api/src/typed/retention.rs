@@ -2,7 +2,7 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pin_step;
-use pin_step::{count, size};
+use pin_step::{HoldingProblem, SettlementProblem, count, size};
 
 use rtdb_history::history_pin::{FeedPinRequest, HoldingPins, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
@@ -15,7 +15,7 @@ use crate::{
         ReadPinRegisterRequest,
     },
     status::{field_refused, invalid_request_status},
-    told::field::present,
+    told::field::{Lack, Refused, present},
 };
 
 impl TryFrom<&PinFeedRequest> for FeedPinRequest {
@@ -70,10 +70,12 @@ pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> 
         None => None,
         Some(settlement) => {
             let retry_key = super::submit::retry_key_from_wire(settlement.retry_key.as_ref())?;
-            let on = SettlesOn::from_number(settlement.settles_on)
-                .map_err(|_| invalid_request_status("adapter feed pin settlement must name the receipt that frees it"))?;
-            let fence = settlement.fence_micros
-                .ok_or_else(|| invalid_request_status("adapter feed pin settlement must name its submission's fence"))?;
+            let (on, fence) = pin_step::settlement(
+                SettlesOn::from_number(settlement.settles_on).ok(), settlement.fence_micros,
+            ).map_err(|problem| match problem {
+                SettlementProblem::Receipt => invalid_request_status("adapter feed pin settlement must name the receipt that frees it"),
+                SettlementProblem::Fence => invalid_request_status("adapter feed pin settlement must name its submission's fence"),
+            })?;
             Some(FeedPinSettlement { retry_key, on, fence: Timestamp(fence) })
         }
     };
@@ -100,10 +102,8 @@ const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::Sys
 
 impl From<HoldingPins> for WireHoldingPins {
     fn from(holding: HoldingPins) -> Self {
-        Self {
-            name: holding.name, time_micros: Some(holding.time.0), expires_micros: Some(holding.expires.0),
-            pins: Some(count(holding.pins)),
-        }
+        let (pins, time_micros, expires_micros) = pin_step::write_holding(holding.pins, holding.time.0, holding.expires.0);
+        Self { name: holding.name, time_micros, expires_micros, pins }
     }
 }
 
@@ -111,16 +111,16 @@ impl TryFrom<&WireHoldingPins> for HoldingPins {
     type Error = Status;
 
     fn try_from(holding: &WireHoldingPins) -> Result<Self, Self::Error> {
-        let pins = size(present("holding_pins.pins", holding.pins).map_err(field_refused)?);
-        if !pin_step::holding(holding.name.len(), pins) {
-            return Err(invalid_request_status("holding pins name one of at least one"));
-        }
-        Ok(Self {
-            name: holding.name.clone(),
-            time: Timestamp(present("holding_pins.time_micros", holding.time_micros).map_err(field_refused)?),
-            expires: Timestamp(present("holding_pins.expires_micros", holding.expires_micros).map_err(field_refused)?),
-            pins,
-        })
+        let missing = |field| field_refused(Refused { field, lack: Lack::Missing });
+        let (pins, time, expiry) = pin_step::read_holding(
+            holding.name.len(), (holding.pins, holding.time_micros, holding.expires_micros),
+        ).map_err(|problem| match problem {
+            HoldingProblem::MissingCount => missing("holding_pins.pins"),
+            HoldingProblem::EmptyHolding => invalid_request_status("holding pins name one of at least one"),
+            HoldingProblem::MissingTime => missing("holding_pins.time_micros"),
+            HoldingProblem::MissingExpiry => missing("holding_pins.expires_micros"),
+        })?;
+        Ok(Self { name: holding.name.clone(), time: Timestamp(time), expires: Timestamp(expiry), pins })
     }
 }
 
@@ -150,7 +150,7 @@ impl TryFrom<&WirePinRegister> for PinRegister {
     /// may exceed its budget while a handover is unsettled (`PinRegisterBudget`), so they are not bounded here.
     fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
         let malformed = || invalid_request_status("a pin register names each class once, in class order");
-        let [read, durable, system] = register.classes.as_slice() else { return Err(malformed()) };
+        let (read, durable, system) = pin_step::class_rows(&register.classes).ok_or_else(malformed)?;
         let counts = |class: &PinRegisterClass| (class.pin_class, class.budget, class.live);
         let (limits, live) = pin_step::read_classes(
             counts(read), counts(durable), counts(system),
@@ -182,6 +182,40 @@ mod tests {
         assert!(!pin_step::holding(0, 1));
         assert!(!pin_step::holding(1, 0));
         assert!(pin_step::holding(1, 1));
+    }
+
+    #[test]
+    fn holding_fields_refuse_in_wire_order_and_preserve_signed_times() {
+        let mut wire = WireHoldingPins::default();
+        assert_eq!(HoldingPins::try_from(&wire).unwrap_err().message(), "holding_pins.pins is missing");
+        wire.pins = Some(1);
+        assert_eq!(HoldingPins::try_from(&wire).unwrap_err().message(), "holding pins name one of at least one");
+        wire.name = "feed".into();
+        assert_eq!(HoldingPins::try_from(&wire).unwrap_err().message(), "holding_pins.time_micros is missing");
+        wire.time_micros = Some(i64::MIN);
+        assert_eq!(HoldingPins::try_from(&wire).unwrap_err().message(), "holding_pins.expires_micros is missing");
+        wire.expires_micros = Some(0);
+        let holding = HoldingPins::try_from(&wire).unwrap();
+        assert_eq!((holding.time, holding.expires), (Timestamp(i64::MIN), Timestamp(0)));
+        assert_eq!(WireHoldingPins::from(holding), wire);
+    }
+
+    #[test]
+    fn settlement_receipt_precedes_fence_and_zero_is_explicit() {
+        let key = rtdb_value::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap();
+        let mut request = PinFeedRequest {
+            settlement: Some(crate::data::v1::PinSettlement {
+                retry_key: Some(super::super::retry_key_to_wire(&key)), ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(feed_pin_terms(&request).unwrap_err().message(), "adapter feed pin settlement must name the receipt that frees it");
+        request.settlement.as_mut().unwrap().settles_on = SettlesOn::Refusal.number();
+        assert_eq!(feed_pin_terms(&request).unwrap_err().message(), "adapter feed pin settlement must name its submission's fence");
+        request.settlement.as_mut().unwrap().fence_micros = Some(0);
+        assert_eq!(feed_pin_terms(&request).unwrap().settlement, Some(FeedPinSettlement {
+            retry_key: key, on: SettlesOn::Refusal, fence: Timestamp(0),
+        }));
     }
 
     #[test]
@@ -241,6 +275,9 @@ mod tests {
         let mut swapped = wire.clone();
         swapped.classes.reverse();
         assert!(PinRegister::try_from(&swapped).is_err());
+        let mut extra = wire.clone();
+        extra.classes.push(wire.classes[0].clone());
+        assert!(PinRegister::try_from(&extra).is_err());
         assert!(PinRegister::try_from(&WirePinRegister::default()).is_err());
     }
 

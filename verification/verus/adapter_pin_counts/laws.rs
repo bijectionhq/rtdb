@@ -1,4 +1,4 @@
-use crate::pin_step::{count, holding, read_classes, size, write_class};
+use crate::pin_step::{HoldingProblem, count, holding, read_classes, read_holding, size, write_class, write_holding};
 use vstd::prelude::*;
 
 verus! {
@@ -18,6 +18,19 @@ fn class_table_round_trip(
     let durable = write_class(tags.1, size(budgets.1), size(live.1));
     let system = write_class(tags.2, size(budgets.2), size(live.2));
     read_classes(read, durable, system, tags)
+}
+
+/// M59. Count saturation never changes the signed time and expiry of the oldest holder.
+fn held_times_round_trip(length: usize, pins: usize, time: i64, expiry: i64)
+    -> (out: Result<(usize, i64, i64), HoldingProblem>)
+    ensures
+        out == if length == 0 || pins == 0 {
+            Err(HoldingProblem::EmptyHolding)
+        } else {
+            Ok((if pins <= u32::MAX { pins } else { u32::MAX as usize }, time, expiry))
+        },
+{
+    read_holding(length, write_holding(pins, time, expiry))
 }
 
 fn wire_round_trip(n: u32) -> (out: u32)

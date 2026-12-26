@@ -729,8 +729,10 @@ rust/crates/adapter-api/src/typed/reply_bytes.rs	new	shell	obtains the initial e
 rust/crates/adapter-api/src/typed/reply_bytes.rs	refused	shell	takes the saved anomaly
 rust/crates/adapter-api/src/typed/reply_bytes.rs	write	shell	copies the bytes after make_room or saves the budget refusal for the caller
 rust/crates/adapter-api/src/typed/retention.rs	feed_pin_account	shell	pin_step::named checks the holder and present requires the quota
-rust/crates/adapter-api/src/typed/retention.rs	from	shell	packs holding and register fields with pin_step::count and write_class for wire counts
+rust/crates/adapter-api/src/typed/retention.rs	feed_pin_terms	shell	transposes optional retry key and account decoders around pin_step::settlement and maps its receipt and fence refusals
+rust/crates/adapter-api/src/typed/retention.rs	from	shell	packs holding and register fields from pin_step::write_holding, count and write_class
 rust/crates/adapter-api/src/typed/retention.rs	pin_register_accounts	shell	maps feed_pin_account over the accounts in request order
+rust/crates/adapter-api/src/typed/retention.rs	try_from	shell	uses DatabaseId::from_slice, PinClass::from_number and present on carried::pin for feed identifiers, read_holding for holding fields and class_rows with read_classes for register width, order and counts
 rust/crates/adapter-api/src/typed/rows.rs	append_extras	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binaries	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	binary	shell	converts typed cells and Arrow arrays under the wire schema

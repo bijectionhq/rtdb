@@ -7,6 +7,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::pin_step::class_rows": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::read_holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::write_holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::settlement": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::laws::held_times_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
     "proof::pin_step::write_class": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::read_classes": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
@@ -20,6 +25,31 @@
     "proof::laws::holding_round_trip": "verification/verus/adapter_pin_counts/laws.rs"
   },
   "controls": {
+    "adapter_pin_counts_class_rows": {
+      "defect": "Presents the durable class twice and loses the system row.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","find":"Some((&rows[0], &rows[1], &rows[2]))","replace":"Some((&rows[0], &rows[1], &rows[1]))"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","function":"class_rows","category":"postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_read_holding": {
+      "defect": "Accepts a missing expiry as a stated zero.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","find":"return Err(HoldingProblem::MissingExpiry);","replace":"return Ok((pins, time, 0));"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","function":"read_holding","category":"postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_write_holding": {
+      "defect": "Overwrites the holding time with its expiry.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","find":"(Some(count(pins)), Some(time), Some(expiry))","replace":"(Some(count(pins)), Some(expiry), Some(expiry))"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","function":"write_holding","category":"postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_settlement": {
+      "defect": "Reports a missing fence before the invalid settlement receipt.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","find":"(None, _) => Err(SettlementProblem::Receipt),","replace":"(None, _) => Err(SettlementProblem::Fence),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/typed/retention/pin_step.rs","function":"settlement","category":"postcondition not satisfied"}]
+    },
+    "adapter_pin_counts_swapped_times": {
+      "defect": "Swaps the holder's two signed timestamps at the codec boundary.",
+      "mutate": [{"file":"verification/verus/adapter_pin_counts/laws.rs","find":"write_holding(pins, time, expiry)","replace":"write_holding(pins, expiry, time)"}],
+      "expect": [{"file":"verification/verus/adapter_pin_counts/laws.rs","function":"held_times_round_trip","category":"postcondition not satisfied"}]
+    },
     "adapter_pin_counts_write_class": {
       "defect": "Swaps live counts with budgets.",
       "mutate": [
