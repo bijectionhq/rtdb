@@ -34990,19 +34990,10 @@ rust/crates/unit-store/src/memory.rs	stage_recovery_image	shell	writes each sele
 rust/crates/unit-store/src/memory.rs	writer	shell	opens a default publisher on a new memory leaf
 rust/crates/value/src/canonical_size.rs	add	shell	size_step::grown decides; no total is the overflow refusal
 rust/crates/value/src/canonical_size.rs	child_depth	shell	size_step::child_depth decides; no depth is the overflow refusal
-rust/crates/value/src/canonical_size.rs	content	shell	one content for each kind of value: its own bytes or its members
-rust/crates/value/src/canonical_size.rs	document_bytes	shell	measures from depth 0; open callee: measure_fields (this file)
-rust/crates/value/src/canonical_size.rs	document_to_diagnostic_json	shell	walks the fields and keeps each name; open callee: value_to_diagnostic_json_inner (this file)
 rust/crates/value/src/canonical_size.rs	float_json	shell	one number, or the text of no_number_text where JSON has none
-rust/crates/value/src/canonical_size.rs	head	shell	one head for each kind of value; size_step::head_bytes says what it takes
-rust/crates/value/src/canonical_size.rs	measure_entries	shell	walks the entries; size_step::entry_grown keeps the total
-rust/crates/value/src/canonical_size.rs	measure_fields	shell	walks the fields; size_step::field_grown and add keep the total
-rust/crates/value/src/canonical_size.rs	measure_value	shell	adds the content to size_step::head_bytes through add, each member at the depth of size_step::child_depth
 rust/crates/value/src/canonical_size.rs	no_number_text	shell	one wording for each answer of size_step::no_number
 rust/crates/value/src/canonical_size.rs	overflow	shell	builds one refusal with fixed wording
 rust/crates/value/src/canonical_size.rs	period_bound_json	shell	size_step::bound decides whether the period has the bound; then one rendering of an instant
-rust/crates/value/src/canonical_size.rs	value_bytes	shell	measures from depth 0; open callee: measure_value (this file)
-rust/crates/value/src/canonical_size.rs	value_to_diagnostic_json	shell	renders from depth 0; open callee: value_to_diagnostic_json_inner (this file)
 rust/crates/value/src/compat/type_edn.rs	column_type_data	shell	wraps a diagnostic JSON value
 rust/crates/value/src/compat/type_edn.rs	data_type_form	shell	packages string, binary and decimal fields
 rust/crates/value/src/compat/type_edn.rs	fmt	shell	dispatches form variants to their formatters
@@ -35023,7 +35014,7 @@ rust/crates/value/src/compat/type_edn.rs	vector_type_data	shell	wraps the diagno
 rust/crates/value/src/compat/type_edn.rs	write_map	shell	writes key and value pairs separated by commas
 rust/crates/value/src/compat/type_edn.rs	write_sequence	shell	frames the collection and emits separated elements
 rust/crates/value/src/coord.rs	fmt	shell	formats the number or the identity that it wraps
-rust/crates/value/src/coord.rs	from_bytes	shell	names the two parts that the proved decode of cut_line reads
+rust/crates/value/src/coord.rs	from_bytes	shell	canonical-outputs checks the exact log bytes and the database and version returned by the basis decoder
 rust/crates/value/src/coord.rs	hex	shell	spells the identity as a simple UUID
 rust/crates/value/src/coord.rs	invalid_basis	shell	one typed refusal
 rust/crates/value/src/decimal_text.rs	ascii_scale	shell	splits sign and exponent and folds mantissa bytes through consume before narrowing the scale

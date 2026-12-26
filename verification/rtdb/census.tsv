@@ -4619,7 +4619,8 @@ rust/crates/value/src/calendar/calendar_step.rs	rust/crates/value	kernel	19	17	0
 rust/crates/value/src/calendar/civil_date.rs	rust/crates/value	kernel	12	12	0	0	0	0	0	0	0	0	12	0	bits;cast_table;civil_date;coercion;common_type;integer_result;operator_row;operator_type;widening
 rust/crates/value/src/calendar_value.rs	rust/crates/value	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/value/src/canonical.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	0	0	0	2	0	codec;value_identity
-rust/crates/value/src/canonical_size.rs	rust/crates/value	kernel+test	12	0	0	0	0	10	0	0	2	0	0	0	-
+rust/crates/value/src/canonical_size.rs	rust/crates/value	kernel+test	19	0	0	0	0	10	0	6	2	1	0	0	-
+rust/crates/value/src/canonical_size/size_step.rs	rust/crates/value	kernel	9	7	0	0	0	0	0	0	0	2	7	0	w21_c04_steps
 rust/crates/value/src/cbor_record.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/value/src/cell.rs	rust/crates/value	kernel+test	8	0	0	0	0	4	0	0	4	0	0	0	-
 rust/crates/value/src/cell/number.rs	rust/crates/value	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	placement_intervals;w21_c02_steps;w21_c03_steps
@@ -4634,7 +4635,8 @@ rust/crates/value/src/column_type.rs	rust/crates/value	kernel+test	17	5	0	0	0	6	
 rust/crates/value/src/column_type/column_type_step.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w20_c01_steps
 rust/crates/value/src/compat/type_edn.rs	rust/crates/value	kernel+test	16	0	0	1	0	11	0	0	3	1	0	0	-
 rust/crates/value/src/container_bytes.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	memory_reservation
-rust/crates/value/src/coord.rs	rust/crates/value	kernel+test	33	0	0	10	0	10	0	0	12	1	0	0	-
+rust/crates/value/src/coord.rs	rust/crates/value	kernel+test	33	0	0	10	0	4	0	6	12	1	0	0	-
+rust/crates/value/src/coord/coord_step.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w21_c02_steps
 rust/crates/value/src/coord/cut.rs	rust/crates/value	kernel	9	9	0	0	0	0	0	0	0	0	9	0	batch_cut;binding_probe;birth_image;bound_erases;closed_bounds;cursor_binding;decided_once;fair_shares;fence_line;fold;fork_genesis;fresh_cut;head_choice;header_image;lawful_keys;left_entries;live_cut;missed_erases;named_cut;named_keys;named_versions;reaction_enrolled;read_selection;receipt_evidence;restore_pages;restore_spans;retained_watch_ack;seat_serving;section_fields;section_order;segment_boundary;segment_collection;serving_cut;session_values;signed_header;system_time
 rust/crates/value/src/coord/cut_line.rs	rust/crates/value	kernel	5	5	0	0	0	0	0	0	0	0	5	0	backfill_span;cut_line
 rust/crates/value/src/coord/line.rs	rust/crates/value	kernel	6	6	0	0	0	0	0	0	0	0	6	0	adapter_submit_judge;basis_selection;batch_cut;binding_probe;birth_image;birth_step;block_dates;bound_erases;closed_bounds;cursor_binding;cut_line;decided_once;declared_line;event_time;fair_shares;feed_delivery;fence_line;fold;fork_genesis;fresh_cut;head_choice;header_image;lawful_keys;left_entries;live_cut;mask_join;missed_erases;named_cut;named_keys;named_versions;numbers;owed_end;own_cut;page_chain;pin_opens;publication_rule;reaction_enrolled;read_caps;read_pieces;read_selection;receipt_evidence;receipt_lifetime;restore_cut;restore_order;restore_pages;restore_spans;restored_at;retained_watch_ack;router_rules;seat_serving;seat_tenure;seat_view;section_fields;section_order;segment_boundary;segment_collection;serving_cut;session_values;signed_header;slot_end;stepped_line;system_time;tail_sketches;time_search;time_span;undone_versions;value_line;witness_line

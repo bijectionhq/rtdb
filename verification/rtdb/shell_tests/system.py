@@ -9,6 +9,41 @@ from shell_tests.base import ShellCase
 
 
 class SystemShellTests(ShellCase):
+    def test_canonical_outputs_keep_the_decision_and_its_units(self):
+        for law, original, mutant in (
+            ("failed measurements report the canonical size refusal",
+             "crate::errors::CANONICAL_SIZE_OVERFLOW", "crate::errors::BASIS_ENCODING"),
+            ("the depth decision propagates its refusal",
+             "size_step::child_depth(depth).ok_or_else(overflow)", "Ok(depth)"),
+            ("the byte total and delta reach the checked addition",
+             "size_step::grown(total, delta)", "size_step::grown(total, 0)"),
+            ("an absent period endpoint is null and a present one retains UTC microseconds",
+             "size_step::bound(value, open)", "size_step::bound(value, value)"),
+            ("an absent period endpoint is null and a present one retains UTC microseconds",
+             'timestamp_text(micros, TimeUnit::Microsecond, Some("UTC")', 'timestamp_text(micros, TimeUnit::Millisecond, Some("UTC")'),
+            ("only floats without a JSON number use the special spelling",
+             "serde_json::Number::from_f64(value)", "serde_json::Number::from_f64(0.0)"),
+            ("special spellings preserve NaN and the sign of infinity",
+             'NoNumber::NegativeInfinity => "-Infinity"', 'NoNumber::NegativeInfinity => "Infinity"'),
+            ("version displays its own number",
+             "impl fmt::Display for Version {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }",
+             "impl fmt::Display for Version {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { 0u64.fmt(f) }"),
+            ("log position displays its own number",
+             "impl fmt::Display for Lsn {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { self.0.fmt(f) }",
+             "impl fmt::Display for Lsn {\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { 0u64.fmt(f) }"),
+            ("database text and display use the same simple UUID",
+             "self.uuid().simple().to_string()", "self.uuid().to_string()"),
+            ("database text and display use the same simple UUID",
+             "self.uuid().simple().fmt(formatter)", "self.uuid().fmt(formatter)"),
+            ("the log identity keeps every byte",
+             "-> Self { Self(bytes) }", "-> Self { Self([0; 32]) }"),
+            ("a basis uses the exact database and version returned by the decoder",
+             "Ok(Self::new(database, version))", "Ok(Self::new(database, 0))"),
+            ("an invalid basis retains its refusal kind",
+             "crate::errors::BASIS_ENCODING", "crate::errors::CANONICAL_SIZE_OVERFLOW"),
+        ):
+            self.check_rejected_replacements("canonical-outputs", law, original, (mutant,))
+
     def test_operator_names_preserve_admission_and_display(self):
         for law, original, mutant in (
             ("cell names keep their own admission result and display the stored text",

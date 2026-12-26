@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/canonical_size.rs"],
+      "require": {
+        "failed measurements report the canonical size refusal": "fn overflow\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::CANONICAL_SIZE_OVERFLOW, \"[^\"]*\"\\)\\s*\\}",
+        "the depth decision propagates its refusal": "fn child_depth\\(depth: usize\\) -> Result<usize> \\{\\s*size_step::child_depth\\(depth\\)\\.ok_or_else\\(overflow\\)\\s*\\}",
+        "the byte total and delta reach the checked addition": "fn add\\(total: u64, delta: u64\\) -> Result<u64> \\{\\s*size_step::grown\\(total, delta\\)\\.ok_or_else\\(overflow\\)\\s*\\}",
+        "an absent period endpoint is null and a present one retains UTC microseconds": "fn period_bound_json\\(value: i64, open: i64\\) -> Result<serde_json::Value> \\{\\s*size_step::bound\\(value, open\\)\\.map_or\\(Ok\\(serde_json::Value::Null\\), \\|micros\\| \\{\\s*timestamp_text\\(micros, TimeUnit::Microsecond, Some\\(\"UTC\"\\), TextDialect::Iso8601\\)\\.map\\(serde_json::Value::String\\)\\s*\\}\\)\\s*\\}",
+        "only floats without a JSON number use the special spelling": "fn float_json\\(value: f64\\) -> serde_json::Value \\{\\s*serde_json::Number::from_f64\\(value\\)\\s*\\.map_or_else\\(\\|\\| serde_json::Value::String\\(no_number_text\\(value\\)\\.into\\(\\)\\), serde_json::Value::Number\\)\\s*\\}",
+        "special spellings preserve NaN and the sign of infinity": "fn no_number_text\\(value: f64\\) -> &'static str \\{\\s*match size_step::no_number\\(value\\.is_nan\\(\\), value\\.is_sign_positive\\(\\)\\) \\{\\s*NoNumber::NotANumber => \"NaN\",\\s*NoNumber::Infinity => \"Infinity\",\\s*NoNumber::NegativeInfinity => \"-Infinity\",\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/coord.rs"],
+      "require": {
+        "version displays its own number": "impl fmt::Display for Version \\{\\s*fn fmt\\(&self, f: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}",
+        "log position displays its own number": "impl fmt::Display for Lsn \\{\\s*fn fmt\\(&self, f: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{ self\\.0\\.fmt\\(f\\) \\}\\s*\\}",
+        "database text and display use the same simple UUID": "pub fn hex\\(self\\) -> String \\{ self\\.uuid\\(\\)\\.simple\\(\\)\\.to_string\\(\\) \\}\\s*\\}\\s*impl fmt::Display for DatabaseId \\{\\s*fn fmt\\(&self, formatter: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*self\\.uuid\\(\\)\\.simple\\(\\)\\.fmt\\(formatter\\)\\s*\\}\\s*\\}",
+        "the log identity keeps every byte": "pub const fn from_bytes\\(bytes: \\[u8; 32\\]\\) -> Self \\{ Self\\(bytes\\) \\}",
+        "a basis uses the exact database and version returned by the decoder": "pub fn from_bytes\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s*let \\(database, version\\) = cut_line::decode\\(bytes, invalid_basis\\)\\?;\\s*Ok\\(Self::new\\(database, version\\)\\)\\s*\\}",
+        "an invalid basis retains its refusal kind": "fn invalid_basis\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::BASIS_ENCODING, \"[^\"]*\"\\)\\s*\\}"
+      }
+    }
+  ]
+}

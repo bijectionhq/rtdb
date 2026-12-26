@@ -241,7 +241,11 @@ mod tests {
             ("b".into(), Value::I64(42)),
             ("a".into(), Value::Utf8("alpha".into())),
         ]);
+        assert_eq!(document_bytes(&a).unwrap(), 1 + (1 + 1 + 5 + 5) + (1 + 1 + 9));
         assert_eq!(document_bytes(&a).unwrap(), document_bytes(&b).unwrap());
+        assert_eq!(size_step::field_grown(u64::MAX - 2, 1), Some(u64::MAX));
+        assert!(add(u64::MAX, 1).is_err());
+        assert_eq!(size_step::field_grown(u64::MAX - 2, 2), None);
         assert!(document_bytes(&a).unwrap() > value_bytes(&Value::I64(42)).unwrap());
     }
 

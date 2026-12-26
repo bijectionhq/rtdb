@@ -1,5 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
+use crate::{cut_step, ending_step, fork_page_step, section_step, size_step};
 use vstd::prelude::*;
 
 verus! {
@@ -39,6 +40,16 @@ fn an_empty_section_is_never_the_largest(held: section_step::RootSection, bytes:
     ensures largest == Some((held, bytes)),
 {
     section_step::larger(Some((held, bytes)), section_step::takes_of(empty, 0, page))
+}
+
+/// Either stage of charging a field can refuse, including a value after a key that just fits.
+fn a_field_charges_one_tag_then_its_name_and_value(total: u64, key: u64, value: u64) -> (out: Option<u64>)
+    ensures size_step::exact(out, total + 1 + key + value),
+{
+    match size_step::field_grown(total, key) {
+        Some(named) => size_step::grown(named, value),
+        None => None,
+    }
 }
 
 /// Two exact answers about one sum are the same, refusals included.

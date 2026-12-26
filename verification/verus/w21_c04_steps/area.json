@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_field_charges_one_tag_then_its_name_and_value": "verification/verus/w21_c04_steps/laws.rs",
     "proof::loss_form_step::is_set": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
     "proof::loss_form_step::database_id": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
     "proof::loss_form_step::statement_digest": "rust/crates/adapter-server/src/cell/lifecycle/loss_holds/loss_form_step.rs",
@@ -56,6 +57,11 @@
     "proof::laws::a_longer_cut_reports_no_less": "verification/verus/w21_c04_steps/laws.rs"
   },
   "controls": {
+    "a_field_omits_its_value": {
+      "defect": "A full field name budget hides the overflow of a nonempty payload.",
+      "mutate": [{"file":"verification/verus/w21_c04_steps/laws.rs","find":"Some(named) => size_step::grown(named, value)","replace":"Some(named) => Some(named)"}],
+      "expect": [{"file":"verification/verus/w21_c04_steps/laws.rs","function":"a_field_charges_one_tag_then_its_name_and_value","category":"postcondition not satisfied"}]
+    },
     "w21_c04_fork_page_takes_more": {
       "defect": "Keeps a closed answer once the list is open again.",
       "mutate": [
