@@ -93105,9 +93105,9 @@
         "rtdb_text::query::query_step::all_found": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::counted": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::ends_with": "rust/crates/text/src/query/query_step.rs",
-        "rtdb_text::query::query_step::holds": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::intersects": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::is_full": "rust/crates/text/src/query/query_step.rs",
+        "rtdb_text::query::query_step::is_literal": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::joined": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::longest": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::most_occurrences": "rust/crates/text/src/query/query_step.rs",
@@ -93576,11 +93576,17 @@
           "find": "    true\n}\n\n/// Whether every phrase was found",
           "replace": "    false\n}\n\n/// Whether every phrase was found"
         },
-        "w18_c10_text_holds": {
-          "function": "rtdb_text::query::query_step::holds",
+        "a_lone_literal_is_returned_twice": {
+          "function": "rtdb_text::query::query_step::plain_operands",
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    false\n}",
-          "replace": "    true\n}"
+          "find": "    plain\n}",
+          "replace": "    if plain.len() == 1 { let slot = plain[0]; plain.push(slot); }\n    plain\n}"
+        },
+        "w18_c10_text_is_literal": {
+          "function": "rtdb_text::query::query_step::is_literal",
+          "file": "rust/crates/text/src/query/query_step.rs",
+          "find": "    true\n}\n\n/// The operands that are words",
+          "replace": "    false\n}\n\n/// The operands that are words"
         },
         "w18_c10_text_intersects": {
           "function": "rtdb_text::query::query_step::intersects",

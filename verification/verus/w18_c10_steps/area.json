@@ -72,7 +72,7 @@
     "proof::node_step::fragment_place": "rust/crates/session/src/node_runtime/node_step.rs",
     "proof::node_step::is_requested": "rust/crates/session/src/node_runtime/node_step.rs",
     "proof::node_step::open_memory": "rust/crates/session/src/node_runtime/node_step.rs",
-    "proof::query_step::holds": "rust/crates/text/src/query/query_step.rs",
+    "proof::query_step::is_literal": "rust/crates/text/src/query/query_step.rs",
     "proof::query_step::plain_operands": "rust/crates/text/src/query/query_step.rs",
     "proof::query_step::occurrences": "rust/crates/text/src/query/query_step.rs",
     "proof::query_step::most_occurrences": "rust/crates/text/src/query/query_step.rs",
@@ -1091,22 +1091,35 @@
         }
       ]
     },
-    "w18_c10_text_holds": {
+    "w18_c10_text_is_literal": {
       "defect": "Takes every word for a pattern.",
       "mutate": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "find": "    false\n}",
-          "replace": "    true\n}"
+          "find": "    true\n}\n\n/// The operands that are words",
+          "replace": "    false\n}\n\n/// The operands that are words"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/text/src/query/query_step.rs",
-          "function": "holds",
+          "function": "is_literal",
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_lone_literal_is_returned_twice": {
+      "defect": "The right set of literal slots hides a duplicate slot in query order.",
+      "mutate": [{
+        "file": "rust/crates/text/src/query/query_step.rs",
+        "find": "    plain\n}",
+        "replace": "    if plain.len() == 1 { let slot = plain[0]; plain.push(slot); }\n    plain\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/text/src/query/query_step.rs",
+        "function": "plain_operands",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w18_c10_text_plain_operands": {
       "defect": "Finds no word of a query.",

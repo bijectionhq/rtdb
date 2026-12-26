@@ -28,53 +28,65 @@ pub open spec fn ends(tokens: Seq<Option<usize>>, phrase: Seq<usize>) -> bool {
     &&& forall|i: int| 0 <= i < phrase.len() ==> tokens[tokens.len() - phrase.len() + i] == Some(#[trigger] phrase[i])
 }
 
+/// No pattern in the parsed query names this term slot.
+pub open spec fn plain_slot<P>(patterns: Seq<(usize, P)>, index: usize) -> bool {
+    forall|i: int| 0 <= i < patterns.len() ==> (#[trigger] patterns[i]).0 != index
 }
 
-/// Whether an operand is among `patterns`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> patterns@.contains(index)))]
-fn holds(patterns: &[usize], index: usize) -> bool {
+}
+
+/// The same test selects the literal stream and the slots for exact lookup.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> plain_slot(patterns@, index)))]
+pub(super) fn is_literal<P>(patterns: &[(usize, P)], index: usize) -> bool {
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= patterns@.len(),
-            forall|i: int| 0 <= i < at ==> #[trigger] patterns@[i] != index,
+            forall|i: int| 0 <= i < at ==> (#[trigger] patterns@[i]).0 != index,
         decreases patterns@.len() - at,
     ))]
     while at < patterns.len() {
-        if patterns[at] == index {
+        if patterns[at].0 == index {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(patterns@[at as int] == index); }
-            return true;
+            proof! { assert(patterns@[at as int].0 == index); }
+            return false;
         }
         at += 1;
     }
-    false
+    true
 }
 
 /// The operands that are words and no patterns, in their order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        forall|i: int| 0 <= i < out@.len() ==> #[trigger] out@[i] < terms && !patterns@.contains(out@[i]),
-        forall|index: usize| index < terms && !#[trigger] patterns@.contains(index) ==> out@.contains(index),
+        forall|i: int| 0 <= i < out@.len() ==> #[trigger] out@[i] < terms && plain_slot(patterns@, out@[i]),
+        forall|index: usize| index < terms && #[trigger] plain_slot(patterns@, index) ==> out@.contains(index),
+        forall|i: int, j: int| 0 <= i < j < out@.len() ==> #[trigger] out@[i] < #[trigger] out@[j],
 ))]
-pub(super) fn plain_operands(terms: usize, patterns: &[usize]) -> Vec<usize> {
+pub(super) fn plain_operands<P>(terms: usize, patterns: &[(usize, P)]) -> Vec<usize> {
     let mut plain: Vec<usize> = Vec::new();
     let mut index = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             index <= terms,
-            forall|i: int| 0 <= i < plain@.len() ==> #[trigger] plain@[i] < index && !patterns@.contains(plain@[i]),
-            forall|seen: usize| seen < index && !#[trigger] patterns@.contains(seen) ==> plain@.contains(seen),
+            forall|i: int| 0 <= i < plain@.len() ==> #[trigger] plain@[i] < index && plain_slot(patterns@, plain@[i]),
+            forall|seen: usize| seen < index && #[trigger] plain_slot(patterns@, seen) ==> plain@.contains(seen),
+            forall|i: int, j: int| 0 <= i < j < plain@.len() ==> #[trigger] plain@[i] < #[trigger] plain@[j],
         decreases terms - index,
     ))]
     while index < terms {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = plain@; }
-        if !holds(patterns, index) {
+        if is_literal(patterns, index) {
             plain.push(index);
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(plain@[before.len() as int] == index);
+                assert forall|i: int, j: int| 0 <= i < j < plain@.len() implies
+                    #[trigger] plain@[i] < #[trigger] plain@[j] by {
+                    assert(plain@[i] == before[i]);
+                    if j < before.len() { assert(plain@[j] == before[j]); }
+                }
                 assert forall|seen: usize| #[trigger] before.contains(seen) implies plain@.contains(seen) by {
                     let i = choose|i: int| 0 <= i < before.len() && before[i] == seen;
                     assert(plain@[i] == seen);

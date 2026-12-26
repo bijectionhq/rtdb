@@ -29752,6 +29752,7 @@ rust/crates/text/src/query.rs	analyzed	shell	Syntax::parse decides and plain_ope
 rust/crates/text/src/query.rs	exact_operand	shell	searches the sorted words
 rust/crates/text/src/query.rs	find_phrases	shell	is_full and ends_with decide; moves the window by one token
 rust/crates/text/src/query.rs	has_patterns	shell	asks whether the list of patterns is empty
+rust/crates/text/src/query.rs	literal_terms	shell	text-scoring checks that is_literal selects each slot in input order and that the same slot supplies the scoring flag
 rust/crates/text/src/query.rs	matches	shell	passes the tokens of a document on to matches_document
 rust/crates/text/src/query.rs	matches_document	shell	longest, all_found and find_phrases decide; then the expression
 rust/crates/text/src/query.rs	matches_text	shell	passes the tokens of a text on to matches_document

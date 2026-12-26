@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/text/src/query.rs"],
+      "require": {
+        "exact lookup sorts just the literal slots from the parsed query": "pub fn analyzed\\(analyzer: Analyzer, text: &str\\) -> Result<Self> \\{\\s*let syntax = Syntax::parse\\(analyzer, text\\)\\?;\\s*let mut exact = query_step::plain_operands\\(syntax\\.terms\\.len\\(\\), &syntax\\.patterns\\);\\s*exact\\.sort_unstable_by\\(\\|&left, &right\\| syntax\\.terms\\.get\\(left\\)\\.cmp\\(&syntax\\.terms\\.get\\(right\\)\\)\\);\\s*Ok\\(Self \\{ analyzer, syntax, exact \\}\\)\\s*\\}",
+        "the literal stream keeps each original slot and its scoring flag": "pub fn literal_terms\\(&self\\) -> impl Iterator<Item = \\(&str, bool\\)> \\{\\s*self\\.terms\\(\\)\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\.filter\\(\\|\\(index, _\\)\\| query_step::is_literal\\(&self\\.syntax\\.patterns, \\*index\\)\\)\\s*\\.map\\(\\|\\(index, term\\)\\| \\(term\\.as_str\\(\\), self\\.scores_term\\(index\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/text/src/score/stability.rs"],
       "require": {
         "the empty ranking includes the full count range for every term": "fn unbounded\\(terms: usize\\) -> Self \\{\\s*let \\(min, max\\) = stability_step::every_count\\(\\);\\s*let all = CountBand \\{ min, max \\};\\s*Self \\{ documents: all, length: all, frequencies: vec!\\[all; terms\\] \\}\\s*\\}",

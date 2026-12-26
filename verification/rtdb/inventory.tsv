@@ -6893,7 +6893,7 @@ rust/crates/text/src/lib.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure dec
 rust/crates/text/src/query.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	inferred	active
 rust/crates/text/src/query.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	inferred	active
 rust/crates/text/src/query/expr.rs	text_reach	verus	keep	r-w1-core	How a ranked text read learns of a row that can join its answer	design	active
-rust/crates/text/src/query/query_step.rs	w18_c10_steps	verus	keep	r-w1-core	W18-C10: Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations. (w18_c10_steps)	design	active
+rust/crates/text/src/query/query_step.rs	w18_c10_steps	verus	keep	r-w1-core	Every literal slot occurs once in query order before exact lookup sorts the slots, and each phrase counts the occurrences it requires [spec/search.allium]	design	active
 rust/crates/text/src/query/syntax.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	inferred	active
 rust/crates/text/src/query/syntax/syntax_step.rs	w16_c02_steps	verus	keep	r-w1-core	W16-C02: Pure decisions for read sets, installation orders, member roles, zone spellings, firing sources and text queries. (w16_c02_steps)	design	active
 rust/crates/text/src/score/counts.rs	ranked_answer	verus	keep	r-w1-core	Production signed corpus statistics committed by the ranked snapshot (ranked_answer)	design	active

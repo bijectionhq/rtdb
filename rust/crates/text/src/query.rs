@@ -26,8 +26,7 @@ impl Query {
 
     pub fn analyzed(analyzer: Analyzer, text: &str) -> Result<Self> {
         let syntax = Syntax::parse(analyzer, text)?;
-        let patterns: Vec<_> = syntax.patterns.iter().map(|(index, _)| *index).collect();
-        let mut exact = query_step::plain_operands(syntax.terms.len(), &patterns);
+        let mut exact = query_step::plain_operands(syntax.terms.len(), &syntax.patterns);
         exact.sort_unstable_by(|&left, &right| syntax.terms.get(left).cmp(&syntax.terms.get(right)));
         Ok(Self { analyzer, syntax, exact })
     }
@@ -50,7 +49,7 @@ impl Query {
 
     pub fn literal_terms(&self) -> impl Iterator<Item = (&str, bool)> {
         self.terms().iter().enumerate()
-            .filter(|(index, _)| !self.syntax.patterns.iter().any(|(pattern, _)| pattern == index))
+            .filter(|(index, _)| query_step::is_literal(&self.syntax.patterns, *index))
             .map(|(index, term)| (term.as_str(), self.scores_term(index)))
     }
 
@@ -185,6 +184,17 @@ mod tests {
         assert!(query.matches(&tokens("The invoice is overdue")));
         assert!(!query.matches(&tokens("The invoice is paid")));
         assert!(!Query::parse("!!").unwrap().matches(&tokens("anything")));
+    }
+
+    #[test]
+    fn literal_terms_keep_their_first_slot_and_flag_across_patterns() {
+        let mixed = Query::parse("zebra fo* NOT apple zebra dog~1 dawn").unwrap();
+        assert_eq!(mixed.literal_terms().collect::<Vec<_>>(), [("zebra", true), ("apple", false), ("dawn", true)]);
+        assert_eq!(mixed.exact_operand("zebra"), Some(0));
+        assert_eq!(mixed.exact_operand("apple"), Some(2));
+        assert_eq!(mixed.exact_operand("dawn"), Some(4));
+        assert_eq!(mixed.exact_operand("fo*"), None);
+        assert_eq!(query_step::plain_operands(5, &[(3, ()), (1, ()), (1, ()), (5, ())]), [0, 2, 4]);
     }
 
     #[test]

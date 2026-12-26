@@ -4,6 +4,17 @@ from shell_tests.base import ShellCase
 
 
 class TextScoringShellTests(ShellCase):
+    def test_literal_terms_use_the_same_slots_as_exact_lookup(self):
+        lookup = "exact lookup sorts just the literal slots from the parsed query"
+        stream = "the literal stream keeps each original slot and its scoring flag"
+        for law, original, mutant in (
+            (lookup, "plain_operands(syntax.terms.len(), &syntax.patterns)", "plain_operands(0, &syntax.patterns)"),
+            (lookup, "syntax.terms.get(left)", "syntax.terms.get(right)"),
+            (stream, "query_step::is_literal(&self.syntax.patterns, *index)", "true"),
+            (stream, "(term.as_str(), self.scores_term(index))", "(term.as_str(), self.scores_term(0))"),
+        ):
+            self.check_rejected_replacements("text-scoring", law, original, (mutant,))
+
     def test_rank_witnesses_compare_every_distinct_input_strictly(self):
         size = "the actual candidate count caps the prefix before any box is selected"
         split = "all outsiders face the last retained lower bound and every earlier winner supplies the next upper bound"

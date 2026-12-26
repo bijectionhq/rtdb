@@ -4119,7 +4119,7 @@ rust/crates/text-epochs/src/lib.rs	rust/crates/text-epochs	kernel+test	7	0	0	0	0
 rust/crates/text/src/letters.rs	rust/crates/text	kernel+test	11	0	0	0	0	0	0	6	5	0	0	0	-
 rust/crates/text/src/letters/letters_step.rs	rust/crates/text	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w23_c01_steps
 rust/crates/text/src/lib.rs	rust/crates/text	kernel+test	42	0	0	3	0	0	0	26	11	2	0	0	-
-rust/crates/text/src/query.rs	rust/crates/text	kernel+test	29	0	0	4	0	1	0	18	6	0	0	0	-
+rust/crates/text/src/query.rs	rust/crates/text	kernel+test	30	0	0	4	0	0	0	19	7	0	0	0	-
 rust/crates/text/src/query/expr.rs	rust/crates/text	kernel	2	1	0	0	0	0	0	0	0	1	1	0	text_reach
 rust/crates/text/src/query/query_step.rs	rust/crates/text	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w18_c10_steps
 rust/crates/text/src/query/syntax.rs	rust/crates/text	kernel+test	46	0	0	0	0	0	0	36	7	3	0	0	-
