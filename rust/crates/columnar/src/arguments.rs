@@ -257,6 +257,23 @@ mod tests {
     }
 
     #[test]
+    fn argument_read_keeps_column_order_and_only_the_first_row() {
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = RecordBatch::try_from_iter([
+            ("b", Arc::new(Int64Array::from(vec![7, 8])) as ArrayRef),
+            ("a", Arc::new(Int64Array::from(vec![2, 3])) as ArrayRef),
+        ]).unwrap();
+        let arguments = ArgumentBatch::admit(batch, &memory, ArgumentLimits { max_rows: 2, max_columns: 2 }).unwrap();
+        arguments.validate_columns(&memory).unwrap();
+        let (row, charge) = arguments.first_row(&memory).unwrap();
+        assert_eq!(row, vec![Value::I64(7), Value::I64(2)]);
+        drop(arguments);
+        assert!(memory.used_bytes() > 0);
+        drop((row, charge));
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
     fn argument_batch_admit_enforces_limits_and_charges_budget() {
         let memory = MemoryBudget::new(1 << 20);
         let one = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![7])) as ArrayRef)]).unwrap();

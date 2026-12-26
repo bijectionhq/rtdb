@@ -21602,6 +21602,12 @@
           "find": "with_eightfold(held, size, 2048)",
           "replace": "with_eightfold(held, size, 0)"
         },
+        "argument_metadata_ignores_prior_entries": {
+          "function": "rtdb_columnar::arguments_step::with_entry",
+          "file": "rust/crates/columnar/src/arguments_step.rs",
+          "find": "with_eightfold(held, size, 128)",
+          "replace": "with_eightfold(0, size, 128)"
+        },
         "argument_metadata_omits_value": {
           "function": "rtdb_columnar::arguments_step::with_entry",
           "file": "rust/crates/columnar/src/arguments_step.rs",

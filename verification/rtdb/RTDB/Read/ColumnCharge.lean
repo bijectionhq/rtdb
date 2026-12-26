@@ -64,6 +64,25 @@ def firstArgument (rows : Nat) : Prop := 1 ≤ rows
 /-- Every argument in the first row needs a full output slot. -/
 def argumentSlots (count width : Nat) : Nat := width * count
 
+def metadataCost (held key value : Nat) : Nat := held + 128 + 8 * key + 8 * value
+
+def fieldCost (held size : Nat) : Nat := 2048 + held + 8 * size
+
+theorem metadata_and_field_commute (held key value size : Nat) :
+    fieldCost (metadataCost held key value) size = metadataCost (fieldCost held size) key value := by
+  unfold fieldCost metadataCost
+  omega
+
+def emptySlots (capacity used : Nat) : Nat := capacity - used
+
+def typeStorage (spare width : Nat) : Nat := 256 + width * spare
+
+theorem type_slots_charged_once {capacity used : Nat} (fits : used ≤ capacity) (width : Nat) :
+    typeStorage (emptySlots capacity used) width + argumentSlots used width =
+      256 + argumentSlots capacity width := by
+  unfold typeStorage emptySlots argumentSlots
+  rw [Nat.add_assoc, ← Nat.mul_add, Nat.sub_add_cancel fits]
+
 theorem first_row_slot_covered {rows count width i : Nat} (present : firstArgument rows) (inside : i < count) :
     0 < rows ∧ within 0 (argumentSlots count width) (width * i) width := by
   refine ⟨present, ?_⟩

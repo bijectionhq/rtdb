@@ -1,5 +1,33 @@
 [
   {
+    "name": "a_metadata_value_has_no_cost",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "held + 8 * (key + value) + 128",
+    "replace": "held + 8 * key + 128",
+    "theorem": "link_with_entry_spec"
+  },
+  {
+    "name": "a_field_has_the_metadata_overhead",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "held + 8 * size + 2048",
+    "replace": "held + 8 * size + 128",
+    "theorem": "link_with_field_spec"
+  },
+  {
+    "name": "unused_slots_include_the_occupied_prefix",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "if used < capacity { (capacity - used) as nat }",
+    "replace": "if used < capacity { capacity }",
+    "theorem": "link_spare_places_spec"
+  },
+  {
+    "name": "a_spare_slot_holds_only_a_byte",
+    "file": "rust/crates/columnar/src/arguments_step.rs",
+    "find": "spare * width + 256",
+    "replace": "spare + 256",
+    "theorem": "link_list_bytes_spec"
+  },
+  {
     "name": "copy_charges_for_only_one_row",
     "file": "rust/crates/columnar/src/rows_only/rows_only_step.rs",
     "find": "field * 8 + rows * 64 + 4096",

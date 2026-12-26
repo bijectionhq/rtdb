@@ -68,6 +68,7 @@
     "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
     "proof::arguments_step::first_row_charge": "rust/crates/columnar/src/arguments_step.rs",
     "proof::laws::first_row_charge_ignores_later_rows": "verification/verus/w20_c03_steps/laws.rs",
+    "proof::laws::retained_type_storage": "verification/verus/w20_c03_steps/laws.rs",
     "proof::replay_step::generation_of": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
     "proof::laws::a_comparison_has_no_first_side": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_capped_sum_may_be_taken_in_parts": "verification/verus/w20_c03_steps/laws.rs",
@@ -82,6 +83,16 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "type_storage_charges_occupied_slots_again": {
+      "defect": "The capacity charge includes slots already paid for by the retained types.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::list_bytes(spare, width)", "replace": "arguments_step::list_bytes(capacity, width)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "retained_type_storage", "category": "postcondition not satisfied"}]
+    },
+    "metadata_ignores_prior_entries": {
+      "defect": "Each metadata entry drops the previous charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/arguments_step.rs", "find": "with_eightfold(held, size, 128)", "replace": "with_eightfold(0, size, 128)"}],
+      "expect": [{"file": "rust/crates/columnar/src/arguments_step.rs", "function": "with_entry", "category": "postcondition not satisfied"}]
+    },
     "backfill_skips_the_drop_version": {
       "defect": "The last drop itself falls outside the span of the new table.",
       "mutate": [{"file":"rust/crates/plan/src/backfill/backfill_step.rs","find":"lower: Some((BinaryOp::GtEq, from))","replace":"lower: Some((BinaryOp::Gt, from))"}],

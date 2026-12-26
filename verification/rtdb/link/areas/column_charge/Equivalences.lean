@@ -62,6 +62,41 @@ theorem argument_in_first_row {rows count width i : Nat} (present : has_first_ro
 #print axioms link_all_of_spec
 #print axioms argument_in_first_row
 
+theorem link_with_entry_spec (held key value : Nat) :
+    with_entry_spec held key value = metadataCost held key value := by
+  unfold with_entry_spec metadataCost
+  omega
+
+theorem link_with_field_spec (held size : Nat) :
+    with_field_spec held size = fieldCost held size := by
+  unfold with_field_spec fieldCost
+  omega
+
+theorem link_spare_places_spec (capacity used : Nat) :
+    spare_places_spec capacity used = emptySlots capacity used := by
+  unfold spare_places_spec emptySlots
+  split
+  · rw [asNatural_of_nonneg _ (by omega)]
+    omega
+  · omega
+
+theorem link_list_bytes_spec (spare width : Nat) :
+    list_bytes_spec spare width = typeStorage spare width := by
+  simp [list_bytes_spec, typeStorage, Nat.mul_comm, Nat.add_comm]
+
+theorem no_double_slot_charge {capacity used : Nat} (fits : used ≤ capacity) (width : Nat) :
+    list_bytes_spec (spare_places_spec capacity used) width + all_of_spec used width =
+      256 + all_of_spec capacity width := by
+  rw [link_list_bytes_spec, link_spare_places_spec, link_all_of_spec, link_all_of_spec]
+  exact type_slots_charged_once fits width
+
+#print axioms link_with_entry_spec
+#print axioms link_with_field_spec
+#print axioms link_spare_places_spec
+#print axioms link_list_bytes_spec
+#print axioms no_double_slot_charge
+#print axioms metadata_and_field_commute
+
 theorem link_list_span_bytes (pages slot logical spans : Nat) :
     list_span_bytes pages slot logical spans = listSpans pages slot logical spans := by
   simp [list_span_bytes, listSpans, Nat.mul_add]

@@ -40,6 +40,19 @@ fn both_counts_agree_on_what_has_an_address(count: usize, width: usize) {
     assert(list == charged);
 }
 
+/// One retained type estimate is added to the spare storage without charging the occupied slots twice.
+fn retained_type_storage(capacity: usize, used: usize, width: usize, retained: usize) -> (out: Option<usize>)
+    requires used <= capacity,
+    ensures
+        out is Some <==> (capacity - used) * width + 256 + retained <= usize::MAX,
+        out matches Some(total) ==> total == (capacity - used) * width + 256 + retained,
+{
+    let spare = arguments_step::spare_places(capacity, used);
+    assert(spare == capacity - used);
+    let Some(base) = arguments_step::list_bytes(spare, width) else { return None };
+    arguments_step::plus(base, retained)
+}
+
 /// A payload that already overflows the reservation cannot fit with either framing charge.
 fn a_refused_charge_stays_refused(held: usize, size: usize, value: usize) {
     let payload = arguments_step::plus(held, size);

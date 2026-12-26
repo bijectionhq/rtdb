@@ -6946,6 +6946,7 @@ rust/crates/columnar/src/arguments.rs	allocation_size_overflow	shell	constructs 
 rust/crates/columnar/src/arguments.rs	check_limits	shell	projects the Arrow dimensions into check_shape
 rust/crates/columnar/src/arguments.rs	check_shape	shell	maps batch_step::admit_arguments outcomes to the corresponding typed anomalies
 rust/crates/columnar/src/arguments.rs	compact	shell	settles retained type sizes and the spare slot charge computed by arguments_step
+rust/crates/columnar/src/arguments.rs	first_query_row	shell	reserves the typed row, reads row zero for paired columns and types, admits dates and covers the retained sum computed by arguments_step::plus
 rust/crates/columnar/src/arguments.rs	first_row	shell	passes the funded batch and logical types to first_query_row
 rust/crates/columnar/src/arguments.rs	from_batch	shell	Reserves schema_bound before materializing logical_parameter_types and retains the grant with the types.
 rust/crates/columnar/src/arguments.rs	from_funded	shell	Applies check_limits and packages the funded batch with the types returned by ParameterTypes::from_batch.
@@ -6953,6 +6954,7 @@ rust/crates/columnar/src/arguments.rs	logical_parameter_types	shell	Collects the
 rust/crates/columnar/src/arguments.rs	require_one_row	shell	applies check_shape to the single-row statement limit
 rust/crates/columnar/src/arguments.rs	reserve_first_query_row	shell	Projects the first_row_charge decision and adds each Arrow read estimate using checked plus before reserving the total.
 rust/crates/columnar/src/arguments.rs	schema_bound	shell	folds Arrow metadata and fields with with_entry and with_field
+rust/crates/columnar/src/arguments.rs	validate_argument_columns	shell	passes each paired Arrow column and type to validate_readable_column then the full record to validate_client_columns
 rust/crates/columnar/src/arguments.rs	validate_columns	shell	passes the funded batch and logical types to validate_argument_columns
 rust/crates/columnar/src/batch.rs	accumulate_array_copy_bytes	shell	batch_step decides
 rust/crates/columnar/src/batch.rs	admit_cell_read	shell	batch_step decides

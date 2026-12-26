@@ -29,6 +29,26 @@ verus! {
 pub open spec fn all_of_spec(count: nat, width: nat) -> nat {
     count * width
 }
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.metadataCost
+pub open spec fn with_entry_spec(held: nat, key: nat, value: nat) -> nat {
+    held + 8 * (key + value) + 128
+}
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.fieldCost
+pub open spec fn with_field_spec(held: nat, size: nat) -> nat {
+    held + 8 * size + 2048
+}
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.emptySlots
+pub open spec fn spare_places_spec(capacity: nat, used: nat) -> nat {
+    if used < capacity { (capacity - used) as nat } else { 0 }
+}
+
+// lean-link: column_charge = RTDB.Read.ColumnCharge.typeStorage
+pub open spec fn list_bytes_spec(spare: nat, width: nat) -> nat {
+    spare * width + 256
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -70,8 +90,8 @@ fn with_eightfold(held: usize, size: usize, overhead: usize) -> Option<usize> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> held + 8 * (key + value) + 128 <= usize::MAX,
-    out matches Some(n) ==> n == held + 8 * (key + value) + 128,
+    out is Some <==> with_entry_spec(held as nat, key as nat, value as nat) <= usize::MAX,
+    out matches Some(n) ==> n == with_entry_spec(held as nat, key as nat, value as nat),
 ))]
 pub(crate) fn with_entry(held: usize, key: usize, value: usize) -> Option<usize> {
     let size = match plus(key, value) { Some(n) => n, None => return None };
@@ -79,8 +99,8 @@ pub(crate) fn with_entry(held: usize, key: usize, value: usize) -> Option<usize>
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> held + 8 * size + 2048 <= usize::MAX,
-    out matches Some(n) ==> n == held + 8 * size + 2048,
+    out is Some <==> with_field_spec(held as nat, size as nat) <= usize::MAX,
+    out matches Some(n) ==> n == with_field_spec(held as nat, size as nat),
 ))]
 pub(crate) fn with_field(held: usize, size: usize) -> Option<usize> {
     with_eightfold(held, size, 2048)
@@ -88,14 +108,14 @@ pub(crate) fn with_field(held: usize, size: usize) -> Option<usize> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires used <= capacity,
-    ensures used + out == capacity,
+    ensures used + out == capacity, out == spare_places_spec(capacity as nat, used as nat),
 ))]
 pub(crate) fn spare_places(capacity: usize, used: usize) -> usize { capacity - used }
 
 /// Occupied slots are included in each logical type's retained bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> spare * width + 256 <= usize::MAX,
-    out matches Some(n) ==> n == spare * width + 256,
+    out is Some <==> list_bytes_spec(spare as nat, width as nat) <= usize::MAX,
+    out matches Some(n) ==> n == list_bytes_spec(spare as nat, width as nat),
 ))]
 pub(crate) fn list_bytes(spare: usize, width: usize) -> Option<usize> {
     let bytes = match all_of(spare, width) { Some(n) => n, None => return None };
