@@ -1,0 +1,47 @@
+import RTDB.Link.Generated
+import RTDB.Read.ColumnCharge
+
+namespace RTDB.Link.column_charge
+
+open RTDB.Read.ColumnCharge
+
+theorem link_covers (base size start width : Nat) :
+    covers base size start width ↔ within base size start width := by
+  unfold covers within
+  constructor
+  · intro h i hi
+    omega
+  · intro h
+    have left := h 0 (Nat.zero_le width)
+    have right := h width (Nat.le_refl width)
+    omega
+
+theorem link_reservation_fits (bytes reserved : Nat) :
+    reservation_fits bytes reserved ↔ funded bytes reserved := by
+  unfold reservation_fits funded
+  constructor
+  · intro h i hi
+    omega
+  · intro h
+    have bound := h reserved
+    omega
+
+theorem link_new_backing (capacity : Nat) (lent : Bool) :
+    new_backing capacity lent ↔ owes capacity lent := by
+  by_cases positive : 0 < capacity
+  · rw [one_payer positive lent]
+    cases lent <;> simp [new_backing, positive]
+  · have zero : capacity = 0 := by omega
+    simp [new_backing, owes, zero]
+
+theorem borrowed_slice_funded {bytes reserved start width : Nat}
+    (paid : reservation_fits bytes reserved) (view : covers 0 bytes start width) :
+    ∀ index < width, start + index < reserved :=
+  view_funded ((link_reservation_fits _ _).mp paid) ((link_covers _ _ _ _).mp view)
+
+#print axioms link_covers
+#print axioms link_reservation_fits
+#print axioms link_new_backing
+#print axioms borrowed_slice_funded
+
+end RTDB.Link.column_charge

@@ -13266,6 +13266,8 @@
         "rtdb_columnar::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
+        "rtdb_columnar::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
         "rtdb_columnar::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
@@ -13872,6 +13874,18 @@
           "file": "rust/crates/columnar/src/join_growth.rs",
           "find": "if doubled < 16 { 16 }",
           "replace": "if doubled < 16 { 8 }"
+        },
+        "a_lent_buffer_is_charged_again": {
+          "function": "rtdb_columnar::charge_step::new_backing",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "capacity != 0 && !lent",
+          "replace": "capacity != 0"
+        },
+        "the_charge_ignores_the_array": {
+          "function": "rtdb_columnar::charge_step::reservation_fits",
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "covers(0, reserved, 0, bytes)",
+          "replace": "covers(0, reserved, 0, reserved)"
         },
         "null_runs_lose_their_source_slots": {
           "function": "rtdb_columnar::charge_step::span_charges",

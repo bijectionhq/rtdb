@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/funded.rs",
     "rust/crates/columnar/src/ipc.rs",
+    "rust/crates/columnar/src/memory.rs",
     "rust/crates/columnar/src/spans.rs"
   ],
   "flags": [
@@ -13,6 +14,8 @@
     "proof::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::new_backing": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
     "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
@@ -20,6 +23,40 @@
     "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
   },
   "controls": {
+    "the_charge_ignores_the_array": {
+      "defect": "The charge is compared with itself and admits an undersized reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "covers(0, reserved, 0, bytes)",
+          "replace": "covers(0, reserved, 0, reserved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "reservation_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lent_buffer_is_charged_again": {
+      "defect": "A buffer borrowed from a source contributes to the new allocation charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "capacity != 0 && !lent",
+          "replace": "capacity != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "new_backing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "null_runs_lose_their_source_slots": {
       "defect": "Only real vectors pay for source slots although null runs also occupy them.",
       "mutate": [

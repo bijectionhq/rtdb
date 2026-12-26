@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_view_cannot_end_at_the_owner_boundary",
+    "file": "rust/crates/columnar/src/charge_step.rs",
+    "find": "held_at <= view_at && view_at + view_len <= held_at + held_len",
+    "replace": "held_at <= view_at && view_at + view_len < held_at + held_len",
+    "theorem": "link_covers"
+  },
+  {
+    "name": "the_charge_must_have_a_spare_byte",
+    "file": "rust/crates/columnar/src/charge_step.rs",
+    "find": "out == (bytes <= reserved)",
+    "replace": "out == (bytes < reserved)",
+    "theorem": "link_reservation_fits"
+  },
+  {
+    "name": "borrowed_buffers_are_charged_twice",
+    "file": "rust/crates/columnar/src/charge_step.rs",
+    "find": "out == (0 < capacity && !lent)",
+    "replace": "out == (0 < capacity)",
+    "theorem": "link_new_backing"
+  }
+]

@@ -50,10 +50,25 @@ pub fn keeper(own: bool, body: bool, dictionary: bool) -> Keeper {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (held_at <= view_at && view_at + view_len <= held_at + held_len),
 ))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.within
 pub fn covers(held_at: usize, held_len: usize, view_at: usize, view_len: usize) -> bool {
     if view_at < held_at { return false; }
     let skipped = view_at - held_at;
     skipped <= held_len && view_len <= held_len - skipped
+}
+
+/// The reservation must cover the whole built array.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes <= reserved)))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.funded
+pub fn reservation_fits(bytes: usize, reserved: usize) -> bool {
+    covers(0, reserved, 0, bytes)
+}
+
+/// A source already pays for its backing even when the new column borrows only part of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < capacity && !lent)))]
+// lean-link: column_charge = RTDB.Read.ColumnCharge.owes
+pub fn new_backing(capacity: usize, lent: bool) -> bool {
+    capacity != 0 && !lent
 }
 
 /// Whether `owner` is not yet among those `seen`, so that its charge still counts.
@@ -140,6 +155,16 @@ pub fn span_charges(count: usize, vectors: usize, run_size: usize, slot_size: us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_reservations_cover_the_whole_column_and_lent_capacity_is_excluded() {
+        assert!(reservation_fits(0, 0));
+        assert!(reservation_fits(usize::MAX, usize::MAX));
+        assert!(!reservation_fits(usize::MAX, usize::MAX - 1));
+        assert!(new_backing(1, false));
+        assert!(!new_backing(0, false));
+        assert!(!new_backing(usize::MAX, true));
+    }
 
     #[test]
     fn span_slots_include_null_runs_and_the_combined_charge_must_fit() {

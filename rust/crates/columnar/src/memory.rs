@@ -26,7 +26,7 @@ pub(crate) fn cover_built(
     let mut new = BTreeMap::new();
     visit_data_buffers(&built.to_data(), &mut |buffer| {
         let base = buffer.data_ptr().as_ptr() as usize;
-        if buffer.capacity() != 0 && !lent.contains(&base) { new.insert(base, buffer.capacity()); }
+        if crate::charge_step::new_backing(buffer.capacity(), lent.contains(&base)) { new.insert(base, buffer.capacity()); }
     });
     let descriptors = built.get_array_memory_size().saturating_sub(built.get_buffer_memory_size());
     let bytes = new.into_values().fold(ByteSum::of(before).plus(descriptors), ByteSum::plus).bytes_or(crate::size_error)?;
@@ -70,7 +70,7 @@ impl ChargedColumn {
 
     /// Adopts a built Arrow column under an existing reservation covering its buffers.
     pub fn with_reservation(array: ArrayRef, reservation: Arc<MemoryReservation>) -> Result<Self> {
-        if array.get_array_memory_size() > reservation.bytes() {
+        if !crate::charge_step::reservation_fits(array.get_array_memory_size(), reservation.bytes()) {
             return Err(Anomaly::from_code(rtdb_budget::errors::UNDERSIZED_RESERVATION, "Charged column allocation exceeds its reservation"));
         }
         let column = crate::FundedColumn::admit_transport(array, Arc::clone(&reservation), None)?;
@@ -188,6 +188,16 @@ mod charged_column_tests {
         assert!(vec.charge().is_some());
         drop(vec);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_built_column_accepts_its_full_charge_and_refuses_a_byte_less() {
+        let memory = MemoryBudget::new(1 << 20);
+        let array: ArrayRef = Arc::new(Int64Array::from(vec![1, 2, 3]));
+        let bytes = array.get_array_memory_size();
+        assert!(ChargedColumn::with_reservation(Arc::clone(&array), memory.reserve(bytes - 1).unwrap()).is_err());
+        let column = ChargedColumn::with_reservation(array, memory.reserve(bytes).unwrap()).unwrap();
+        assert_eq!(column.charge().unwrap().bytes(), bytes);
     }
 
     #[test]
