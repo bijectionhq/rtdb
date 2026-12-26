@@ -56,27 +56,32 @@ fn unwrap(mut expression: &ast::Expr) -> &ast::Expr {
 fn step(mut expression: &ast::Expr) -> Result<PathStep<&str>> {
     let mut signs = IndexSigns::Bare;
     let literal = loop {
-        match &unwrap(expression).kind {
-            ast::ExprKind::Literal(ast::Literal::String(value)) => break Some(PathStep::Field(value.as_str())),
-            ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } => {
-                let minimum = matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
-                    if raw == crate::types::MIN_I64_MAGNITUDE);
-                let Some(next) = path_minus(signs, minimum) else {
-                    break Some(PathStep::Index(i64::MIN));
-                };
-                signs = next;
-                expression = expr;
-            }
-            ast::ExprKind::Literal(lit @ ast::Literal::Number(_)) => match crate::types::literal(lit)? {
-                Value::I64(value) => break Some(PathStep::Index(value)),
-                _ => break None,
-            },
-            _ => break None,
-        }
+        let kind = &unwrap(expression).kind;
+        let ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr } = kind else {
+            break path_literal(kind)?;
+        };
+        let minimum = matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
+            if raw == crate::types::MIN_I64_MAGNITUDE);
+        let Some(next) = path_minus(signs, minimum) else {
+            break Some(PathStep::Index(i64::MIN));
+        };
+        signs = next;
+        expression = expr;
     };
     signed_path(signs, literal).map_err(|refusal| match refusal {
         PathRefusal::NonLiteral => nonliteral(),
         PathRefusal::Overflow => crate::bind::error("Integer literal exceeds signed 64 bits"),
+    })
+}
+
+fn path_literal(kind: &ast::ExprKind) -> Result<Option<PathStep<&str>>> {
+    Ok(match kind {
+        ast::ExprKind::Literal(ast::Literal::String(value)) => Some(PathStep::Field(value.as_str())),
+        ast::ExprKind::Literal(lit @ ast::Literal::Number(_)) => match crate::types::literal(lit)? {
+            Value::I64(value) => Some(PathStep::Index(value)),
+            _ => None,
+        },
+        _ => None,
     })
 }
 

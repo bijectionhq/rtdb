@@ -3743,7 +3743,7 @@ rust/crates/sql/src/expression.rs	rust/crates/sql	kernel	72	0	0	2	0	12	0	55	0	3	
 rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	31	16	0	0	0	0	0	0	4	11	16	0	w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	7	3	0	0	0	0	0	0	2	2	3	0	w20_c04_steps
 rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel	5	3	0	0	0	0	0	0	0	2	3	0	sql_infix
-rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	5	0	0	0	0	0	0	5	0	0	0	0	-
+rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
 rust/crates/sql/src/literal_admission.rs	rust/crates/sql	kernel	10	0	0	1	0	0	0	8	0	1	0	0	-
 rust/crates/sql/src/parse.rs	rust/crates/sql	kernel	108	0	0	12	0	0	0	95	0	1	0	0	-
