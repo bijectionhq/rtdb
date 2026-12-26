@@ -319,10 +319,9 @@ impl<'a> ErasureRecords<'a> {
         // An audit that failed since `state` was read recorded that first and withdraws the proposal after it, and so does a
         // relative that owes a root. So either this read sees it, or the publication meets the withdrawal, or the other one
         // meets the published receipt.
-        let published = if self.audit_owed(position).await? {
-            archive.withdraw(self.issuer, position, committed.entry()).await?
-        } else {
-            archive.publish(self.issuer, position, committed.entry()).await?
+        let published = match settlement_step::prepared_action(self.audit_owed(position).await)? {
+            settlement_step::Prepared::Withdraw => archive.withdraw(self.issuer, position, committed.entry()).await?,
+            settlement_step::Prepared::Publish => archive.publish(self.issuer, position, committed.entry()).await?,
         };
         Ok(published.map_or(pending, purged))
     }
@@ -424,13 +423,12 @@ impl<'a> ErasureRecords<'a> {
         };
         if entry.recovery_bucket.as_deref() != self.store.recovery_bucket()
             || !evidence.covered.contains_key(&self.issuer) || !evidence.recovery_settled()
-            // A receipt is final, so it waits for an audit of every root that was published over files of older masks.
-            || evidence.owes_a_root()
         {
             return Ok(Settlement::Pending);
         }
-        // Once the receipt is there no pass audits the erase again, so it waits for the search by unit itself.
-        if evidence.owes_search(self.issuer, position, entry) { return Ok(Settlement::Pending); }
+        if !settlement_step::read_subjects(evidence.owes_a_root(), evidence.owes_search(self.issuer, position, entry)) {
+            return Ok(Settlement::Pending);
+        }
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, units, &subjects);
         if !evidence.audited_under(&family_mask_digest) {
@@ -442,10 +440,11 @@ impl<'a> ErasureRecords<'a> {
         };
         let kept_totals = entry.kept_totals.clone();
         let settlement = durable_settlement(position, &evidence, receipt.as_ref().map(|(receipt, _)| receipt));
-        if !settlement.settles(DatabaseId::from_uuid(self.issuer), position)
-            || !entry.discharged_by(self.issuer.into_bytes(), &settlement)
-            || leaves_a_member(&evidence, &settlement)
-        {
+        if !settlement_step::read_logs(
+            settlement.settles(DatabaseId::from_uuid(self.issuer), position),
+            entry.discharged_by(self.issuer.into_bytes(), &settlement),
+            leaves_a_member(&evidence, &settlement),
+        ) {
             return Ok(Settlement::Pending);
         }
         let mut purge = MemberPurge::read(self, position, evidence).await?;

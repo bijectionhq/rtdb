@@ -41,6 +41,40 @@ theorem link_borrowed_job_spec {T : Type} [Nonempty T] (own source : Nat)
     obtain ⟨progress, same⟩ := pair
     cases same <;> by_cases later : own < source <;> simp [borrowed_job_spec, Outstanding.borrowedJob, later]
 
+theorem link_waits_for_audit_flag (debt root : Bool) :
+    waits_for_audit_flag debt root ↔ Outstanding.AuditPending debt root := by
+  cases debt <;> cases root <;> simp [waits_for_audit_flag, Outstanding.AuditPending]
+
+theorem link_audited_under_flag (passed debt : Bool) :
+    audited_under_flag passed debt ↔ Outstanding.MaskAudited passed debt := by
+  cases passed <;> cases debt <;> simp [audited_under_flag, Outstanding.MaskAudited]
+
+theorem link_read_subjects (root search : Bool) :
+    read_subjects root search ↔ Outstanding.MayReadSubjects root search := by
+  cases root <;> cases search <;> simp [read_subjects, Outstanding.MayReadSubjects]
+
+theorem link_read_logs (settles discharged omitted : Bool) :
+    read_logs settles discharged omitted ↔ Outstanding.MayReadLogs settles discharged omitted := by
+  cases settles <;> cases discharged <;> cases omitted <;> simp [read_logs, Outstanding.MayReadLogs]
+
+def actionOf {E : Type} : Except E Prepared → Except E Outstanding.Action
+  | .error reason => .error reason
+  | .ok .Withdraw => .ok .withdraw
+  | .ok .Publish => .ok .publish
+
+theorem link_prepared_action_spec {E : Type} [Nonempty E] (reading : Except E Bool) :
+    actionOf (prepared_action_spec reading) = Outstanding.afterArming reading := by
+  cases reading with
+  | error => rfl
+  | ok debt => cases debt <;> rfl
+
+#print axioms link_waits_for_audit_flag
+#print axioms link_audited_under_flag
+#print axioms link_read_subjects
+#print axioms link_read_logs
+#print axioms link_prepared_action_spec
+#print axioms Outstanding.publication_answers_new_failures
+#print axioms Outstanding.log_review_requires_disposals
 #print axioms link_originates
 #print axioms link_stands_in
 #print axioms link_payment_covers

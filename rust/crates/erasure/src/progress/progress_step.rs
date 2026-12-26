@@ -33,6 +33,7 @@ pub fn database_owes_root_flag(is_disposed: bool, all_judged: bool) -> bool {
     ensures
         waits == (audit_owed || owes_root),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.AuditPending
 pub fn waits_for_audit_flag(audit_owed: bool, owes_root: bool) -> bool {
     audit_owed || owes_root
 }
@@ -42,6 +43,7 @@ pub fn waits_for_audit_flag(audit_owed: bool, owes_root: bool) -> bool {
     ensures
         ok == (passed_under && !audit_owed),
 ))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.MaskAudited
 pub fn audited_under_flag(passed_under: bool, audit_owed: bool) -> bool {
     passed_under && !audit_owed
 }

@@ -10645,7 +10645,7 @@ rust/crates/erasure/src/settlement.rs	kept	shell	asks the last word, the ledger 
 rust/crates/erasure/src/settlement.rs	last_word	shell	reads the receipt, then the unproven record, and wraps the one there is
 rust/crates/erasure/src/settlement.rs	leaves_a_member	shell	looks each claimed or retired member up in the archived settlement
 rust/crates/erasure/src/settlement.rs	lines	shell	reads the positions that name the table and asks coverage_proof for each; a missing name is one open line
-rust/crates/erasure/src/settlement.rs	publish_prepared	shell	withdraws or publishes the prepared receipt as `audit_owed` answers
+rust/crates/erasure/src/settlement.rs	publish_prepared	shell	Rereads audit_owed after arming and issues the action from prepared_action. The erase-retirement shell pins both archive calls.
 rust/crates/erasure/src/settlement.rs	published	shell	reads the published receipt of the archive and wraps it
 rust/crates/erasure/src/settlement.rs	puncture_left	shell	erase_ledger::puncture_left decides; a settled disposal leaves nothing to write
 rust/crates/erasure/src/settlement.rs	purge_archive	shell	opens the purge archive of the marks where there are any
@@ -10657,6 +10657,7 @@ rust/crates/erasure/src/settlement.rs	resolution_settled	shell	later of settleme
 rust/crates/erasure/src/settlement.rs	resolutions_settled	shell	originates, owes_rows, skip_resolution and later of settlement_step.rs decide; reads each member's resolution
 rust/crates/erasure/src/settlement.rs	retired	shell	reads the retirement and the archived receipt; a retired erase without one is an error
 rust/crates/erasure/src/settlement.rs	settled_at	shell	reads the retired state, then the live one, and takes the time of a purged one
+rust/crates/erasure/src/settlement.rs	settlement	shell	Reads the family receipt and progress, applying originates, read_subjects, audited_under and read_logs before collecting log and resolution evidence. The purge-receipt shell pins the issuer, search, scope and staging refusals.
 rust/crates/erasure/src/settlement.rs	source_logs	shell	log_stands of settlement_step.rs decides for each log; reads the job's logs and its progress again
 rust/crates/erasure/src/settlement.rs	source_progress	shell	source_stands of settlement_step.rs decides; reads the job's progress
 rust/crates/erasure/src/settlement.rs	sources_current	shell	asks discharge_sources, closed_again, source_progress and source_logs in turn and collects the logs

@@ -962,9 +962,11 @@ class ReclamationShellTests(ShellCase):
             (once, "for (at, pass) in &receipt.passes {", ("for (at, pass) in receipt.passes.iter().chain(receipt.passes.iter()) {",)),
             (once, "receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();", ("receipt.passes = BTreeSet::new();",)),
             (settles, "match self.family_receipt(position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
-            (settles, "let receipt = if !units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
+            (settles, "let receipt = if settlement_step::originates(units.len(), entry.resolves.len()) {", ("let receipt = if false {",)),
             (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
             (reads, "match settle(position, &positions) {", ("match settle(position, &BTreeMap::new()) {",)),
+            (reads, "let covered = positions.get(&discharge.at())", ("let covered = positions.get(&position)",)),
+            (reads, "settlement_step::borrowed_job(position, at, source)", ("settlement_step::borrowed_job(at, position, source)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         never = "a receipt never reads a wake or a peer reply (SHARD-v2 R53)"

@@ -127,8 +127,9 @@
     {
       "paths": ["rust/crates/erasure/src/settlement.rs"],
       "require": {
-        "a receipt waits for every owed root": "(?s)!evidence\\.covered\\.contains_key\\(&self\\.issuer\\) \\|\\| !evidence\\.recovery_settled\\(\\)\\s*(?://[^\\n]*\\s*)*\\|\\| evidence\\.owes_a_root\\(\\)\\s*\\{\\s*return Ok\\(Settlement::Pending\\);",
-        "a receipt waits for the search by unit over a root past the erase": "if evidence\\.owes_search\\(self\\.issuer, position, entry\\) \\{ return Ok\\(Settlement::Pending\\); \\}"
+        "a receipt waits for every owed root": "if entry\\.recovery_bucket\\.as_deref\\(\\) != self\\.store\\.recovery_bucket\\(\\)\\s*\\|\\| !evidence\\.covered\\.contains_key\\(&self\\.issuer\\) \\|\\| !evidence\\.recovery_settled\\(\\)\\s*\\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}\\s*if !settlement_step::read_subjects\\(evidence\\.owes_a_root\\(\\), evidence\\.owes_search\\(self\\.issuer, position, entry\\)\\) \\{\\s*return Ok\\(Settlement::Pending\\);",
+        "a receipt waits for the search by unit over a root past the erase": "if !settlement_step::read_subjects\\(evidence\\.owes_a_root\\(\\), evidence\\.owes_search\\(self\\.issuer, position, entry\\)\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}\\s*let \\(_, subjects\\) = erase_ledger::subjects\\(self\\.store, self\\.domain, self\\.issuer, position\\)\\.await\\?;",
+        "log review waits for every original and subsequently claimed member": "if !settlement_step::read_logs\\(\\s*settlement\\.settles\\(DatabaseId::from_uuid\\(self\\.issuer\\), position\\),\\s*entry\\.discharged_by\\(self\\.issuer\\.into_bytes\\(\\), &settlement\\),\\s*leaves_a_member\\(&evidence, &settlement\\),\\s*\\) \\{\\s*return Ok\\(Settlement::Pending\\);\\s*\\}\\s*let mut purge = MemberPurge::read\\(self, position, evidence\\)\\.await\\?;"
       }
     },
   {

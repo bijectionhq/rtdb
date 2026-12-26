@@ -57,6 +57,9 @@
     "proof::settlement_step::originates": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::payment_covers": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::borrowed_job": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::prepared_action": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::read_subjects": "rust/crates/erasure/src/settlement_step.rs",
+    "proof::settlement_step::read_logs": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::skip_resolution": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::stands_in": "rust/crates/erasure/src/settlement_step.rs",
     "proof::settlement_step::source_stands": "rust/crates/erasure/src/settlement_step.rs",
@@ -722,6 +725,57 @@
         {
           "file": "rust/crates/erasure/src/settlement_step.rs",
           "function": "borrowed_job",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_prepared_action": {
+      "defect": "A reopened debt publishes the prepared proposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "Ok(true) => Ok(Prepared::Withdraw),",
+          "replace": "Ok(true) => Ok(Prepared::Publish),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "prepared_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_read_subjects": {
+      "defect": "One settled search excuses an unjudged root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "!(root_owed || search_owed)",
+          "replace": "!(root_owed && search_owed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "read_subjects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c01_settlement_read_logs": {
+      "defect": "A missing member escapes the final scope check.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "find": "if leaves_member { return false; }",
+          "replace": "if leaves_member { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/settlement_step.rs",
+          "function": "read_logs",
           "category": "postcondition not satisfied"
         }
       ]

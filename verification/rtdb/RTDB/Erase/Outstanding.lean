@@ -1,4 +1,5 @@
 import RTDB.Erase.PendingRoot
+import RTDB.Erase.FailedAudit
 
 /-!
 # Evidence owed by a family receipt
@@ -88,6 +89,71 @@ theorem reopened_payment_is_covered {Db T : Type} {units resolves own source sel
   subst selected
   exact ⟨nonempty, original, reopened.2.2, reopened.2.1, later, paid, exactJob⟩
 
+def MayReadSubjects (root search : Bool) : Prop := root = false ∧ search = false
+
+def MaskAudited (passed debt : Bool) : Prop := passed = true ∧ debt = false
+
+def MayReadLogs (settles discharged omitted : Bool) : Prop :=
+  settles = true ∧ discharged = true ∧ omitted = false
+
+def AuditPending (debt root : Bool) : Prop := debt = true ∨ root = true
+
+/-- Every claimed member appears in the settlement.
+Every retired member has a disposal, even if a rewrite was claimed for it earlier. -/
+theorem log_review_requires_disposals {Db : Type} (retired claimed covered disposed : Db → Prop)
+    {settles discharged omitted : Bool} (review : MayReadLogs settles discharged omitted)
+    (missing : ∀ db, (claimed db ∧ ¬ covered db) ∨ (retired db ∧ ¬ disposed db) → omitted = true) :
+    settles = true ∧ discharged = true ∧
+      ∀ db, (claimed db → covered db) ∧ (retired db → disposed db) := by
+  refine ⟨review.1, review.2.1, ?_⟩
+  intro db
+  constructor
+  · intro claim
+    apply Classical.byContradiction
+    intro absent
+    exact PendingRoot.both (missing db (.inl ⟨claim, absent⟩)) review.2.2
+  · intro retiredDb
+    apply Classical.byContradiction
+    intro absent
+    exact PendingRoot.both (missing db (.inr ⟨retiredDb, absent⟩)) review.2.2
+
+inductive Action where
+  | withdraw
+  | publish
+
+def afterArming {E : Type} : Except E Bool → Except E Action
+  | .error reason => .error reason
+  | .ok true => .ok .withdraw
+  | .ok false => .ok .publish
+
+theorem publish_iff_clear {E : Type} (reading : Except E Bool) :
+    afterArming reading = .ok .publish ↔ reading = .ok false := by
+  cases reading with
+  | error => simp [afterArming]
+  | ok debt => cases debt <;> simp [afterArming]
+
+/-- The first mask audit and the reread after arming can observe different passes.
+Publication requires the final reading to account for every failed pass. -/
+theorem publication_answers_new_failures {Pass E : Type} {r : FailedAudit.Records Pass}
+    (world : FailedAudit.World r) {root search passed debt latestDebt latestRoot : Bool}
+    (subjects : MayReadSubjects root search) (mask : MaskAudited passed debt)
+    (failures : r.Reached → latestDebt = true) {reading : Except E Bool}
+    (observed : ∀ b, reading = .ok b → (b = true ↔ AuditPending latestDebt latestRoot))
+    (published : afterArming reading = .ok .publish) :
+    root = false ∧ search = false ∧ passed = true ∧ debt = false ∧ latestRoot = false ∧
+      ∀ q, r.failed q → ∃ p, r.passed p ∧ world.audited q ≤ world.audited p := by
+  have clear : ¬ AuditPending latestDebt latestRoot := fun due =>
+    Bool.noConfusion ((observed false ((publish_iff_clear reading).mp published)).mpr due)
+  refine ⟨subjects.1, subjects.2, mask.1, mask.2, ?_, ?_⟩
+  · have noRoot : latestRoot ≠ true := fun h => clear (.inr h)
+    simpa using noRoot
+  · intro q failed
+    exact FailedAudit.a_passed_audit_follows_each_failure world
+      (fun reached => clear (.inl (failures reached))) failed
+
+#print axioms log_review_requires_disposals
+#print axioms publish_iff_clear
+#print axioms publication_answers_new_failures
 #print axioms borrowing_preserves_the_paying_job
 #print axioms reopened_payment_is_covered
 #print axioms omission_requires_disposal

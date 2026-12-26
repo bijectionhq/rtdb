@@ -6,8 +6,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What the final audit reading permits after a proposal has been armed.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_outstanding
+pub(super) enum Prepared {
+    Withdraw,
+    Publish,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.afterArming
+pub(super) open spec fn prepared_action_spec<E>(reading: Result<bool, E>) -> Result<Prepared, E> {
+    match reading {
+        Err(reason) => Err(reason),
+        Ok(waits) => if waits { Ok(Prepared::Withdraw) } else { Ok(Prepared::Publish) },
+    }
+}
 
 // lean-link: erase_outstanding = RTDB.Erase.Outstanding.borrowedJob
 pub(super) open spec fn borrowed_job_spec<T>(own: u64, source: u64, read: Option<(T, bool)>) -> Option<(u64, T)> {
@@ -17,6 +35,36 @@ pub(super) open spec fn borrowed_job_spec<T>(own: u64, source: u64, read: Option
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == prepared_action_spec(reading),
+))]
+pub(super) fn prepared_action<E>(reading: Result<bool, E>) -> Result<Prepared, E> {
+    match reading {
+        Ok(false) => Ok(Prepared::Publish),
+        Ok(true) => Ok(Prepared::Withdraw),
+        Err(error) => Err(error),
+    }
+}
+
+/// A receipt waits for every older-mask root and for a search that reaches the erase.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!root_owed && !search_owed),
+))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.MayReadSubjects
+pub(super) fn read_subjects(root_owed: bool, search_owed: bool) -> bool {
+    !(root_owed || search_owed)
+}
+
+/// The durable proof, original scope and members of later claims must all be covered.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (settles && discharged && !leaves_member),
+))]
+// lean-link: erase_outstanding = RTDB.Erase.Outstanding.MayReadLogs
+pub(super) fn read_logs(settles: bool, discharged: bool, leaves_member: bool) -> bool {
+    if leaves_member { return false; }
+    settles && discharged
 }
 
 /// Whether a committed erase is not the one asked about: it has another cut, or the cut is of another database.
@@ -143,6 +191,21 @@ pub(super) fn earliest_loss(prior: i64, recorded: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reopened_debt_withdraws_and_a_failed_reread_authorizes_nothing() {
+        assert_eq!(prepared_action::<u8>(Ok(false)), Ok(Prepared::Publish));
+        assert_eq!(prepared_action::<u8>(Ok(true)), Ok(Prepared::Withdraw));
+        assert_eq!(prepared_action(Err(8)), Err(8));
+        assert!(read_subjects(false, false));
+        assert!(!read_subjects(false, true));
+        assert!(!read_subjects(true, false));
+        assert!(!read_subjects(true, true));
+        assert!(read_logs(true, true, false));
+        assert!(!read_logs(false, true, false));
+        assert!(!read_logs(true, false, false));
+        assert!(!read_logs(true, true, true));
+    }
 
     #[test]
     fn a_sibling_job_cannot_pay_for_a_missing_member_or_a_different_medium() {

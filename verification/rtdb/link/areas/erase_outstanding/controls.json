@@ -1,5 +1,40 @@
 [
   {
+    "name": "publication_ignores_a_new_root",
+    "file": "rust/crates/erasure/src/progress/progress_step.rs",
+    "find": "waits == (audit_owed || owes_root)",
+    "replace": "waits == (audit_owed)",
+    "theorem": "link_waits_for_audit_flag"
+  },
+  {
+    "name": "any_earlier_mask_audit_suffices",
+    "file": "rust/crates/erasure/src/progress/progress_step.rs",
+    "find": "ok == (passed_under && !audit_owed)",
+    "replace": "ok == (passed_under)",
+    "theorem": "link_audited_under_flag"
+  },
+  {
+    "name": "a_search_debt_cannot_stop_settlement",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (!root_owed && !search_owed)",
+    "replace": "ensures out == (!root_owed)",
+    "theorem": "link_read_subjects"
+  },
+  {
+    "name": "the_original_scope_alone_allows_review",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "ensures out == (settles && discharged && !leaves_member)",
+    "replace": "ensures out == (settles && discharged)",
+    "theorem": "link_read_logs"
+  },
+  {
+    "name": "a_failed_reread_allows_publication",
+    "file": "rust/crates/erasure/src/settlement_step.rs",
+    "find": "Err(reason) => Err(reason),",
+    "replace": "Err(_) => Ok(Prepared::Publish),",
+    "theorem": "link_prepared_action_spec"
+  },
+  {
     "name": "a_resolution_can_originate_a_payment",
     "file": "rust/crates/erasure/src/settlement_step.rs",
     "find": "ensures out == (units > 0 && resolves == 0)",
