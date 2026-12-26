@@ -18965,7 +18965,6 @@ rust/crates/lang/src/types.rs	temporal_kind_of	shell	thin type interval/precisio
 rust/crates/lang/src/types.rs	temporal_logical_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	try_coalesce_type	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unify_temporal	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
-rust/crates/lang/src/types.rs	unit_kind	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unsigned_number_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	unsigned_scalar_of	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step
 rust/crates/lang/src/types.rs	validate_comparable_pair	shell	thin type interval/precision/decimal/comparison shell delegating decisions to verified types_step

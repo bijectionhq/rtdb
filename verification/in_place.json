@@ -50200,14 +50200,14 @@
         "types_interval_units_year_error_wrong": {
           "function": "rtdb_lang::types_step::interval_units_verdict",
           "file": "rust/crates/lang/src/types_step.rs",
-          "find": "        IntervalUnitKind::Year => IntervalUnitsVerdict::YearNeedsMonth,",
-          "replace": "        IntervalUnitKind::Year => IntervalUnitsVerdict::MonthCannotStart,"
+          "find": "        IntervalField::Year => IntervalUnitsVerdict::YearNeedsMonth,",
+          "replace": "        IntervalField::Year => IntervalUnitsVerdict::MonthCannotStart,"
         },
         "types_interval_ym_inverted": {
           "function": "rtdb_lang::types_step::interval_is_year_month",
           "file": "rust/crates/lang/src/types_step.rs",
-          "find": "        IntervalUnitKind::Year | IntervalUnitKind::Month => true,",
-          "replace": "        IntervalUnitKind::Year | IntervalUnitKind::Month => false,"
+          "find": "        IntervalField::Year | IntervalField::Month => true,",
+          "replace": "        IntervalField::Year | IntervalField::Month => false,"
         },
         "types_leading_precision_allows_zero": {
           "function": "rtdb_lang::types_step::leading_precision_verdict",

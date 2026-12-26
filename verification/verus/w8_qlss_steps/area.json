@@ -740,8 +740,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/types_step.rs",
-          "find": "        IntervalUnitKind::Year | IntervalUnitKind::Month => true,",
-          "replace": "        IntervalUnitKind::Year | IntervalUnitKind::Month => false,"
+          "find": "        IntervalField::Year | IntervalField::Month => true,",
+          "replace": "        IntervalField::Year | IntervalField::Month => false,"
         }
       ],
       "expect": [
@@ -757,8 +757,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/types_step.rs",
-          "find": "        IntervalUnitKind::Year => IntervalUnitsVerdict::YearNeedsMonth,",
-          "replace": "        IntervalUnitKind::Year => IntervalUnitsVerdict::MonthCannotStart,"
+          "find": "        IntervalField::Year => IntervalUnitsVerdict::YearNeedsMonth,",
+          "replace": "        IntervalField::Year => IntervalUnitsVerdict::MonthCannotStart,"
         }
       ],
       "expect": [

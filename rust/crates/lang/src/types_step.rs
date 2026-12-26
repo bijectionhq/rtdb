@@ -3,6 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::interval_field::IntervalField;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -16,19 +18,6 @@ pub(crate) const MIN_FRACTIONAL_PRECISION: i64 = 0;
 pub(crate) const MAX_FRACTIONAL_PRECISION: i64 = 9;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_DECIMAL_PRECISION: i64 = 64;
-
-/// Pure mirror of `IntervalField` for Verus verification.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum IntervalUnitKind {
-    Year,
-    Month,
-    Day,
-    Hour,
-    Minute,
-    Second,
-}
 
 /// Validation outcome for an interval qualifier's `(start, end)` field pair.
 #[derive(Clone, Copy)]
@@ -133,26 +122,26 @@ pub(crate) open spec fn is_interval_class(c: ScalarCompareClass) -> bool {
     c is IntervalYM || c is IntervalDT || c is IntervalMDN || c is IntervalMDM
 }
 
-pub(crate) open spec fn unit_rank(u: IntervalUnitKind) -> int {
+pub(crate) open spec fn unit_rank(u: IntervalField) -> int {
     match u {
-        IntervalUnitKind::Year => 0,
-        IntervalUnitKind::Month => 1,
-        IntervalUnitKind::Day => 2,
-        IntervalUnitKind::Hour => 3,
-        IntervalUnitKind::Minute => 4,
-        IntervalUnitKind::Second => 5,
+        IntervalField::Year => 0,
+        IntervalField::Month => 1,
+        IntervalField::Day => 2,
+        IntervalField::Hour => 3,
+        IntervalField::Minute => 4,
+        IntervalField::Second => 5,
     }
 }
 
-pub(crate) open spec fn valid_unit_pair(start: IntervalUnitKind, end: IntervalUnitKind) -> bool {
+pub(crate) open spec fn valid_unit_pair(start: IntervalField, end: IntervalField) -> bool {
     match (start, end) {
-        (IntervalUnitKind::Year, IntervalUnitKind::Month) => true,
-        (IntervalUnitKind::Day, IntervalUnitKind::Hour)
-        | (IntervalUnitKind::Day, IntervalUnitKind::Minute)
-        | (IntervalUnitKind::Day, IntervalUnitKind::Second)
-        | (IntervalUnitKind::Hour, IntervalUnitKind::Minute)
-        | (IntervalUnitKind::Hour, IntervalUnitKind::Second)
-        | (IntervalUnitKind::Minute, IntervalUnitKind::Second) => true,
+        (IntervalField::Year, IntervalField::Month) => true,
+        (IntervalField::Day, IntervalField::Hour)
+        | (IntervalField::Day, IntervalField::Minute)
+        | (IntervalField::Day, IntervalField::Second)
+        | (IntervalField::Hour, IntervalField::Minute)
+        | (IntervalField::Hour, IntervalField::Second)
+        | (IntervalField::Minute, IntervalField::Second) => true,
         _ => false,
     }
 }
@@ -163,13 +152,13 @@ pub(crate) open spec fn valid_unit_pair(start: IntervalUnitKind, end: IntervalUn
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (start is Year || start is Month),
 ))]
-pub(crate) fn interval_is_year_month(start: IntervalUnitKind) -> bool {
+pub(crate) fn interval_is_year_month(start: IntervalField) -> bool {
     match start {
-        IntervalUnitKind::Year | IntervalUnitKind::Month => true,
-        IntervalUnitKind::Day
-        | IntervalUnitKind::Hour
-        | IntervalUnitKind::Minute
-        | IntervalUnitKind::Second => false,
+        IntervalField::Year | IntervalField::Month => true,
+        IntervalField::Day
+        | IntervalField::Hour
+        | IntervalField::Minute
+        | IntervalField::Second => false,
     }
 }
 
@@ -182,30 +171,30 @@ pub(crate) fn interval_is_year_month(start: IntervalUnitKind) -> bool {
     (end matches Some(e) && !valid_unit_pair(start, e) && !(start is Year) && !(start is Month)) ==> out is EndNotLessSignificant,
 ))]
 pub(crate) fn interval_units_verdict(
-    start: IntervalUnitKind,
-    end: Option<IntervalUnitKind>,
+    start: IntervalField,
+    end: Option<IntervalField>,
 ) -> IntervalUnitsVerdict {
     let e = match end {
         Some(e) => e,
         None => return IntervalUnitsVerdict::Valid,
     };
     let ok = match (start, e) {
-        (IntervalUnitKind::Year, IntervalUnitKind::Month)
-        | (IntervalUnitKind::Day, IntervalUnitKind::Hour | IntervalUnitKind::Minute | IntervalUnitKind::Second)
-        | (IntervalUnitKind::Hour, IntervalUnitKind::Minute | IntervalUnitKind::Second)
-        | (IntervalUnitKind::Minute, IntervalUnitKind::Second) => true,
+        (IntervalField::Year, IntervalField::Month)
+        | (IntervalField::Day, IntervalField::Hour | IntervalField::Minute | IntervalField::Second)
+        | (IntervalField::Hour, IntervalField::Minute | IntervalField::Second)
+        | (IntervalField::Minute, IntervalField::Second) => true,
         _ => false,
     };
     if ok {
         return IntervalUnitsVerdict::Valid;
     }
     match start {
-        IntervalUnitKind::Year => IntervalUnitsVerdict::YearNeedsMonth,
-        IntervalUnitKind::Month => IntervalUnitsVerdict::MonthCannotStart,
-        IntervalUnitKind::Day
-        | IntervalUnitKind::Hour
-        | IntervalUnitKind::Minute
-        | IntervalUnitKind::Second => IntervalUnitsVerdict::EndNotLessSignificant,
+        IntervalField::Year => IntervalUnitsVerdict::YearNeedsMonth,
+        IntervalField::Month => IntervalUnitsVerdict::MonthCannotStart,
+        IntervalField::Day
+        | IntervalField::Hour
+        | IntervalField::Minute
+        | IntervalField::Second => IntervalUnitsVerdict::EndNotLessSignificant,
     }
 }
 

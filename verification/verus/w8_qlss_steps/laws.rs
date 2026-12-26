@@ -5,6 +5,7 @@
 use crate::control_step;
 use crate::cursor_step;
 use crate::explain_step;
+use crate::interval_field::IntervalField;
 use crate::parse_step;
 use crate::run_step;
 use crate::statement_step;
@@ -82,8 +83,8 @@ fn explain_work_region_and_growth_hold(
 /// Type validation rejects invalid interval pairings and precisions, resolves decimal
 /// bit widths monotonically, and keeps RTDB's comparison matrix symmetric on text/numeric.
 fn types_interval_and_comparison_matrix_hold(precision: i64, scale: i64) {
-    let ym_ok = types_step::interval_units_verdict(types_step::IntervalUnitKind::Year, Some(types_step::IntervalUnitKind::Month));
-    let ym_bad = types_step::interval_units_verdict(types_step::IntervalUnitKind::Year, Some(types_step::IntervalUnitKind::Day));
+    let ym_ok = types_step::interval_units_verdict(IntervalField::Year, Some(IntervalField::Month));
+    let ym_bad = types_step::interval_units_verdict(IntervalField::Year, Some(IntervalField::Day));
     let dur_ym = types_step::duration_to_interval_allowed(true, true);
     let lead_zero = types_step::leading_precision_verdict(0);
     let frac_ten = types_step::fractional_precision_verdict(10);

@@ -4,6 +4,8 @@
 mod cursor_step;
 #[path = "../../../rust/crates/plan/src/explain_step.rs"]
 mod explain_step;
+#[path = "../../../rust/crates/lang/src/interval_field.rs"]
+mod interval_field;
 #[path = "../../../rust/crates/lang/src/types_step.rs"]
 mod types_step;
 #[path = "../../../rust/crates/eval/src/run_step.rs"]

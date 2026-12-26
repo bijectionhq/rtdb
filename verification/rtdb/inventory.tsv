@@ -4374,6 +4374,7 @@ rust/crates/lang/src/integer_result.rs	integer_result	verus	keep	r-w4-query	An i
 rust/crates/lang/src/integer_result.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.Arithmetic: a row's operator gives the exact result in the kind that the table of operators gives (operator_row)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 rust/crates/lang/src/interval_cast.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
+rust/crates/lang/src/interval_field.rs	w8_qlss_steps	verus	keep	r-w1-core	Qualifier validation uses the declared SQL field directly (w8_qlss_steps).	design	active
 rust/crates/lang/src/interval_fields.rs	interval_fields	verus	keep	r-w4-query	An interval is the sum of its fields, each times its unit, under one sign (interval_fields).	design	active
 rust/crates/lang/src/kernel.rs	lang_kernel	verus	keep	r-w4-query	Evaluation invokes the callback selected for the requested row or column (lang_kernel).	design	active
 rust/crates/lang/src/kernel_step.rs	lang_kernel	verus	keep	r-w4-query	Dispatch selects the row or column implementation, bounds arguments and counts, and charges text expansion without wraparound (lang_kernel).	design	active

@@ -41,6 +41,8 @@ mod comparison_step;
 mod integer_result;
 mod interval_cast;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interval_field;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval_fields;
 pub mod catalog;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

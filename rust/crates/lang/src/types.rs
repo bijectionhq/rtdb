@@ -10,10 +10,11 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
+pub use crate::interval_field::IntervalField;
 use crate::operator_type::{Arithmetic, Kind, Operator, Span, operator_of};
 use crate::types_step::{
     self, CoalesceAction, ComparePairVerdict, DecimalCastVerdict, IntervalResultUnit,
-    IntervalUnitKind, IntervalUnitsVerdict, LubFinalize, PrecisionVerdict, ScalarCompareClass,
+    IntervalUnitsVerdict, LubFinalize, PrecisionVerdict, ScalarCompareClass,
 };
 
 /// Only reachable COALESCE arguments contribute result types.
@@ -55,29 +56,7 @@ pub enum CastTimezone {
     Explicit(String),
 }
 
-/// SQL interval qualifier field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum IntervalField {
-    Year,
-    Month,
-    Day,
-    Hour,
-    Minute,
-    Second,
-}
-
 impl IntervalField {
-    fn unit_kind(self) -> IntervalUnitKind {
-        match self {
-            Self::Year => IntervalUnitKind::Year,
-            Self::Month => IntervalUnitKind::Month,
-            Self::Day => IntervalUnitKind::Day,
-            Self::Hour => IntervalUnitKind::Hour,
-            Self::Minute => IntervalUnitKind::Minute,
-            Self::Second => IntervalUnitKind::Second,
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Self::Year => "YEAR",
@@ -113,7 +92,7 @@ pub struct IntervalQualifier {
 
 impl IntervalQualifier {
     pub fn year_month(&self) -> bool {
-        types_step::interval_is_year_month(self.start.unit_kind())
+        types_step::interval_is_year_month(self.start)
     }
 
     pub fn result_type(&self, source: &LogicalType) -> LogicalType {
@@ -128,7 +107,7 @@ impl IntervalQualifier {
     }
 
     pub fn validate_units(&self) -> Result<()> {
-        let message = match types_step::interval_units_verdict(self.start.unit_kind(), self.end.map(IntervalField::unit_kind)) {
+        let message = match types_step::interval_units_verdict(self.start, self.end) {
             IntervalUnitsVerdict::Valid => return Ok(()),
             IntervalUnitsVerdict::YearNeedsMonth => "If YEAR specified as the interval start field, MONTH must be the end field.",
             IntervalUnitsVerdict::MonthCannotStart => "MONTH is not permitted as the interval start field.",
