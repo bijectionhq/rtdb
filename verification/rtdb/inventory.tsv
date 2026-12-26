@@ -4466,6 +4466,7 @@ rust/crates/query-operators/src/batches.rs	row_slice	verus	keep	r-w4-query	RTDB.
 rust/crates/query-operators/src/batches.rs	w19_c15_steps	verus	keep	r-w1-core	W19-C15: Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities. (w19_c15_steps)	inferred	active
 rust/crates/query-operators/src/batches_step.rs	w19_c15_steps	verus	keep	r-w1-core	W19-C15: Streaming Parquet groups, column batches, relay witnesses, series, fresh reads and retired authorities. (w19_c15_steps)	design	active
 rust/crates/query-operators/src/cell_scan.rs	cell_scan	verus	keep	r-w4-query	A page of cells is tested row by row: a filter over doubles and an IN list answer each row as the row alone (cell_scan)	design	active
+rust/crates/query-operators/src/column_table.rs	batch_shape	verus	keep	r-w4-query	Table slices compact above twice their visible size plus 4096 bytes.	design	active
 rust/crates/query-operators/src/cross.rs	batch_shape	verus	keep	r-w4-query	Page expansion widths, row limits and ordinality allocation (batch_shape)	inferred	active
 rust/crates/query-operators/src/cursors.rs	batch_shape	verus	keep	r-w4-query	A full batch never overtakes earlier buffered rows when coalescing pages.	design	active
 rust/crates/query-operators/src/expression_execution.rs	w12_qtqtls_steps	verus	keep	r-w1-core	W12-QTQTLS: pure Verus decision steps and state machines for query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window) (w12_qtqtls_steps)	inferred	active
@@ -4524,9 +4525,11 @@ rust/crates/query-operators/src/keys/equality/equality_step.rs	w17_c05_steps	ver
 rust/crates/query-operators/src/keys/member_hash.rs	member_hash	verus	keep	r-w4-query	RTDB.Query.KeyHash (hashAll, total, total_perm, unordered_of_tied, summed_of_tied)	design	active
 rust/crates/query-operators/src/keys/number_word.rs	equal_keys	verus	keep	r-w4-query	RTDB.Query.KeyHash (Scalar.hash_of_same, matched by reading): numbers that = puts together have one word in a key hash, and a flat key that decides alone separates what = separates (equal_keys)	design	active
 rust/crates/query-operators/src/keys/purpose.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active
+rust/crates/query-operators/src/keys/selection.rs	batch_shape	verus	keep	r-w4-query	Key slices compact above twice their visible size plus 4096 bytes.	design	active
 rust/crates/query-operators/src/keys/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/query-operators/src/lib.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.Decorrelate refusesMatch, single_refuses, a_page_refuses (link join_sides)	design	active
 rust/crates/query-operators/src/list.rs	row_slice	verus	keep	r-w4-query	Complete-page skips stay before the offset and skipped rows advance ordinality exactly as emitted rows do.	design	active
+rust/crates/query-operators/src/list_collection.rs	batch_shape	verus	keep	r-w4-query	List slices decline backing above twice their visible size plus 4096 bytes.	design	active
 rust/crates/query-operators/src/mark.rs	hash_split	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: rows with equal keys meet in one spilled part (spec sql.allium)	inferred	active
 rust/crates/query-operators/src/mark.rs	join_sides	verus	keep	r-w4-query	RTDB.Query.OuterJoin keepsMember, RTDB.Query.Semantics intersectAll_step/exceptAll_step (link join_sides)	design	active
 rust/crates/query-operators/src/mark.rs	key_purpose	verus	keep	r-w4-query	RTDB.Query.Operators.together: which rows a join pairs and a grouping puts together where a key is absent	design	active

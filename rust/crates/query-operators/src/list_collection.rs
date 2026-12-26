@@ -32,7 +32,7 @@ pub fn retain_ordered_list_span(batch: &ColumnBatch, rows: Range<usize>, memory:
     if scalar_layout(view.data_type()) && view.null_count() != 0 { return Ok(None); }
     let visible = view.to_data().get_slice_memory_size().unwrap_or(0);
     let backing = distinct_charges(std::iter::once(owner), memory)?.max(view.get_buffer_memory_size());
-    if backing > visible.saturating_mul(2).saturating_add(4096) { return Ok(None); }
+    if crate::batch_shape::excess_backing(backing, visible) { return Ok(None); }
     let column = Column::Arrow { array: view, field: Arc::clone(field), logical: logical.clone() };
     Ok(Some(ColumnBatch::sharing(vec![column], rows.len(), reservation)))
 }

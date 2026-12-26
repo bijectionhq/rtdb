@@ -85,7 +85,7 @@ fn list_parameter_batch(
     crate::sole(&mut reservation)?.settle_to(metadata)?;
     let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_columnar::size_error)?;
     let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
-        array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)
+        crate::batch_shape::excess_backing(array.get_buffer_memory_size(), visible)
     });
     let (array, custody) = if holds_unused_buffers || bound > memory.available_bytes() {
         let Ok(compacted) = rtdb_columnar::compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };

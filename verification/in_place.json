@@ -45267,6 +45267,7 @@
         "rtdb_query_operators::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::coalesce": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs",
@@ -46018,6 +46019,12 @@
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "find": "if buffered == 0 && full(len)",
           "replace": "if full(len)"
+        },
+        "compact_at_cutoff": {
+          "function": "rtdb_query_operators::batch_shape::excess_backing",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "backing > visible.saturating_add(visible)",
+          "replace": "backing >= visible.saturating_add(visible)"
         },
         "distinct_late_estimate": {
           "function": "rtdb_query_operators::batch_shape::estimate_distinct",

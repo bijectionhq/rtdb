@@ -4,6 +4,9 @@
     "rust/crates/query/src/operators.rs",
     "rust/crates/query-operators/src/batch_join.rs",
     "rust/crates/query-operators/src/batches.rs",
+    "rust/crates/query-operators/src/column_table.rs",
+    "rust/crates/query-operators/src/keys/selection.rs",
+    "rust/crates/query-operators/src/list_collection.rs",
     "rust/crates/query-operators/src/cross.rs",
     "rust/crates/query-operators/src/cursors.rs",
     "rust/crates/query-operators/src/unnest.rs"
@@ -12,6 +15,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::batch_shape::excess_backing": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::estimate_distinct": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
@@ -24,6 +28,19 @@
     "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "compact_at_cutoff": {
+      "defect": "Compact a slice whose backing is exactly the allowed size.",
+      "mutate": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "find": "backing > visible.saturating_add(visible)",
+        "replace": "backing >= visible.saturating_add(visible)"
+      }],
+      "expect": [{
+        "file": "rust/crates/query-operators/src/batch_shape.rs",
+        "function": "excess_backing",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "distinct_late_estimate": {
       "defect": "Skip the layout charge on an initial batch of exactly 128 rows.",
       "mutate": [{

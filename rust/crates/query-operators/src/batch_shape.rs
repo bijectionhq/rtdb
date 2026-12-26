@@ -58,6 +58,14 @@ pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
     if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
 }
 
+/// A borrowed slice may hold twice its visible bytes plus one page of slack.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> backing > 2 * visible + 4096,
+))]
+pub(crate) fn excess_backing(backing: usize, visible: usize) -> bool {
+    backing > visible.saturating_add(visible).saturating_add(4096)
+}
+
 /// A small initial batch can stream without asking the layout for a cost.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> (seen == 0 && rows < 128),
@@ -134,6 +142,15 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn slice_slack_has_a_strict_cutoff_and_cannot_wrap() {
+        assert!(!excess_backing(4096, 0));
+        assert!(!excess_backing(4156, 30));
+        assert!(excess_backing(4157, 30));
+        assert!(!excess_backing(usize::MAX, usize::MAX / 2));
+        assert!(!excess_backing(usize::MAX, usize::MAX));
+    }
 
     #[test]
     fn distinct_spills_only_above_budget() {

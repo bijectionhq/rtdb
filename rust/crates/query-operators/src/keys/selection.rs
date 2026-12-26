@@ -81,7 +81,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
     let backing = distinct_charges(&appended, memory)?
         .max(views.iter().map(|array| array.get_buffer_memory_size()).max().unwrap_or(0));
     drop(views);
-    if backing > visible.saturating_mul(2).saturating_add(4096) {
+    if crate::batch_shape::excess_backing(backing, visible) {
         for (column, owner) in columns.iter_mut().zip(&mut appended) {
             let Column::Arrow { array, field, .. } = column else { return Ok(None) };
             if !can_interleave_layout(array.as_ref(), true) { return Ok(None); }
