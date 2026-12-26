@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/census/change.rs"
+      ],
+      "require": {
+        "only binary row ids and signed amounts enter the measured counter": "let has_binary_id = matches!\\(cells\\.get\\(\"_id\"\\), Some\\(Value::Binary\\(_\\) \\| Value::FixedSizeBinary\\(_\\)\\)\\);\\s*let amount = counter_slots::amount\\(has_binary_id, match cells\\.get\\(COUNTER_FIELD\\) \\{\\s*Some\\(Value::I64\\(value\\)\\) => Some\\(\\*value\\),\\s*_ => None,\\s*\\}\\);\\s*let \\(key, size\\) = measure\\(table, definition, cells\\)\\?;\\s*Ok\\(Self \\{ key, amount, size \\}\\)",
+        "the rebound key names every counter of the same table and selects its bucket": "let counters = register\\.counters\\(\\);\\s*let \\(counter_slots, counter\\) = counter_slots::contribution\\(self\\.amount, counters\\.len\\(\\), \\|slot\\| \\{\\s*counters\\.get\\(slot\\)\\.is_some_and\\(\\|counter\\| counter\\.table == \\*table && counter\\.key == self\\.key\\)\\s*\\}\\);\\s*CountedPut \\{ bucket: register\\.bucket\\(table, &self\\.key\\), counter_slots, counter, size: self\\.size \\}",
+        "a redacted operation deletes the version and only an erase removes its history": "Ok\\(match operation \\{\\s*StoredOperation::Put\\(cells\\) => Self::Put\\(MeasuredImage::of\\(table, definition, cells\\)\\?\\.counted\\(register, table\\)\\),\\s*StoredOperation::Delete\\(_\\) \\| StoredOperation::Redacted => Self::Delete,\\s*StoredOperation::Erase => Self::Erase,\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/erase-ledger/src/erase_ledger.rs"
       ],
       "require": {

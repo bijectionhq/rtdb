@@ -1635,9 +1635,9 @@ rust/crates/fold-persisted/src/catalog/roots/page_limit.rs	rust/crates/fold-pers
 rust/crates/fold-persisted/src/catalog/roots/roots_step.rs	rust/crates/fold-persisted	kernel	14	11	0	0	0	0	0	0	0	3	11	0	w17_c04_steps
 rust/crates/fold-persisted/src/census.rs	rust/crates/fold-persisted	kernel	36	0	0	7	0	0	0	29	0	0	0	0	-
 rust/crates/fold-persisted/src/census/census_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w17_c05_steps
-rust/crates/fold-persisted/src/census/change.rs	rust/crates/fold-persisted	kernel	5	0	0	1	0	3	0	0	0	1	0	0	-
+rust/crates/fold-persisted/src/census/change.rs	rust/crates/fold-persisted	kernel	5	0	0	1	0	0	0	3	0	1	0	0	-
 rust/crates/fold-persisted/src/census/counted.rs	rust/crates/fold-persisted	kernel	6	1	3	0	0	0	0	0	0	2	4	0	cut_census;settled_values
-rust/crates/fold-persisted/src/census/counter_slots.rs	rust/crates/fold-persisted	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	census_rows
+rust/crates/fold-persisted/src/census/counter_slots.rs	rust/crates/fold-persisted	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	census_rows
 rust/crates/fold-persisted/src/census/fold.rs	rust/crates/fold-persisted	kernel	42	0	0	11	0	0	0	31	0	0	0	0	-
 rust/crates/fold-persisted/src/census/fold_step.rs	rust/crates/fold-persisted	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w14_c01_steps
 rust/crates/fold-persisted/src/census/held.rs	rust/crates/fold-persisted	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	census_rows

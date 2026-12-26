@@ -13,34 +13,28 @@ use super::{RowSize, counter_slots, measure};
 pub struct MeasuredImage {
     /// The storage key of the row.
     pub key: Vec<u8>,
-    /// A counter names its row by a binary id.
-    has_binary_id: bool,
-    amount: i64,
+    /// Only a binary id can name a counter, including one whose amount is zero.
+    amount: Option<i64>,
     size: RowSize,
 }
 
 impl MeasuredImage {
     pub fn of(table: &TableRef, definition: Option<&crate::meta::BranchTable>, cells: StructFields<Value>) -> Result<Self> {
         let has_binary_id = matches!(cells.get("_id"), Some(Value::Binary(_) | Value::FixedSizeBinary(_)));
-        let amount = match cells.get(COUNTER_FIELD) {
-            Some(Value::I64(value)) => *value,
-            _ => 0,
-        };
+        let amount = counter_slots::amount(has_binary_id, match cells.get(COUNTER_FIELD) {
+            Some(Value::I64(value)) => Some(*value),
+            _ => None,
+        });
         let (key, size) = measure(table, definition, cells)?;
-        Ok(Self { key, has_binary_id, amount, size })
+        Ok(Self { key, amount, size })
     }
 
     /// The totals that the row counts in under `register`.
     pub fn counted(&self, register: &CensusRegister, table: &TableRef) -> CountedPut {
         let counters = register.counters();
-        let counter_slots = if self.has_binary_id {
-            counter_slots::slots(counters.len(), |slot| {
-                counters.get(slot).is_some_and(|counter| counter.table == *table && counter.key == self.key)
-            })
-        } else {
-            Vec::new()
-        };
-        let counter = if counter_slots.is_empty() { 0 } else { self.amount };
+        let (counter_slots, counter) = counter_slots::contribution(self.amount, counters.len(), |slot| {
+            counters.get(slot).is_some_and(|counter| counter.table == *table && counter.key == self.key)
+        });
         CountedPut { bucket: register.bucket(table, &self.key), counter_slots, counter, size: self.size }
     }
 }

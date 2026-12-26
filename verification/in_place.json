@@ -33974,6 +33974,8 @@
         "rtdb_fold_persisted::census::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counted::returned": "rust/crates/fold-persisted/src/census/counted.rs",
         "rtdb_fold_persisted::census::counter_slots::slots": "rust/crates/fold-persisted/src/census/counter_slots.rs",
+        "rtdb_fold_persisted::census::counter_slots::amount": "rust/crates/fold-persisted/src/census/counter_slots.rs",
+        "rtdb_fold_persisted::census::counter_slots::contribution": "rust/crates/fold-persisted/src/census/counter_slots.rs",
         "rtdb_fold_persisted::census::fold::fold_step::admits_put": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::change_due": "rust/crates/fold-persisted/src/census/fold_step.rs",
         "rtdb_fold_persisted::census::fold::fold_step::counts_any": "rust/crates/fold-persisted/src/census/fold_step.rs",
@@ -35859,6 +35861,18 @@
           "file": "rust/crates/fold-persisted/src/history/pins/placing.rs",
           "find": "if refused { return Placing::Fenced(arm.request); }",
           "replace": ""
+        },
+        "counter_without_a_binary_id": {
+          "function": "rtdb_fold_persisted::census::counter_slots::amount",
+          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
+          "find": "if !binary { return None; }",
+          "replace": "if binary { return None; }"
+        },
+        "counter_forgets_a_single_match": {
+          "function": "rtdb_fold_persisted::census::counter_slots::contribution",
+          "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",
+          "find": "if matched.is_empty() { 0 } else { n }",
+          "replace": "if matched.len() <= 1 { 0 } else { n }"
         },
         "an_unknown_family_is_silent": {
           "function": "rtdb_fold_persisted::history::decided_through::newest::DecidedThrough::fold_family",

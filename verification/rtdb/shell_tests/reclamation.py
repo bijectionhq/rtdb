@@ -51,6 +51,16 @@ class ReclamationShellTests(ShellCase):
 
     def test_inherited_census_requires_the_exact_predecessor_and_issuer_bounds(self):
         for law, original, mutant in (
+            ("only binary row ids and signed amounts enter the measured counter",
+             "counter_slots::amount(has_binary_id,", "counter_slots::amount(true,"),
+            ("only binary row ids and signed amounts enter the measured counter",
+             "Some(Value::I64(value)) => Some(*value),", "Some(Value::I64(_)) => Some(0),"),
+            ("the rebound key names every counter of the same table and selects its bucket",
+             "counter.table == *table && counter.key == self.key", "counter.key == self.key"),
+            ("the rebound key names every counter of the same table and selects its bucket",
+             "register.bucket(table, &self.key)", "register.bucket(table, &[])"),
+            ("a redacted operation deletes the version and only an erase removes its history",
+             "StoredOperation::Redacted => Self::Delete,", "StoredOperation::Redacted => Self::Erase,"),
             ("the ordered suffix is between the represented prefix and the exact committed endpoint",
              "if mark.erase < Some(through)", "if false"),
             ("the ordered suffix is between the represented prefix and the exact committed endpoint",

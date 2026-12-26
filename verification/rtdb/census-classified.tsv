@@ -11801,6 +11801,8 @@ rust/crates/fold-persisted/src/census.rs	ungrouped	shell	gives back what `ungrou
 rust/crates/fold-persisted/src/census.rs	ungrouped_moments	shell	reads the total past the groups
 rust/crates/fold-persisted/src/census.rs	unmeasurable	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/census.rs	without	shell	hands both totals to `sums::without`
+rust/crates/fold-persisted/src/census/change.rs	counted	shell	projects table and current storage key equality per register slot, then forwards the slots and amount returned by contribution
+rust/crates/fold-persisted/src/census/change.rs	of	shell	projects binary id and signed field into amount and routes each stored operation to its census constructor under adopted-census
 rust/crates/fold-persisted/src/census/fold.rs	advance	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	advance_at	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
 rust/crates/fold-persisted/src/census/fold.rs	advance_timeline	shell	Reads and writes the rows of the census fold; fold_step, held and the timeline hold its rules
