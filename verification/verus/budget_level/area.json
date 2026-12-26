@@ -9,6 +9,9 @@
   ],
   "required_functions": {
     "proof::held::admitted": "rust/crates/budget/src/memory/held.rs",
+    "proof::levels::Funding::inspect": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Funding::prepaid": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Funding::record": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::depth_under": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::level": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::count": "rust/crates/budget/src/memory/levels.rs",
@@ -26,6 +29,57 @@
     "proof::laws::a_new_budget_stands": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "a_read_reopens_a_settled_lease": {
+      "defect": "Reading a settled charge makes the region prepaid again.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "if settle { self.settled = true; }",
+          "replace": "self.settled = settle;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "inspect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grant_starts_settled": {
+      "defect": "A new region starts settled and no longer retains its prepaid grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "Self { bytes, settled: false }",
+          "replace": "Self { bytes, settled: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "prepaid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lease_loses_its_charge": {
+      "defect": "A changed lease forgets its outstanding bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ self.bytes = bytes; }",
+          "replace": "{ self.bytes = 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_admitted_claim_is_not_counted": {
       "defect": "The count admits bytes and does not count them.",
       "mutate": [

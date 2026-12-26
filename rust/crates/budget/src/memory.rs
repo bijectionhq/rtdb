@@ -319,7 +319,7 @@ impl MemoryBudget {
         while let Some(current) = budget {
             available = memory_step::available_at_level(available, current.limit, current.used_bytes());
             let prepaid_settled = match &current.up {
-                Up::Prepaid(_, lease) => lease.open().settled(),
+                Up::Prepaid(_, lease) => lease.open().inspect(false).0,
                 _ => false,
             };
             budget = match (memory_step::available_walk_next(current.up_kind(), prepaid_settled), &current.up) {
@@ -429,8 +429,7 @@ impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
 
     fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease, settle: bool) -> (Opened<'a>, bool, usize) {
         let mut opened = lease.open();
-        let settled = if settle { opened.settle() } else { opened.settled() };
-        let bytes = opened.bytes();
+        let (settled, bytes) = opened.inspect(settle);
         (opened, settled, bytes)
     }
     fn set_lease(&mut self, _: &MemoryBudget, lease: &mut Opened<'a>, bytes: usize) { lease.set(bytes); }

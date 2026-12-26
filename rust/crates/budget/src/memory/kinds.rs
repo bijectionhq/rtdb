@@ -4,7 +4,7 @@ use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, MutexGuard, OnceLock, Weak
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{MemoryBudget, MemoryReservation};
+use super::{MemoryBudget, MemoryReservation, levels::Funding};
 
 /// What a budget counts.
 #[derive(Debug, Default)]
@@ -51,12 +51,6 @@ pub struct Paid {
     pub(super) funding: Mutex<Funding>,
 }
 
-#[derive(Debug)]
-pub struct Funding {
-    pub(super) bytes: usize,
-    settled: bool,
-}
-
 /// A lease that nobody else moves.
 pub enum Opened<'a> {
     Fixed(usize),
@@ -66,7 +60,7 @@ pub enum Opened<'a> {
 impl Paid {
     /// `bytes` that the caller has taken of `payer`.
     pub(super) fn new(payer: Arc<MemoryBudget>, bytes: usize) -> Self {
-        Self { payer, funding: Mutex::new(Funding { bytes, settled: false }) }
+        Self { payer, funding: Mutex::new(Funding::prepaid(bytes)) }
     }
 }
 
@@ -84,24 +78,13 @@ impl Opened<'_> {
     pub(super) fn set(&mut self, bytes: usize) {
         match self {
             Self::Fixed(_) => debug_assert!(false, "a fixed lease does not move"),
-            Self::Settling(funding) => funding.bytes = bytes,
+            Self::Settling(funding) => funding.record(bytes),
         }
     }
-    pub(super) fn settled(&self) -> bool {
-        match self { Self::Fixed(_) => false, Self::Settling(funding) => funding.settled }
-    }
-
-    pub(super) fn bytes(&self) -> usize {
-        match self { Self::Fixed(bytes) => *bytes, Self::Settling(funding) => funding.bytes }
-    }
-
-    pub(super) fn settle(&mut self) -> bool {
+    pub(super) fn inspect(&mut self, settle: bool) -> (bool, usize) {
         match self {
-            Self::Fixed(_) => false,
-            Self::Settling(funding) => {
-                funding.settled = true;
-                true
-            }
+            Self::Fixed(bytes) => (false, *bytes),
+            Self::Settling(funding) => funding.inspect(settle),
         }
     }
 }

@@ -23,6 +23,43 @@ use super::held::Ledger;
 #[cfg_attr(verus_keep_ghost, verus::internal(open))]
 pub const MOST_LEVELS: usize = 32;
 
+/// A reclaimable region's charge to its payer.
+/// Once settled, it follows the region's live reservations instead of its original grant.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Funding {
+    pub(super) bytes: usize,
+    settled: bool,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Funding {
+    pub closed spec fn state(self) -> (bool, usize) { (self.settled, self.bytes) }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Funding {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.state() == (false, bytes)))]
+    pub(super) fn prepaid(bytes: usize) -> Self { Self { bytes, settled: false } }
+
+    /// Reading the charge never reopens a settled grant.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == final(self).state(),
+        out == (old(self).state().0 || settle, old(self).state().1),
+    ))]
+    pub(super) fn inspect(&mut self, settle: bool) -> (bool, usize) {
+        if settle { self.settled = true; }
+        (self.settled, self.bytes)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).state() == (old(self).state().0, bytes),
+    ))]
+    pub(super) fn record(&mut self, bytes: usize) { self.bytes = bytes; }
+}
+
 /// What stands above a budget, and so its kind.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
