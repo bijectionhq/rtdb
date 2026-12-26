@@ -107,7 +107,9 @@ impl ControlRecords {
 
     /// Records an operator's statement for good. The first statement for a store stands.
     pub async fn record_destroyed_keeper_store(&self, cell: &Cell, destroyed: &DestroyedKeeperStore) -> Result<()> {
-        if destroyed.statement.trim().is_empty() || destroyed.statement.len() > MAX_DESTROYED_STORE_STATEMENT {
+        if !records_step::statement_allowed(
+            destroyed.statement.trim().len(), destroyed.statement.len(), MAX_DESTROYED_STORE_STATEMENT,
+        ) {
             return Err(Anomaly::from_code(crate::errors::DESTROYED_STORE_STATEMENT, format!(
                 "The statement must say how the store is known to be destroyed, in at most {MAX_DESTROYED_STORE_STATEMENT} bytes")));
         }
@@ -125,7 +127,9 @@ impl ControlRecords {
     pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<DestroyedKeeperStore>> {
         let (keeper, store) = (Uuid::from_u128(member.keeper.0), Uuid::from_u128(member.store.0));
         let record = self.destroyed_keeper_stores().read(&self.destroyed_keeper_store_key(cell, keeper, store)?).await?;
-        Ok(record.map(|record| record.value).filter(|record| record.keeper == keeper && record.store == store))
+        Ok(record.map(|record| record.value).filter(|record| records_step::destroyed_store_matches(
+            keeper.as_u128(), store.as_u128(), record.keeper.as_u128(), record.store.as_u128(),
+        )))
     }
 }
 

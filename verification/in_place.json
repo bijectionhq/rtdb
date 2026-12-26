@@ -9804,6 +9804,8 @@
         "rtdb_cell_records::records::records_step::same_provisioned_birth": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::same_shard_scope_matches": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::split_source_valid": "rust/crates/cell-records/src/records/records_step.rs",
+        "rtdb_cell_records::records::records_step::statement_allowed": "rust/crates/cell-records/src/records/records_step.rs",
+        "rtdb_cell_records::records::records_step::destroyed_store_matches": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::records_step::writer_member_matches": "rust/crates/cell-records/src/records/records_step.rs",
         "rtdb_cell_records::records::replace_step::before_end": "rust/crates/cell-records/src/records/replace_step.rs",
         "rtdb_cell_records::records::replace_step::key_time": "rust/crates/cell-records/src/records/replace_step.rs",
@@ -9964,6 +9966,12 @@
           "file": "rust/crates/cell-records/src/records/routes/phase_step.rs",
           "find": "(Phase::MoveAdmitted, Act::Finish { settled: false }) =>",
           "replace": "(Phase::MoveAdmitted | Phase::MoveAsked, Act::Finish { settled: false }) =>"
+        },
+        "a_roster_keeps_a_seat_at_expiry": {
+          "function": "rtdb_cell_records::records::roster_step::stays",
+          "file": "rust/crates/cell-records/src/records/roster_step.rs",
+          "find": "    expires_at_millis > now_millis\n",
+          "replace": "    expires_at_millis >= now_millis\n"
         },
         "a_newcomer_takes_a_running_seat": {
           "function": "rtdb_cell_records::records::roster_step::seating",
@@ -10198,6 +10206,18 @@
           "file": "rust/crates/cell-records/src/records/records_step.rs",
           "find": "{\n    !db_is_nil && cut_position > 0 && has_cut_time\n}",
           "replace": "{\n    !db_is_nil && has_cut_time\n}"
+        },
+        "records_step_statement_exceeds_budget": {
+          "function": "rtdb_cell_records::records::records_step::statement_allowed",
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "find": "{\n    trimmed_bytes != 0 && original_bytes <= limit\n}",
+          "replace": "{\n    trimmed_bytes != 0 && original_bytes >= limit\n}"
+        },
+        "records_step_destruction_covers_replacement": {
+          "function": "rtdb_cell_records::records::records_step::destroyed_store_matches",
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "find": "{\n    keeper == named_keeper && store == named_store\n}",
+          "replace": "{\n    keeper == named_keeper || store == named_store\n}"
         },
         "records_step_writer_member_allows_expired": {
           "function": "rtdb_cell_records::records::records_step::writer_member_matches",

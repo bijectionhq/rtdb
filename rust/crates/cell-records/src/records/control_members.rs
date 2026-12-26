@@ -121,7 +121,7 @@ impl ControlRoster {
 
     pub fn live(self, now: Millis) -> impl Iterator<Item = Tagged<MemberRecord, MemberTag>> {
         self.members.0.into_iter().filter_map(move |(node, lease)| {
-            (lease.expires_at_millis > now).then(|| Tagged {
+            stays(lease.expires_at_millis, now).then(|| Tagged {
                 value: lease.member(&node),
                 tag: MemberTag::Seat(lease.registration),
             })
@@ -181,7 +181,7 @@ impl MemberStanding<'_> {
         let now = crate::timing::wall_millis(wall);
         Ok(current.and_then(|current| {
             let lease = current.value.0.get(self.node)?;
-            (lease.expires_at_millis > now).then(|| Tagged {
+            stays(lease.expires_at_millis, now).then(|| Tagged {
                 tag: MemberTag::Seat(lease.registration.clone()),
                 value: lease.member(self.node),
             })

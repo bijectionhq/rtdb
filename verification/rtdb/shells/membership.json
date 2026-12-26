@@ -48,7 +48,7 @@
       "require": {
         "control registration admits an absent tag over an expired lease": "named: matches!\\(expected, Some\\(MemberTag::Seat\\(named\\)\\) if \\*named == lease\\.registration\\), expires_at_millis: lease\\.expires_at_millis,\\s*\\}\\);\\s*seating\\(seat, expected\\.is_some\\(\\), now\\)\\.map\\(\\|\\(\\)\\| \\{\\s*let mut roster = observed\\.cloned\\(\\)\\.unwrap_or_default\\(\\);\\s*roster\\.0\\.retain\\(\\|_, lease\\| stays\\(lease\\.expires_at_millis, now\\)\\);",
         "control roster decoding refuses repeated nodes": "deserialize_with = \"decode_control_members\"[\\s\\S]*?while let Some\\(\\(node, lease\\)\\) = entries\\.next_entry\\(\\)\\? \\{\\s*if members\\.insert\\(node, lease\\)\\.is_some\\(\\) \\{\\s*return Err\\(serde::de::Error::custom\\(",
-        "a control conflict observes expiry after reading the roster": "let current = register\\.read\\(&key\\)\\.await\\?;\\s*let now = crate::timing::wall_millis\\(wall\\);\\s*Ok\\(current\\.and_then\\(\\|current\\| \\{\\s*let lease = current\\.value\\.0\\.get\\(self\\.node\\)\\?;\\s*\\(lease\\.expires_at_millis > now\\)\\.then"
+        "a control conflict observes expiry after reading the roster": "let current = register\\.read\\(&key\\)\\.await\\?;\\s*let now = crate::timing::wall_millis\\(wall\\);\\s*Ok\\(current\\.and_then\\(\\|current\\| \\{\\s*let lease = current\\.value\\.0\\.get\\(self\\.node\\)\\?;\\s*stays\\(lease\\.expires_at_millis, now\\)\\.then"
       }
     },
     {

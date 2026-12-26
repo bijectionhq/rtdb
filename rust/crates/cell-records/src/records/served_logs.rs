@@ -56,7 +56,7 @@ impl ControlRecords {
     /// Records for good that an operator gives up what the logs of `node` still held. Refused for a node that has a lease or
     /// has no logs here. The first statement stands.
     pub async fn give_up_node_logs(&self, cell: &Cell, pool: &Pool, node: &NodeId, statement: &str, now: i64) -> Result<()> {
-        if statement.trim().is_empty() || statement.len() > MAX_DESTROYED_STORE_STATEMENT {
+        if !records_step::statement_allowed(statement.trim().len(), statement.len(), MAX_DESTROYED_STORE_STATEMENT) {
             return Err(Anomaly::from_code(crate::errors::DESTROYED_STORE_STATEMENT, format!(
                 "The statement must say what may be missing, in at most {MAX_DESTROYED_STORE_STATEMENT} bytes")));
         }

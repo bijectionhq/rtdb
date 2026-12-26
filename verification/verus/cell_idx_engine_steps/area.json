@@ -86,6 +86,8 @@
     "proof::records_step::membership_view_is_empty_checkpoint": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::same_shard_scope_matches": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::probe_coverage_is_complete": "rust/crates/cell-records/src/records/records_step.rs",
+    "proof::records_step::statement_allowed": "rust/crates/cell-records/src/records/records_step.rs",
+    "proof::records_step::destroyed_store_matches": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::writer_member_matches": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::pool_key_is_data_member": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::laws::restart_header_has_zero_prefix": "verification/verus/cell_idx_engine_steps/laws.rs",
@@ -1318,6 +1320,40 @@
         {
           "file": "rust/crates/cell-records/src/records/records_step.rs",
           "function": "probe_coverage_is_complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_step_statement_exceeds_budget": {
+      "defect": "An oversized statement is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "find": "{\n    trimmed_bytes != 0 && original_bytes <= limit\n}",
+          "replace": "{\n    trimmed_bytes != 0 && original_bytes >= limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "function": "statement_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_step_destruction_covers_replacement": {
+      "defect": "A destruction statement covers another store.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "find": "{\n    keeper == named_keeper && store == named_store\n}",
+          "replace": "{\n    keeper == named_keeper || store == named_store\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/records_step.rs",
+          "function": "destroyed_store_matches",
           "category": "postcondition not satisfied"
         }
       ]

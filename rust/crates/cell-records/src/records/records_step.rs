@@ -12,6 +12,22 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// The byte budget counts the original statement, including surrounding whitespace.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (trimmed_bytes > 0 && original_bytes <= limit),
+))]
+pub fn statement_allowed(trimmed_bytes: usize, original_bytes: usize, limit: usize) -> bool {
+    trimmed_bytes != 0 && original_bytes <= limit
+}
+
+/// A keeper's destruction statement cannot retire its replacement store.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (keeper == named_keeper && store == named_store),
+))]
+pub fn destroyed_store_matches(keeper: u128, store: u128, named_keeper: u128, named_store: u128) -> bool {
+    keeper == named_keeper && store == named_store
+}
+
 /// Monotone saturating increment of a route generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
