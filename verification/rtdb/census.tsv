@@ -233,8 +233,10 @@ rust/crates/adapter-server/src/data/service/service_step.rs	rust/crates/adapter-
 rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	kernel	10	0	0	0	0	3	0	6	0	1	0	0	-
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	11	5	0	0	0	0	0	0	2	4	5	0	writer_access
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
-rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	4	1	13	7	0	0	0	-
-rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	5	0	8	2	0	0	0	-
+rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	26	0	0	0	0	0	1	18	7	0	0	0	-
+rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	22	0	0	0	0	0	0	20	2	0	0	0	-
+rust/crates/adapter-server/src/ingress/family_step.rs	rust/crates/adapter-server	kernel+test	13	9	0	0	0	0	0	0	1	3	9	0	ingress_route;w24_c06_steps
+rust/crates/adapter-server/src/ingress_call_step.rs	rust/crates/adapter-server	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	ingress_route;w24_c08_steps
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel+test	16	0	0	2	0	0	0	10	2	2	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed_step.rs	rust/crates/adapter-server	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w21_c15_steps

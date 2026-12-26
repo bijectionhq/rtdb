@@ -1,10 +1,61 @@
 use vstd::prelude::*;
 
+use crate::{family_step as family, ingress_call_step as feed};
 use crate::ingress_step::{authorizing_pool, key_claim, handed_on, needs_witness, writer_read_verb, KeyClaim, WriterRead};
 use crate::ingress_step::{slot_action, Slot};
 use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 verus! {
+
+/// One probe compares the trimmed field and consumes exactly one separator, even for an empty field.
+fn header_probe_advances(names: &[u8], from: usize, feature: &[u8])
+    requires from <= names@.len(),
+{
+    let end = family::name_end(names, from);
+    let start = family::name_start(names, from, end);
+    let stop = family::name_stop(names, start, end);
+    let found = family::names_feature(names, start, stop, feature);
+    assert(from <= start <= stop <= end <= names@.len());
+    assert(found <==> family::spells(names@, start as int, stop as int, feature@));
+    if start < stop {
+        assert(!family::blank(names@[start as int]) && !family::blank(names@[stop - 1]));
+    }
+    match family::next_name(names.len(), end) {
+        Some(next) => {
+            assert(from < next <= names@.len() && next == end + 1);
+            assert(names@[next - 1] == 44);
+        },
+        None => { assert(end == names@.len()); },
+    }
+}
+
+/// A member path dispatches only a named operation and only a family-subject read opens a scan.
+fn family_dispatch(page: bool, probe: bool, subjects: bool) {
+    let member = family::member_exchange(page, probe);
+    let read = family::read_exchange(subjects);
+    assert(member is Refused <==> !page && !probe);
+    assert(member is Page <==> page);
+    assert(member is BindingProbe <==> !page && probe);
+    assert(read is Stream <==> !subjects);
+}
+
+/// A typed failure of a live exchange survives even when the code alone would refuse a capability probe.
+fn live_failure_preserves_details(denied: bool, unimplemented: bool, details: usize) {
+    let live = crate::ingress_step::relay_absent(false, denied, unimplemented, details);
+    let probing = crate::ingress_step::relay_absent(true, denied, unimplemented, details);
+    let exchange = family::failure(live);
+    let capability = family::failure(probing);
+    assert(details > 0 ==> exchange is Told);
+    assert(exchange is Unsupported ==> capability is Unsupported);
+    assert(capability is Unsupported <==> denied || unimplemented);
+}
+
+/// Delivery of a command error preserves the attempted pin and the exact failure.
+fn feed_failure_keeps_the_claim(asked: bool, error: u64) {
+    let claimed = feed::feed_claim(asked, true, false);
+    let ending = feed::feed_end::<u64, ()>(Ok(error));
+    assert(claimed == asked && ending == Err::<(), u64>(error));
+}
 
 /// A full cache shares the in-flight dial and its live connection, then demands eviction on closure.
 fn closed_slots_cannot_reuse_a_handshake(key: u64, limit: usize) {

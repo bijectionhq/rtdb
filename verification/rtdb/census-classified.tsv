@@ -1816,7 +1816,6 @@ rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channe
 rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures the shared message limit on the tonic client
 rust/crates/adapter-server/src/ingress/family.rs	fence_family_answer	shell	passes the sampled witness to RelayAnswer and spends its admission on the stream fence
 rust/crates/adapter-server/src/ingress/family.rs	forward_member_answer	shell	reads the relay witness, calls fence_family_answer and writes the response metadata
-rust/crates/adapter-server/src/ingress/family.rs	negotiated	shell	maps the exchange verdict of relay_absent to unsupported or preserves the status
 rust/crates/adapter-server/src/ingress/family.rs	relay_absent	shell	projects tonic code and detail length into ingress_step::relay_absent
 rust/crates/adapter-server/src/ingress/family.rs	require_client_member	shell	projects delegation and route presence into client_member and maps refusal
 rust/crates/adapter-server/src/ingress/family.rs	set_witness	shell	strips the incoming header and writes the checked witness only when witness_headers selected reporting

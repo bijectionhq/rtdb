@@ -10,6 +10,10 @@ mod table;
 mod protocol { pub use crate::table::Verb; }
 #[path = "../../../rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"]
 mod ingress_step;
+#[path = "../../../rust/crates/adapter-server/src/ingress/family_step.rs"]
+mod family_step;
+#[path = "../../../rust/crates/adapter-server/src/ingress_call_step.rs"]
+mod ingress_call_step;
 mod laws;
 
 fn main() {}

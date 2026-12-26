@@ -9,6 +9,21 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::family_step::is_blank": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_end": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_start": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::name_stop": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::names_feature": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::next_name": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::read_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::member_exchange": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::family_step::failure": "rust/crates/adapter-server/src/ingress/family_step.rs",
+    "proof::ingress_call_step::feed_claim": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::ingress_call_step::feed_end": "rust/crates/adapter-server/src/ingress_call_step.rs",
+    "proof::laws::header_probe_advances": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::family_dispatch": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::live_failure_preserves_details": "verification/verus/ingress_route/laws.rs",
+    "proof::laws::feed_failure_keeps_the_claim": "verification/verus/ingress_route/laws.rs",
     "proof::ingress_step::slot_action": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::ingress_step::finished_scan": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
     "proof::laws::closed_slots_cannot_reuse_a_handshake": "verification/verus/ingress_route/laws.rs",
@@ -37,6 +52,26 @@
     "proof::ingress_step::forward": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"
   },
   "controls": {
+    "header_restarts_at_the_first_byte": {
+      "defect": "The next field is measured from the beginning of the header.",
+      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"family::next_name(names.len(), end)","replace":"family::next_name(names.len(), 0)"}],
+      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"header_probe_advances","category":"assertion failed"}]
+    },
+    "page_and_probe_are_reversed": {
+      "defect": "A member page is dispatched as a binding probe.",
+      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"family::member_exchange(page, probe)","replace":"family::member_exchange(probe, page)"}],
+      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"family_dispatch","category":"assertion failed"}]
+    },
+    "live_failure_is_a_probe": {
+      "defect": "An exchange with a typed denial loses its status during negotiation.",
+      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"let exchange = family::failure(live);","replace":"let exchange = family::failure(probing);"}],
+      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"live_failure_preserves_details","category":"assertion failed"}]
+    },
+    "feed_discards_the_command_error": {
+      "defect": "An error received from the command stream ends the feed successfully.",
+      "mutate": [{"file":"verification/verus/ingress_route/laws.rs","find":"feed::feed_end::<u64, ()>(Ok(error))","replace":"feed::feed_end::<u64, ()>(Err(()))"}],
+      "expect": [{"file":"verification/verus/ingress_route/laws.rs","function":"feed_failure_keeps_the_claim","category":"assertion failed"}]
+    },
     "closed_channel_reused": {
       "defect": "A closed channel lends the next dial its earlier handshake.",
       "mutate": [
