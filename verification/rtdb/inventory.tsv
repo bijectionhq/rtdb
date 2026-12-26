@@ -10983,7 +10983,7 @@ verification/rtdb/shells/hash-range-owner-split.json	-	shell	retire	r-shard-plac
 verification/rtdb/shells/head-annex-budget.json	-	shell	keep	r-w1-log-link	The head annex respects its encoded total and prefix budgets [rtdb-log]	design	active
 verification/rtdb/shells/head-decisions.json	-	shell	keep	s3e	Home keeps owner ordinal zero and uses the selected head decisions [rtdb-value, rtdb-log]	design	active
 verification/rtdb/shells/held-across-owners.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/held-copy-subject-erase.json	-	shell	keep	r-shard-xact	every judged held put checks attachment membership before its unit closures [rtdb-tx, rtdb-typed, rtdb-maintenance, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/held-copy-subject-erase.json	-	shell	keep	r-shard-xact	every judged held put checks attachment membership before its unit closures, preparations count every distinct removal and cleanup finishes each owed ledger entry before advancing [rtdb-tx, rtdb-typed, rtdb-maintenance, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/held-data-frame-reader.json	-	shell	keep	r-w2-fold	X.11 reads Held at its placed ShardRecord tag [rtdb-format, rtdb-tx, rtdb-writer, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/held-image-erasure.json	-	shell	keep	r-shard-xact	native row and catalog effects cannot bypass the typed hold judge [rtdb-typed, rtdb-tx, rtdb-fold-persisted, rtdb-value, rtdb-typed-memory, rtdb-maintenance, rtdb-erasure]	design	active
 verification/rtdb/shells/held-terminal-trim-same-commit.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

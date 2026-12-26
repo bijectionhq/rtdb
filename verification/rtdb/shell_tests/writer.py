@@ -2184,6 +2184,56 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("shard-flush-erasure", law, original, (replacement,))
 
+    def test_held_copy_preparation_preserves_closed_units_attempt_identity_and_removal_charges(self):
+        identity = "the plan and each write use the same preparation mark and its unit"
+        arm = "an alternative or held copy guard blocks preparation and every erase contributes its closing units"
+        take = "each prepared copy bears the attempt mark and a closed hold excludes the whole captured version"
+        mark = "the preparation mark binds the member request writer epoch and durable position"
+        size = "copy charges count the image and each unit and sum without wrapping"
+        plan = "the plan reserves the final removal and charges each distinct key once for all its units"
+        for law, original, replacement in (
+            (identity, "UnitDigest::of(&mark).0", "UnitDigest::of(&[]).0"),
+            (identity, "Copies::of(&request, mark)", "Copies::of(&request, Vec::new())"),
+            (arm, "request.guards_held_copies()", "false"),
+            (arm, "submit.selected_ops(Branch::Alternative).is_some()", "false"),
+            (arm, "let closing = erases.iter().flat_map", "let closing = erases.iter().skip(1).flat_map"),
+            (take, "copy.units.insert(self.mark.clone());", ""),
+            (take, "copies.iter().any(|copy| self.takes_back(copy))", "copies.iter().all(|copy| self.takes_back(copy))"),
+            (take, "is_held_unit(unit), self.closing.contains(unit)", "is_held_unit(unit), false"),
+            (mark, ".chain_update(request.logical_sha256()?)", ""),
+            (mark, ".chain_update(self.database.authority()?.epoch.0.to_be_bytes())", ""),
+            (mark, ".chain_update(self.database.durable_transactions()?.head().cut().basis.position().to_be_bytes())", ""),
+            (size, "held_copies_step::unit_bytes(unit.len() as u64)", "unit.len() as u64"),
+            (size, "held_copies_step::copy_bytes(image as u64, units)", "held_copies_step::copy_bytes(0, units)"),
+            (plan, "(0u64, 1usize)", "(0u64, 0usize)"),
+            (plan, "seen.insert(copy.key()), copy_removal_subjects(&copy)", "false, copy_removal_subjects(&copy)"),
+            (plan, "held_copies_step::removal_subjects(copy.units.len())", "held_copies_step::removal_subjects(0)"),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, (replacement,))
+
+    def test_held_copy_writes_and_removals_stop_at_the_first_unresolved_part(self):
+        drain = "the last version drains every remaining copy with the request custody dependency before claiming success"
+        refusal = "only an erased unit ends preparation without returning the refusal"
+        report = "unfinished copy cleanup returns the removal failure even after reporting the due"
+        remove = "each removal uses the next durable part and retires staged keys before refreshing the owed ledger and publishing"
+        for law, original, replacement in (
+            (drain, "held_copies_step::is_last(index, versions.len())", "false"),
+            (drain, "while erasure_step::write_copy_part(", "if erasure_step::write_copy_part("),
+            (drain, "waiting = left;", "waiting.clear();"),
+            (drain, "part = held_copies_step::next_part(part);", ""),
+            (refusal, "Err(refused) => Err(refused)", "Err(_) => Ok(None)"),
+            (report, "self.database.erasure().report_due().await;\n        removed",
+             "self.database.erasure().report_due().await;\n        Ok(())"),
+            (remove, "self.finish_owed_erasure().await?;", ""),
+            (remove, "erasure_step::resolution_part_matches(next, part)", "true"),
+            (remove, "unit: open.unit, part, work", "unit: open.unit, part: 0, work"),
+            (remove, "self.database.retire_staged_payload_keys().await?;", ""),
+            (remove, "self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;", ""),
+            (remove, "self.refresh_ledgers_now().await?;", ""),
+            (remove, "next = Some(held_copies_step::next_part(part));", "next = None;"),
+        ):
+            self.check_rejected_replacements("held-copy-subject-erase", law, original, (replacement,))
+
     def test_silent_ledger_comparison_uses_the_own_read_and_told_cut(self):
         read = "silent ledger comparison checks the newest own entry before attempting to restore the mark"
         candidate = "the silent ledger candidate uses the catalog erases with the recorded birth and the told cut"
