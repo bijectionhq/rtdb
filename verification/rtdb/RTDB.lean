@@ -205,6 +205,7 @@ import RTDB.Writer.PlacedDelete
 import RTDB.Writer.PlacedMove
 import RTDB.Writer.AnchoredReceipts
 import RTDB.Writer.KeptRun
+import RTDB.Writer.KeyedWake
 import RTDB.Erase
 import RTDB.Log.Port
 import RTDB.Log.Logkeeper

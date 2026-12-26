@@ -4087,8 +4087,12 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
         observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
         self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
-        self.check_rejected_replacements(shell, observed_lane, "if hash.is_none() && !route.erases_in(table) { continue; }",
-            ("if hash.is_none() { continue; }",))
+        self.check_rejected_replacements(shell, observed_lane, "let erase = route.erases_in(table);", ("let erase = false;",))
+        self.check_rejected_replacements(shell, observed_lane, "reactions_step::combine(observation.hashes.take(), wake)",
+            ("reactions_step::combine(Some(BTreeSet::new()), wake)",))
+        self.check_rejected_replacements(shell, observed_lane, "hashes.insert(hash);", ("hashes.insert(0);",))
+        self.check_rejected_replacements(shell, observed_lane, "None => for lane in layout.count.ranges() {",
+            ("None => for lane in layout.count.ranges().take(1) {",))
         self.check_rejected_replacements(shell, observed_lane, "place.address.lane(layout.generation, layout.count.covering(hash).start())", ("place.address.clone()",))
         signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
         self.check_rejected_replacements(shell, signed_enrollment,

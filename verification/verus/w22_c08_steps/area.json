@@ -33,6 +33,8 @@
     "proof::ledger_step::column_bytes": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::ledger_step::lists_next": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::reactions_step::is_enrolled": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "proof::reactions_step::wake_for": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+    "proof::reactions_step::combine": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
     "proof::reactions_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
@@ -55,6 +57,8 @@
     "proof::laws::listed_owners_ascend": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::each_owner_adds_two_numbers": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::an_enrollment_stays": "verification/verus/w22_c08_steps/laws.rs",
+    "proof::laws::an_erase_reaches_every_lane": "verification/verus/w22_c08_steps/laws.rs",
+    "proof::laws::a_signed_address_keeps_its_coordinate": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::an_end_is_never_tangent": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_tangent_cut_is_bounded": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::halving_ends": "verification/verus/w22_c08_steps/laws.rs"
@@ -345,6 +349,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
           "function": "is_enrolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c08_reactions_wake_for": {
+      "defect": "A row erased across several lane values leaves no wake.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "find": "        None if erase => Some(Wake::Every),",
+          "replace": "        None if erase => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "function": "wake_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c08_reactions_combine": {
+      "defect": "An erase that follows a signed row reaches only the lane at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "find": "        (None, Wake::One(_)) | (_, Wake::Every) => None,",
+          "replace": "        (Some(set), Wake::Every) => Some((set, 0)),\n        (None, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "function": "combine",
           "category": "postcondition not satisfied"
         }
       ]

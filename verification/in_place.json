@@ -92879,10 +92879,12 @@
         "rtdb_writer::pipeline::writer::row_deadlines::append_step::after_compare": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::append_step::after_failure": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::append_step::frees_position": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
+        "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::combine": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::is_enrolled": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+        "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::wake_for": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::row_deadline_step::automatic_expiry_is_empty": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::row_deadline_step::can_skip_deadline_decode": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
         "rtdb_writer::pipeline::writer::row_deadlines::row_deadline_step::control_edits_needed": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
@@ -95690,6 +95692,20 @@
           "file": "rust/crates/writer/src/pipeline/writer/router_pass_step.rs",
           "find": "    models > 1\n",
           "replace": "    models > 0\n"
+        },
+        "w22_c08_reactions_combine": {
+          "function": "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::combine",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "find": "        (None, Wake::One(_)) | (_, Wake::Every) => None,",
+          "replace": "        (Some(set), Wake::Every) => Some((set, 0)),\n        (None, _) => None,",
+          "defect": "An erase that follows a signed row reaches only the lane at zero."
+        },
+        "w22_c08_reactions_wake_for": {
+          "function": "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::wake_for",
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions_step.rs",
+          "find": "        None if erase => Some(Wake::Every),",
+          "replace": "        None if erase => None,",
+          "defect": "A row erased across several lane values leaves no wake."
         },
         "w22_c08_reactions_is_enrolled": {
           "function": "rtdb_writer::pipeline::writer::row_deadlines::reactions::reactions_step::is_enrolled",

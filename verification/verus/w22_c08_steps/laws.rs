@@ -75,6 +75,30 @@ proof fn an_enrollment_stays(enrolled_at: u64, at: u64, later: u64)
 {
 }
 
+/// An erase with no single coordinate reaches every lane and remains so after any further change.
+pub fn an_erase_reaches_every_lane<H>(prior: Option<H>, later: reactions::Wake)
+{
+    let erase = reactions::wake_for(None, true);
+    assert(erase == Some(reactions::Wake::Every));
+    if let Some(wake) = erase {
+        let all = reactions::combine(prior, wake);
+        assert(all is None);
+        let after = reactions::combine(all, later);
+        assert(after is None);
+    }
+}
+
+/// A signed coordinate adds exactly that coordinate even when the signed address names an erase.
+pub fn a_signed_address_keeps_its_coordinate<H>(prior: H, h: u32, erase: bool)
+{
+    let signed = reactions::wake_for(Some(h), erase);
+    assert(signed == Some(reactions::Wake::One(h)));
+    if let Some(wake) = signed {
+        let next = reactions::combine(Some(prior), wake);
+        assert(next == Some((prior, h)));
+    }
+}
+
 /// A cut at an end of the paths is never tangent. It may still be an encounter of its own.
 proof fn an_end_is_never_tangent(after: Option<(bool, bool)>, near: bool)
     ensures !geodesic::tangent(None, after, near), !geodesic::tangent(after, None, near), geodesic::bounded(None),

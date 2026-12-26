@@ -138,30 +138,28 @@ impl KeyedObservations {
         let mut observations = BTreeMap::new();
         for (table, route) in addresses.keyed_rows() {
             let Some(&place) = places.get(table).and_then(|places| places.get(&route.place_digest)) else { continue; };
+            let erase = route.erases_in(table);
             for (entry, keyed) in selected.iter().filter(|(entry, _)| follows(entry, table, place)) {
-                let hash = route.coordinate(keyed.key());
-                // An erase whose images had more than one value names no lane. The feed of each lane ends there.
-                if hash.is_none() && !route.erases_in(table) { continue; }
-                Self::note(&mut observations, table, place, entry, hash);
+                let Some(wake) = reactions_step::wake_for(route.coordinate(keyed.key()), erase) else { continue };
+                Self::note(&mut observations, table, place, entry, wake);
             }
         }
         Self::told(at, observations)
     }
 
-    /// Notes that `entry` observes `place`, on the lane of `hash` or on each of them.
+    /// Notes the lanes of `place` that `entry` observes.
     fn note(
         observations: &mut BTreeMap<ReactionAddress, KeyedPlace>, table: &TableRef, place: &[u8], entry: &AdmittedInterest,
-        hash: Option<u32>,
+        wake: reactions_step::Wake,
     ) {
         let Some(address) = ReactionAddress::new(table.clone(), place, entry.interest.id) else { return };
         let observation = observations.entry(address.clone()).or_insert_with(|| KeyedPlace {
             address, principal: entry.principal, hashes: Some(BTreeSet::new()),
         });
-        match (&mut observation.hashes, hash) {
-            (Some(hashes), Some(hash)) => { hashes.insert(hash); }
-            (hashes, None) => *hashes = None,
-            (None, Some(_)) => {}
-        }
+        observation.hashes = reactions_step::combine(observation.hashes.take(), wake).map(|(mut hashes, hash)| {
+            hashes.insert(hash);
+            hashes
+        });
     }
 
     fn told(at: Version, places: BTreeMap<ReactionAddress, KeyedPlace>) -> Option<Self> {
