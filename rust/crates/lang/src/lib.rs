@@ -84,6 +84,8 @@ pub mod places;
 mod privilege_words;
 pub mod regex;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod regex_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod regex_work;
 mod row_codes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

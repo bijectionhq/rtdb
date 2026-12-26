@@ -15,7 +15,8 @@ use rtdb_value::{
 };
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
-use crate::regex_work::{charge_search, search_budget};
+use crate::regex_step::{LikeAction, extend_percent, like_transition, percent, unmatched_start};
+use crate::regex_work::{capture_digit, charge_search, search_budget};
 
 pub use crate::regex_work::PATTERN_BYTES;
 
@@ -30,24 +31,22 @@ pub fn bytes_like(input: &[u8], pattern: &[u8]) -> bool {
     // The last `%`: where its bytes end so far, and the pattern after it.
     let mut open: Option<(usize, usize)> = None;
     while let Some(byte) = input.get(at) {
-        match pattern.get(next) {
-            Some(b'%') => {
+        match like_transition(pattern.get(next).copied(), *byte) {
+            LikeAction::Open => {
                 next += 1;
                 open = Some((at, next));
             }
-            Some(wanted) if *wanted == b'_' || wanted == byte => {
+            LikeAction::Consume => {
                 at += 1;
                 next += 1;
             }
-            _ => {
-                let Some((end, after)) = open else { return false };
-                at = end + 1;
-                next = after;
-                open = Some((at, after));
+            LikeAction::Retry => {
+                let Some(cursor) = extend_percent(open) else { return false };
+                (at, next, open) = cursor;
             }
         }
     }
-    pattern.iter().skip(next).all(|byte| *byte == b'%')
+    pattern.iter().skip(next).copied().all(percent)
 }
 
 /// XTQL `like` over BINARY applies the wildcard substitutions to the hexadecimal text.
@@ -211,7 +210,7 @@ impl<'a> CompiledReplacement<'a> {
             };
             append(
                 &mut output,
-                &text[last.unwrap_or(0)..found.start()],
+                &text[unmatched_start(last)..found.start()],
                 allocation,
             )?;
             for part in parts {
@@ -225,7 +224,7 @@ impl<'a> CompiledReplacement<'a> {
             }
             last = Some(found.end());
         }
-        append(&mut output, &text[last.unwrap_or(0)..], allocation)?;
+        append(&mut output, &text[unmatched_start(last)..], allocation)?;
         Ok(output)
     }
 }
@@ -250,10 +249,9 @@ fn replacement_parts<'a>(
             continue;
         }
         let (prefix, rest) = template.split_at(1);
-        if let Some(first) = rest.bytes().next().filter(u8::is_ascii_digit) {
+        if let Some(next) = rest.bytes().next().and_then(capture_digit) {
             let (group, consumed) = crate::regex_work::capture_prefix(rest.as_bytes(), regex.captures_len());
             if consumed == 0 {
-                let next = first - b'0';
                 return Err(invalid_replacement(format!(
                     "Replacement references undefined capture group {next}"
                 )));

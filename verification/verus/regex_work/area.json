@@ -4,6 +4,7 @@
   "flags": ["--no-external-by-default"],
   "required_functions": {
     "proof::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
@@ -14,6 +15,19 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "discard_digit_value": {
+      "defect": "Every digit names capture group zero.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "Some(byte - b'0')",
+        "replace": "Some(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "capture_digit",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "pattern_limit_exclusive": {
       "defect": "Refuse a pattern of exactly 64 KiB.",
       "mutate": [{

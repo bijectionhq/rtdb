@@ -8,6 +8,10 @@ pub mod decimal_storage;
 mod decimal_patch;
 #[path = "../../../rust/crates/format/src/ipc_decimal_step.rs"]
 mod ipc_decimal_step;
+#[path = "../../../rust/crates/lang/src/regex_step.rs"]
+mod regex_step;
+#[path = "../../../rust/crates/lang/src/regex_work.rs"]
+mod regex_work;
 #[path = "../../../rust/crates/query/src/join_statistics_step.rs"]
 mod join_statistics_step;
 #[path = "../../../rust/crates/host/src/metrics/meter_step.rs"]

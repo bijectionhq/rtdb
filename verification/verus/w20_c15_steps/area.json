@@ -61,12 +61,12 @@
     "proof::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::like_transition": "rust/crates/lang/src/regex_step.rs",
     "proof::regex_step::extend_percent": "rust/crates/lang/src/regex_step.rs",
-    "proof::regex_step::pattern_fits": "rust/crates/lang/src/regex_step.rs",
-    "proof::regex_step::ascii_digit": "rust/crates/lang/src/regex_step.rs",
-    "proof::regex_step::capture_digit": "rust/crates/lang/src/regex_step.rs",
-    "proof::regex_step::capture_fits": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_step::unmatched_start": "rust/crates/lang/src/regex_step.rs",
-    "proof::regex_step::growth": "rust/crates/lang/src/regex_step.rs",
+    "proof::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
     "proof::laws::slot_and_parameter_compose": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::empty_partition_preserves_evidence": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::stable_distinct_count": "verification/verus/w20_c15_steps/laws.rs",
@@ -116,6 +116,84 @@
       "defect": "Only three of the four bytes of a parameter have to be present.",
       "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
       "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_regex_percent": {
+      "defect": "Allow underscore to match an empty suffix.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "    token == b'%'\n",
+        "replace": "    token == b'_'\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "percent",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c15_regex_literal_percent": {
+      "defect": "Let a percent token consume a single literal percent byte.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "!percent(token) && (token == b'_' || token == byte)",
+        "replace": "token == b'_' || token == byte"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "consumes",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c15_regex_mismatch": {
+      "defect": "Consume a mismatched byte instead of retrying the last percent.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "else { LikeAction::Retry }",
+        "replace": "else { LikeAction::Consume }"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "like_transition",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c15_regex_retry": {
+      "defect": "Retry the same candidate without advancing the percent.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "match end.checked_add(1)",
+        "replace": "match end.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "extend_percent",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c15_regex_unmatched": {
+      "defect": "Repeat already replaced input before each new match.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "find": "match last { Some(end) => end, None => 0 }",
+        "replace": "0"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_step.rs",
+        "function": "unmatched_start",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w20_c15_regex_nine": {
+      "defect": "Reject the digit nine in a capture reference.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if byte < b'0' || byte > b'9'",
+        "replace": "if byte < b'0' || byte >= b'9'"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "capture_digit",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w20_c15_join_statistics_recorded": {
       "defect": "Drops a recording with only distinct estimates.",

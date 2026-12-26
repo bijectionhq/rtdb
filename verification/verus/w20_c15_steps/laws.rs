@@ -1,6 +1,7 @@
 //! Composition laws for the production decisions.
 
 use crate::{authentication_step as auth, count_contributors_step as count, decimal_patch, join_statistics_step as join, meter_step as meter};
+use crate::regex_step as regex;
 use vstd::prelude::*;
 
 verus! {

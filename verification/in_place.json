@@ -42089,8 +42089,14 @@
         "rtdb_lang::privilege_words::any_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
+        "rtdb_lang::regex_step::consumes": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::extend_percent": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::like_transition": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::percent": "rust/crates/lang/src/regex_step.rs",
+        "rtdb_lang::regex_step::unmatched_start": "rust/crates/lang/src/regex_step.rs",
         "rtdb_lang::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
@@ -42485,6 +42491,48 @@
           "file": "rust/crates/lang/src/bits.rs",
           "find": "        BitOp::Or => left | right,\n",
           "replace": "        BitOp::Or => left ^ right,\n"
+        },
+        "w20_c15_regex_percent": {
+          "function": "rtdb_lang::regex_step::percent",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "    token == b'%'\n",
+          "replace": "    token == b'_'\n"
+        },
+        "w20_c15_regex_literal_percent": {
+          "function": "rtdb_lang::regex_step::consumes",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "!percent(token) && (token == b'_' || token == byte)",
+          "replace": "token == b'_' || token == byte"
+        },
+        "w20_c15_regex_mismatch": {
+          "function": "rtdb_lang::regex_step::like_transition",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "else { LikeAction::Retry }",
+          "replace": "else { LikeAction::Consume }"
+        },
+        "w20_c15_regex_retry": {
+          "function": "rtdb_lang::regex_step::extend_percent",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "match end.checked_add(1)",
+          "replace": "match end.checked_add(0)"
+        },
+        "w20_c15_regex_unmatched": {
+          "function": "rtdb_lang::regex_step::unmatched_start",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "match last { Some(end) => end, None => 0 }",
+          "replace": "0"
+        },
+        "w20_c15_regex_nine": {
+          "function": "rtdb_lang::regex_work::capture_digit",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "if byte < b'0' || byte > b'9'",
+          "replace": "if byte < b'0' || byte >= b'9'"
+        },
+        "regex_work_discard_digit_value": {
+          "function": "rtdb_lang::regex_work::capture_digit",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "Some(byte - b'0')",
+          "replace": "Some(0)"
         },
         "regex_duplicate_toggles": {
           "function": "rtdb_lang::regex_work::RegexFlags::with_flag",

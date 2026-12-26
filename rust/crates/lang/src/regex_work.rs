@@ -130,14 +130,23 @@ pub open spec fn capture_number(text: Seq<u8>, n: nat) -> int
 
 }
 
+/// Decode the same ASCII digit in a group index and in its undefined-group diagnostic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 48 <= byte <= 57,
+    out matches Some(digit) ==> (digit == byte - 48 && digit <= 9),
+))]
+pub(crate) fn capture_digit(byte: u8) -> Option<u8> {
+    if byte < b'0' || byte > b'9' { None } else { Some(byte - b'0') }
+}
+
 /// A capture index has to remain strictly below the number of capture slots.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (48 <= byte <= 57 && 10 * group + (byte - 48) < count),
     out matches Some(next) ==> (next == 10 * group + (byte - 48) && next < count),
 ))]
 fn extend_capture(group: usize, byte: u8, count: usize) -> Option<usize> {
-    if byte < 48 || byte > 57 { return None; }
-    let next = 10 * (group as u128) + ((byte - 48) as u128);
+    let digit = match capture_digit(byte) { Some(digit) => digit, None => return None };
+    let next = 10 * (group as u128) + digit as u128;
     if next < count as u128 { Some(next as usize) } else { None }
 }
 
@@ -186,6 +195,10 @@ mod tests {
 
     #[test]
     fn replacement_takes_only_the_defined_capture_prefix() {
+        assert_eq!(capture_digit(b'/'), None);
+        assert_eq!(capture_digit(b'0'), Some(0));
+        assert_eq!(capture_digit(b'9'), Some(9));
+        assert_eq!(capture_digit(b':'), None);
         assert_eq!(capture_prefix(b"0129", 13), (12, 3));
         assert_eq!(capture_prefix(b"12", 12), (1, 1));
         assert_eq!(capture_prefix(b"3", 3), (0, 0));
