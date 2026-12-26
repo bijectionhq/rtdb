@@ -30583,7 +30583,7 @@ rust/crates/wire/src/fields.rs	fmt	shell	Display::fmt formatting Fault variants
 rust/crates/wire/src/fields.rs	of	shell	builds Schemas and MessageSchema tables from prost descriptors
 rust/crates/wire/src/fields.rs	record_limit	shell	updates per-field count via verified fields_rule::count_step
 rust/crates/wire/src/fields.rs	schema	shell	looks up MessageSchema by prost Name::full_name
-rust/crates/wire/src/fields.rs	skip_value	shell	skips prost wire value and charges bytes via verified fields_rule::charge_bytes
+rust/crates/wire/src/fields.rs	skip_value	shell	passes wire type and skipped byte count to fields_rule::charge_skipped
 rust/crates/wire/src/fields.rs	walk	shell	forwards to Schemas::check at RECURSION_LIMIT
 rust/crates/wire/src/grpc.rs	anomaly	shell	passes the kind and the detail to as_status
 rust/crates/wire/src/grpc.rs	as_status	shell	pairs grpc_code of the kind with the detail

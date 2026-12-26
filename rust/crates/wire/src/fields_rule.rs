@@ -197,6 +197,37 @@ pub fn charge_bytes(memory: usize, per_byte: usize, consumed: usize) -> usize {
     memory.saturating_add(per_byte.saturating_mul(consumed))
 }
 
+/// What the walk through a message found.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Walked {
+    /// At least what Prost allocates for the message, beside its own size and its bytes.
+    pub memory: usize,
+    /// Whether a field in it has more entries than its rule permits.
+    pub too_many: bool,
+}
+
+/// A field and a completed child contribute to the same running bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.memory == sat_add(prior.memory, part.memory),
+    out.too_many == (prior.too_many || part.too_many),
+))]
+pub(crate) fn merge_walks(prior: Walked, part: Walked) -> Walked {
+    Walked {
+        memory: charge_each(prior.memory, part.memory),
+        too_many: prior.too_many || part.too_many,
+    }
+}
+
+/// Packed and byte fields pay for the entire skipped frame, including its length varint.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if delimited { sat_add(total, sat_mul(per_byte, consumed)) } else { total },
+))]
+pub(crate) fn charge_skipped(total: usize, per_byte: usize, delimited: bool, consumed: usize) -> usize {
+    if delimited { charge_bytes(total, per_byte, consumed) } else { total }
+}
+
 /// Advances a repeated field's occurrence counter and reports whether it exceeds `most`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 == sat_add(prior, 1),

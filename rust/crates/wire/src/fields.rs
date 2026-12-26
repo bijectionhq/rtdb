@@ -20,7 +20,7 @@ use crate::{
     told::table::{Outside, field_at},
 };
 
-pub use crate::fields_rule::TEXT_BYTES;
+pub use crate::fields_rule::{TEXT_BYTES, Walked};
 
 /// Judges the bytes of a whole message, after its fields were found in its table.
 pub type Admit<E> = fn(&[u8]) -> Result<(), E>;
@@ -65,15 +65,6 @@ fn field_memory(field: &FieldDescriptorProto, size: usize, map: bool) -> FieldMe
         size_of::<String>(),
         size_of::<bytes::Bytes>(),
     )
-}
-
-/// What the walk through a message found.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Walked {
-    /// At least what Prost allocates for the message, beside its own size and its bytes.
-    pub memory: usize,
-    /// Whether a field in it has more entries than its rule permits.
-    pub too_many: bool,
 }
 
 /// Why a message is not admitted.
@@ -147,8 +138,8 @@ impl<E> Schemas<E> {
                 Err(Outside::NoField) => return Err(Fault::NoField { message: &schema.name, number: tag }),
             };
             let memory = field.memory;
-            walked.memory = fields_rule::charge_each(walked.memory, memory.each);
-            record_limit(&mut entries, tag, field.most, &mut walked.too_many);
+            let too_many = record_limit(&mut entries, tag, field.most);
+            walked = fields_rule::merge_walks(walked, Walked { memory: memory.each, too_many });
             match fields_rule::field_route(wire == WireType::LengthDelimited, field.child, depth) {
                 FieldRoute::Skip => skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?,
                 FieldRoute::TooDeep => return Err(Fault::TooDeep),
@@ -156,8 +147,7 @@ impl<E> Schemas<E> {
                     let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
                     let (body, rest) = fields_rule::nested_frame(fields, length).ok_or(Fault::Truncated)?;
                     let inner = self.check(body, &self.messages[index], admits, remaining)?;
-                    walked.memory = fields_rule::charge_each(walked.memory, inner.memory);
-                    walked.too_many |= inner.too_many;
+                    walked = fields_rule::merge_walks(walked, inner);
                     fields = rest;
                 }
             }
@@ -179,21 +169,21 @@ fn collect_descriptor(messages: &mut BTreeMap<String, DescriptorProto>, descript
     }
 }
 
-fn record_limit(entries: &mut BTreeMap<u32, usize>, tag: u32, most: Option<usize>, too_many: &mut bool) {
+fn record_limit(entries: &mut BTreeMap<u32, usize>, tag: u32, most: Option<usize>) -> bool {
     if let Some(most) = most {
         let count = entries.entry(tag).or_default();
         let (next, over) = fields_rule::count_step(*count, most);
         *count = next;
-        *too_many |= over;
+        over
+    } else {
+        false
     }
 }
 
 fn skip_value<'a, E>(wire: WireType, tag: u32, fields: &mut &[u8], memory: FieldMemory, total: &mut usize) -> Result<(), Fault<'a, E>> {
     let before = fields.len();
     skip_field(wire, tag, fields, DecodeContext::default()).map_err(Fault::Malformed)?;
-    if wire == WireType::LengthDelimited {
-        *total = fields_rule::charge_bytes(*total, memory.per_byte, before - fields.len());
-    }
+    *total = fields_rule::charge_skipped(*total, memory.per_byte, wire == WireType::LengthDelimited, before - fields.len());
     Ok(())
 }
 
@@ -249,6 +239,19 @@ pub fn check<M: Name>(bytes: &[u8]) -> Result<(), Fault<'static, Infallible>> {
 mod tests {
     use super::*;
     use crate::{error::v1::Error, idle_owner::v1::{MarkReply, MarkRequest}};
+
+    #[test]
+    fn a_later_sibling_cannot_clear_a_limit_or_wrap_memory() {
+        let mut entries = BTreeMap::new();
+        assert!(!record_limit(&mut entries, 1, Some(1)));
+        let first = Walked { memory: usize::MAX - 1, too_many: record_limit(&mut entries, 1, Some(1)) };
+        let second = Walked { memory: 2, too_many: record_limit(&mut entries, 2, None) };
+        let combined = Walked { memory: usize::MAX, too_many: true };
+        assert_eq!(fields_rule::merge_walks(first, second), combined);
+        assert_eq!(fields_rule::merge_walks(second, first), combined);
+        assert_eq!(fields_rule::charge_skipped(5, 3, true, 4), 17);
+        assert_eq!(fields_rule::charge_skipped(5, 3, false, 4), 5);
+    }
 
     #[test]
     fn only_a_nested_message_needs_depth() {

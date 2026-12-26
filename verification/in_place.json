@@ -70871,12 +70871,14 @@
         "rtdb_wire::error_codec::table::stock_of": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::fields_rule::charge_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::charge_skipped": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::count_step": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::descend_depth": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::field_kind_of": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::listed_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
@@ -70906,6 +70908,18 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "    wire_proof == PROOF_PROVED",
           "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
+        },
+        "sibling_resets_limit": {
+          "function": "rtdb_wire::fields_rule::merge_walks",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "too_many: prior.too_many || part.too_many,",
+          "replace": "too_many: part.too_many,"
+        },
+        "packed_body_free": {
+          "function": "rtdb_wire::fields_rule::charge_skipped",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "if delimited { charge_bytes(total, per_byte, consumed) } else { total }",
+          "replace": "if delimited { total } else { charge_bytes(total, per_byte, consumed) }"
         },
         "child_route_checks_wrong_descriptor": {
           "function": "rtdb_wire::fields_rule::field_route",

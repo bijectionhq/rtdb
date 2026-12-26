@@ -54,7 +54,10 @@
     "proof::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
-    "proof::laws::witness_modes_are_disjoint": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::witness_modes_are_disjoint": "verification/verus/wire_rules/laws.rs",
+    "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::charge_skipped": "rust/crates/wire/src/fields_rule.rs",
+    "proof::laws::sibling_grouping": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "child_route_checks_wrong_descriptor": {
@@ -716,6 +719,40 @@
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
           "function": "permits_footprint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sibling_resets_limit": {
+      "defect": "The last sibling clears the parent limit violation.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "too_many: prior.too_many || part.too_many,",
+          "replace": "too_many: part.too_many,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "merge_walks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "packed_body_free": {
+      "defect": "Packed values skip the charge for every consumed byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "if delimited { charge_bytes(total, per_byte, consumed) } else { total }",
+          "replace": "if delimited { total } else { charge_bytes(total, per_byte, consumed) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "charge_skipped",
           "category": "postcondition not satisfied"
         }
       ]

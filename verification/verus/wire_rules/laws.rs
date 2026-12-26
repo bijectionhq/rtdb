@@ -128,6 +128,18 @@ fn depth_zero_refuses_and_positive_decreases(depth: usize)
     }
 }
 
+/// Splitting a message at a sibling boundary preserves both saturation and every refusal.
+fn sibling_grouping(a: crate::fields_rule::Walked, b: crate::fields_rule::Walked, c: crate::fields_rule::Walked) {
+    let ab = crate::fields_rule::merge_walks(a, b);
+    let bc = crate::fields_rule::merge_walks(b, c);
+    let left = crate::fields_rule::merge_walks(ab, c);
+    let right = crate::fields_rule::merge_walks(a, bc);
+    assert(left.memory == right.memory);
+    assert(left.too_many == right.too_many);
+    assert(left.too_many <==> a.too_many || b.too_many || c.too_many);
+    assert(left.memory >= a.memory && left.memory >= b.memory && left.memory >= c.memory);
+}
+
 /// Saturation charges never decrease the running memory bound.
 fn charges_are_monotone(memory: usize, each: usize, per_byte: usize, consumed: usize)
 {
