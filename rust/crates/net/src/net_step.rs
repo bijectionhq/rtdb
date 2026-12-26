@@ -174,3 +174,18 @@ pub(crate) fn has_leaf(certificates: usize) -> bool {
 pub(crate) fn duplex_window(tight: bool) -> usize {
     if tight { 256 } else { 64 * 1024 }
 }
+
+/// Both transport entry points derive possession from the leaf, never from an intermediate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (certificates matches Some(chain) && chain@.len() > 0),
+        out matches Some(leaf) ==> (certificates matches Some(chain) && chain@.len() > 0 && *leaf == chain@[0]),
+))]
+#[allow(clippy::indexing_slicing, reason = "The leaf exists exactly when the chain is nonempty.")]
+pub(crate) fn peer_leaf<T>(certificates: Option<&[T]>) -> Option<&T> {
+    let chain = match certificates {
+        Some(chain) => chain,
+        None => return None,
+    };
+    if has_leaf(chain.len()) { Some(&chain[0]) } else { None }
+}

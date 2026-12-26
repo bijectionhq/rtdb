@@ -116,7 +116,7 @@ pub fn proved_key(leaf: &CertificateDer<'_>) -> Result<KeyDigest, Error> {
 }
 
 pub fn connection_proof(peer_certificates: Option<&[CertificateDer<'_>]>) -> Result<ConnectionProof, Error> {
-    match peer_certificates.and_then(|chain| chain.first()) {
+    match crate::net_step::peer_leaf(peer_certificates) {
         Some(leaf) => Ok(ConnectionProof::Keyed(proved_key(leaf)?)),
         None => Ok(ConnectionProof::Anonymous),
     }
@@ -248,6 +248,8 @@ mod tests {
         let provider = rustls::crypto::aws_lc_rs::default_provider();
         let verifier = optional_client_possession(&provider);
         let now = UnixTime::since_unix_epoch(std::time::Duration::from_secs(1));
+        let chain = [CertificateDer::from(&[1][..]), CertificateDer::from(&[2][..])];
+        assert_eq!(crate::net_step::peer_leaf(Some(&chain)), Some(&chain[0]));
         assert_eq!(connection_proof(None).unwrap(), ConnectionProof::Anonymous);
         assert_eq!(connection_proof(Some(&[])).unwrap(), ConnectionProof::Anonymous);
         let invalid = CertificateDer::from(&[1, 2, 3][..]);

@@ -317,7 +317,7 @@ impl NetStream {
     }
 
     pub fn connection_proof(&self) -> Result<ConnectionProof> {
-        match self.peer_chain().and_then(|chain| chain.first()) {
+        match step::peer_leaf(self.peer_chain()) {
             Some(cert) => ConnectionProof::from_x509_der(cert.as_ref()),
             None => Ok(ConnectionProof::Anonymous),
         }

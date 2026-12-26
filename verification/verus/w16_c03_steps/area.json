@@ -7,6 +7,7 @@
     "rust/crates/cell/src/lifecycle/desk/admission.rs",
     "rust/crates/net/src/lib.rs",
     "rust/crates/net/src/tls/pem.rs",
+    "rust/crates/net/src/tls/validation.rs",
     "rust/crates/net/src/memory.rs",
     "rust/crates/xtql/src/ast.rs"
   ],
@@ -18,6 +19,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::net_step::peer_leaf": "rust/crates/net/src/net_step.rs",
     "proof::read_step::owes_undone_check": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::recorded_time": "rust/crates/fold-persisted/src/read/read_step.rs",
     "proof::read_step::frontier_time": "rust/crates/fold-persisted/src/read/read_step.rs",
@@ -61,6 +63,23 @@
     "proof::ast_step::leading_unit": "rust/crates/xtql/src/ast_step.rs"
   },
   "controls": {
+    "peer_proof_uses_intermediate": {
+      "defect": "The last certificate displaces the leaf when establishing peer possession.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "Some(&chain[0])",
+          "replace": "Some(&chain[chain.len() - 1])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "peer_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w16_c03_read_owes_undone_check": {
       "defect": "A read over a suffix is refused for a cut that its own base undid.",
       "mutate": [

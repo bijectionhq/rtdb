@@ -18706,7 +18706,7 @@ rust/crates/net/src/lib.rs	bind	shell	hands the call on
 rust/crates/net/src/lib.rs	bind_reuse_port	shell	refuses port sharing, or hands it to the network behind the pointer
 rust/crates/net/src/lib.rs	check_member_endpoint	shell	hands the endpoint to member_endpoint of Logkeeper, or to named_member_endpoint
 rust/crates/net/src/lib.rs	check_peer_lifetime	shell	samples the certificate; live_peer decides
-rust/crates/net/src/lib.rs	connection_proof	shell	reads the first certificate of the chain
+rust/crates/net/src/lib.rs	connection_proof	shell	derives the stream proof from peer_leaf or reports an anonymous peer
 rust/crates/net/src/lib.rs	dial	shell	hands the call on
 rust/crates/net/src/lib.rs	ephemeral_memory	shell	gives the empty name
 rust/crates/net/src/lib.rs	fmt	shell	writes the address of each variant
@@ -18750,6 +18750,7 @@ rust/crates/net/src/tls/mod.rs	tls_accept_failed	shell	wraps an I/O failure in t
 rust/crates/net/src/tls/pem.rs	encode	shell	wraps standard base64 at pem_width and writes the supplied PEM label
 rust/crates/net/src/tls/pem.rs	identity	shell	delegates PEM parsing to rustls and chain cardinality to has_leaf
 rust/crates/net/src/tls/pem.rs	invalid	shell	constructs the typed invalid PEM anomaly
+rust/crates/net/src/tls/validation.rs	connection_proof	shell	projects peer_leaf into a keyed proof via proved_key or an anonymous peer, propagating parse errors
 rust/crates/net/src/tls/validation.rs	proved_key	shell	delegates certificate parsing and key digest calculation to rtdb_crypto
 rust/crates/net/src/tls/validation.rs	root_hint_subjects	shell	returns the empty list of X.509 root hints
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
