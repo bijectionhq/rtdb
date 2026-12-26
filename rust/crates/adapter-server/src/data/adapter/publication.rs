@@ -18,7 +18,10 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
-use crate::data::publication_step::{Step, WriterLookup, is_asked, missing_receipt, name_fits, take_page, terminal_update, writer_lookup};
+use crate::data::publication_step::{
+    ReplySeal, StageField, Step, WriterLookup, is_asked, missing_receipt, name_fits, reply_seal, requires_turn,
+    stage_inputs, take_page, terminal_update, writer_lookup,
+};
 use crate::data::writer_step::{publication_verb, verb_of};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
@@ -210,9 +213,12 @@ impl WriteCall {
             fields::require(name_fits(key.name.len(), Some(rtdb_typed::model::MAX_KEY_BYTES)), "The part name is outside its bounds")?;
             let expected = proto::admit_publication_part_request::Replaces::told(request.replaces.as_ref())
                 .map_err(rtdb_adapter_api::status::field_refused)?.map(|bytes| digest(bytes)).transpose()?;
-            let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
-            let until = request.lease_until_micros
-                .ok_or_else(|| invalid_request_status("A stage must name lease_until_micros, the keeper time until which its part is held"))?;
+            let (body, until) = stage_inputs(request.part, request.lease_until_micros).map_err(|field| {
+                invalid_request_status(match field {
+                    StageField::Part => "A stage must contain its part",
+                    StageField::Lease => "A stage must name lease_until_micros, the keeper time until which its part is held",
+                })
+            })?;
             Ok((key, expected, body, until))
         };
         let (key, expected, body, until) = decoded().map_err(before)?;
@@ -278,7 +284,7 @@ impl WriteCall {
             epoch, manifest, within, turn, reserve_dedicated_turn_before, custody_edep, terminal, change, writer, id,
             visibility, write_admission,
         } = self.publish_order(&target, request, tag, memory).await.map_err(WriteStatus::unappended)?;
-        let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
+        let require_turn_support = requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some());
         let principal = id.principal;
         let retry_key = id.receipt_key();
         let published = self.attachment().adapter_publish(
@@ -318,10 +324,14 @@ impl WriteCall {
         let reply = self.publish_parts(target, request, tag, generation_lease, memory).await?;
         let mut pages = PublicationPages::of(manifest, receipt_key.into_bytes().into(), request_sha256, reply, memory)
             .map_err(WriteStatus::behind)?;
-        if let Some(capability) = self.principal.capability() {
-            let signer = capability.pool_signer().ok_or_else(|| left_open(Reason::Unavailable(proto::Empty {})))?;
-            rtdb_adapter_api::evidence::publication::seal(&mut pages.commitment, capability.cell().as_str(), capability.pool().as_str(), &signer)
-                .map_err(WriteStatus::behind)?;
+        let scoped = self.principal.capability().map(|capability| (capability, capability.pool_signer()));
+        match reply_seal(scoped) {
+            ReplySeal::Local => {}
+            ReplySeal::MissingSigner => return Err(left_open(Reason::Unavailable(proto::Empty {}))),
+            ReplySeal::Sign(capability, signer) => {
+                rtdb_adapter_api::evidence::publication::seal(&mut pages.commitment, capability.cell().as_str(), capability.pool().as_str(), &signer)
+                    .map_err(WriteStatus::behind)?;
+            }
         }
         Ok(pages)
     }

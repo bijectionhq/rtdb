@@ -4,6 +4,16 @@ use crate::publication_step::{asks_at, is_asked, writer_lookup, Step, WriterLook
 
 verus! {
 
+/// A dedicated reservation cannot bypass turn checks even when the publication follows a writer change.
+pub(crate) fn a_successor_must_support_a_requested_turn(epoch: u64, successor: u64, ticket: bool, reserve: bool)
+    requires epoch != successor, ticket || reserve,
+{
+    let asked = asks_at(Step::Publish, Some(epoch));
+    let routed = is_asked(asked, successor);
+    let required = crate::publication_step::requires_turn(ticket, reserve);
+    assert(routed && required);
+}
+
 /// Epoch changes can never redirect a lookup into the next database that carries the same name.
 pub(crate) fn a_writer_answers_only_the_addressed_database(
     step: Step, requested: u128, bound: u128, epoch: Option<u64>, serving: u64,

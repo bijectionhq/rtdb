@@ -3321,6 +3321,9 @@
         "rtdb_adapter_server::data::publication_step::missing_receipt": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::name_fits": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::page_end": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::data::publication_step::reply_seal": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::data::publication_step::requires_turn": "rust/crates/adapter-server/src/data/publication_step.rs",
+        "rtdb_adapter_server::data::publication_step::stage_inputs": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::terminal_update": "rust/crates/adapter-server/src/data/publication_step.rs",
         "rtdb_adapter_server::data::publication_step::writer_lookup": "rust/crates/adapter-server/src/data/publication_step.rs",
@@ -4191,6 +4194,30 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "(Some(reply), Some(witness)) => Some((reply, witness)),",
           "replace": "(Some(reply), Some(witness)) => None,"
+        },
+        "stage_invents_lease": {
+          "function": "rtdb_adapter_server::data::publication_step::stage_inputs",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "(Some(_), None) => Err(StageField::Lease),",
+          "replace": "(Some(body), None) => Ok((body, 0)),"
+        },
+        "unsigned_scoped_reply": {
+          "function": "rtdb_adapter_server::data::publication_step::reply_seal",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "Some((_, None)) => ReplySeal::MissingSigner,",
+          "replace": "Some((_, None)) => ReplySeal::Local,"
+        },
+        "unreserved_turn": {
+          "function": "rtdb_adapter_server::data::publication_step::requires_turn",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    ticket\n"
+        },
+        "unused_ticket": {
+          "function": "rtdb_adapter_server::data::publication_step::requires_turn",
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    reserve\n"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",

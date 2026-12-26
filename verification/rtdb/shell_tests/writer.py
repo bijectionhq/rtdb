@@ -4723,7 +4723,7 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",
-            "let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();",
+            "let require_turn_support = requires_turn(turn.attempt.is_some(), reserve_dedicated_turn_before.is_some());",
             ("let require_turn_support = turn.attempt.is_some();",
              "let require_turn_support = reserve_dedicated_turn_before.is_some();"),
         )

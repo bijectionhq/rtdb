@@ -391,7 +391,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)": "let require_turn_support = turn\\.attempt\\.is_some\\(\\) \\|\\| reserve_dedicated_turn_before\\.is_some\\(\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?visibility, turn, require_turn_support, custody_edep,"
+        "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)": "let require_turn_support = requires_turn\\(turn\\.attempt\\.is_some\\(\\), reserve_dedicated_turn_before\\.is_some\\(\\)\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?visibility, turn, require_turn_support, custody_edep,"
       }
     },
     {

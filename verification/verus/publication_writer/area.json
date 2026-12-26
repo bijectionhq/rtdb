@@ -24,7 +24,11 @@
     "proof::laws::a_successor_cannot_settle_unknown_use": "verification/verus/publication_writer/laws.rs",
     "proof::publication_step::missing_receipt": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::laws::adjacent_pages_join": "verification/verus/publication_writer/laws.rs",
-    "proof::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs"
+    "proof::publication_step::take_page": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::stage_inputs": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::reply_seal": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::requires_turn": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::laws::a_successor_must_support_a_requested_turn": "verification/verus/publication_writer/laws.rs"
   },
   "controls": {
     "receipt_crosses_a_rebound_name": {
@@ -203,6 +207,74 @@
         {
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "function": "take_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stage_invents_lease": {
+      "defect": "Stages an unleased part at the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "(Some(_), None) => Err(StageField::Lease),",
+          "replace": "(Some(body), None) => Ok((body, 0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "stage_inputs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsigned_scoped_reply": {
+      "defect": "Treats the absence of a pool signer as permission to send an unsigned scoped reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "Some((_, None)) => ReplySeal::MissingSigner,",
+          "replace": "Some((_, None)) => ReplySeal::Local,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "reply_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unreserved_turn": {
+      "defect": "Requests a reservation without requiring turn support.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    ticket\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "requires_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unused_ticket": {
+      "defect": "Uses a dedicated ticket without requiring turn support.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    ticket || reserve\n",
+          "replace": "    reserve\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "requires_turn",
           "category": "postcondition not satisfied"
         }
       ]

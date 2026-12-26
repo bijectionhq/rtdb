@@ -26,6 +26,61 @@ pub(super) enum WriterLookup {
     Ask(Option<u64>),
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum StageField {
+    Part,
+    Lease,
+}
+
+/// A stage binds its part to the exact keeper time supplied by the caller.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (part, until) {
+        (None, _) => out == Err(StageField::Part),
+        (Some(_), None) => out == Err(StageField::Lease),
+        (Some(body), Some(time)) => out == Ok((body, time)),
+    },
+))]
+pub(super) fn stage_inputs<T>(part: Option<T>, until: Option<i64>) -> Result<(T, i64), StageField> {
+    match (part, until) {
+        (None, _) => Err(StageField::Part),
+        (Some(_), None) => Err(StageField::Lease),
+        (Some(body), Some(time)) => Ok((body, time)),
+    }
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ReplySeal<C, S> {
+    Local,
+    MissingSigner,
+    Sign(C, S),
+}
+
+/// A capability without its pool signer cannot take the local delivery path.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Local <==> scoped is None,
+        out is MissingSigner <==> (scoped matches Some((_, None))),
+        scoped matches Some((capability, Some(signer))) ==> out == ReplySeal::Sign(capability, signer),
+))]
+pub(super) fn reply_seal<C, S>(scoped: Option<(C, Option<S>)>) -> ReplySeal<C, S> {
+    match scoped {
+        None => ReplySeal::Local,
+        Some((_, None)) => ReplySeal::MissingSigner,
+        Some((capability, Some(signer))) => ReplySeal::Sign(capability, signer),
+    }
+}
+
+/// A fresh reservation requires the same writer support as exercising an existing ticket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !ticket && !reserve,
+))]
+pub(super) fn requires_turn(ticket: bool, reserve: bool) -> bool {
+    ticket || reserve
+}
+
 /// The database name is required. A part name is also bounded by the maximum key size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (bytes > 0 && (maximum matches Some(bound) ==> bytes <= bound)),
@@ -140,6 +195,31 @@ pub(super) fn terminal_update(existing: u64, globals: u64, incarnation: bool) ->
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stage_requires_both_fields_and_preserves_the_signed_keeper_time() {
+        assert_eq!(stage_inputs::<u8>(None, None), Err(StageField::Part));
+        assert_eq!(stage_inputs(None::<u8>, Some(0)), Err(StageField::Part));
+        assert_eq!(stage_inputs(Some(5), None), Err(StageField::Lease));
+        for time in [i64::MIN, 0, i64::MAX] {
+            assert_eq!(stage_inputs(Some(5), Some(time)), Ok((5, time)));
+        }
+    }
+
+    #[test]
+    fn only_a_local_reply_can_leave_without_a_pool_signature() {
+        assert_eq!(reply_seal::<u8, u8>(None), ReplySeal::Local);
+        assert_eq!(reply_seal(Some((3, None::<u8>))), ReplySeal::MissingSigner);
+        assert_eq!(reply_seal(Some((3, Some(7)))), ReplySeal::Sign(3, 7));
+    }
+
+    #[test]
+    fn a_ticket_and_a_request_each_need_turn_support() {
+        assert!(!requires_turn(false, false));
+        assert!(requires_turn(true, false));
+        assert!(requires_turn(false, true));
+        assert!(requires_turn(true, true));
+    }
 
     #[test]
     fn a_rebound_database_never_reaches_a_writer_even_for_a_publish_receipt() {

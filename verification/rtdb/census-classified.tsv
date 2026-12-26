@@ -1589,12 +1589,16 @@ rust/crates/adapter-server/src/data/adapter/publication.rs	left_open	shell	wraps
 rust/crates/adapter-server/src/data/adapter/publication.rs	lower_part	shell	Repackages a part in the target submit envelope, delegates lowering and projects each typed decoding error to its RPC status
 rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed bytes at the range returned by publication_step::take_page
 rust/crates/adapter-server/src/data/adapter/publication.rs	of	shell	Reserves the encoded reply size and packs its bytes, length, digest and request identity under the reservation
+rust/crates/adapter-server/src/data/adapter/publication.rs	part_rights	shell	Supplies Part::reads_rows for the admitted non-erasing part to RightSet::of_write on the typed write path
 rust/crates/adapter-server/src/data/adapter/publication.rs	publication_binding	shell	Passes both database identities to writer_lookup, binds the requested writer and checks the serving epoch through is_asked
 rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
 rust/crates/adapter-server/src/data/adapter/publication.rs	publish_refusal	shell	converts open_refusal to a publication status
+rust/crates/adapter-server/src/data/adapter/publication.rs	publish_reply_pages	shell	Forwards the ordered reply to PublicationPages::of and executes reply_seal with the authenticated capability and its own pool signer
 rust/crates/adapter-server/src/data/adapter/publication.rs	publish_scope	shell	Forwards the writer epoch and optional capability pool to the attachment and reports a failure as unsettled
 rust/crates/adapter-server/src/data/adapter/publication.rs	rebound_publication	shell	Chooses the explanatory wording using is_keyed_write and forwards the bound rescope to Refusal::for_verb
 rust/crates/adapter-server/src/data/adapter/publication.rs	refusal	shell	encodes the refusal produced by for_verb as a tonic status
+rust/crates/adapter-server/src/data/adapter/publication.rs	stage_body	shell	Lowers through the shared append envelope and maps Part::carries_erasure to the unsupported RPC status before dispatch
+rust/crates/adapter-server/src/data/adapter/publication.rs	stage_part	shell	Passes stage_inputs and name_fits through writer binding, stage_body, submit_admission and admit_writer_guard before forwarding the bound part and lease to adapter_stage_publication
 rust/crates/adapter-server/src/data/adapter/publication.rs	stage_refusal	shell	Renders the original binding at the staged_binding_location supplied by the ordered decision or forwards the anomaly to WriteStatus::answered
 rust/crates/adapter-server/src/data/adapter/publication.rs	target	shell	Checks the name through name_fits and delegates the database, retry identity, incarnation and writer fields to their decoders
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step

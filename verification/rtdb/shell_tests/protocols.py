@@ -649,6 +649,8 @@ class ProtocolsShellTests(ShellCase):
             ("publication pages are charged and commit the exact encoded reply",
              "offset: start as u64, payload:", "offset: end as u64, payload:"),
             ("a capability call signs the whole publication reply commitment",
+             "ReplySeal::MissingSigner => return Err(left_open(Reason::Unavailable(proto::Empty {}))),", "ReplySeal::MissingSigner => {}"),
+            ("a capability call signs the whole publication reply commitment",
              "capability.cell().as_str(), capability.pool().as_str(), &signer", "capability.cell().as_str(), \"another-pool\", &signer"),
             ("publication reply verification binds every packed byte and the database",
              "publication_step::binds_digest(&commitment.reply_sha256, &digest)", "true"),
