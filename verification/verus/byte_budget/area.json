@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it.",
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused. An overdraft, which may go beyond its parent, gives its parent back no more than the parent gave, and gives up its turn only when it holds nothing beyond it. If another holder releases bytes during a pending excess charge, refunding the charge leaves the same parent balance, reserve and turn as the release alone.",
   "caller_sources": [
     "rust/crates/typed/src/workspace.rs",
     "rust/crates/typed/src/maintained/ranked_state.rs",
@@ -37,10 +37,62 @@
     "proof::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
     "proof::laws::rolling_back_an_excess_restores_the_balance": "verification/verus/byte_budget/laws.rs",
+    "proof::laws::rollback_after_release": "verification/verus/byte_budget/laws.rs",
     "proof::laws::the_parent_gets_back_what_it_gave": "verification/verus/byte_budget/laws.rs",
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "rollback_forgets_parent_after_concurrent_release": {
+      "defect": "Another holder repaid some of the pending excess. Cancelling leaves the parent charged for that part.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "parent -= pending - cancelled;",
+          "replace": "let _ = cancelled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rollback_forfeits_replay_turn": {
+      "defect": "An empty rollback releases a replay permit even when its holder waited for it.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "repay(&mut excess, pending, &mut permit, waited)",
+          "replace": "repay(&mut excess, pending, &mut permit, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_charge_discards_the_available_turn": {
+      "defect": "A competing request is refused despite an available permit and enough space in the locked balance.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "if needs_turn(excess, pending, permit.is_some()) { available } else { None }",
+          "replace": "if needs_turn(excess, pending, permit.is_some()) { None } else { available }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "rollback_after_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_overflowing_charge_takes_the_turn": {
       "defect": "The caller attempts to obtain a permit for an impossible charge.",
       "mutate": [

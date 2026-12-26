@@ -24,6 +24,37 @@ fn rolling_back_an_excess_restores_the_balance<T>(
     (balance, permit)
 }
 
+/// A pending claim takes the reserve before its level counts it.
+/// A release by another holder can spend some of that reserve first.
+/// Cancelling the claim must then return the shortfall to the parent.
+/// The result equals the intervening release alone, including ownership of the turn.
+fn rollback_after_release<T>(
+    funded: usize, beyond: usize, pending: usize, dropped: usize,
+    turn: Option<T>, available: Option<T>, waited: bool,
+) -> (out: (usize, usize, Option<T>, bool))
+    requires
+        dropped <= funded + beyond,
+        (waited || beyond > 0) ==> turn is Some,
+    ensures
+        out.3 <==> beyond + pending <= usize::MAX && ((turn is Some) || (available is Some)),
+        out.0 + out.1 == funded + beyond - dropped,
+        out.0 <= funded,
+        out.1 == if dropped < beyond { beyond - dropped } else { 0 },
+        out.2 == if waited || dropped < beyond { turn } else { None },
+{
+    let mut excess = beyond;
+    let mut permit = turn;
+    let acquired = if needs_turn(excess, pending, permit.is_some()) { available } else { None };
+    let charged = hold(&mut excess, pending, &mut permit, acquired).is_ok();
+    let released = repay(&mut excess, dropped, &mut permit, waited);
+    let mut parent = funded - (dropped - released);
+    if charged {
+        let cancelled = repay(&mut excess, pending, &mut permit, waited);
+        parent -= pending - cancelled;
+    }
+    (parent, excess, permit, charged)
+}
+
 /// An overdraft holds `funded` bytes of its parent's room and `beyond` bytes more. A release of `bytes` leaves exactly the rest
 /// of both, and the parent gets back no byte that it did not give.
 fn the_parent_gets_back_what_it_gave(funded: usize, beyond: usize, bytes: usize) -> (out: (usize, usize))
