@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use crate::ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset};
+use crate::ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset, partial_bitmap_span};
 use rtdb_columnar::{nested_layout, run_ends_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -213,9 +213,8 @@ fn trim_null_padding(nulls: &NullBuffer, work: &mut MemoryReservation) -> Option
 
 fn trim_bitmap_padding(buffer: &Buffer, offset: usize, len: usize, work: &mut MemoryReservation) -> Option<Option<Buffer>> {
     // Arrow IPC 58.4.1 writes the whole last byte when a bitmap starts on a byte boundary.
-    if offset % 8 != 0 || len % 8 == 0 { return Some(None); }
-    let start = offset / 8;
-    let bytes = buffer.as_slice().get(start..start.checked_add(len.div_ceil(8))?)?;
+    let Some((first, last)) = partial_bitmap_span(offset, len) else { return Some(None) };
+    let bytes = buffer.as_slice().get(first..=last)?;
     let Some(last) = cleaned_last_byte(*bytes.last()?, len) else { return Some(None) };
     reserve(work, bytes.len())?;
     let mut cleaned = bytes.to_vec();

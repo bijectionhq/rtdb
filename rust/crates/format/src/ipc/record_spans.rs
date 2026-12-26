@@ -11,7 +11,7 @@ use rtdb_value::error::Result;
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
 use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
-    slice_rules::{cleaned_last_byte, moved_offset}, zeros};
+    slice_rules::{moved_offset, span_bitmap_matches}, zeros};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
@@ -320,12 +320,6 @@ fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usiz
         return false;
     };
     exact_span_layout(child, first.as_usize(), last.as_usize() - first.as_usize())
-}
-
-fn span_bitmap_matches(buffer: &Buffer, offset: usize, len: usize) -> bool {
-    // Arrow 58.4.1 preserves the unused bits in a byte-aligned slice of a bitmap.
-    len % 8 == 0 || offset % 8 != 0
-        || buffer.get(offset / 8 + len / 8).is_some_and(|last| cleaned_last_byte(*last, len).is_none())
 }
 
 fn supported(data_type: &DataType) -> bool {

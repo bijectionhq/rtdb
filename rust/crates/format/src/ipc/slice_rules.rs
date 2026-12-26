@@ -93,6 +93,7 @@ pub fn leg_spans(tags: &[i8], places: &[i32]) -> Option<(Vec<usize>, Vec<usize>)
 
 /// The last byte of a bitmap of `rows` bits with nothing behind them. `None` where `last` is that byte already.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rows % 8 != 0 ==> (out is None <==> last == last & (0xffu8 >> ((8 - rows % 8) as u8))),
     out matches Some(clean) ==> clean != last
         && forall|at: u8| at < 8 ==> (#[trigger] (clean >> at) & 1u8 == 1u8 <==> in_front(rows, at) && (last >> at) & 1u8 == 1u8),
     out is None ==>
@@ -113,9 +114,45 @@ pub fn cleaned_last_byte(last: u8, rows: usize) -> Option<u8> {
     if clean == last { None } else { Some(clean) }
 }
 
+/// Inclusive byte positions for a slice that Arrow writes byte-aligned with a partial last byte.
+/// Unaligned slices are repacked by Arrow and complete bytes have no padding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> offset % 8 == 0 && rows % 8 != 0,
+    out matches Some((first, last)) ==> first == offset / 8 && last == offset / 8 + rows / 8 && first <= last,
+))]
+pub fn partial_bitmap_span(offset: usize, rows: usize) -> Option<(usize, usize)> {
+    if offset % 8 != 0 || rows % 8 == 0 { return None; }
+    let first = offset / 8;
+    Some((first, first + rows / 8))
+}
+
+/// Whether exact IPC spans can use the bitmap without clearing padding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> offset % 8 != 0 || rows % 8 == 0 || {
+        let last = offset / 8 + rows / 8;
+        last < buffer@.len() && buffer@[last] == buffer@[last] & (0xffu8 >> ((8 - rows % 8) as u8))
+    },
+))]
+pub fn span_bitmap_matches(buffer: &[u8], offset: usize, rows: usize) -> bool {
+    let last = match partial_bitmap_span(offset, rows) { Some((_, last)) => last, None => return true };
+    if last >= buffer.len() { return false; }
+    cleaned_last_byte(buffer[last], rows).is_none()
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_borrowed_partial_byte_needs_clean_padding() {
+        assert_eq!(partial_bitmap_span(8, 9), Some((1, 2)));
+        assert_eq!(partial_bitmap_span(1, 9), None);
+        assert_eq!(partial_bitmap_span(8, 8), None);
+        assert!(span_bitmap_matches(&[255, 255, 1], 8, 9));
+        assert!(!span_bitmap_matches(&[255, 255, 3], 8, 9));
+        assert!(!span_bitmap_matches(&[255, 255], 8, 9));
+        assert!(span_bitmap_matches(&[255, 255], 1, 9));
+    }
 
     #[test]
     fn offsets_count_from_the_slice() {

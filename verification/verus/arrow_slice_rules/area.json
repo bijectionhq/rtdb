@@ -14,11 +14,23 @@
     "proof::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
     "proof::slice_rules::leg_spans": "rust/crates/format/src/ipc/slice_rules.rs",
     "proof::slice_rules::cleaned_last_byte": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::slice_rules::partial_bitmap_span": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::slice_rules::span_bitmap_matches": "rust/crates/format/src/ipc/slice_rules.rs",
     "proof::laws::a_list_keeps_its_length": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::a_row_finds_its_value": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
   },
   "controls": {
+    "partial_bitmap_span": {
+      "defect": "The last byte is taken from the start of the buffer instead of the slice.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "find": "Some((first, first + rows / 8))", "replace": "Some((first, rows / 8))"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "function": "partial_bitmap_span", "category": "postcondition not satisfied"}]
+    },
+    "span_bitmap_matches": {
+      "defect": "Exact spans accept a missing final bitmap byte.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "find": "if last >= buffer.len() { return false; }", "replace": "if last >= buffer.len() { return true; }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "function": "span_bitmap_matches", "category": "postcondition not satisfied"}]
+    },
     "an_offset_keeps_its_old_start": {
       "defect": "The offset is not counted from the first one.",
       "mutate": [

@@ -66,6 +66,7 @@ proof fn bit_of_the_tail(word: u64, kept: u64) -> (j: u64)
 
 /// The bits of a bitmap's last byte that belong to `len` packed bits. All of them where the bits fill it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if len % 8 == 0 { 0xffu8 } else { 0xffu8 >> ((8 - len % 8) as u8) },
     forall|k: u8| k < 8 ==> (#[trigger] (out >> k) & 1u8 == 1u8 <==> (len % 8 == 0 || k < len % 8)),
 ))]
 pub fn last_byte_mask(len: usize) -> u8 {
