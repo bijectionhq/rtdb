@@ -581,6 +581,10 @@ class ReadShellTests(ShellCase):
         shell = "shard-ranked-merge"
         for law, original, mutants in (
             ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             "other.rank(), other.table.as_ref(), &other.id, &other.place", ("other.rank(), None, &other.id, &other.place",)),
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             "fused_order(other.score, owner, other_place, other_id)", ("fused_order(other.score, owner, other_id, other_place)",)),
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
              "(std::cmp::Reverse(score), table, place, id)",
              ("(std::cmp::Reverse(score), table, id, place)", "(score, table, place, id)",
               "(std::cmp::Reverse(score), place, id)")),
