@@ -211,6 +211,16 @@
       "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "Some(crate::release_step::answered(reply))", "replace": "Some(false)"}],
       "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "an_answering_store_keeps_its_duty", "category": "postcondition not satisfied"}]
     },
+    "an_empty_panel_is_billed_once": {
+      "defect": "The caller charges one panel even when there are no panels.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "measurement_step::quadrature(0, n)", "replace": "measurement_step::quadrature(1, n)"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "an_empty_panel_set_costs_nothing", "category": "postcondition not satisfied"}]
+    },
+    "a_point_uses_the_second_endpoint": {
+      "defect": "A point is treated as a nondegenerate piece at its upper endpoint.",
+      "mutate": [{"file": "verification/verus/w19_c19_steps/laws.rs", "find": "measurement_step::piece_end(at_start, true, at_end)", "replace": "measurement_step::piece_end(at_start, !at_end, at_end)"}],
+      "expect": [{"file": "verification/verus/w19_c19_steps/laws.rs", "function": "a_point_stays_at_its_first_endpoint", "category": "postcondition not satisfied"}]
+    },
     "measurement_geodesic": {
       "defect": "A geographic frame alone admits a non-ground operation.",
       "mutate": [

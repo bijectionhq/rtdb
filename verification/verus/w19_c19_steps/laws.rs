@@ -1,6 +1,6 @@
 //! Consequences of combining the production decisions.
 
-use crate::{handoff_step, keeper_release_step, lost_end_step, seal_history_step, status_step};
+use crate::{handoff_step, keeper_release_step, lost_end_step, measurement_step, seal_history_step, status_step};
 use vstd::prelude::*;
 
 verus! {
@@ -58,6 +58,19 @@ proof fn different_hex_digits_remain_distinct(a: int, b: int)
 {
 }
 
+/// A zero factor absorbs the work charge, including at the largest machine count.
+fn an_empty_panel_set_costs_nothing(n: usize) -> (work: (usize, usize))
+    ensures work.0 == 0, work.1 == 0,
+{
+    (measurement_step::quadrature(0, n), measurement_step::quadrature(n, 0))
+}
+
+/// Both endpoints of a point resolve to the first position for every parameter.
+fn a_point_stays_at_its_first_endpoint(at_start: bool, at_end: bool) -> (end: measurement_step::PieceEnd)
+    ensures end is Start,
+{
+    measurement_step::piece_end(at_start, true, at_end)
+}
 
 
 proof fn a_contextual_page_keeps_its_native_detail(continues: bool, native: bool, code: i32)

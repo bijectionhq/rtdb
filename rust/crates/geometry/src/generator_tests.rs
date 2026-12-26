@@ -440,7 +440,13 @@ fn difference_reverses_only_directional_side_requests() {
 fn measurement_boundaries_preserve_endpoint_priority_and_work_charges() {
     use crate::measurement_step::{self, PieceEnd, ReadPlan};
 
-    assert!(matches!(measurement_step::piece_end(false, true, true), PieceEnd::Start));
+    for start in [false, true] {
+        for end in [false, true] {
+            assert!(matches!(measurement_step::piece_end(start, true, end), PieceEnd::Start));
+        }
+    }
+    assert_eq!(measurement_step::quadrature(0, usize::MAX), 0);
+    assert_eq!(measurement_step::quadrature(usize::MAX, 0), 0);
     assert!(matches!(measurement_step::piece_end(false, false, true), PieceEnd::Finish));
     assert!(matches!(measurement_step::read_plan(true, true), ReadPlan::Exact));
     assert!(matches!(measurement_step::read_plan(false, true), ReadPlan::Collapsed));
