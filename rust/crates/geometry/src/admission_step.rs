@@ -154,6 +154,16 @@ pub open spec fn trajectory_allowance_spec(points: usize, runs: usize, limit: us
         && (bits <= 4681608360884174848 || bits == 9223372036854775808)
 }
 
+// lean-link: spatial_distance = RTDB.Query.Binary64.trajectoryEndpoints
+pub open spec fn trajectory_endpoints_spec(points: usize) -> usize {
+    if points <= 2 { points } else { 2 }
+}
+
+// lean-link: spatial_distance = RTDB.Query.Binary64.toleranceRank
+pub open spec fn tolerance_rank_spec(above: usize, slots: usize) -> Option<usize> {
+    if slots < above { Some(slots) } else { None }
+}
+
 /// Exact point and mandatory endpoint counts over the first `n` runs.
 pub open spec fn run_prefix<T>(runs: Seq<Vec<T>>, n: nat) -> (nat, nat)
     recommends n <= runs.len(),
@@ -191,7 +201,9 @@ pub(crate) fn trajectory_workspace(points: usize, runs: usize) -> usize {
 
 /// Reserve the first and last positions once each, including a shared singleton.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if points <= 2 { points } else { 2usize },
+    ensures
+        out == trajectory_endpoints_spec(points),
+        out == if points <= 2 { points } else { 2usize },
 ))]
 pub(crate) fn trajectory_endpoints(points: usize) -> usize {
     if points < 2 { points } else { 2 }
@@ -250,6 +262,7 @@ pub(crate) fn interior_slots(endpoints: usize, limit: usize) -> Option<usize> {
 /// In descending order, the first point beyond the available slots sets the new tolerance.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == tolerance_rank_spec(above, slots),
         out is None <==> above <= slots,
         out matches Some(rank) ==> rank == slots && rank < above,
 ))]

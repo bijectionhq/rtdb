@@ -70,6 +70,20 @@
     "theorem": "link_trajectory_allowance_spec"
   },
   {
+    "name": "a_three_point_run_reserves_the_middle",
+    "file": "rust/crates/geometry/src/admission_step.rs",
+    "find": "if points <= 2 { points } else { 2 }",
+    "replace": "if points <= 3 { points } else { 2 }",
+    "theorem": "link_trajectory_endpoints_spec"
+  },
+  {
+    "name": "an_exact_fit_raises_the_tolerance",
+    "file": "rust/crates/geometry/src/admission_step.rs",
+    "find": "if slots < above { Some(slots) } else { None }",
+    "replace": "if slots <= above { Some(slots) } else { None }",
+    "theorem": "link_tolerance_rank_spec"
+  },
+  {
     "name": "a_geodesic_encounter_excludes_the_upper_limit",
     "file": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "find": "bits <= 4726483295884279808 || bits == 9223372036854775808",

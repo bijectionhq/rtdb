@@ -87,6 +87,29 @@ theorem link_trajectory_allowance_spec (points runs limit bits : Nat) :
   unfold trajectory_allowance_spec valid_measure_spec Binary64.magnitude
   split <;> omega
 
+theorem link_trajectory_endpoints_spec (points : Nat) :
+    trajectory_endpoints_spec points = Binary64.trajectoryEndpoints points := by
+  unfold trajectory_endpoints_spec Binary64.trajectoryEndpoints
+  split <;> omega
+
+theorem link_tolerance_rank_spec (above slots : Nat) :
+    tolerance_rank_spec above slots = Binary64.toleranceRank above slots := by
+  by_cases fit : above ≤ slots
+  · simp [tolerance_rank_spec, Binary64.toleranceRank, fit, Nat.not_lt_of_ge fit]
+  · simp [tolerance_rank_spec, Binary64.toleranceRank, fit, Nat.lt_of_not_ge fit]
+
+theorem all_runs_reserve_before_the_cutoff (runs : List Nat) (above interior limit : Nat)
+    (fit : (runs.map trajectory_endpoints_spec).sum ≤ limit) (count : above ≤ interior) :
+    let mandatory := (runs.map trajectory_endpoints_spec).sum
+    match tolerance_rank_spec above (limit - mandatory) with
+    | none => mandatory + above ≤ limit
+    | some rank => mandatory + rank = limit ∧ rank < above ∧ rank < interior := by
+  have ends : trajectory_endpoints_spec = Binary64.trajectoryEndpoints :=
+    funext link_trajectory_endpoints_spec
+  rw [ends] at fit ⊢
+  simp only [link_tolerance_rank_spec]
+  exact Binary64.trajectory_cutoff runs above interior limit fit count
+
 theorem link_admits_radius_spec (bits : Nat) :
     admits_radius_spec bits ↔ Binary64.encounterRadius bits := by
   unfold Binary64.encounterRadius
@@ -121,6 +144,11 @@ theorem an_encounter_radius_is_a_finite_distance {bits : Nat} (accepted : admits
 
 #print axioms link_canonical_finite_spec
 #print axioms link_trajectory_allowance_spec
+#print axioms link_trajectory_endpoints_spec
+#print axioms link_tolerance_rank_spec
+#print axioms all_runs_reserve_before_the_cutoff
+#print axioms Binary64.trajectory_endpoint_bounds
+#print axioms Binary64.trajectory_cutoff
 #print axioms Binary64.simplification_fits
 #print axioms link_admits_radius_spec
 #print axioms link_admits_metric_spec

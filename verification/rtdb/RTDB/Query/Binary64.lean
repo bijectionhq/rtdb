@@ -196,6 +196,36 @@ theorem simplification_fits {points runs limit bits : Nat}
   obtain ⟨p, r, slots, _, finite, _⟩ := valid
   exact ⟨finiteNonnegative_decodes finite, by omega, Nat.le_trans (Nat.min_le_right _ _) slots⟩
 
+/-- The two ends coincide on a singleton and neither exists on an empty run. -/
+def trajectoryEndpoints (points : Nat) : Nat := min points 2
+
+theorem trajectory_endpoint_bounds (runs : List Nat) :
+    (runs.map trajectoryEndpoints).sum ≤ runs.sum ∧
+      (runs.map trajectoryEndpoints).sum ≤ 2 * runs.length := by
+  induction runs with
+  | nil => simp
+  | cons n rest ih =>
+    simp only [List.map_cons, List.sum_cons, List.length_cons]
+    have points : trajectoryEndpoints n ≤ n := Nat.min_le_left _ _
+    have ends : trajectoryEndpoints n ≤ 2 := Nat.min_le_right _ _
+    omega
+
+/-- In descending order the first excess score has zero-based rank equal to the free slots. -/
+def toleranceRank (above slots : Nat) : Option Nat :=
+  if above ≤ slots then none else some slots
+
+theorem trajectory_cutoff (runs : List Nat) (above interior limit : Nat)
+    (fit : (runs.map trajectoryEndpoints).sum ≤ limit) (count : above ≤ interior) :
+    let mandatory := (runs.map trajectoryEndpoints).sum
+    match toleranceRank above (limit - mandatory) with
+    | none => mandatory + above ≤ limit
+    | some rank => mandatory + rank = limit ∧ rank < above ∧ rank < interior := by
+  by_cases enough : above ≤ limit - (runs.map trajectoryEndpoints).sum
+  · simp only [toleranceRank, if_pos enough]
+    omega
+  · simp only [toleranceRank, if_neg enough]
+    omega
+
 /-- Fixed-latitude separation also limits the absolute reference latitude to 90 degrees. -/
 def fixedLatitudeMetric (latitude radius : Nat) : Prop :=
   magnitude latitude ≤ 4636033603912859648 ∧ encounterRadius radius
