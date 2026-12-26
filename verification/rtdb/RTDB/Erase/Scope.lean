@@ -2,6 +2,23 @@ import Std
 
 namespace RTDB.Erase.Scope
 
+/-- An absent place inventory supplies no exclusion.
+A row inventory must supply a witness for this table. -/
+def placePossible (recorded : Option Bool) : Prop := recorded.getD true = true
+
+def rowNamed (found : Option Bool) : Prop := found.getD false = true
+
+def rowMatches (home placed : Bool) : Prop := home = true ∨ placed = true
+
+theorem absence_excludes_no_place_and_names_no_row :
+    placePossible none ∧ ¬rowNamed none := by
+  simp [placePossible, rowNamed]
+
+theorem evidence_for_a_known_table_agrees (home placed : Bool) :
+    (placePossible (some (home || placed)) ↔ rowMatches home placed) ∧
+      (rowNamed (some (home || placed)) ↔ rowMatches home placed) := by
+  simp [placePossible, rowNamed, rowMatches]
+
 structure Event (Table Iid : Type) where
   table : Table
   iid : Iid

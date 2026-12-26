@@ -4,6 +4,21 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_erased_evidence_uses_the_requested_table_and_lineage(self):
+        for law, original, mutant in (
+            ("the place inventory indexes all supplied places by table",
+             "recorded: Some(recorded)", "recorded: None"),
+            ("the row inventory indexes all supplied iids by table",
+             "rows: named", "rows: BTreeMap::new()"),
+            ("lineage opening derives from the requested secret",
+             "Self::derive(&*secret.lineage_secret().await?)", "Self::derive(&[0; 32])"),
+            ("the absence of the place inventory stays distinct from a missing table",
+             "recorded.get(table).is_some_and", "recorded.get(table).is_none_or"),
+            ("the table must supply a row at home or at a matching placement",
+             "rows.iter().any(names)", "rows.iter().all(names)"),
+        ):
+            self.check_rejected_replacements("one-placer", law, original, (mutant,))
+
     def test_registration_consistency_precedes_family_selection(self):
         law = "reject duplicate locators and partner conflicts before family projection"
         for original, mutant in (

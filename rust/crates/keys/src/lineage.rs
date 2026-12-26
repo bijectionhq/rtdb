@@ -296,6 +296,28 @@ mod iid_tests {
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
     #[test]
+    fn unrecorded_places_cover_every_table_but_only_named_rows_match() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let other = TableRef::new("public", "other");
+        let place = keys.change_place(&docs(), b"here");
+        let recorded = ErasedPlaces::of(keys.clone(), [(docs(), place), (docs(), place)]);
+        assert!(recorded.names(&docs(), b"here"));
+        assert!(!recorded.names(&docs(), b"there"));
+        assert!(!recorded.names(&other, b"here"));
+        let unknown = ErasedPlaces::unrecorded(keys.clone());
+        assert!(unknown.names(&other, b"here"));
+        let row = EntityId::Binary(b"row".to_vec());
+        let table = keys.table(&docs());
+        let moved = table.at(Place::At([1; 4]), &row);
+        for iid in [table.of(&row), moved] {
+            let rows = ErasedRows::of(keys.clone(), [(docs(), iid)]);
+            assert!(rows.names(&docs(), b"row"));
+            assert!(!rows.names(&docs(), b"other"));
+            assert!(!rows.names(&other, b"row"));
+        }
+    }
+
+    #[test]
     fn table_iids_compare_by_catalog_name_and_lineage_key() {
         let lineage = LineageKeys::derive(&TEST_SECRET).unwrap();
         let reopened = LineageKeys::derive(&TEST_SECRET).unwrap();

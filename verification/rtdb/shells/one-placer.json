@@ -62,6 +62,11 @@
         "rust/crates/keys/src/lineage.rs"
       ],
       "require": {
+        "the place inventory indexes all supplied places by table": "for \\(table, place\\) in places \\{ recorded\\.entry\\(table\\)\\.or_default\\(\\)\\.insert\\(place\\); \\}\\s*Self \\{ keys, recorded: Some\\(recorded\\), rows: None \\}",
+        "the row inventory indexes all supplied iids by table": "for \\(table, iid\\) in rows \\{ named\\.entry\\(table\\)\\.or_default\\(\\)\\.insert\\(iid\\); \\}\\s*Self \\{ keys, rows: named \\}",
+        "lineage opening derives from the requested secret": "fn of\\(secret: &dyn LineageSecret\\) -> Result<Self> \\{ Self::derive\\(&\\*secret\\.lineage_secret\\(\\)\\.await\\?\\) \\}",
+        "the absence of the place inventory stays distinct from a missing table": "lineage_step::place_reached\\(self\\.recorded\\.as_ref\\(\\)\\.map\\(\\|recorded\\| \\{\\s*recorded\\.get\\(table\\)\\.is_some_and\\(\\|places\\| places\\.contains\\(&self\\.keys\\.change_place\\(table, place\\)\\)\\)\\s*\\}\\)\\)",
+        "the table must supply a row at home or at a matching placement": "lineage_step::row_reached\\(self\\.rows\\.get\\(table\\)\\.map\\(\\|rows\\| \\{\\s*let names = self\\.keys\\.row_at_any_place\\(table, key\\);\\s*rows\\.iter\\(\\)\\.any\\(names\\)\\s*\\}\\)\\)",
         "the lineage row coordinate and stored iid use the same derived key": "self\\.iid\\.iid\\(table, tag, payload\\)[\\s\\S]*?self\\.0\\.ids\\.iid\\.row_coordinate\\(table, key\\)"
       }
     }

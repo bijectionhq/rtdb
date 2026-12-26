@@ -1,0 +1,23 @@
+[
+  {
+    "name": "unknown_inventory_excludes_the_place",
+    "file": "rust/crates/keys/src/lineage_step.rs",
+    "find": "recorded != Some(false)",
+    "replace": "recorded == Some(true)",
+    "theorem": "link_reaches"
+  },
+  {
+    "name": "missing_table_names_a_row",
+    "file": "rust/crates/keys/src/lineage_step.rs",
+    "find": "found == Some(true)",
+    "replace": "found != Some(false)",
+    "theorem": "link_row_reached_spec"
+  },
+  {
+    "name": "only_home_rows_are_reached",
+    "file": "rust/crates/keys/src/lineage_step.rs",
+    "find": "home || placed",
+    "replace": "home",
+    "theorem": "link_row"
+  }
+]

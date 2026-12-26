@@ -9,10 +9,17 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: lineage_scope = RTDB.Erase.Scope.placePossible
 pub open spec fn reaches(recorded: Option<bool>) -> bool {
     recorded != Some(false)
 }
 
+// lean-link: lineage_scope = RTDB.Erase.Scope.rowNamed
+pub open spec fn row_reached_spec(found: Option<bool>) -> bool {
+    found == Some(true)
+}
+
+// lean-link: lineage_scope = RTDB.Erase.Scope.rowMatches
 pub open spec fn row(home: bool, placed: bool) -> bool {
     home || placed
 }
@@ -30,7 +37,7 @@ pub(crate) fn place_reached(recorded: Option<bool>) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (found == Some(true)),
+    ensures out <==> row_reached_spec(found),
 ))]
 pub(crate) fn row_reached(found: Option<bool>) -> bool {
     match found { Some(hit) => hit, None => false }

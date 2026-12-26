@@ -19528,6 +19528,7 @@ rust/crates/keys/src/lineage.rs	key_derivation	shell	constructs KEY_DERIVATION w
 rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	name	shell	one HMAC call
 rust/crates/keys/src/lineage.rs	names	shell	looks up the table and applies the erase scope to its keyed evidence
+rust/crates/keys/src/lineage.rs	of	shell	Groups every supplied place or row into its table set, or passes the requested lineage secret to derive
 rust/crates/keys/src/lineage.rs	row_at_any_place	shell	derives the home IID and compares the two digest slices
 rust/crates/keys/src/lineage.rs	same_iid_key	shell	compares the typed lineage keys only after a successful downcast
 rust/crates/keys/src/lineage.rs	tables	shell	iterates keys of the table map
