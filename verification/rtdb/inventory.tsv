@@ -8776,6 +8776,7 @@ rust/crates/value/src/index_key/field.rs	w20_c16_steps	verus	keep	r-w1-core	Orde
 rust/crates/value/src/index_key/field.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/index_key/field.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/index_key/fields.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/fields.rs	w20_c16_steps	verus	keep	r-w1-core	The wide SQL reader recovers its atom and leaves the entire key suffix intact (w20_c16_steps)	design	active
 rust/crates/value/src/index_key/order.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/value/src/index_key/order.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
 rust/crates/value/src/index_key/order.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
@@ -8814,6 +8815,7 @@ rust/crates/value/src/index_key/ordered.rs	w20_c16_steps	verus	keep	r-w1-core	Or
 rust/crates/value/src/index_key/ordered.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/index_key/ordered.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/index_key/place.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/place.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL key fields use the shared prefix-free place reader (w20_c16_steps)	inferred	active
 rust/crates/value/src/index_key/span.rs	aggregate_stop	verus	keep	r-w4-query	AGGREGATE-STOP-1: the page after an aggregate page finds the entry that was left, and no key lies between the two pages	design	active
 rust/crates/value/src/index_key/span.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/value/src/index_key/span.rs	footprint_cover	verus	keep	r-w1-core	Shared input of footprint_cover: which keys a half-open range holds	inferred	active
@@ -8833,6 +8835,7 @@ rust/crates/value/src/index_key/value.rs	interest_keys	verus	keep	r-w1-core	The 
 rust/crates/value/src/index_key/value.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
 rust/crates/value/src/index_key/value.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
 rust/crates/value/src/index_key/value.rs	typed_value_order	verus	keep	r-w1-core	The canonical order of typed values is one total order, and the stored bytes of indexed values sort in it (typed_value_order)	design	active
+rust/crates/value/src/index_key/value.rs	w20_c16_steps	verus	keep	r-w1-core	A shared field maps to its SQL atom except for a narrow integer or an identifier of the wrong width (w20_c16_steps)	design	active
 rust/crates/value/src/index_key/value.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/index_key/value.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/instant_text.rs	exact_ticks	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
@@ -9283,6 +9286,7 @@ rust/crates/value/src/record_field.rs	stored_words	verus	keep	r-w1-core	A stored
 rust/crates/value/src/record_field.rs	timeline_tree	verus	keep	r-w1-core	the tree of a bound's timeline holds and answers what one list of its change points would (timeline_tree)	design	active
 rust/crates/value/src/record_field.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/value/src/record_field.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill version literals hold exactly eight bytes (w19_c05_steps)	design	active
+rust/crates/value/src/record_field.rs	w20_c16_steps	verus	keep	r-w1-core	A SQL UUID key is exactly sixteen bytes (w20_c16_steps)	design	active
 rust/crates/value/src/record_reader.rs	record_field	verus	keep	r-w1-core	a stored value has one width and stored entries have one order [spec/rtdb.allium]	inferred	active
 rust/crates/value/src/retry_identity.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	inferred	active
 rust/crates/value/src/retry_identity.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	inferred	active

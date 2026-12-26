@@ -2,9 +2,61 @@
 
 use crate::{dml_step, family::Family, field::Scalar as KeyScalar, ordered_atom_step, pg_catalog_step, resources_step,
     runtime_step, scan_parts_step, step};
+use crate::{field::{append_scalar, code, key, tag}, fields::{field_read_back, split_held, split_wide_field, wide_key},
+    ordered_atom_step::{AtomRef, Scalar, read_shared, read_wide}, value::OrderedField};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. A wide SQL atom reaches only the wide reader and leaves the next field untouched.
+fn wide_atom_keeps_its_suffix(atom: AtomRef<'_>, suffix: &[u8])
+    requires atom is Integer || atom is Decimal128 || atom is Day || atom is Unordered,
+{
+    let scalar = atom.scalar();
+    let mut bytes = Vec::<u8>::new();
+    append_scalar(scalar, &mut bytes);
+    bytes.extend_from_slice(suffix);
+    proof {
+        assert(bytes@ =~= code(key(scalar)) + suffix@);
+        assert(tag(key(scalar)) > 8);
+        field_read_back(key(scalar), suffix@);
+    }
+    let shared = split_held(bytes.as_slice());
+    assert(shared is None);
+    match split_wide_field(bytes.as_slice()) {
+        Some((field, rest)) => {
+            assert(wide_key(field) == key(scalar));
+            assert(rest@ == suffix@);
+            let restored = read_wide(field);
+            match atom {
+                Scalar::Integer(value) => assert(restored == Scalar::Integer(value)),
+                Scalar::Day(day) => assert(restored == Scalar::Day(day)),
+                Scalar::Unordered => assert(restored == Scalar::Unordered),
+                Scalar::Decimal128(p, scale, value) => {
+                    match restored {
+                        Scalar::Decimal128(precision, read, coefficient) => {
+                            proof { step::scale_in_order(scale, read); }
+                            assert(precision == p && read == scale && coefficient == value);
+                        },
+                        _ => assert(false),
+                    }
+                },
+                _ => assert(false),
+            }
+        },
+        None => assert(false),
+    }
+}
+
+/// No variable-width identifier or narrow integer is silently recast as a SQL atom.
+fn shared_fields_respect_sql_width(bytes: Vec<u8>, number: i64) {
+    let ghost original = bytes@;
+    let value = read_shared(OrderedField::Id(bytes), |_value: f64| 0u64);
+    assert(value is Some <==> original.len() == 16);
+    assert(value matches Some(Scalar::Uuid(id)) ==> id@ == original);
+    let narrow = read_shared(OrderedField::Int64(number), |_value: f64| 0u64);
+    assert(narrow is None);
+}
 
 /// A smaller magnitude fits the same precision, even across a sign change.
 fn smaller_coefficients_keep_fitting(precision: u8, smaller: i128, larger: i128)

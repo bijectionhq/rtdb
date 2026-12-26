@@ -2122,8 +2122,8 @@ rust/crates/format/src/metadata.rs	rust/crates/format	kernel+test	187	0	0	6	0	0	
 rust/crates/format/src/metadata/element_place.rs	rust/crates/format	kernel+test	7	5	0	0	0	0	0	0	2	0	5	0	element_place
 rust/crates/format/src/metadata/iid_path.rs	rust/crates/format	kernel	3	0	0	1	0	0	0	2	0	0	0	0	-
 rust/crates/format/src/metadata/metadata_step.rs	rust/crates/format	kernel	21	20	0	0	0	0	0	0	0	1	20	0	format_col_engine_steps
-rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w20_c16_steps
-rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	18	0	0	1	0	5	0	3	9	0	0	0	-
+rust/crates/format/src/ordered_atom_step.rs	rust/crates/format	kernel+test	9	7	0	0	0	0	0	0	1	1	7	0	w20_c16_steps
+rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	19	0	0	1	0	4	0	4	10	0	0	0	-
 rust/crates/format/src/ordered_index_key/family.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	sql_key_order;w19_c14_steps;w20_c16_steps
 rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c14_steps;w20_c16_steps
 rust/crates/format/src/packed_bits.rs	rust/crates/format	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps
@@ -5031,13 +5031,13 @@ rust/crates/value/src/index_key/bound.rs	rust/crates/value	kernel	2	2	0	0	0	0	0	
 rust/crates/value/src/index_key/comparison.rs	rust/crates/value	kernel	3	0	2	0	0	0	0	0	0	1	2	0	-
 rust/crates/value/src/index_key/cut.rs	rust/crates/value	kernel+test	4	0	2	0	0	0	0	0	1	1	2	0	-
 rust/crates/value/src/index_key/field.rs	rust/crates/value	kernel	6	4	1	0	0	0	0	0	0	1	5	0	change_reach;entity_handle;key_reading;ordered_selection;row_identity;timeline_tree;value_identity;w20_c16_steps
-rust/crates/value/src/index_key/fields.rs	rust/crates/value	kernel	7	5	0	0	0	0	0	0	0	2	5	0	key_reading
+rust/crates/value/src/index_key/fields.rs	rust/crates/value	kernel	7	5	0	0	0	0	0	0	0	2	5	0	key_reading;w20_c16_steps
 rust/crates/value/src/index_key/order.rs	rust/crates/value	kernel	2	1	1	0	0	0	0	0	0	0	2	0	ordered_selection
 rust/crates/value/src/index_key/ordered.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
-rust/crates/value/src/index_key/place.rs	rust/crates/value	kernel	6	6	0	0	0	0	0	0	0	0	6	0	key_reading
+rust/crates/value/src/index_key/place.rs	rust/crates/value	kernel	6	6	0	0	0	0	0	0	0	0	6	0	key_reading;w20_c16_steps
 rust/crates/value/src/index_key/ranges.rs	rust/crates/value	kernel+test	8	0	0	3	0	3	0	0	2	0	0	0	-
 rust/crates/value/src/index_key/span.rs	rust/crates/value	kernel+test	8	2	4	0	0	0	0	0	2	0	6	0	aggregate_stop;commit_walk;footprint_cover;held_windows;key_span;page_note;run_read;section_fences;write_touch
-rust/crates/value/src/index_key/value.rs	rust/crates/value	kernel	5	2	1	0	0	0	0	0	0	2	3	0	key_reading
+rust/crates/value/src/index_key/value.rs	rust/crates/value	kernel	5	2	1	0	0	0	0	0	0	2	3	0	key_reading;w20_c16_steps
 rust/crates/value/src/instant_text.rs	rust/crates/value	kernel	13	0	0	2	0	0	0	11	0	0	0	0	-
 rust/crates/value/src/instant_text/instant.rs	rust/crates/value	kernel	5	5	0	0	0	0	0	0	0	0	5	0	decimal_coefficient;equal_keys;interval_order;order_key;session_values;settled_keys;time_order
 rust/crates/value/src/instant_text/iso_step.rs	rust/crates/value	kernel	22	21	0	0	0	0	0	0	0	1	21	0	w22_c03_steps
@@ -5118,7 +5118,7 @@ rust/crates/value/src/position.rs	rust/crates/value	kernel+test	9	0	0	0	0	1	0	4	
 rust/crates/value/src/position/key.rs	rust/crates/value	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	event_time;feed_delivery;own_cut;retained_watch_ack;segment_boundary;session_values;system_time
 rust/crates/value/src/position_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c14_steps
 rust/crates/value/src/proto_field.rs	rust/crates/value	kernel+test	14	2	7	0	0	1	0	0	3	1	9	0	birth_image;fork_wire;header_image;section_fields
-rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;record_field;staged_payload;stored_words;timeline_tree;w19_c05_steps
+rust/crates/value/src/record_field.rs	rust/crates/value	kernel+test	4	2	0	0	0	0	0	0	2	0	2	0	generation_floor;header_image;record_field;staged_payload;stored_words;timeline_tree;w19_c05_steps;w20_c16_steps
 rust/crates/value/src/record_reader.rs	rust/crates/value	kernel+test	8	0	0	1	0	2	0	4	1	0	0	0	-
 rust/crates/value/src/record_reader_step.rs	rust/crates/value	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w24_c14_steps
 rust/crates/value/src/relay.rs	rust/crates/value	kernel+test	9	0	0	0	0	4	0	0	5	0	0	0	-

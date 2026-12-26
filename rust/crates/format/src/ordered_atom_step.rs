@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use super::{family::Family, step};
-use rtdb_value::index_key::Scalar as KeyScalar;
+use rtdb_value::{index_key::{OrderedField, Scalar as KeyScalar, WideField}, record_field::fixed};
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::decimal_order::ten_to, vstd::{prelude::*, utf8::encode_utf8}};
 
@@ -25,6 +25,55 @@ pub enum Scalar<Text, Binary> {
 
 pub type Atom = Scalar<String, Vec<u8>>;
 pub type AtomRef<'a> = Scalar<&'a str, &'a [u8]>;
+
+/// A shared field has its usual meaning except that SQL integers use the wide tag and UUIDs have exactly sixteen bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|value: f64| #[trigger] float_word.requires((value,)),
+    ensures match field {
+        OrderedField::Null => out == Some(Scalar::Null),
+        OrderedField::Bool(flag) => out == Some(Scalar::Bool(flag)),
+        OrderedField::Int64(_) => out is None,
+        OrderedField::Float64(value) => out matches Some(Scalar::FloatOrder(word)) && float_word.ensures((value,), word),
+        OrderedField::Utf8(text) => out == Some(Scalar::Text(text)),
+        OrderedField::Binary(bytes) => out == Some(Scalar::Binary(bytes)),
+        OrderedField::Timestamp(micros) => out == Some(Scalar::InstantMicros(micros)),
+        OrderedField::Id(bytes) => match out {
+            Some(Scalar::Uuid(id)) => id@ == bytes@,
+            None => bytes@.len() != 16,
+            _ => false,
+        },
+    },
+))]
+pub(super) fn read_shared(field: OrderedField, float_word: impl FnOnce(f64) -> u64) -> Option<Atom> {
+    Some(match field {
+        OrderedField::Null => Scalar::Null,
+        OrderedField::Bool(value) => Scalar::Bool(value),
+        OrderedField::Float64(value) => Scalar::FloatOrder(float_word(value)),
+        OrderedField::Utf8(text) => Scalar::Text(text),
+        OrderedField::Binary(bytes) => Scalar::Binary(bytes),
+        OrderedField::Timestamp(micros) => Scalar::InstantMicros(micros),
+        OrderedField::Id(bytes) => Scalar::Uuid(fixed(bytes.as_slice())?),
+        OrderedField::Int64(_) => return None,
+    })
+}
+
+/// The wide tags are disjoint from the shared tags. Only the decimal scale changes representation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match field {
+    WideField::Int128(number) => out == Scalar::Integer(number),
+    WideField::Decimal(p, byte, value) =>
+        out matches Scalar::Decimal128(precision, scale, coefficient)
+            && p == precision && byte == step::biased(scale) && value == coefficient,
+    WideField::Day(day) => out == Scalar::Day(day),
+    WideField::Unordered => out == Scalar::Unordered,
+}))]
+pub(super) fn read_wide(field: WideField) -> Atom {
+    match field {
+        WideField::Int128(value) => Scalar::Integer(value),
+        WideField::Decimal(precision, scale, value) => Scalar::Decimal128(precision, step::decode_scale(scale), value),
+        WideField::Day(day) => Scalar::Day(day),
+        WideField::Unordered => Scalar::Unordered,
+    }
+}
 
 /// The scale in a SQL index is signed even though its order byte is unsigned.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
