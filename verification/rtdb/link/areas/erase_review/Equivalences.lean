@@ -61,6 +61,20 @@ theorem link_dischargeable (member : Member) :
   cases retired <;> cases claimed <;> cases disposed <;>
     simp [dischargeable, modelEntry, Review.Entry.Discharged]
 
+/-- The pointwise conclusion of the Verus window law suffices for the family guarantee.
+The evidence for each completed claim or disposal remains a premise. -/
+theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db → Member) (clean : Db → Prop)
+    (accepted : ∀ db ∈ window, dischargeable (entry db))
+    (rewritten : ∀ db ∈ window, (entry db).claimed = true → (entry db).retired = false → clean db)
+    (gone : ∀ db ∈ window, (entry db).disposed = true → clean db) :
+    ∀ db ∈ window, clean db := by
+  apply Review.settled_window_is_complete window (fun db => modelEntry (entry db)) clean
+  · intro db present
+    exact (link_dischargeable (entry db)).mp (accepted db present)
+  · exact rewritten
+  · exact gone
+
+#print axioms discharged_window_is_clean
 #print axioms link_reflected
 #print axioms link_ordered
 #print axioms link_bounds_covered

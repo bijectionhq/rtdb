@@ -8466,6 +8466,7 @@ rust/crates/erasure/src/progress.rs	waits_for_audit	shell	thin erasure-progress 
 rust/crates/erasure/src/progress.rs	write	shell	one put of the record under its digest; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/erasure/src/progress.rs	writers	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	wrote	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
+rust/crates/erasure/src/receipt.rs	at	shell	Projects the source position from each discharge variant without changing its coordinates
 rust/crates/erasure/src/settlement.rs	answered	shell	purge_standing decides, and later of settlement_step.rs dates it; reads the lost regions and wraps the answer
 rust/crates/erasure/src/settlement.rs	archive_settled	shell	other_proposal of settlement_step.rs decides the refusal; prepares the receipt, arms and publishes it
 rust/crates/erasure/src/settlement.rs	audit_owed	shell	audit_owed of the evidence decides; open callees: evidence (erasure/src/progress.rs), audit_owed (erasure/src/progress.rs)
@@ -8498,6 +8499,9 @@ rust/crates/erasure/src/settlement.rs	source_progress	shell	source_stands of set
 rust/crates/erasure/src/settlement.rs	sources_current	shell	asks discharge_sources, closed_again, source_progress and source_logs in turn and collects the logs
 rust/crates/erasure/src/settlement.rs	standing_members	shell	lists the members that the settlement does not record as disposed
 rust/crates/erasure/src/settlement.rs	state	shell	foreign_cut of settlement_step.rs decides the refusal; asks `settlement` and wraps its answer
+rust/crates/erasure/src/settlement/missing.rs	debts	shell	Reads the archive debt count for the committed basis, using zero as the default when no archive is configured
+rust/crates/erasure/src/settlement/missing.rs	has_last_word	shell	Projects presence from last_word and propagates its read error
+rust/crates/erasure/src/settlement/missing.rs	receipt_given_up	shell	Asks the archive for GivenUp at the committed basis and returns false without an archive
 rust/crates/erasure/src/storage.rs	disposed	shell	passes the call to is_disposed; open callees: is_disposed (reclaim-ledger/src/collection.rs)
 rust/crates/erasure/src/storage.rs	fork_staging	shell	Passes the object registers, domain and database to ForkStaging::new
 rust/crates/erasure/src/storage.rs	ledger_sweep_begun	shell	Reads admission before lineage and passes both observations to overlooked::sweep_begun, propagating either failure
