@@ -5218,8 +5218,8 @@ rust/crates/value/src/period_relation.rs	rust/crates/value	kernel+test	13	4	4	0	
 rust/crates/value/src/place.rs	rust/crates/value	kernel+test	13	0	0	1	0	2	0	1	9	0	0	0	-
 rust/crates/value/src/place/key.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/value/src/place/range.rs	rust/crates/value	kernel+test	5	0	3	0	0	0	0	0	2	0	3	0	-
-rust/crates/value/src/place/selector.rs	rust/crates/value	kernel+test	7	0	0	0	0	5	0	0	1	1	0	0	-
-rust/crates/value/src/place/selector_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
+rust/crates/value/src/place/selector.rs	rust/crates/value	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w24_c16_steps
+rust/crates/value/src/place/selector_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps;w24_c16_steps
 rust/crates/value/src/place_step.rs	rust/crates/value	kernel	9	8	1	0	0	0	0	0	0	0	9	0	w24_c16_steps
 rust/crates/value/src/position.rs	rust/crates/value	kernel+test	9	0	0	1	0	1	0	3	3	1	0	0	-
 rust/crates/value/src/position/key.rs	rust/crates/value	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	event_time;feed_delivery;own_cut;retained_watch_ack;segment_boundary;session_values;system_time

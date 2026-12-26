@@ -66,6 +66,14 @@
     "proof::resolve_step::resolution_metadata": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::takes_models": "rust/crates/tx/src/transact/decide/resolve_step.rs",
     "proof::resolve_step::request_payload": "rust/crates/tx/src/transact/decide/resolve_step.rs",
+    "proof::selector::one_family": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::a_walk_meets": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::family_of": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::share_a_place": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
+    "proof::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
+    "proof::laws::checked_overlap_is_symmetric": "verification/verus/w24_c16_steps/laws.rs",
     "proof::key::one_row": "rust/crates/value/src/place/key.rs",
     "proof::range::begins": "rust/crates/value/src/place/range.rs",
     "proof::range::place_key_range": "rust/crates/value/src/place/range.rs",
@@ -99,6 +107,71 @@
     "proof::laws::a_family_digest_includes_the_length_and_every_byte": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "family_includes_the_member": {
+      "defect": "The family keeps the separator and every member byte.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "    }\n    family\n}",
+        "replace": "    }\n    place\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "family_of",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "shared_place_is_missed": {
+      "defect": "The first successful lookup makes two intersecting sets appear disjoint.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "if held {\n            return true;",
+        "replace": "if held {\n            return false;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "share_a_place",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "family_member_is_missed": {
+      "defect": "A member with the matching family fails the intersection test.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "if member {\n            return true;",
+        "replace": "if member {\n            return false;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "has_a_member",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sixty_five_places_are_accepted": {
+      "defect": "The first oversized selector passes admission.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "count > MAX_SELECTOR_PLACES",
+        "replace": "count > MAX_SELECTOR_PLACES + 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "check",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "family_on_the_left_is_ignored": {
+      "defect": "A family conflicts with a set only when the set is on the left.",
+      "mutate": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "find": "let out = has_a_member(right, family.as_slice());",
+        "replace": "let out = false;"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/place/selector.rs",
+        "function": "overlaps",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_partial_range_yields_the_decoded_prefix": {
       "defect": "A feed is restricted to the places before the first malformed range.",
       "mutate": [{
