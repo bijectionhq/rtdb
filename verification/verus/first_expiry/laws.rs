@@ -1,9 +1,26 @@
 // What a first expiry says of the expiries that the selected places store.
 
-use crate::proved::{settled, told, Place, Proved, Told};
+use crate::proved::{after_examining, next_instant, settled, told, Place, Proved, Told};
 use vstd::prelude::*;
 
 verus! {
+
+/// The ordered seek and the requested interval include exactly the same instants.
+pub proof fn seek_covers_interval(after: i64, through: i64, lower: i64, upper: Option<i64>, instant: i64)
+    requires next_instant(after, Some(lower)), next_instant(through, upper),
+    ensures (after < instant <= through) <==>
+        (lower <= instant && (upper matches Some(end) ==> instant < end)),
+{
+}
+
+/// Splitting the work between two pages cannot create another entry of budget.
+pub proof fn consecutive_windows(before: usize, one: usize, between: usize, two: usize, left: usize)
+    requires after_examining(before, one, between), after_examining(between, two, left),
+    ensures
+        one + two >= before ==> left == 0,
+        one + two < before ==> left + one + two == before,
+{
+}
 
 /// `proved` holds of the expiries `stored` in the asked interval by the places searched so far.
 pub open spec fn holds(proved: Proved, stored: Set<i64>) -> bool {

@@ -76833,9 +76833,13 @@
         "rtdb_typed::read::empty_range::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::empty_range::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::ended_page::page_told": "rust/crates/typed/src/read/ended_page.rs",
+        "rtdb_typed::read::first_expiry::proved::after_window": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::earlier": "rust/crates/typed/src/read/first_expiry/proved.rs",
+        "rtdb_typed::read::first_expiry::proved::entries_left": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::settle": "rust/crates/typed/src/read/first_expiry/proved.rs",
+        "rtdb_typed::read::first_expiry::proved::successor": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::tell": "rust/crates/typed/src/read/first_expiry/proved.rs",
+        "rtdb_typed::read::first_expiry::proved::wanted": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_rows::FirstRows::into_rows": "rust/crates/typed/src/read/first_rows.rs",
         "rtdb_typed::read::first_rows::arranged": "rust/crates/typed/src/read/first_rows.rs",
         "rtdb_typed::read::first_rows::every_row": "rust/crates/typed/src/read/first_rows.rs",
@@ -77438,6 +77442,30 @@
           "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
           "find": "{ if whole { Some(head) } else { last } }",
           "replace": "{ Some(head) }"
+        },
+        "expiry_window_forgets_found_row": {
+          "function": "rtdb_typed::read::first_expiry::proved::after_window",
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if let Some(at) = found { return Window::Stop(Place::First(at)); }",
+          "replace": "if let Some(at) = found { return Window::Stop(Place::Open(at)); }"
+        },
+        "expiry_restores_a_spent_budget": {
+          "function": "rtdb_typed::read::first_expiry::proved::entries_left",
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if examined >= before { 0 } else { before - examined }",
+          "replace": "if examined >= before { before } else { before - examined }"
+        },
+        "expiry_seek_loses_the_greatest_instant": {
+          "function": "rtdb_typed::read::first_expiry::proved::successor",
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if instant == i64::MAX { None }",
+          "replace": "if instant == i64::MAX { Some(instant) }"
+        },
+        "expiry_page_overspends_the_remainder": {
+          "function": "rtdb_typed::read::first_expiry::proved::wanted",
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if remaining < page { remaining } else { page }",
+          "replace": "if remaining < page { page } else { remaining }"
         },
         "empty_range_skips_the_first_count": {
           "function": "rtdb_typed::read::empty_range::occupied::first_version",

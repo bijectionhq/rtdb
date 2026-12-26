@@ -25,7 +25,7 @@ use super::{Admission, KeyIndex, QueryWork, SectionSource};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod proved;
 
-use proved::{Place, Proved, Told, settle, tell};
+use proved::{Place, Proved, Told, Window, settle, tell};
 
 /// The most places one read seeks.
 const MAX_PLACES: usize = 256;
@@ -52,11 +52,11 @@ pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, predicate: &Predicate, after: i64, through: Option<i64>, budget: &mut S::Budget,
     mut work: Option<&mut QueryWork>,
 ) -> Result<FirstExpiry> {
-    let Some(from) = after.checked_add(1) else { return Ok(FirstExpiry::Absent); };
+    let Some(from) = proved::successor(after) else { return Ok(FirstExpiry::Absent); };
     let Some(places) = selected_places(source, predicate, budget).await? else {
         return Ok(FirstExpiry::Unknown { reason: ExpiryUnknown::Places, not_before: None });
     };
-    let end = through.and_then(|through| through.checked_add(1));
+    let end = through.and_then(proved::successor);
     let mut proved = Proved { first: None, open: None };
     let mut remaining = MAX_ENTRIES;
     for place in &places {
@@ -65,18 +65,18 @@ pub(super) async fn answer<S: SectionSource>(
         let mut reached = from;
         let searched = loop {
             if !upper.is_empty() && lower >= upper { break Place::Nothing; }
-            let Some(wanted) = NonZeroUsize::new(remaining.min(PAGE_ENTRIES)) else { break Place::Open(reached); };
+            let Some(wanted) = NonZeroUsize::new(proved::wanted(remaining, PAGE_ENTRIES)) else { break Place::Open(reached); };
             let window = match source.expiries(&predicate.table, &(lower.clone(), upper.clone()), wanted, budget).await {
                 Ok(window) => window,
                 Err(error) if unbounded(&error) => break Place::Open(reached),
                 Err(error) => return Err(error),
             };
-            remaining = remaining.saturating_sub(window.examined);
-            if let Some(at) = earliest(source, defined, predicate, &window.entries, after, budget, work.as_deref_mut()).await? {
-                break Place::First(at);
-            }
-            if window.exhausted { break Place::Nothing; }
-            let Some(last) = window.last else { break Place::Open(reached); };
+            remaining = proved::entries_left(remaining, window.examined);
+            let found = earliest(source, defined, predicate, &window.entries, after, budget, work.as_deref_mut()).await?;
+            let last = match proved::after_window(found, window.exhausted, window.last, reached) {
+                Window::Stop(place) => break place,
+                Window::After(last) => last,
+            };
             reached = index::split_expires_key(&last).ok_or_else(corrupt)?.1;
             lower = last;
             lower.push(0);

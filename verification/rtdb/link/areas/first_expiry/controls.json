@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_seek_includes_the_excluded_instant",
+    "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "find": "Some(next) => next == instant + 1 && next <= i64::MAX,",
+    "replace": "Some(next) => next == instant && next <= i64::MAX,",
+    "theorem": "link_next_instant"
+  },
+  {
+    "name": "a_window_may_keep_its_entire_budget",
+    "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "find": "(before <= examined && left == 0) || before == left + examined",
+    "replace": "(before <= examined && left == 0) || before == left",
+    "theorem": "link_after_examining"
+  }
+]

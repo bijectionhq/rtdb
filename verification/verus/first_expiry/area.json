@@ -7,14 +7,88 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::proved::successor": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::proved::wanted": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::proved::entries_left": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::proved::after_window": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "proof::proved::earlier": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "proof::proved::settle": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "proof::proved::tell": "rust/crates/typed/src/read/first_expiry/proved.rs",
+    "proof::laws::seek_covers_interval": "verification/verus/first_expiry/laws.rs",
+    "proof::laws::consecutive_windows": "verification/verus/first_expiry/laws.rs",
     "proof::laws::no_place_proves_nothing": "verification/verus/first_expiry/laws.rs",
     "proof::laws::one_more_place_keeps_the_proof": "verification/verus/first_expiry/laws.rs",
     "proof::laws::the_answer_is_the_first_expiry": "verification/verus/first_expiry/laws.rs"
   },
   "controls": {
+    "no_resume_key_proves_absence": {
+      "defect": "A window with unresolved entries and no continuation key is declared empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "None => Window::Stop(Place::Open(reached)),",
+          "replace": "None => Window::Stop(Place::Nothing),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "after_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_is_sought_one_instant_early": {
+      "defect": "The lower seek key includes the excluded instant and the upper seek key excludes the last requested instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "else { Some(instant + 1) }",
+          "replace": "else { Some(instant) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "examined_entries_are_free": {
+      "defect": "Successive partial pages do not consume their selection's budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "else { before - examined }",
+          "replace": "else { before }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "entries_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_page_is_unbounded": {
+      "defect": "A seek opens all remaining entries even if they exceed the per-page cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "find": "if remaining < page { remaining } else { page }",
+          "replace": "remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
+          "function": "wanted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unread_place_is_passed_over": {
       "defect": "The answer names an instant although a place was not read before it.",
       "mutate": [

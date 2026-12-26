@@ -19,6 +19,13 @@ pub enum Place {
     Open(i64),
 }
 
+/// A completed search of this place, or the exact key after which to resume.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Window<K> {
+    Stop(Place),
+    After(K),
+}
+
 /// What the places searched so far prove together.
 #[derive(Clone, Copy)]
 pub struct Proved {
@@ -39,6 +46,19 @@ pub enum Told {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: first_expiry = RTDB.Read.ExpirySeek.nextInstant
+pub open spec fn next_instant(instant: i64, found: Option<i64>) -> bool {
+    match found {
+        None => instant == i64::MAX,
+        Some(next) => next == instant + 1 && next <= i64::MAX,
+    }
+}
+
+// lean-link: first_expiry = RTDB.Read.ExpirySeek.remaining
+pub open spec fn after_examining(before: usize, examined: usize, left: usize) -> bool {
+    (before <= examined && left == 0) || before == left + examined
+}
 
 pub open spec fn least(held: Option<i64>, at: i64, out: Option<i64>) -> bool {
     match out {
@@ -63,6 +83,43 @@ pub open spec fn told(proved: Proved, out: Told) -> bool {
     }
 }
 
+}
+
+/// Both open lower bounds and inclusive upper bounds need the next representable key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures next_instant(instant, out)))]
+pub fn successor(instant: i64) -> Option<i64> {
+    if instant == i64::MAX { None } else { Some(instant + 1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= remaining, out <= page, out == remaining || out == page,
+))]
+pub fn wanted(remaining: usize, page: usize) -> usize {
+    if remaining < page { remaining } else { page }
+}
+
+/// Retired and superseded entries count even when the window returned no candidates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures after_examining(before, examined, out)))]
+pub fn entries_left(before: usize, examined: usize) -> usize {
+    if examined >= before { 0 } else { before - examined }
+}
+
+/// A confirmed expiry wins even on the last page. A missing resume key alone cannot prove absence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Window::Stop(Place::First(at)) => found == Some(at),
+        Window::Stop(Place::Nothing) => found is None && exhausted,
+        Window::Stop(Place::Open(from)) => found is None && !exhausted && last is None && from == reached,
+        Window::After(key) => found is None && !exhausted && last == Some(key),
+    },
+))]
+pub fn after_window<K>(found: Option<i64>, exhausted: bool, last: Option<K>, reached: i64) -> Window<K> {
+    if let Some(at) = found { return Window::Stop(Place::First(at)); }
+    if exhausted { return Window::Stop(Place::Nothing); }
+    match last {
+        Some(key) => Window::After(key),
+        None => Window::Stop(Place::Open(reached)),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures least(held, at, Some(out))))]
@@ -97,6 +154,25 @@ pub fn tell(proved: Proved) -> Told {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seek_can_include_the_greatest_instant_but_cannot_start_after_it() {
+        assert_eq!(successor(i64::MAX - 1), Some(i64::MAX));
+        assert_eq!(successor(i64::MAX), None);
+        assert_eq!(successor(-1), Some(0));
+    }
+
+    #[test]
+    fn a_missing_resume_key_proves_nothing_without_exhaustion() {
+        assert!(matches!(after_window(Some(9), true, Some(4), 7), Window::Stop(Place::First(9))));
+        assert!(matches!(after_window(None, true, Some(4), 7), Window::Stop(Place::Nothing)));
+        assert!(matches!(after_window(None, false, Some(4), 7), Window::After(4)));
+        assert!(matches!(after_window::<u8>(None, false, None, 7), Window::Stop(Place::Open(7))));
+        assert_eq!(wanted(usize::MAX, 32), 32);
+        assert_eq!(wanted(entries_left(37, 32), 32), 5);
+        assert_eq!(entries_left(5, 5), 0);
+        assert_eq!(entries_left(5, usize::MAX), 0);
+    }
 
     #[test]
     fn an_open_place_withholds_only_a_later_first_expiry() {
