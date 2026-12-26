@@ -3046,6 +3046,27 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
 
+    def test_pool_selection_preserves_both_names_until_consumption(self):
+        for law, original, mutant in (
+            ("direct, owner and family selectors preserve both pool roles",
+             "Selector::Through { destination: owner, home }", "Selector::Direct(owner)"),
+            ("direct, owner and family selectors preserve both pool roles",
+             "Selector::Through { destination: member_pool, home: root_pool }",
+             "Selector::Through { destination: root_pool, home: member_pool }"),
+            ("a selector replaces the target header with its exact encoded fields",
+             "request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}",
+             "request.metadata_mut().append_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));\n}"),
+            ("only the sole target reaches both protobuf decode paths",
+             "pool_rule::check_sole_header(values.next(), values.next())", "pool_rule::check_sole_header(values.next(), None)"),
+            ("only the sole target reaches both protobuf decode paths",
+             "PoolTarget::decode(bytes::Buf::chain(first, rest))", "PoolTarget::decode(bytes::Buf::chain(rest, first))"),
+            ("the ingress consumes metadata only after both names survive admission",
+             "pool_rule::read_selector(pool, authorized)", "pool_rule::read_selector(pool, None)"),
+            ("the ingress consumes metadata only after both names survive admission",
+             "metadata.remove_bin(POOL_TARGET_HEADER);", ""),
+        ):
+            self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
+
     def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
         self.check_rejected_replacements(
             "cell-ingress", "a request is authorized only for a live certificate's granted pool",

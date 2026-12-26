@@ -35960,11 +35960,11 @@ rust/crates/wire/src/grpc.rs	decode_status_anomaly	shell	extracts rtdb-error-bin
 rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
-rust/crates/wire/src/grpc/pool.rs	set_target	shell	writes the encoded pool target into one metadata entry
-rust/crates/wire/src/grpc/pool.rs	take_target	shell	decodes only the value returned by pool_rule::check_sole_header and validates both PoolName fields before removing the metadata
-rust/crates/wire/src/grpc/pool.rs	target	shell	passes the pool to set_target
-rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes both pools to set_target
-rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes both pools to set_target
+rust/crates/wire/src/grpc/pool.rs	set_target	shell	projects selector_fields into the protobuf and inserts its bytes into the request
+rust/crates/wire/src/grpc/pool.rs	take_target	shell	check_sole_header supplies the value and read_selector admits the parsed names before metadata removal
+rust/crates/wire/src/grpc/pool.rs	target	shell	passes the direct selector to set_target
+rust/crates/wire/src/grpc/pool.rs	target_family_member	shell	passes the member destination and root home to set_target
+rust/crates/wire/src/grpc/pool.rs	target_owner_feed	shell	passes the serving owner and authorized home to set_target
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
 rust/crates/wire/src/requirement.rs	accepts	shell	asks RevisionSet whether the served commit is a member
 rust/crates/wire/src/requirement.rs	fmt	shell	writes the feature prefix and joins ordered RevisionSet entries with a pipe

@@ -10303,8 +10303,8 @@ rust/crates/wire/src/fields.rs	told	verus	keep	r-w11-adapter	Reject placed certi
 rust/crates/wire/src/fields.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of fields_rule (Verus wire_rules)	design	active
 rust/crates/wire/src/fields_rule.rs	analytical_admission	verus	keep	r-w11-adapter	The nested walk contributes both count and allocation to analytical page admission (analytical_admission)	design	active
 rust/crates/wire/src/fields_rule.rs	wire_rules	verus	keep	r-w11-adapter	Protobuf field memory, traversal bounds and M59 consecutive frame and callback byte preservation (Verus wire_rules)	design	active
-rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	wire_rules: caller of pool_rule (Verus wire_rules)	design	active
-rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	Only the sole pool-target selector reaches decoding, unchanged (wire_rules)	design	active
+rust/crates/wire/src/grpc/pool.rs	wire_rules	verus	keep	r-w11-adapter	A validated selector is consumed once and preserves the serving and authorizing pools (wire_rules)	design	active
+rust/crates/wire/src/pool_rule.rs	wire_rules	verus	keep	r-w11-adapter	Sole pool-target selection and both M59 directions for a destination and its optional home, including malformed home refusal (wire_rules)	design	active
 rust/crates/wire/src/requirement.rs	codec	verus	keep	r-w11-adapter	Caller of codec: require exact canonical bytes for wire admissions and served revision requirements	inferred	active
 rust/crates/wire/src/requirement.rs	wire_rules	verus	keep	r-w11-adapter	Served revision feature framing and exact payload offset (wire_rules)	design	active
 rust/crates/wire/src/told/cut.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

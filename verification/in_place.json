@@ -112984,6 +112984,8 @@
         "rtdb_wire::fields_rule::frame_fits": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::nested_frame": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
+        "rtdb_wire::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
+        "rtdb_wire::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
         "rtdb_wire::told::cut::named_form": "rust/crates/wire/src/told/cut.rs",
         "rtdb_wire::told::cut::named_of": "rust/crates/wire/src/told/cut.rs",
         "rtdb_wire::told::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
@@ -113132,6 +113134,18 @@
           "file": "rust/crates/wire/src/fields_rule.rs",
           "find": "if delimited { charge_bytes(total, per_byte, consumed) } else { total }",
           "replace": "if delimited { total } else { charge_bytes(total, per_byte, consumed) }"
+        },
+        "pool_rule_swaps_destination_and_home": {
+          "function": "rtdb_wire::pool_rule::selector_fields",
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "Selector::Through { destination, home } => (destination, Some(home)),",
+          "replace": "Selector::Through { destination, home } => (home, Some(destination)),"
+        },
+        "pool_rule_bad_home_means_direct": {
+          "function": "rtdb_wire::pool_rule::read_selector",
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "Some(Err(error)) => Err(error),",
+          "replace": "Some(Err(_)) => Ok(Selector::Direct(pool)),"
         },
         "pool_rule_accepts_duplicate": {
           "function": "rtdb_wire::pool_rule::check_sole_header",

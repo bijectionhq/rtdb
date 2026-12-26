@@ -71,7 +71,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`captured-erasure`](shells/captured-erasure.json) | 108 | 3 | - | `cell`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed`, `value`, `writer` |
 | [`cell-aligned`](shells/cell-aligned.json) | 1 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
-| [`cell-ingress`](shells/cell-ingress.json) | 24 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc`, `identity` |
+| [`cell-ingress`](shells/cell-ingress.json) | 36 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc`, `identity`, `wire` |
 | [`cell-lifecycle-requests`](shells/cell-lifecycle-requests.json) | 4 | 0 | - | `adapter-server`, `cell` |
 | [`cell-published-audience`](shells/cell-published-audience.json) | 4 | 0 | - | `adapter-server`, `cell` |
 | [`certificate-role`](shells/certificate-role.json) | 12 | 0 | - | `cell-records`, `host`, `identity`, `log` |

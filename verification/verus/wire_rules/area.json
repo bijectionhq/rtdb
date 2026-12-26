@@ -46,6 +46,10 @@
     "proof::laws::position_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::laws::permit_frames_preserve_distinct_identities": "verification/verus/wire_rules/laws.rs",
     "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
+    "proof::pool_rule::selector_fields": "rust/crates/wire/src/pool_rule.rs",
+    "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
+    "proof::laws::selector_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::selector_reencodes": "verification/verus/wire_rules/laws.rs",
     "proof::laws::unspecified_proof_is_always_refused": "verification/verus/wire_rules/laws.rs",
     "proof::laws::admission_proof_separation": "verification/verus/wire_rules/laws.rs",
     "proof::laws::depth_zero_refuses_and_positive_decreases": "verification/verus/wire_rules/laws.rs",
@@ -510,6 +514,24 @@
           "function": "exact_bytes",
           "category": "assertion failed"
         }
+      ]
+    },
+    "home_becomes_the_destination": {
+      "defect": "The relay writes the home as the serving destination.",
+      "mutate": [{"file":"rust/crates/wire/src/pool_rule.rs","find":"Selector::Through { destination, home } => (destination, Some(home)),","replace":"Selector::Through { destination, home } => (home, Some(destination)),"}],
+      "expect": [{"file":"rust/crates/wire/src/pool_rule.rs","function":"selector_fields","category":"postcondition not satisfied"}]
+    },
+    "bad_home_means_direct": {
+      "defect": "A malformed home is silently dropped.",
+      "mutate": [{"file":"rust/crates/wire/src/pool_rule.rs","find":"Some(Err(error)) => Err(error),","replace":"Some(Err(_)) => Ok(Selector::Direct(pool)),"}],
+      "expect": [{"file":"rust/crates/wire/src/pool_rule.rs","function":"read_selector","category":"postcondition not satisfied"}]
+    },
+    "selector_reader_forgets_home": {
+      "defect": "The contract promises only a successful read of a valid relay.",
+      "mutate": [{"file":"rust/crates/wire/src/pool_rule.rs","find":"Some(Ok(home)) => out == Ok(Selector::Through { destination: pool, home }),","replace":"Some(Ok(_)) => out is Ok,"}],
+      "expect": [
+        {"file":"verification/verus/wire_rules/laws.rs","function":"selector_round_trip","category":"assertion failed"},
+        {"file":"verification/verus/wire_rules/laws.rs","function":"selector_reencodes","category":"assertion failed"}
       ]
     },
     "check_sole_header_accepts_duplicate": {

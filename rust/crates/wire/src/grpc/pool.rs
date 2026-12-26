@@ -4,26 +4,27 @@ use prost::Message;
 use rtdb_domain::names::PoolName;
 use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 
-use crate::{gateway::v1::PoolTarget, pool_rule::{self, SoleHeaderFault}};
+use crate::{gateway::v1::PoolTarget, pool_rule::{self, Selector, SoleHeaderFault}};
 
 pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
 
 /// Selects the pool for this RPC on a shared ingress channel.
 pub fn target<T>(request: &mut Request<T>, pool: &PoolName) {
-    set_target(request, pool, None);
+    set_target(request, Selector::Direct(pool));
 }
 
 /// Routes an owner-scoped Changes or SealedChanges RPC through its certificate-authorized home.
 pub fn target_owner_feed<T>(request: &mut Request<T>, owner: &PoolName, home: &PoolName) {
-    set_target(request, owner, Some(home));
+    set_target(request, Selector::Through { destination: owner, home });
 }
 
 /// Routes a family member page or point probe through the client's authorized root pool.
 pub fn target_family_member<T>(request: &mut Request<T>, member_pool: &PoolName, root_pool: &PoolName) {
-    set_target(request, member_pool, Some(root_pool));
+    set_target(request, Selector::Through { destination: member_pool, home: root_pool });
 }
 
-fn set_target<T>(request: &mut Request<T>, pool: &PoolName, authorized_pool: Option<&PoolName>) {
+fn set_target<T>(request: &mut Request<T>, selector: Selector<&PoolName>) {
+    let (pool, authorized_pool) = pool_rule::selector_fields(selector);
     let target = PoolTarget {
         pool: pool.as_str().to_owned(),
         authorized_pool: authorized_pool.map(|pool| pool.as_str().to_owned()),
@@ -53,7 +54,9 @@ pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
         PoolTarget::decode(bytes)
     }.map_err(|_| Status::invalid_argument("Invalid target pool message"))?;
     let pool = PoolName::try_from(target.pool).map_err(super::anomaly)?;
-    let authorized_pool = target.authorized_pool.map(PoolName::try_from).transpose().map_err(super::anomaly)?;
+    let authorized = target.authorized_pool.map(PoolName::try_from);
+    let selector = pool_rule::read_selector(pool, authorized).map_err(super::anomaly)?;
+    let (pool, authorized_pool) = pool_rule::selector_fields(selector);
     metadata.remove_bin(POOL_TARGET_HEADER);
     Ok(PoolRoute { pool, authorized_pool })
 }
@@ -89,13 +92,24 @@ mod tests {
         target_owner_feed(&mut request, &owner, &home);
         assert_eq!(
             take_target(request.metadata_mut()).unwrap(),
-            PoolRoute { pool: owner.clone(), authorized_pool: Some(home) },
+            PoolRoute { pool: owner.clone(), authorized_pool: Some(home.clone()) },
         );
         assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_none());
+        target_family_member(&mut request, &home, &owner);
+        assert_eq!(
+            take_target(request.metadata_mut()).unwrap(),
+            PoolRoute { pool: home.clone(), authorized_pool: Some(owner.clone()) },
+        );
+        target_family_member(&mut request, &home, &home);
+        assert_eq!(
+            take_target(request.metadata_mut()).unwrap(),
+            PoolRoute { pool: home.clone(), authorized_pool: Some(home) },
+        );
         for invalid in ["", "OTHER", "ingress"] {
             let target = PoolTarget { pool: owner.as_str().to_owned(), authorized_pool: Some(invalid.to_owned()) };
             request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));
             assert_eq!(take_target(request.metadata_mut()).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert!(request.metadata().get_bin(POOL_TARGET_HEADER).is_some());
         }
     }
 }

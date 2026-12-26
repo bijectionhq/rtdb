@@ -9,7 +9,7 @@ use crate::admission_rule::{exact_bytes, identifier_bytes, identifies};
 use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::fields_rule::{admission_input, nested_frame, FrameFault};
-use crate::pool_rule::{check_sole_header, SoleHeaderFault};
+use crate::pool_rule::{check_sole_header, read_selector, selector_fields, Selector, SoleHeaderFault};
 use vstd::prelude::*;
 
 verus! {
@@ -312,6 +312,33 @@ fn message_type_distinguishes_map(repeated: bool, size: usize, s: usize, b: usiz
     assert(as_map is Map && as_msg is Message);
     let m = memory_of(as_msg, repeated, size, s, b);
     assert(m.each >= size && m.per_byte == 0);
+}
+
+/// M59. A stated home remains present even when it names the destination itself.
+fn selector_round_trip<T>(selector: Selector<T>) {
+    let (pool, home) = selector_fields(selector);
+    let parsed = match home {
+        None => None,
+        Some(name) => Some(Ok::<T, ()>(name)),
+    };
+    let restored = read_selector(pool, parsed);
+    assert(restored == Ok(selector));
+}
+
+/// M59. No malformed home may become direct and no accepted name moves to the other field.
+fn selector_reencodes<T, E>(pool: T, authorized: Option<Result<T, E>>) {
+    match read_selector(pool, authorized) {
+        Ok(route) => {
+            let (destination, home) = selector_fields(route);
+            assert(destination == pool);
+            assert(match authorized {
+                None => home is None,
+                Some(Ok(name)) => home == Some(name),
+                Some(Err(_)) => false,
+            });
+        },
+        Err(reason) => assert(authorized == Some(Err(reason))),
+    }
 }
 
 /// Sole header check accepts iff exactly one header value is present.
