@@ -183,6 +183,7 @@ rust/crates/adapter-api/src/evidence/floors.rs	verify_retained	shell	seal_binds 
 rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the four fields of a statement; statement_items of the verified floors_step counts them
 rust/crates/adapter-api/src/evidence/fork_discard.rs	admit_ended_child	shell	Projects wire cause, successor and prefix for replay_child, ending and successor, preserving distinct malformed and identity refusals.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	digests	shell	Hashes the original reservation coordinates and retry key under the reservation and decision domains.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	from	shell	Copies child, parent cut and feed key into the reservation query before reservation_route binds it to the parent database.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_route	shell	Forwards parent, child and feed from the exact route query to the directory request.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	verify	shell	Checks the wire coordinates and both digests before delegating the unborn receipt to verify_unborn.
@@ -2162,7 +2163,6 @@ rust/crates/adapter-server/src/protocol/interests.rs	next_witness_wake	shell	giv
 rust/crates/adapter-server/src/protocol/interests.rs	of_table	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	pinned_rows	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	place	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
-rust/crates/adapter-server/src/protocol/interests.rs	place_keys	shell	passes the call on with its own arguments; open callees: place_key_range (value/src/place.rs)
 rust/crates/adapter-server/src/protocol/interests.rs	range_completeness	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	read_scopes	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
 rust/crates/adapter-server/src/protocol/interests.rs	reading	shell	Interest index orchestration and watcher wiring delegating bounds, lifecycle, and table-scan decisions to interests_step
