@@ -7,6 +7,8 @@ pub mod lex;
 #[path = "../../../rust/crates/value/src/text_order.rs"]
 pub mod text_order;
 
+#[path = "../../../rust/crates/adapter-server/src/verbs/directory/census_step.rs"]
+mod census_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/heads/route/owner_counters_step.rs"]
 mod owner_counters_step;
 mod laws;

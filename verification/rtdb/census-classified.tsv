@@ -2385,6 +2385,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	challenge_answered	shell	compa
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
 rust/crates/adapter-server/src/verbs/directory.rs	contents_stand	shell	is_early and groups_stand decide; an unknown census has the one reason that is allowed
+rust/crates/adapter-server/src/verbs/directory.rs	counters_stand	shell	Feeds adjacent names to names_advance and the group search, value presence and wire moment size to counter_fits
 rust/crates/adapter-server/src/verbs/directory.rs	cover_reply	shell	covered_cut decides; a scope of another cell stays as it was
 rust/crates/adapter-server/src/verbs/directory.rs	early_census	shell	head_stands, is_early and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	exact_floor	shell	calls exact_start before frame verification and opening_reaches on the decoded segment
@@ -2394,6 +2395,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	footprint_reply	shell	pairs ea
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
 rust/crates/adapter-server/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-server/src/verbs/directory.rs	genesis_floor	shell	computes the chain for a decoded id and passes its match to segment_named and genesis_fits
+rust/crates/adapter-server/src/verbs/directory.rs	groups_stand	shell	Checks the ungrouped totals through totals_stand and passes the bounded lists through entries_fit, group_fits, names_advance and counters_stand
 rust/crates/adapter-server/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide
 rust/crates/adapter-server/src/verbs/directory.rs	head_birth	shell	projects verified birth and floor evidence into created_fits or forked_fits after checking the requested database and cell
 rust/crates/adapter-server/src/verbs/directory.rs	head_evidence	shell	pairs each answer with its query; head_answers decides
@@ -2407,7 +2409,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	invalid_changes_page	shell	bui
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_floor	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_head	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	log_cut_stands	shell	log_cut_told decides; compares the database with the asked one
-rust/crates/adapter-server/src/verbs/directory.rs	logical_census_batch_reply	shell	pairs each answer with its query; logical_census_reply decides
+rust/crates/adapter-server/src/verbs/directory.rs	logical_census_batch_reply	shell	Checks batch cardinality then validates each logical_census_reply against the query and outcome paired by census_step::slot
 rust/crates/adapter-server/src/verbs/directory.rs	logical_census_reply	shell	maps each outcome to its check
 rust/crates/adapter-server/src/verbs/directory.rs	moved_head	shell	head_moved, log_cut_stands and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	observed_head	shell	verify_head_observation and head_numbers_stand decide; refuses absent fields
@@ -2430,6 +2432,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the ce
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_registry_changed	shell	checks the prefix, passes follows and is_new_pin to replacement_fits, then dispatches the cut proof
+rust/crates/adapter-server/src/verbs/directory.rs	suspension_stands	shell	Resolves the database through serving_scope_reply and passes the writer epoch and retry_key result to suspension_bound
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
 rust/crates/adapter-server/src/verbs/directory.rs	totals_stand	shell	projects each of the four wire values and its moment into measurement
 rust/crates/adapter-server/src/verbs/lifecycle.rs	attached	shell	verifies the child birth and hands its comparisons to receipt_step::names_child

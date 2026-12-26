@@ -20,6 +20,8 @@ use rtdb_value::counter::follows;
 use rtdb_wire::told::cut::Named;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod census_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory_step;
 use directory_step::{Anchor, Anchoring, PagePlace};
 
@@ -254,8 +256,8 @@ pub(crate) fn logical_census_batch_reply(
     let invalid = || internal("invalid adapter logical census batch");
     if entries.len() != request.databases.len() { return Err(invalid()); }
     for (query, entry) in request.databases.iter().zip(entries) {
-        if entry.database_id != query.database_id { return Err(invalid()); }
-        logical_census_reply(query, entry.outcome.as_ref().ok_or_else(invalid)?)?;
+        let outcome = census_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref()).ok_or_else(invalid)?;
+        logical_census_reply(query, outcome)?;
     }
     Ok(())
 }
@@ -276,7 +278,7 @@ fn totals_stand(totals: &proto::CensusTotals) -> bool {
 }
 
 fn counters_stand(groups: &proto::logical_census::Groups) -> bool {
-    groups.counters.iter().is_sorted_by(|before, after| before.name < after.name)
+    groups.counters.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
         && groups.counters.iter().all(|counter| directory_step::counter_fits(
             counter.name.len(), counter.value.is_some(), counter.moment.len(),
             groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok(),
@@ -286,8 +288,8 @@ fn counters_stand(groups: &proto::logical_census::Groups) -> bool {
 fn groups_stand(groups: &proto::logical_census::Groups) -> bool {
     groups.ungrouped.as_ref().is_some_and(totals_stand)
         && directory_step::entries_fit(groups.groups.len(), groups.counters.len(), rtdb_format::census::MAX_CENSUS_ENTRIES)
-        && groups.groups.iter().all(|group| !group.name.is_empty() && group.totals.as_ref().is_some_and(totals_stand))
-        && groups.groups.iter().is_sorted_by(|before, after| before.name < after.name)
+        && groups.groups.iter().all(|group| census_step::group_fits(group.name.len(), group.totals.as_ref().is_some_and(totals_stand)))
+        && groups.groups.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
         && counters_stand(groups)
 }
 
@@ -304,7 +306,7 @@ fn contents_stand(request: &proto::LogicalCensusQuery, census: &proto::LogicalCe
 /// The scope of a held suspension names a writer, and its retry key is one.
 fn suspension_stands(request: &proto::LogicalCensusQuery, held: &proto::SuspensionIdentity) -> Result<(), Status> {
     let scope = serving_scope_reply(held.scope.as_ref(), &request.database_id)?;
-    require_census(scope.writer_epoch != 0 && retry_key(&held.retry_key).is_ok())
+    require_census(census_step::suspension_bound(scope.writer_epoch, retry_key(&held.retry_key).is_ok()))
 }
 
 fn moved_head(request: &proto::LogicalCensusQuery, changed: &proto::logical_census_entry::HeadChanged) -> Result<(), Status> {

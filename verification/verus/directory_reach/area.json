@@ -10,7 +10,8 @@
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs",
     "rust/crates/adapter-server/src/cell/heads/route/owner_counters.rs",
-    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
+    "rust/crates/adapter-server/src/verbs/directory.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -41,7 +42,13 @@
     "proof::laws::envelope_scope": "verification/verus/directory_reach/laws.rs",
     "proof::laws::no_capability_of_another_cell_reaches_a_read": "verification/verus/directory_reach/laws.rs",
     "proof::laws::the_journal_is_open_to_a_whole_cell_alone": "verification/verus/directory_reach/laws.rs",
-    "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
+    "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs",
+    "proof::census_step::slot": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+    "proof::census_step::names_advance": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+    "proof::census_step::group_fits": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+    "proof::census_step::suspension_bound": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+    "proof::laws::census_names_do_not_repeat": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::one_census_database": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
     "counter_missing_reader": {
@@ -392,6 +399,74 @@
         {
           "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
           "function": "in_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_unbound_slot": {
+      "defect": "Returns the measurement at a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "if matches!(lex::compare(requested, answered), Ordering::Equal) { outcome } else { None }",
+          "replace": "outcome"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "function": "slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_duplicate_name": {
+      "defect": "Two equal counter names are in order.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "matches!(lex::compare(left, right), Ordering::Less)",
+          "replace": "!matches!(lex::compare(left, right), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "function": "names_advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_empty_name": {
+      "defect": "Admits a group without a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "complete && bytes != 0",
+          "replace": "complete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "function": "group_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_unbound_suspension": {
+      "defect": "A valid retry key bypasses the suspension epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "key && epoch != 0",
+          "replace": "key"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "function": "suspension_bound",
           "category": "postcondition not satisfied"
         }
       ]

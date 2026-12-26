@@ -1,6 +1,13 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/verbs/directory.rs"],
+      "require": {
+        "Each census entry is checked against its own query in a complete batch": "if entries\\.len\\(\\) != request\\.databases\\.len\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*for \\(query, entry\\) in request\\.databases\\.iter\\(\\)\\.zip\\(entries\\) \\{\\s*let outcome = census_step::slot\\(&query\\.database_id, &entry\\.database_id, entry\\.outcome\\.as_ref\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*logical_census_reply\\(query, outcome\\)\\?;",
+        "A census counter cannot reuse a group name": "(?s)fn counters_stand\\(.*?groups\\.counters\\.iter\\(\\)\\.is_sorted_by\\(\\|before, after\\| census_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)\\).*?directory_step::counter_fits\\(\\s*counter\\.name\\.len\\(\\), counter\\.value\\.is_some\\(\\), counter\\.moment\\.len\\(\\),\\s*groups\\.groups\\.binary_search_by\\(\\|group\\| group\\.name\\.cmp\\(&counter\\.name\\)\\)\\.is_ok\\(\\),.*?groups\\.groups\\.iter\\(\\)\\.is_sorted_by\\(\\|before, after\\| census_step::names_advance\\(before\\.name\\.as_bytes\\(\\), after\\.name\\.as_bytes\\(\\)\\)\\)\\s*&& counters_stand\\(groups\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-server/src/verbs.rs"
       ],

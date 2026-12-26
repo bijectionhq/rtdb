@@ -4,6 +4,15 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_logical_census_requires_its_query_and_disjoint_names(self):
+        self.check_rejected_replacements(
+            "history-evidence-requests", "Each census entry is checked against its own query in a complete batch",
+            "census_step::slot(&query.database_id, &entry.database_id, entry.outcome.as_ref())",
+            ("census_step::slot(&entry.database_id, &entry.database_id, entry.outcome.as_ref())",))
+        self.check_rejected_replacements(
+            "history-evidence-requests", "A census counter cannot reuse a group name",
+            "groups.groups.binary_search_by(|group| group.name.cmp(&counter.name)).is_ok()", ("false",))
+
     def test_epoch_observations_cannot_be_truncated_or_relabelled(self):
         self.check_rejected_replacements(
             "adapter-evidence", "Both epoch directions zip the full admitted frame",

@@ -3879,6 +3879,10 @@
         "rtdb_adapter_server::verbs::data::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::census_step::group_fits": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+        "rtdb_adapter_server::verbs::directory::census_step::names_advance": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+        "rtdb_adapter_server::verbs::directory::census_step::slot": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+        "rtdb_adapter_server::verbs::directory::census_step::suspension_bound": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::awake_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::counter_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -4403,6 +4407,30 @@
           "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
           "find": "| (Some(FloorProof::Genesis(_) | FloorProof::Fork(_)), Some(_)) => None,",
           "replace": "| (Some(FloorProof::Genesis(_)), Some(_)) => None,\n        (Some(FloorProof::Fork(birth)), Some(_)) => Some(FloorProof::Fork(birth)),"
+        },
+        "census_unbound_slot": {
+          "function": "rtdb_adapter_server::verbs::directory::census_step::slot",
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "if matches!(lex::compare(requested, answered), Ordering::Equal) { outcome } else { None }",
+          "replace": "outcome"
+        },
+        "census_duplicate_name": {
+          "function": "rtdb_adapter_server::verbs::directory::census_step::names_advance",
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "matches!(lex::compare(left, right), Ordering::Less)",
+          "replace": "!matches!(lex::compare(left, right), Ordering::Greater)"
+        },
+        "census_empty_name": {
+          "function": "rtdb_adapter_server::verbs::directory::census_step::group_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "complete && bytes != 0",
+          "replace": "complete"
+        },
+        "census_unbound_suspension": {
+          "function": "rtdb_adapter_server::verbs::directory::census_step::suspension_bound",
+          "file": "rust/crates/adapter-server/src/verbs/directory/census_step.rs",
+          "find": "key && epoch != 0",
+          "replace": "key"
         },
         "empty_part_name": {
           "function": "rtdb_adapter_server::data::publication_step::name_fits",

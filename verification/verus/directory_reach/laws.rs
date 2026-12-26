@@ -4,6 +4,26 @@ use crate::reach_step::{cell_reach, pool_reach, same_owner, CellHeld, CellRead, 
 
 verus! {
 
+/// Distinct adjacent names cannot repeat a name across the intervening measurement.
+fn census_names_do_not_repeat(a: &[u8], b: &[u8], c: &[u8]) {
+    let first = crate::census_step::names_advance(a, b);
+    let second = crate::census_step::names_advance(b, c);
+    if first && second {
+        proof {
+            crate::lex::transitive(a@, b@, c@);
+            crate::lex::order(a@, c@);
+        }
+        assert(a@ != c@);
+    }
+}
+
+/// A batch slot cannot supply the answer of a different database.
+fn one_census_database(a: &[u8], b: &[u8], answered: &[u8]) {
+    let first = crate::census_step::slot(a, answered, Some(1u8));
+    let second = crate::census_step::slot(b, answered, Some(1u8));
+    assert(first is Some && second is Some ==> a@ == b@);
+}
+
 /// A recovery page cannot pass for a caller who could not receive the live projection.
 pub(crate) fn same_counter_reader(capability: bool, unrestricted: bool, same_pool: bool) {
     let live = crate::owner_counters_step::counter_reader(capability, unrestricted);
