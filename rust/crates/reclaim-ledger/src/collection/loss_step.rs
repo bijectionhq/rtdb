@@ -6,6 +6,18 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Compare names on the same coordinate, either two durable positions or two end versions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (expected == recorded)))]
+pub(super) fn same_loss_name(expected: (u128, u128, u64), recorded: (u128, u128, u64)) -> bool {
+    expected.0 == recorded.0 && expected.1 == recorded.1 && expected.2 == recorded.2
+}
+
+/// SealedEmpty is a read projection derived from the permanent marks and receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (format == current && !sealed_empty)))]
+pub(super) fn storable_loss(format: u8, current: u8, sealed_empty: bool) -> bool {
+    format == current && !sealed_empty
+}
+
 /// The recorded state, as one decision meets it.
 pub(super) enum Standing<D> {
     Waiting,

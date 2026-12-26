@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::loss_step::storable_loss": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::laws::another_loss_is_refused": "verification/verus/loss_step/laws.rs",
     "proof::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::loss_step::closes_claims": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -30,6 +33,91 @@
     "proof::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
+    "loss_step_wrong_mismatch": {
+      "defect": "The custodian name is ignored by the judgment.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_step/laws.rs",
+          "find": "same_loss_name(named, recorded)",
+          "replace": "same_loss_name(recorded, recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_step/laws.rs",
+          "function": "another_loss_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_step_wrong_format": {
+      "defect": "An unknown loss format supplies evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "    format == current && !sealed_empty\n",
+          "replace": "    !sealed_empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "storable_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_step_wrong_projection": {
+      "defect": "An empty read projection becomes durable evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "    format == current && !sealed_empty\n",
+          "replace": "    format == current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "storable_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_step_wrong_coordinate": {
+      "defect": "A decision naming a different end counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": " && expected.2 == recorded.2",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "same_loss_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_step_wrong_successor": {
+      "defect": "A decision about a different successor counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "expected.1 == recorded.1 && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "function": "same_loss_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_open_loss_is_told_as_decided": {
       "defect": "The record of an open loss counts as a decided one.",
       "mutate": [

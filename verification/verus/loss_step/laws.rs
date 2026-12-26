@@ -1,9 +1,18 @@
 //! What is left of a lost log stays until one decision about its legal holds is recorded, and that decision lasts.
 
-use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, closes_claims, covers, judge, remains};
+use super::loss_step::{Claimed, LossRemains, Reading, Recorded, Stage, Standing, Verdict, closes_claims, covers, judge, remains, same_loss_name};
 use vstd::prelude::*;
 
 verus! {
+
+/// Even a repeated decision cannot answer for another incarnation.
+fn another_loss_is_refused(
+    named: (u128, u128, u64), recorded: (u128, u128, u64), standing: Standing<u64>, reading: Option<Reading>,
+) -> (out: Verdict<u64>)
+    ensures out is OtherLoss <==> named != recorded,
+{
+    judge(same_loss_name(named, recorded), standing, reading)
+}
 
 /// LOSS-STEP-1: without a settled record a pass keeps what every record above the end names. Before the record exists that
 /// is every record of the log.

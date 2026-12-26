@@ -182,7 +182,11 @@ impl LossHolds {
             )),
             LossHoldDecision::Released { .. } | LossHoldDecision::NoInstallation => None,
         };
-        match judge(named == self.loss, standing, reading) {
+        let same = loss_step::same_loss_name(
+            (named.database.as_u128(), named.successor.as_u128(), named.end_version.0),
+            (self.loss.database.as_u128(), self.loss.successor.as_u128(), self.loss.end_version.0),
+        );
+        match judge(same, standing, reading) {
             Verdict::Stands => Ok(*self),
             Verdict::Record => Ok(Self { state: LossHoldState::Decided { decision, since_micros: now }, ..*self }),
             Verdict::OtherLoss => Err(LossDecisionRefusal::OtherLoss),
@@ -194,7 +198,10 @@ impl LossHolds {
 
     /// Whether this is the record of `lost`.
     fn is_of(&self, lost: LostEnd) -> Result<bool> {
-        Ok((self.loss.database, self.loss.successor, self.end_at) == (lost.db(), lost.successor(), end_at(lost)?))
+        Ok(loss_step::same_loss_name(
+            (lost.db().as_u128(), lost.successor().as_u128(), end_at(lost)?),
+            (self.loss.database.as_u128(), self.loss.successor.as_u128(), self.end_at),
+        ))
     }
 
     fn nothing_left(&self, now: i64) -> Self {
@@ -226,16 +233,19 @@ impl LossHolds {
     }
 
     fn encode(&self) -> Result<Bytes> {
-        if matches!(self.state, LossHoldState::SealedEmpty) { return Err(malformed_retirement()); }
-        serde_json::to_vec(&StoredLossHolds {
+        let stored = StoredLossHolds {
             format: COLLECTION_FORMAT, successor: self.loss.successor, end_at: self.end_at,
             end_version: self.loss.end_version, above_end: self.above_end, state: self.state,
-        }).map(Bytes::from).map_err(|_| malformed_retirement())
+        };
+        if !loss_step::storable_loss(stored.format, COLLECTION_FORMAT, matches!(stored.state, LossHoldState::SealedEmpty)) {
+            return Err(malformed_retirement());
+        }
+        serde_json::to_vec(&stored).map(Bytes::from).map_err(|_| malformed_retirement())
     }
 
     fn decode(database: Uuid, bytes: &[u8]) -> Result<Self> {
         let stored: StoredLossHolds = serde_json::from_slice(bytes).map_err(|_| malformed_retirement())?;
-        if stored.format != COLLECTION_FORMAT || matches!(stored.state, LossHoldState::SealedEmpty) {
+        if !loss_step::storable_loss(stored.format, COLLECTION_FORMAT, matches!(stored.state, LossHoldState::SealedEmpty)) {
             return Err(malformed_retirement());
         }
         Ok(Self {
@@ -593,6 +603,19 @@ mod tests {
         let decided = records.decide_loss_holds(LOSS, decision, 12).await.unwrap().unwrap().unwrap();
         assert_eq!(read().await, decided);
         assert!(decided.decided());
+    }
+
+    #[test]
+    fn the_empty_projection_and_unknown_formats_cannot_be_stored_as_loss_evidence() {
+        let record = waiting(AboveEnd::Unknown);
+        let projected = LossHolds { state: LossHoldState::SealedEmpty, ..record };
+        assert!(projected.encode().is_err());
+        let mut stored: serde_json::Value = serde_json::from_slice(&record.encode().unwrap()).unwrap();
+        stored["state"] = serde_json::to_value(projected.state).unwrap();
+        assert!(LossHolds::decode(LOSS.database, &serde_json::to_vec(&stored).unwrap()).is_err());
+        stored["state"] = serde_json::to_value(record.state).unwrap();
+        stored["format"] = (COLLECTION_FORMAT ^ 1).into();
+        assert!(LossHolds::decode(LOSS.database, &serde_json::to_vec(&stored).unwrap()).is_err());
     }
 
     #[test]

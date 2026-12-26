@@ -44517,6 +44517,8 @@
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::kept": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::LossRemains::keeps_claimed": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::closes_claims": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::storable_loss": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::judge": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::object_names::all_may_go": "rust/crates/reclaim-ledger/src/collection/object_names.rs",
@@ -44638,6 +44640,30 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs"
       },
       "controls": {
+        "loss_step_wrong_format": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::storable_loss",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "    format == current && !sealed_empty\n",
+          "replace": "    !sealed_empty\n"
+        },
+        "loss_step_wrong_projection": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::storable_loss",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "    format == current && !sealed_empty\n",
+          "replace": "    format == current\n"
+        },
+        "loss_step_wrong_coordinate": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::same_loss_name",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": " && expected.2 == recorded.2",
+          "replace": ""
+        },
+        "loss_step_wrong_successor": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::same_loss_name",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "expected.1 == recorded.1 && ",
+          "replace": ""
+        },
         "loss_step_wrong_overdue": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::overdue",
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
