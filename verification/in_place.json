@@ -73842,6 +73842,8 @@
         "rtdb_query_operators::batch_shape::replay_page": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::retain_page": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::spill_distinct": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::unnest_run": "rust/crates/query-operators/src/batch_shape.rs",
+        "rtdb_query_operators::batch_shape::child_growth": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
         "rtdb_query_operators::batches_step::child_number": "rust/crates/query-operators/src/batches_step.rs",
         "rtdb_query_operators::batches_step::estimate_needed": "rust/crates/query-operators/src/batches_step.rs",
@@ -75734,6 +75736,30 @@
           "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
           "find": "None => false,\n                Some(bound) => iid_precedes",
           "replace": "None => true,\n                Some(bound) => iid_precedes"
+        },
+        "unnest_drops_empty_outer": {
+          "function": "rtdb_query_operators::batch_shape::unnest_run",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "None if outer => Some(UnnestRun::Pad),",
+          "replace": "None if outer => Some(UnnestRun::Skip),"
+        },
+        "unnest_uses_zero_based_source": {
+          "function": "rtdb_query_operators::batch_shape::unnest_run",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(number) => Some(UnnestRun::Append(number, page)),",
+          "replace": "Some(_) => Some(UnnestRun::Append(count, page)),"
+        },
+        "unnest_reserves_total_as_increment": {
+          "function": "rtdb_query_operators::batch_shape::child_growth",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(charge) => Some((next - capacity, charge)),",
+          "replace": "Some(charge) => Some((next, charge)),"
+        },
+        "unnest_omits_inventory_header": {
+          "function": "rtdb_query_operators::batch_shape::child_growth",
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(charge) => Some((next - capacity, charge)),",
+          "replace": "Some(_) => Some((next - capacity, bytes)),"
         },
         "unnest_width_defect": {
           "function": "rtdb_query_operators::batch_shape::unnest_width",

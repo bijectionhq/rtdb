@@ -46,6 +46,8 @@
     "proof::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::unnest_run": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::child_growth": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::full": "rust/crates/query-operators/src/batch_shape.rs",
     "proof::batch_shape::binding_step": "rust/crates/query-operators/src/batch_shape.rs",
@@ -66,6 +68,26 @@
     "proof::batch_shape::key_scratch": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
+    "unnest_drops_empty_outer": {
+      "defect": "An empty outer list loses its parent row.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"None if outer => Some(UnnestRun::Pad),","replace":"None if outer => Some(UnnestRun::Skip),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
+    },
+    "unnest_uses_zero_based_source": {
+      "defect": "A populated list points at the previous child instead of its own page.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(number) => Some(UnnestRun::Append(number, page)),","replace":"Some(_) => Some(UnnestRun::Append(count, page)),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"unnest_run","category":"postcondition not satisfied"}]
+    },
+    "unnest_reserves_total_as_increment": {
+      "defect": "The vector requests the total replacement capacity as an additional count.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(charge) => Some((next, charge)),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
+    },
+    "unnest_omits_inventory_header": {
+      "defect": "The reservation covers the child slots without the inventory header.",
+      "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"Some(charge) => Some((next - capacity, charge)),","replace":"Some(_) => Some((next - capacity, bytes)),"}],
+      "expect": [{"file":"rust/crates/query-operators/src/batch_shape.rs","function":"child_growth","category":"postcondition not satisfied"}]
+    },
     "projection_reads_unordered_input": {
       "defect": "A projection consults an input cutoff without order evidence.",
       "mutate": [{"file":"rust/crates/query-operators/src/batch_shape.rs","find":"ProjectionOrder::Unproven => None,","replace":"ProjectionOrder::Unproven => Some(input),"}],

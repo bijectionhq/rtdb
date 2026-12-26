@@ -396,6 +396,51 @@ pub(crate) fn joined_width(parent: usize, dependent: usize) -> Option<usize> {
     parent.checked_add(dependent)
 }
 
+/// Only a populated child needs a one-based index.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum UnnestRun<T> {
+    Skip,
+    Pad,
+    Append(usize, T),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match child {
+        None => if outer { Some(UnnestRun::Pad) } else { Some(UnnestRun::Skip) },
+        Some(page) => if count < usize::MAX { Some(UnnestRun::Append((count + 1) as usize, page)) } else { None },
+    },
+))]
+pub(crate) fn unnest_run<T>(child: Option<T>, outer: bool, count: usize) -> Option<UnnestRun<T>> {
+    match child {
+        None if outer => Some(UnnestRun::Pad),
+        None => Some(UnnestRun::Skip),
+        Some(page) => match crate::batches_step::child_number(count) {
+            Some(number) => Some(UnnestRun::Append(number, page)),
+            None => None,
+        },
+    }
+}
+
+/// Reserve the full replacement inventory, but extend a full vector only by the additional slots.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ({
+        let next = if capacity == 0 { 1int } else { 2 * capacity };
+        let bytes = next * entry + 256;
+        out == if next <= usize::MAX && bytes <= usize::MAX {
+            Some(((next - capacity) as usize, bytes as usize))
+        } else { None }
+    }),
+))]
+pub(crate) fn child_growth(capacity: usize, entry: usize) -> Option<(usize, usize)> {
+    let Some(next) = crate::batches_step::next_capacity(capacity) else { return None; };
+    let Some(bytes) = next.checked_mul(entry) else { return None; };
+    match crate::batches_step::inventory_charge(bytes) {
+        Some(charge) => Some((next - capacity, charge)),
+        None => None,
+    }
+}
+
 /// Empty and populated UNNEST pages have the same schema.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -511,6 +556,24 @@ mod expansion_tests {
         assert!(excess_backing(4157, 30));
         assert!(!excess_backing(usize::MAX, usize::MAX / 2));
         assert!(!excess_backing(usize::MAX, usize::MAX));
+    }
+
+    #[test]
+    fn unnest_skips_or_pads_absence_without_spending_an_index() {
+        assert_eq!(unnest_run::<u8>(None, false, usize::MAX), Some(UnnestRun::Skip));
+        assert_eq!(unnest_run::<u8>(None, true, usize::MAX), Some(UnnestRun::Pad));
+        assert_eq!(unnest_run(Some(42), true, 0), Some(UnnestRun::Append(1, 42)));
+        assert_eq!(unnest_run(Some(43), false, usize::MAX - 1), Some(UnnestRun::Append(usize::MAX, 43)));
+        assert_eq!(unnest_run(Some(44), true, usize::MAX), None);
+    }
+
+    #[test]
+    fn child_growth_charges_all_slots_before_the_vector_grows() {
+        assert_eq!(child_growth(0, usize::MAX - 256), Some((1, usize::MAX)));
+        assert_eq!(child_growth(0, usize::MAX - 255), None);
+        assert_eq!(child_growth(4, 10), Some((4, 336)));
+        assert_eq!(child_growth(1, usize::MAX), None);
+        assert_eq!(child_growth(usize::MAX / 2 + 1, 0), None);
     }
 
     #[test]

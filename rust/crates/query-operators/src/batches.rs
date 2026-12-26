@@ -382,6 +382,7 @@ impl BatchCursor for BatchUnnest {
 impl BatchUnnest {
     async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
         use {
+            crate::batch_shape::{UnnestRun, child_growth, unnest_run},
             crate::{expressions::BatchRow, list::batch_from_packed_list},
             rtdb_columnar::{UnnestRows, pack_evaluated_column, size_error},
             rtdb_eval::parameters::OverlayValue,
@@ -432,18 +433,20 @@ impl BatchUnnest {
                     }
                 }
             };
-            let Some(child) = child else {
-                if self.outer { runs.push(row, None, self.ordinality.is_some(), memory)?; }
-                continue;
+            let (number, child) = match unnest_run(child, self.outer, children.len()).ok_or_else(too_large)? {
+                UnnestRun::Skip => continue,
+                UnnestRun::Pad => {
+                    runs.push(row, None, self.ordinality.is_some(), memory)?;
+                    continue;
+                }
+                UnnestRun::Append(number, page) => (number, page),
             };
-            let number = batches_step::child_number(children.len()).ok_or_else(too_large)?;
             runs.push(row, Some((number, 0..child.len)), self.ordinality.is_some(), memory)?;
             if batches_step::full(children.len(), children.capacity()) {
-                let capacity = batches_step::next_capacity(children.capacity()).ok_or_else(too_large)?;
-                let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>())
-                    .and_then(batches_step::inventory_charge).ok_or_else(too_large)?;
+                let (additional, bytes) = child_growth(children.capacity(), std::mem::size_of::<ColumnBatch>())
+                    .ok_or_else(too_large)?;
                 let charge = memory.reserve(bytes)?;
-                children.reserve_exact(capacity - children.len());
+                children.reserve_exact(additional);
                 inventory = charge;
             }
             children.push(child);
