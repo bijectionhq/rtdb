@@ -1,5 +1,5 @@
 // What a raise of the history floor keeps (`spec/history.allium` `RaiseFloor`, `rtdb_writer` `raise_floor`).
-use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, raise_end, unfinished, within_head};
+use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, needs_record, raise_end, unfinished, within_head};
 use vstd::prelude::*;
 
 verus! {
@@ -46,6 +46,14 @@ pub fn collection_respects_the_reported_clamp(
             assert(collected < held && collected < head && collected < in_force);
         }
     }
+}
+
+/// A retry after the fold must finish the annex and publish the root without appending a second record.
+pub fn retry_finishes_without_appending(goal: u64, effective: u64, published: Option<u64>) {
+    let append = needs_record(goal, effective, Some(goal));
+    let pending = unfinished(goal, effective, published);
+    assert(!append);
+    assert(effective < goal || published is None ==> pending);
 }
 
 /// A finished raise is in force at the head and in the newest root.

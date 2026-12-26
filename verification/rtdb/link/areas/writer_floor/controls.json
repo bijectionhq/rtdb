@@ -1,0 +1,44 @@
+[
+  {
+    "name": "head_itself_is_refused",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "{ head >= requested }",
+    "replace": "{ head > requested }",
+    "theorem": "link_within_head_spec"
+  },
+  {
+    "name": "report_an_equal_hold",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "{ requested > held }",
+    "replace": "{ requested >= held }",
+    "theorem": "link_limits_raise_spec"
+  },
+  {
+    "name": "pass_a_binding_hold",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "if limits_raise_spec(held, requested) { held } else { requested }",
+    "replace": "requested",
+    "theorem": "link_raise_end_spec"
+  },
+  {
+    "name": "log_the_same_raise_again",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "effective < target && below(folded, target)",
+    "replace": "effective < target",
+    "theorem": "link_needs_record_spec"
+  },
+  {
+    "name": "ignore_an_absent_root",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "effective < target || below(root, target)",
+    "replace": "effective < target",
+    "theorem": "link_unfinished_spec"
+  },
+  {
+    "name": "collect_ahead_of_the_annex",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "collected < (if target < effective { target } else { effective })",
+    "replace": "collected < target",
+    "theorem": "link_collection_owed_spec"
+  }
+]

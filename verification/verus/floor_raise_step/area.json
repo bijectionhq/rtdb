@@ -12,6 +12,7 @@
     "proof::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::unfinished": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::laws::retry_finishes_without_appending": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::the_lowest_is_below_each": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::a_raise_never_passes_a_hold": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::a_finished_raise_is_in_both_places": "verification/verus/floor_raise_step/laws.rs",
@@ -21,6 +22,33 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "retry_with_a_missing_root": {
+      "defect": "Once the annex advances the writer accepts a missing root in both its code and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "effective < target || below(root, target)",
+          "replace": "effective < target || (root is Some && below(root, target))"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+          "find": "Some(root) => in_force < end || root < end,\n        None => true,",
+          "replace": "Some(root) => in_force < end || root < end,\n        None => in_force < end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise_step/laws.rs",
+          "function": "retry_finishes_without_appending",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/floor_raise_step/laws.rs",
+          "function": "a_finished_raise_is_in_both_places",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "matching_floor_reopens_a_cut": {
       "defect": "An unreadable root triggers rollover even when the unpublished cut already folded the same raise.",
       "mutate": [
@@ -150,8 +178,8 @@
         },
         {
           "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
-          "find": "    out == (collected < (if end < in_force { end } else { in_force })),",
-          "replace": "    out == (collected < end),"
+          "find": "    collected < (if target < effective { target } else { effective })",
+          "replace": "    collected < target"
         }
       ],
       "expect": [
