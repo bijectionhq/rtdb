@@ -97,6 +97,43 @@ def NeedsReading (whole before named : Bool) : Prop :=
 /-- A positive finding fails immediately. Otherwise the search waits for all relevant rows. -/
 def LeftOpen (found judged : Bool) : Prop := found = false ∧ judged = false
 
+inductive Reading where
+  | clean
+  | unread
+  | holds
+
+def NeedsLedger (versions unread : Nat) : Prop := versions ≠ 0 ∨ unread ≠ 0
+
+def OutOfReach (units reached : Bool) : Prop := units = false ∧ reached = false
+
+def verdict (holds : Bool) : Reading := if holds then .holds else .clean
+
+def cached (clean unread held : Bool) : Option Reading :=
+  if clean then some .clean else if unread then some .unread else if held then some .holds else none
+
+def combine : Reading → Reading → Reading
+  | .holds, _ | _, .holds => .holds
+  | .unread, _ | _, .unread => .unread
+  | .clean, .clean => .clean
+
+theorem clean_join_requires_both (left right : Reading) :
+    combine left right = .clean ↔ left = .clean ∧ right = .clean := by
+  cases left <;> cases right <;> simp [combine]
+
+theorem only_a_judged_miss_caches_clean (found judged : Bool) :
+    cached (judged && !found) (!judged && !found) found = some .clean ↔
+      judged = true ∧ verdict found = .clean := by
+  cases found <;> cases judged <;> simp [cached, verdict]
+
+theorem unread_candidates_require_the_ledger {versions unread : Nat} (waiting : 0 < unread)
+    (other : Reading) :
+    NeedsLedger versions unread ∧ combine other .unread ≠ .clean := by
+  exact ⟨Or.inr (Nat.ne_of_gt waiting), fun h => by cases ((clean_join_requires_both _ _).mp h).2⟩
+
+#print axioms clean_join_requires_both
+#print axioms only_a_judged_miss_caches_clean
+#print axioms unread_candidates_require_the_ledger
+
 theorem an_unread_candidate_prevents_a_clean_answer {whole before named judged : Bool}
     (candidate : NeedsReading whole before named)
     (complete : judged = true → ¬ NeedsReading whole before named) :

@@ -219,7 +219,7 @@ impl<'a> ContentAudit<'a> {
         let trie = CatalogTrie::published(&file.descriptor)?;
         let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).shown_versions(self.closed_units, cap).await?;
         let (mut missed, mut unread) = (false, found.unread);
-        if !found.versions.is_empty() || !unread.is_empty() {
+        if content_step::needs_ledger(found.versions.len(), unread.len()) {
             let named = head.source_erasures(ledgers.read().await?);
             let carrying = |iid, mark: &rtdb_fold_core::erasure::EraseMark| CarryingRow {
                 version: mark.version,

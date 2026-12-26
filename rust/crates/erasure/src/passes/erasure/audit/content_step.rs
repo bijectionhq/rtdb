@@ -10,6 +10,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: erase_review
 pub(crate) enum Read {
     /// No reader opens a subject in the object. A page whose key is destroyed counts as clean too, so this never says that the
     /// row is absent from the stored bytes.
@@ -21,6 +22,26 @@ pub(crate) enum Read {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: erase_review = RTDB.Erase.Review.combine
+pub(crate) open spec fn joined_spec(left: Read, right: Read) -> Read {
+    match left {
+        Read::Clean => right,
+        Read::Holds => Read::Holds,
+        Read::Unread => match right {
+            Read::Holds => Read::Holds,
+            _ => Read::Unread,
+        },
+    }
+}
+
+// lean-link: erase_review = RTDB.Erase.Review.cached
+pub(crate) open spec fn remembered_spec(clean: bool, unread: bool, held: bool) -> Option<Read> {
+    if clean { Some(Read::Clean) }
+    else if unread { Some(Read::Unread) }
+    else if held { Some(Read::Holds) }
+    else { None }
+}
 
 // lean-link: erase_review = RTDB.Erase.Review.LeftOpen
 pub(crate) open spec fn leave_open_spec(found: bool, judged: bool) -> bool {
@@ -63,6 +84,7 @@ pub(crate) fn require_lost_route<E>(lost: bool, error: E) -> Result<(), E> {
 /// What the pass already knows of an object, so that it is read once.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == remembered_spec(clean, unread, held),
         clean ==> out == Some(Read::Clean),
         !clean && unread ==> out == Some(Read::Unread),
         !clean && !unread && held ==> out == Some(Read::Holds),
@@ -80,9 +102,17 @@ pub(crate) fn remembered(clean: bool, unread: bool, held: bool) -> Option<Read> 
     }
 }
 
+/// Unread candidates also require the issuer's ledger, even without a decoded version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (versions > 0 || unread > 0)))]
+// lean-link: erase_review = RTDB.Erase.Review.NeedsLedger
+pub(crate) fn needs_ledger(versions: usize, unread: usize) -> bool {
+    versions != 0 || unread != 0
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if holds { Read::Holds } else { Read::Clean },
+    ensures out == (if holds { Read::Holds } else { Read::Clean }),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.verdict
 pub(crate) fn verdict(holds: bool) -> Read {
     if holds { Read::Holds } else { Read::Clean }
 }
@@ -98,6 +128,7 @@ pub(crate) fn leave_open(found: bool, judged: bool) -> bool {
 /// The verdict over two readings: one that holds a subject decides, and one left unread keeps the erase open.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == joined_spec(left, right),
         out == left || out == right,
         rank(out) >= rank(left),
         rank(out) >= rank(right),
@@ -141,8 +172,9 @@ pub(crate) fn searched_whole(unnamed: Option<u64>) -> bool {
 
 /// Whether nothing in the file can be a row of the erase: no unit is searched and no subject reaches its table.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !(units || reached),
+    ensures out == (!(units || reached)),
 ))]
+// lean-link: erase_review = RTDB.Erase.Review.OutOfReach
 pub(crate) fn out_of_reach(units: bool, reached: bool) -> bool {
     !units && !reached
 }
@@ -198,6 +230,20 @@ mod tests {
     fn a_routing_error_is_preserved_unless_the_metadata_key_was_lost() {
         assert_eq!(require_lost_route(false, 37u64), Err(37));
         assert_eq!(require_lost_route(true, 37u64), Ok(()));
+    }
+
+    #[test]
+    fn unread_rows_alone_force_a_ledger_check_and_block_a_clean_join() {
+        assert!(!needs_ledger(0, 0));
+        assert!(needs_ledger(0, 1));
+        assert!(needs_ledger(1, 0));
+        assert!(needs_ledger(usize::MAX, usize::MAX));
+        for left in [Read::Clean, Read::Unread, Read::Holds] {
+            for right in [Read::Clean, Read::Unread, Read::Holds] {
+                assert_eq!(joined(left, right) == Read::Clean, left == Read::Clean && right == Read::Clean);
+                assert_eq!(joined(left, right) == Read::Holds, left == Read::Holds || right == Read::Holds);
+            }
+        }
     }
 
     #[test]

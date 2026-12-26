@@ -87,6 +87,13 @@ fn whole_search_cannot_clear_an_unread_unnamed_row(before: bool, found: bool) {
     assert((answer is Unread) <==> !found);
 }
 
+fn unread_candidates_require_the_ledger(versions: usize, unread: usize)
+    requires unread > 0,
+{
+    let required = content_step::needs_ledger(versions, unread);
+    assert(required);
+}
+
 fn an_unread_object_keeps_the_erase_open(holds: bool) {
     let read = content_step::verdict(holds);
     let whole = content_step::joined(read, content_step::Read::Unread);

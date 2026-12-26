@@ -1,5 +1,40 @@
 [
   {
+    "name": "a_clean_first_read_hides_an_unread_second",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "Read::Clean => right,",
+    "replace": "Read::Clean => Read::Clean,",
+    "theorem": "link_joined_spec"
+  },
+  {
+    "name": "an_unread_key_is_cached_clean",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "else if unread { Some(Read::Unread) }",
+    "replace": "else if unread { Some(Read::Clean) }",
+    "theorem": "link_remembered_spec"
+  },
+  {
+    "name": "unread_rows_skip_the_issuer_ledger",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "ensures out == (versions > 0 || unread > 0)",
+    "replace": "ensures out == (versions > 0)",
+    "theorem": "link_needs_ledger"
+  },
+  {
+    "name": "a_holding_file_is_clean",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "ensures out == (if holds { Read::Holds } else { Read::Clean })",
+    "replace": "ensures out == (if holds { Read::Clean } else { Read::Holds })",
+    "theorem": "link_verdict"
+  },
+  {
+    "name": "an_attached_unit_can_skip_the_read",
+    "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "find": "ensures out == (!(units || reached))",
+    "replace": "ensures out == (!reached)",
+    "theorem": "link_out_of_reach"
+  },
+  {
     "name": "a_clean_parent_excuses_its_first_unseen_root",
     "file": "rust/crates/erasure/src/passes/erasure/walks/walk_step.rs",
     "find": "Some(first) => at < first,",

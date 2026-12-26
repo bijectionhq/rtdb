@@ -10332,7 +10332,8 @@ rust/crates/erasure/src/passes/erasure/audit.rs	search_shared	shell	searches eac
 rust/crates/erasure/src/passes/erasure/audit.rs	sections_digest	shell	hashes the key of each section
 rust/crates/erasure/src/passes/erasure/audit.rs	settle	shell	verdict of the verified content_step decides; records the name of the reading
 rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_files	shell	the verified searched_step decides whether a root is asked and how far it was read
-rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file; open callees: unnamed_rows (this file)
+rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_in	shell	is_read of the verified unnamed_step decides for each table and file
+rust/crates/erasure/src/passes/erasure/audit.rs	unnamed_rows	shell	Reads the capped view, requests source ledgers through needs_ledger and projects both decoded and unread candidates into any_missed. The page-successors shell pins the read failures and leave_open before settlement.
 rust/crates/erasure/src/passes/erasure/audit.rs	unread	shell	gathers the unread rows of each file from a field
 rust/crates/erasure/src/passes/erasure/audit.rs	value_bearing	shell	bears_value of the verified content_step decides
 rust/crates/erasure/src/passes/erasure/census_names.rs	current_root	shell	Opens the newest catalog before reading the lineage masks and builds the read head with those masks under deadline-copies

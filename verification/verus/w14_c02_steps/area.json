@@ -25,6 +25,7 @@
     "proof::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::a_partial_search_never_caches_a_clean_answer": "verification/verus/w14_c02_steps/laws.rs",
+    "proof::laws::unread_candidates_require_the_ledger": "verification/verus/w14_c02_steps/laws.rs",
     "proof::read_files_step::admitted_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
     "proof::read_files_step::reported_bytes": "rust/crates/database/src/read_files/read_files_step.rs",
     "proof::read_files_step::observes": "rust/crates/database/src/read_files/read_files_step.rs",
@@ -39,6 +40,7 @@
     "proof::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
     "proof::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
     "proof::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+    "proof::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::verdict": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::searches_units": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -85,6 +87,19 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "w14_c02_unread_candidates_skip_the_ledger": {
+      "defect": "The issuer ledger is skipped when only unread versions remain.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "find": "versions != 0 || unread != 0",
+        "replace": "versions != 0"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "function": "needs_ledger",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "missing_wake_index_is_empty": {
       "defect": "A complete ledger hides an unavailable wake index.",
       "mutate": [{

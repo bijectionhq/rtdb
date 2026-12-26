@@ -29430,6 +29430,7 @@
         "rtdb_erasure::passes::erasure::audit::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::joined": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+        "rtdb_erasure::passes::erasure::audit::content_step::needs_ledger": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::out_of_reach": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::owes_reading": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
         "rtdb_erasure::passes::erasure::audit::content_step::remembered": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
@@ -30671,6 +30672,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
           "find": "Some(below) => below == u64::MAX,",
           "replace": "Some(below) => below != u64::MAX,"
+        },
+        "w14_c02_unread_candidates_skip_the_ledger": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::needs_ledger",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "versions != 0 || unread != 0",
+          "replace": "versions != 0"
         },
         "w14_c02_content_step_searches_units": {
           "function": "rtdb_erasure::passes::erasure::audit::content_step::searches_units",

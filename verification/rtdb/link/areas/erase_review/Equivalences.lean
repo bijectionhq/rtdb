@@ -115,6 +115,41 @@ theorem link_require_lost_route {E : Type} [Nonempty E] (lost : Bool) (reason : 
     require_lost_route lost reason = Review.footerPermission lost reason := by
   cases lost <;> rfl
 
+def contentOf : Read → Review.Reading
+  | .Clean => .clean
+  | .Unread => .unread
+  | .Holds => .holds
+
+theorem link_joined_spec (left right : Read) :
+    contentOf (joined_spec left right) = Review.combine (contentOf left) (contentOf right) := by
+  cases left <;> cases right <;> rfl
+
+theorem link_remembered_spec (clean unread held : Bool) :
+    (remembered_spec clean unread held).map contentOf = Review.cached clean unread held := by
+  cases clean <;> cases unread <;> cases held <;> simp [remembered_spec, contentOf, Review.cached]
+
+theorem link_needs_ledger (versions unread : Nat) :
+    needs_ledger versions unread ↔ Review.NeedsLedger versions unread := by
+  unfold needs_ledger Review.NeedsLedger
+  omega
+
+theorem link_verdict (holds : Bool) :
+    contentOf (verdict holds) = Review.verdict holds := by
+  cases holds <;> simp [verdict, contentOf, Review.verdict]
+
+theorem link_out_of_reach (units reached : Bool) :
+    out_of_reach units reached ↔ Review.OutOfReach units reached := by
+  cases units <;> cases reached <;> simp [out_of_reach, Review.OutOfReach]
+
+#print axioms link_joined_spec
+#print axioms link_remembered_spec
+#print axioms link_needs_ledger
+#print axioms link_verdict
+#print axioms link_out_of_reach
+#print axioms Review.clean_join_requires_both
+#print axioms Review.only_a_judged_miss_caches_clean
+#print axioms Review.unread_candidates_require_the_ledger
+
 theorem link_leave_open_spec (found judged : Bool) :
     leave_open_spec found judged ↔ Review.LeftOpen found judged := by
   cases found <;> cases judged <;> simp [leave_open_spec, Review.LeftOpen]
