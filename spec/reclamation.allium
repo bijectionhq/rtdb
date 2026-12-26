@@ -272,6 +272,9 @@ entity ReclamationState {
 -- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
 -- What only the records of a lost log above the start of its successor name stays, whether one segment was lost or two. It stays until the owner of the legal holds has decided about exactly this lost database, successor and end. No decision, for whatever reason, keeps it. RTDB does not know the holds.
 -- The end is told and named by its version, because an imported database counts versions and log positions apart. A reading of the successor counts only at a version above it.
+-- Reusing a loss record against a checked end requires the same database, successor, durable position and evidence of sealing at that position.
+-- An opening also checks the end version on the supplied log's version line, including on a retry.
+-- A disagreement refuses the read and leaves the stored decision unchanged.
 -- The decision is written once, also after a wait that ended because nothing was left. An exact repeat gets the first answer and another decision is refused. A decision that rests on having read to the end counts only where a fence of the lost segment itself chose that end.
 -- The wait also ends when every keeper store of the segment holds nothing or is recorded as destroyed, and a pass finds no such object left. After 24 hours it is told to the operator.
 -- A wait that ended because nothing was left permits no deletion. A file that a slow writer claims and stores later stays as before, each pass tells the operator, and a decision can still be recorded for it.

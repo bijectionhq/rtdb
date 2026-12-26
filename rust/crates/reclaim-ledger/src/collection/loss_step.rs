@@ -6,10 +6,43 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: loss_record = RTDB.Reclaim.LossRecord.sameName
+pub(super) open spec fn same_loss_name_spec(expected: (u128, u128, u64), recorded: (u128, u128, u64)) -> bool {
+    recorded == expected
+}
+
+// lean-link: loss_record = RTDB.Reclaim.LossRecord.corroborates
+pub(super) open spec fn corroborates_spec(
+    sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>,
+) -> bool {
+    sealed == no_later_ack && match requested {
+        Some(version) => version == recorded,
+        None => true,
+    }
+}
+}
+
 /// Compare names on the same coordinate, either two durable positions or two end versions.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (expected == recorded)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_loss_name_spec(expected, recorded),
+    out <==> (expected == recorded),
+))]
 pub(super) fn same_loss_name(expected: (u128, u128, u64), recorded: (u128, u128, u64)) -> bool {
     expected.0 == recorded.0 && expected.1 == recorded.1 && expected.2 == recorded.2
+}
+
+/// Every read has the loss certificate. An opening also has the version line of the lost log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> corroborates_spec(sealed, no_later_ack, recorded, requested),
+))]
+pub(super) fn corroborates(sealed: bool, no_later_ack: bool, recorded: u64, requested: Option<u64>) -> bool {
+    if sealed != no_later_ack { return false; }
+    match requested {
+        None => true,
+        Some(version) => recorded == version,
+    }
 }
 
 /// SealedEmpty is a read projection derived from the permanent marks and receipt.

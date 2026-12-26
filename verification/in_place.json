@@ -78795,6 +78795,7 @@
         "rtdb_reclaim_ledger::collection::loss_step::loss_waits": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::remains": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+        "rtdb_reclaim_ledger::collection::loss_step::corroborates": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::same_loss_name": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::sealed_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
         "rtdb_reclaim_ledger::collection::loss_step::settled": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
@@ -79187,6 +79188,18 @@
           "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
           "find": "Some(true) => Claimed::Root,\n        Some(false) | None => Claimed::Upload(projected),",
           "replace": "Some(true) | None => Claimed::Root,\n        Some(false) => Claimed::Upload(projected),"
+        },
+        "loss_step_missing_seal": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::corroborates",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "if sealed != no_later_ack { return false; }",
+          "replace": "if sealed && !no_later_ack { return false; }"
+        },
+        "loss_step_ignores_the_version_line": {
+          "function": "rtdb_reclaim_ledger::collection::loss_step::corroborates",
+          "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+          "find": "Some(version) => recorded == version,",
+          "replace": "Some(_) => true,"
         },
         "loss_step_wrong_coordinate": {
           "function": "rtdb_reclaim_ledger::collection::loss_step::same_loss_name",

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_mismatched_name_is_accepted",
+    "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "find": "    recorded == expected",
+    "replace": "    recorded != expected",
+    "theorem": "link_same_loss_name_spec"
+  },
+  {
+    "name": "a_loss_is_its_own_seal",
+    "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "find": "sealed == no_later_ack && match requested",
+    "replace": "sealed == sealed && match requested",
+    "theorem": "link_corroborates_spec"
+  },
+  {
+    "name": "a_later_version_substitutes_for_the_end",
+    "file": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "find": "Some(version) => version == recorded,",
+    "replace": "Some(version) => version >= recorded,",
+    "theorem": "link_corroborates_spec"
+  }
+]

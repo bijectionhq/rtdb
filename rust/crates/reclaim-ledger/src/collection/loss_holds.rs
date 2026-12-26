@@ -216,10 +216,14 @@ impl LossHolds {
     }
 
     /// Whether this is the record of `lost`.
-    fn is_of(&self, lost: LostEnd) -> Result<bool> {
-        Ok(loss_step::same_loss_name(
+    fn is_of(&self, lost: LostEnd, requested: Option<Version>) -> Result<bool> {
+        let same = loss_step::same_loss_name(
             (lost.db().as_u128(), lost.successor().as_u128(), end_at(lost)?),
             (self.loss.database.as_u128(), self.loss.successor.as_u128(), self.end_at),
+        );
+        Ok(same && loss_step::corroborates(
+            lost.sealed_at_end(), self.above_end == AboveEnd::NothingAcknowledged,
+            self.loss.end_version.0, requested.map(|version| version.0),
         ))
     }
 
@@ -358,17 +362,22 @@ impl CollectionRecords<'_> {
 
     /// What is recorded about `lost`. `None` before a pass opened the wait.
     pub async fn recorded_loss(&self, lost: LostEnd) -> Result<Option<LossHolds>> {
+        self.matching_loss(lost, None).await
+    }
+
+    async fn matching_loss(&self, lost: LostEnd, requested: Option<Version>) -> Result<Option<LossHolds>> {
         match self.loss_holds(lost.db()).await? {
-            Some(held) if !held.is_of(lost)? => Err(malformed_retirement()),
+            Some(held) if !held.is_of(lost, requested)? => Err(malformed_retirement()),
             held => Ok(held),
         }
     }
 
     /// Records that the released loss `lost`, on the version `line` of its log, waits for a decision, or reads what is recorded.
     pub async fn open_loss_holds(&self, lost: LostEnd, line: FrameCoordinates, now: i64) -> Result<LossHolds> {
-        if let Some(held) = self.recorded_loss(lost).await? { return Ok(held); }
+        let loss = LossNamed::of(lost, line)?;
+        if let Some(held) = self.matching_loss(lost, Some(loss.end_version)).await? { return Ok(held); }
         let opened = LossHolds {
-            loss: LossNamed::of(lost, line)?,
+            loss,
             end_at: end_at(lost)?,
             above_end: if lost.sealed_at_end() { AboveEnd::NothingAcknowledged } else { AboveEnd::Unknown },
             state: LossHoldState::Waiting { since_micros: now },
@@ -419,7 +428,7 @@ impl CollectionRecords<'_> {
     /// lost where a slow writer claims a file after the caller read the claims.
     pub async fn close_empty_loss(&self, lost: LostEnd, now: i64) -> Result<()> {
         let Some((held, tag)) = self.tagged_loss_holds(lost.db()).await? else { return Ok(()) };
-        if !held.is_of(lost)? { return Err(malformed_retirement()); }
+        if !held.is_of(lost, None)? { return Err(malformed_retirement()); }
         self.replace_loss_holds(&held, &tag, held.nothing_left(now)).await
     }
 
@@ -464,6 +473,26 @@ mod tests {
 
     fn none_stands(database: u128, version: u64, basis: NoneStandsBasis) -> LossHoldDecision {
         LossHoldDecision::NoneStands { database: Uuid::from_u128(database), version: Version(version), basis }
+    }
+
+    #[test]
+    fn a_loss_never_borrows_a_seal_or_a_version_from_a_different_opening() {
+        for sealed in [true, false] {
+            assert!(loss_step::corroborates(sealed, sealed, 109, None));
+            assert!(loss_step::corroborates(sealed, sealed, 109, Some(109)));
+            assert!(!loss_step::corroborates(sealed, !sealed, 109, None));
+            assert!(!loss_step::corroborates(sealed, !sealed, 109, Some(109)));
+            assert!(!loss_step::corroborates(sealed, sealed, 109, Some(9)));
+        }
+    }
+
+    #[test]
+    fn a_managed_loss_cannot_claim_standalone_custody() {
+        use rtdb_history::disposal::Custody;
+        assert!(LOSS.admit(Custody::Managed, LossHoldDecision::Standalone).is_none());
+        assert!(LOSS.admit(Custody::Standalone, LossHoldDecision::Standalone).is_some());
+        let release = LossHoldDecision::Released { statement: [7; 32] };
+        assert_eq!(LOSS.admit(Custody::Managed, release), Some(AdmittedLossDecision { named: LOSS, decision: release }));
     }
 
     #[test]

@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::loss_step::corroborates": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
+    "proof::laws::an_opening_checks_the_version_beside_the_position": "verification/verus/loss_step/laws.rs",
     "proof::loss_step::after_empty": "rust/crates/reclaim-ledger/src/collection/loss_step.rs",
     "proof::laws::an_empty_sweep_preserves_every_claim": "verification/verus/loss_step/laws.rs",
     "proof::laws::the_first_decision_answers_the_rival": "verification/verus/loss_step/laws.rs",
@@ -37,6 +39,21 @@
     "proof::loss_step::overdue": "rust/crates/reclaim-ledger/src/collection/loss_step.rs"
   },
   "controls": {
+    "an_opening_uses_the_stored_version_as_the_request": {
+      "defect": "A retry checks the stored version against itself.",
+      "mutate": [{"file":"verification/verus/loss_step/laws.rs","find":"version, Some(supplied)","replace":"version, Some(version)"}],
+      "expect": [{"file":"verification/verus/loss_step/laws.rs","function":"an_opening_checks_the_version_beside_the_position","category":"assertion failed"}]
+    },
+    "a_lost_seal_is_no_longer_checked": {
+      "defect": "A stored assertion of no later acknowledgement survives a missing seal.",
+      "mutate": [{"file":"rust/crates/reclaim-ledger/src/collection/loss_step.rs","find":"if sealed != no_later_ack { return false; }","replace":"if sealed && !no_later_ack { return false; }"}],
+      "expect": [{"file":"rust/crates/reclaim-ledger/src/collection/loss_step.rs","function":"corroborates","category":"postcondition not satisfied"}]
+    },
+    "a_loss_can_be_reopened_on_a_different_line": {
+      "defect": "A matching durable position is enough despite a different imported end version.",
+      "mutate": [{"file":"rust/crates/reclaim-ledger/src/collection/loss_step.rs","find":"Some(version) => recorded == version,","replace":"Some(_) => true,"}],
+      "expect": [{"file":"rust/crates/reclaim-ledger/src/collection/loss_step.rs","function":"corroborates","category":"postcondition not satisfied"}]
+    },
     "an_empty_sweep_loses_the_custodian_decision": {
       "defect": "A later empty sweep overwrites a recorded custodian decision.",
       "mutate": [

@@ -25804,6 +25804,7 @@ rust/crates/reclaim-ledger/src/collection/late_writes.rs	regions	shell	exhaustiv
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	sort_failure	shell	projects CorruptObject into late_claim::failure and inserts only the damage address it returns
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unless_family_gone	shell	ask only on KeyPunctured for the same lineage, propagate lookup errors and pass the original refusal with the optional reply to after_failed_cut
 rust/crates/reclaim-ledger/src/collection/late_writes.rs	unsettled	shell	formats the unavailable anomaly for an unsettled upload key
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	admit	shell	Translates each loss decision to its evidence and binds the exact loss and decision only when custody admits the operation (shells/lost-roots.json).
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	busy	shell	translates the busy refusal through log_error
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	claimed	shell	projects each claim and forwards its version and optional ObjectKey::below verdict to writer_claim
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	close_claims	shell	loads the loss record and applies closes_claims before closing the writer mark
@@ -25817,17 +25818,19 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	encode	shell	projects lo
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	end_at	shell	forwards the durable position or translates its absence to malformed retirement
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	fmt	shell	renders the four typed loss decision refusals
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	holds_staged_payloads	shell	walks staged payload pages until the first nonempty page, propagating storage errors
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	is_of	shell	projects both database IDs and durable end to same_loss_name, propagating missing-end refusal
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	is_of	shell	Checks both database identities and the durable position with same_loss_name, then the seal and supplied version with corroborates (shells/lost-roots.json).
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	keeps	shell	applies keeps_claimed to each projected claim with existential short circuit
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_holds	shell	takes the record of tagged_loss_holds
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_leaves_objects	shell	checks staged payload custody before applying the recorded loss retention rule to each group of claims
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_remains	shell	reads custody for a declared loss and closes claims only when remains returns a free loss
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	loss_waits	shell	loads the record for a declared loss and forwards the optional recorded stage to loss_step::loss_waits
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	matching_loss	shell	Reads by the lost database key, forwards the supplied version and maps a contradictory record to malformed retirement (shells/lost-roots.json).
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	nothing_left	shell	passes the current stage and whole record to after_empty with the empty projection at the proposed time
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	of	shell	projects the lost database and successor and asks FrameCoordinates for the version of the durable end
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	open_loss_holds	shell	Checks the supplied version even on retry and creates only a waiting loss with the observed seal. A conflicting create is busy (shells/lost-roots.json).
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	overdue	shell	projects only the waiting timestamp and passes the alert interval to loss_step::overdue
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded	shell	maps the loss state to its stage and copies the end position and version without merging their coordinates
-rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	reads the stored loss and maps a failed is_of check to malformed retirement
+rust/crates/reclaim-ledger/src/collection/loss_holds.rs	recorded_loss	shell	Reads a checked end without reopening the version line through matching_loss.
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	release_lost_holds	shell	reads the current holds and loss, passes the recorded decision to HoldRelease::decide and retries only a failed conditional release
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled

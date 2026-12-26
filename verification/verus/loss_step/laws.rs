@@ -5,6 +5,17 @@ use vstd::prelude::*;
 
 verus! {
 
+fn an_opening_checks_the_version_beside_the_position(
+    checked: (u128, u128, u64), stored: (u128, u128, u64), fenced: bool, no_later_ack: bool,
+    version: u64, supplied: u64,
+) {
+    let same = same_loss_name(checked, stored);
+    let read = crate::loss_step::corroborates(fenced, no_later_ack, version, None);
+    let opened = crate::loss_step::corroborates(fenced, no_later_ack, version, Some(supplied));
+    assert((same && opened) <==> (checked == stored && fenced == no_later_ack && version == supplied));
+    assert(opened ==> read);
+}
+
 /// Even a repeated decision cannot answer for another incarnation.
 fn another_loss_is_refused(
     named: (u128, u128, u64), recorded: (u128, u128, u64), standing: Standing<u64>, reading: Option<Reading>, proposed: u64,

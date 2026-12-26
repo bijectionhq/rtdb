@@ -2431,7 +2431,9 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     named_at(&patch, 2).await;
     // An imported database: its versions lie 100 above the positions of its log.
     let line = FrameCoordinates::aligned(100);
-    records.open_loss_holds(lost, line, 10).await.unwrap();
+    let opened = records.open_loss_holds(lost, line, 10).await.unwrap();
+    assert!(records.open_loss_holds(lost, FrameCoordinates::default(), 11).await.is_err());
+    assert_eq!(records.open_loss_holds(lost, line, 12).await.unwrap(), opened);
     for _ in 0..2 {
         release().await;
         assert!(!cell.raw.holds(&at_end).await, "a record at the end names nothing that a hold needs");
