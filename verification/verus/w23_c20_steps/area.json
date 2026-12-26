@@ -1,0 +1,762 @@
+{
+  "summary": "Writer staging, deadline objects, order refusals, columnar work, compaction cohorts and merge schemas.",
+  "caller_sources": [
+    "rust/crates/resolve/src/resolver/writer_batch.rs",
+    "rust/crates/row-deadlines/src/stored.rs",
+    "rust/crates/cell/src/lifecycle/desk/refused.rs",
+    "rust/crates/columnar/src/lib.rs",
+    "rust/crates/maintenance/src/compact/step.rs",
+    "rust/crates/maintenance/src/merge/schema.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::writer_batch_step::writer_assigns": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::observed_time": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::lead_limit": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::initial_stage": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::require_stage": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::attachments": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::stage_after": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::writer_batch_step::complete": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+    "proof::stored_step::candidate": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::remove_root": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::root_answer": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::canonical": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::digest_shape": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::hex_digit": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::high_digit": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::stored_step::hex_pair": "rust/crates/row-deadlines/src/stored_step.rs",
+    "proof::refused_step::attempt_failed": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::key_clear": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::unrecorded": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::given_up": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::unknown": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::reopen": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::may_stand": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::refused_step::concealed": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+    "proof::batch_work_step::arrow_failure": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::check_stride": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::row_in_stride": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::check_due": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::stack_bytes": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::red_zone": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::growth_size": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::batch_work_step::nested_stack": "rust/crates/columnar/src/batch_work_step.rs",
+    "proof::cohort_step::changed_entity": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::needs_scan": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::exceptional": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::reset_time": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::live_action": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::action": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::copies_fit": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::cohort_step::copy_bytes": "rust/crates/maintenance/src/compact/cohort_step.rs",
+    "proof::schema_step::partitioned": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::recency_layout": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::valid_width": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::retainable": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::retains_put": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::empty_struct": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::include_leg": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::schema_step::needs_join": "rust/crates/maintenance/src/merge/schema_step.rs",
+    "proof::laws::a_client_time_cannot_start_a_stage": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::only_success_restores_ownership": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_missing_or_kept_page_prevents_root_deletion": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::both_positions_read_a_hex_digit_the_same_way": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::hiding_the_database_preserves_key_evidence": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::reopening_loses_even_a_definite_refusal": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_full_stride_preserves_the_check_point": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_fresh_stack_spans_four_red_zones": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_time_change_does_not_revive_an_erased_entity": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_smaller_row_also_fits": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::a_recency_partition_keeps_its_width_even_without_a_put": "verification/verus/w23_c20_steps/laws.rs",
+    "proof::laws::only_an_empty_struct_suppresses_a_put": "verification/verus/w23_c20_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c20_writer_batch_writer_assigns": {
+      "defect": "Permits only client-assigned times.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    requested.is_none()\n",
+          "replace": "    requested.is_some()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "writer_assigns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_observed_time": {
+      "defect": "Uses the observation only for a forbidden time request.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    if writer_assigns(requested) { Some(now) } else { None }\n",
+          "replace": "    if writer_assigns(requested) { None } else { Some(now) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "observed_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_lead_limit": {
+      "defect": "Leaves the writer clock unbounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    Some(micros)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "lead_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_initial_stage": {
+      "defect": "Starts the batch failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    Some(fresh)\n",
+          "replace": "    None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "initial_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_require_stage": {
+      "defect": "Refuses a batch that still owns its writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    match held {\n        Some(stage) => Ok(stage),\n        None => Err(()),\n    }\n",
+          "replace": "    Err(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "require_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_attachments": {
+      "defect": "Forgets the claim collector on an operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    (Some(plans), Some(claims))\n",
+          "replace": "    (Some(plans), None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "attachments",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_stage_after": {
+      "defect": "Keeps only failed operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    if success { Some(stage) } else { None }\n",
+          "replace": "    if success { None } else { Some(stage) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "stage_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_writer_batch_complete": {
+      "defect": "Restores a failed operation's writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "find": "    (stage_after(stage, result.is_ok()), result)\n",
+          "replace": "    (stage_after(stage, true), result)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/writer_batch_step.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_candidate": {
+      "defect": "Visits kept objects for deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    if kept { None } else { Some(object) }\n",
+          "replace": "    Some(object)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_remove_root": {
+      "defect": "Removes a root with no readable page.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    match page { Some(kept) => !kept, None => false }\n",
+          "replace": "    match page { Some(kept) => !kept, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "remove_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_root_answer": {
+      "defect": "Suppresses the damaged root report.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    if remove_root(page) { Deletion::Remove }\n    else if page.is_none() { Deletion::Damaged(key) }\n    else { Deletion::Keep }\n",
+          "replace": "    if remove_root(page) { Deletion::Remove }\n    else { Deletion::Keep }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "root_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_canonical": {
+      "defect": "Accepts a noncanonical object name.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    if same_key { Some(value) } else { None }\n",
+          "replace": "    Some(value)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_digest_shape": {
+      "defect": "Allows truncated ASCII digests.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    length == 64 && ascii\n",
+          "replace": "    length == 64 || ascii\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "digest_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_hex_digit": {
+      "defect": "Rejects uppercase hexadecimal digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 65 && c <= 70 { Some(c - 55) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n",
+          "replace": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "hex_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_high_digit": {
+      "defect": "Loses the optional leading plus accepted by the radix parser.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    if c == 43 { Some(0) } else { hex_digit(c) }\n",
+          "replace": "    hex_digit(c)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "high_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_stored_hex_pair": {
+      "defect": "Exchanges the two nibbles of a root byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "find": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * h + l),\n        _ => None,\n    }\n",
+          "replace": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * l + h),\n        _ => None,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/row-deadlines/src/stored_step.rs",
+          "function": "hex_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_attempt_failed": {
+      "defect": "Treats an uncertain attempt as definitely refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    match attempt { Attempt::NotApplied => true, Attempt::Uncertain => false }\n",
+          "replace": "    match attempt { Attempt::NotApplied => true, Attempt::Uncertain => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "attempt_failed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_key_clear": {
+      "defect": "Ignores earlier sends.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    !earlier_possible && attempt_failed(attempt)\n",
+          "replace": "    attempt_failed(attempt)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "key_clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_unrecorded": {
+      "defect": "Discards evidence that there were no earlier effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    key_clear(attempt, false)\n",
+          "replace": "    key_clear(attempt, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "unrecorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_given_up": {
+      "defect": "Leaves an abandoned order open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    (error, true)\n",
+          "replace": "    (error, false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "given_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_unknown": {
+      "defect": "Infers absence from a bare anomaly.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    (error, false)\n",
+          "replace": "    (error, true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_reopen": {
+      "defect": "Retains certainty despite a possible earlier send.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    unknown(prior.0)\n",
+          "replace": "    prior\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_may_stand": {
+      "defect": "Rules out an attempt that may stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    (error, key_clear(Attempt::Uncertain, true))\n",
+          "replace": "    given_up(error)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_refused_concealed": {
+      "defect": "Forgets the outcome when hiding the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "find": "    (redacted, absent)\n",
+          "replace": "    (redacted, false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/refused_step.rs",
+          "function": "concealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_changed_entity": {
+      "defect": "Drops the calculator for a continuing entity.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    match same { Some(equal) => !equal, None => false }\n",
+          "replace": "    match same { Some(equal) => equal, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "changed_entity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_needs_scan": {
+      "defect": "Skips the scan for equal adjacent entities.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    !strictly_increasing || has_exception\n",
+          "replace": "    has_exception\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "needs_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_exceptional": {
+      "defect": "Skips a row at the maximum time.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    erase || empty || at_end\n",
+          "replace": "    erase || empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "exceptional",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_reset_time": {
+      "defect": "Resets within a cohort.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    match previous { Some(time) => time != at, None => true }\n",
+          "replace": "    match previous { Some(time) => time == at, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "reset_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_live_action": {
+      "defect": "Splits an erase like a regular row.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    if erase { Action::Erase } else { Action::Resolve }\n",
+          "replace": "    Action::Resolve\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "live_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_action": {
+      "defect": "Emits an older event behind an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    if erased { Action::Behind } else { live_action(erase) }\n",
+          "replace": "    live_action(erase)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_copies_fit": {
+      "defect": "Rejects the largest representable pair of copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    bytes <= usize::MAX / 2\n",
+          "replace": "    bytes < usize::MAX / 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "copies_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_cohort_copy_bytes": {
+      "defect": "Reserves only one copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "find": "    if copies_fit(bytes) { Some(bytes * 2) } else { None }\n",
+          "replace": "    if copies_fit(bytes) { Some(bytes) } else { None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/cohort_step.rs",
+          "function": "copy_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_partitioned": {
+      "defect": "Reverses partition membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    partition.is_some()\n",
+          "replace": "    partition.is_none()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "partitioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_recency_layout": {
+      "defect": "Omits run ends from a recency partition.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    let recent = partitioned(partition);\n    (recent, if recent { Some(width) } else { None })\n",
+          "replace": "    let recent = partitioned(partition);\n    (recent, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "recency_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_valid_width": {
+      "defect": "Allows zero-width binary fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    width > 0\n",
+          "replace": "    width >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "valid_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_retainable": {
+      "defect": "Retains an unsupported nested layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    match field {\n        FieldKind::Supported => true,\n        FieldKind::Fixed(width) => valid_width(width),\n        FieldKind::Unsupported => false,\n    }\n",
+          "replace": "    match field {\n        FieldKind::Supported => true,\n        FieldKind::Fixed(width) => valid_width(width),\n        FieldKind::Unsupported => true,\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "retainable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_retains_put": {
+      "defect": "Refuses retention when there is no put.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    match fields { Some(safe) => safe, None => true }\n",
+          "replace": "    match fields { Some(safe) => safe, None => false }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "retains_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_empty_struct": {
+      "defect": "Treats a non-struct as an empty struct.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    match fields { Some(count) => count == 0, None => false }\n",
+          "replace": "    match fields { Some(count) => count == 0, None => true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "empty_struct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_include_leg": {
+      "defect": "Merges the empty placeholder put.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    put && !empty_struct(fields)\n",
+          "replace": "    put\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "include_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c20_schema_needs_join": {
+      "defect": "Loses a single input schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/merge/schema_step.rs",
+          "function": "needs_join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

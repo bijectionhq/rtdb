@@ -2,6 +2,9 @@
 
 use tokio_util::{sync::CancellationToken, task::{TaskTracker, task_tracker::TaskTrackerToken}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod claims_step;
+
 /// The claims of one node's due runner. The node closes it when it begins to drain, and it is the one answer to whether the
 /// node drains. A claim that is still held then ends with its act, or goes back when the drain asks for it.
 #[derive(Default)]
@@ -20,7 +23,7 @@ impl DueClaims {
     pub(super) fn take(&self) -> Option<TaskTrackerToken> {
         // Counted before the question, so that `ended` waits for the claim or the claim is not written.
         let counted = self.held.token();
-        (!self.held.is_closed()).then_some(counted)
+        claims_step::may_claim(self.held.is_closed()).then_some(counted)
     }
 
     /// Ends once the drain wants the claims back.

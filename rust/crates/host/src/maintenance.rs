@@ -15,20 +15,24 @@ use rtdb_value::error::Result;
 #[cfg(feature = "servers")]
 use tokio_util::sync::CancellationToken;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod maintenance_step;
+
 #[cfg(feature = "servers")]
 async fn authenticate(auth: &Authenticator, headers: &HeaderMap, peer: Option<&str>) -> Option<Arc<Principal>> {
-    if login::capability_chain(headers).ok()?.is_some() {
+    if !maintenance_step::without_chain(login::capability_chain(headers)) {
         return None;
     }
-    let credentials = Credentials::parse(headers).ok()?;
+    let credentials = maintenance_step::proved(Credentials::parse(headers))?;
     let outcome = match &credentials {
         Credentials::Basic { user, secret, .. } if auth.method_for(Some(user), peer) == Some(AuthMethod::Password) => {
-            auth.password_login(user, secret, peer).await.ok()?
+            maintenance_step::proved(auth.password_login(user, secret, peer).await)?
         }
-        Credentials::Client { id, secret, .. } => auth.resolve_client_credentials(id, secret, peer).await.ok()?,
+        Credentials::Client { id, secret, .. } =>
+            maintenance_step::proved(auth.resolve_client_credentials(id, secret, peer).await)?,
         _ => return None,
     };
-    auth.admit_configured(outcome).ok()
+    maintenance_step::proved(auth.admit_configured(outcome))
 }
 
 /// Builds and validates the node's cold-tier Parquet promotion policy from host configuration.
@@ -47,7 +51,7 @@ pub(crate) fn warn_of_small_merges(memory: &rtdb_budget::memory::MemoryBudget) {
 
 /// The bytes that are missing to `execution_memory_bytes` for the largest merge.
 fn merge_shortage(execution_memory_bytes: usize) -> Option<usize> {
-    rtdb_maintenance::FULL_MERGE_BYTES.checked_sub(execution_memory_bytes).filter(|missing| *missing != 0)
+    maintenance_step::missing_bytes(rtdb_maintenance::FULL_MERGE_BYTES, execution_memory_bytes)
 }
 
 /// Builds the compaction `MergeConfig` carrying any enabled `ColdTierPolicy` from host configuration.

@@ -8,15 +8,53 @@ use std::borrow::Cow;
 use super::{Value, pairs::{self, Half}};
 use crate::{calendar::DateUnit, decimal_text::DecimalValue, held::Held, same_value::ValueNode};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod opened_step;
+
 /// A node of a value for the walks of [`crate::same_value`]: a value, or the name of a field, which is a member of its record.
 enum Entry<'a> { Value(Cow<'a, Value>), Name(Cow<'a, str>) }
 
 impl Entry<'_> {
-    fn held(&self) -> Held<'_> {
+    fn head(&self) -> Held<'_> {
         match self {
             Self::Value(value) => value.held(),
             Self::Name(name) => Held::Utf8(name.as_bytes()),
         }
+    }
+
+    fn into_owned(self) -> Entry<'static> {
+        match self {
+            Self::Value(value) => Entry::Value(Cow::Owned(value.into_owned())),
+            Self::Name(name) => Entry::Name(Cow::Owned(name.into_owned())),
+        }
+    }
+}
+
+/// How many members a value has. The keys and values of a map are its members, and so are the names and values of a record.
+fn count(value: &Value) -> usize {
+    match value {
+        Value::List(values) | Value::FixedSizeList(values) => values.len(),
+        Value::Set(values) => values.len(),
+        Value::Map { entries, .. } => pairs::members(entries.len()),
+        Value::Struct(fields) => pairs::members(fields.len()),
+        _ => 0,
+    }
+}
+
+/// The member of a value at a place below [`count`].
+fn member(value: &Value, at: usize) -> Option<Entry<'_>> {
+    match value {
+        Value::List(values) | Value::FixedSizeList(values) => values.get(at).map(Entry::Value),
+        Value::Set(values) => values.get(at).map(|child| Entry::Value(Cow::Borrowed(child))),
+        Value::Map { entries, .. } => pairs::member(entries, at).map(|child| Entry::Value(Cow::Borrowed(child))),
+        Value::Struct(fields) => {
+            let (field, half) = pairs::half(at);
+            fields.get_index(field).map(|(name, child)| match half {
+                Half::First => Entry::Name(Cow::Borrowed(name.as_str())),
+                Half::Second => Entry::Value(Cow::Borrowed(child)),
+            })
+        }
+        _ => None,
     }
 }
 
@@ -29,123 +67,40 @@ pub(super) struct Flattened<'a> {
 impl<'a> Flattened<'a> {
     pub(super) fn of(value: &'a Value) -> Self {
         let mut flat = Self { entries: Vec::with_capacity(1) };
-        flat.push_value(Cow::Borrowed(value));
+        flat.push(Entry::Value(Cow::Borrowed(value)));
         flat
     }
 
-    fn push_value(&mut self, value: Cow<'a, Value>) -> usize {
-        let children = match &value {
-            Cow::Borrowed(v) => self.push_children_borrowed(*v),
-            Cow::Owned(v) => self.push_children_owned(v),
+    /// Pushes the members of an entry and then the entry itself.
+    fn push(&mut self, entry: Entry<'a>) -> usize {
+        let children = match &entry {
+            Entry::Value(Cow::Borrowed(value)) => {
+                let value: &'a Value = *value;
+                self.push_members(count(value), |at| member(value, at))
+            }
+            Entry::Value(Cow::Owned(value)) => self.push_members(count(value), |at| member(value, at).map(Entry::into_owned)),
+            Entry::Name(_) => Vec::new(),
         };
-        self.push_entry(Entry::Value(value), children)
-    }
-
-    fn push_children_borrowed(&mut self, value: &'a Value) -> Vec<usize> {
-        match value {
-            Value::List(values) | Value::FixedSizeList(values) => {
-                let mut out = Vec::with_capacity(values.len());
-                for at in 0..values.len() {
-                    if let Some(child) = values.get(at) {
-                        out.push(self.push_value(child));
-                    }
-                }
-                out
-            }
-            Value::Set(values) => {
-                let mut out = Vec::with_capacity(values.len());
-                for child in values {
-                    out.push(self.push_value(Cow::Borrowed(child)));
-                }
-                out
-            }
-            Value::Map { entries, .. } => {
-                let count = pairs::members(entries.len());
-                let mut out = Vec::with_capacity(count);
-                for at in 0..count {
-                    if let Some(child) = pairs::member(entries, at) {
-                        out.push(self.push_value(Cow::Borrowed(child)));
-                    }
-                }
-                out
-            }
-            Value::Struct(fields) => {
-                let count = pairs::members(fields.len());
-                let mut out = Vec::with_capacity(count);
-                for at in 0..count {
-                    let (field, half) = pairs::half(at);
-                    if let Some((name, child)) = fields.get_index(field) {
-                        let idx = match half {
-                            Half::First => self.push_entry(Entry::Name(Cow::Borrowed(name.as_str())), Vec::new()),
-                            Half::Second => self.push_value(Cow::Borrowed(child)),
-                        };
-                        out.push(idx);
-                    }
-                }
-                out
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn push_children_owned(&mut self, value: &Value) -> Vec<usize> {
-        match value {
-            Value::List(values) | Value::FixedSizeList(values) => {
-                let mut out = Vec::with_capacity(values.len());
-                for at in 0..values.len() {
-                    if let Some(child) = values.get(at) {
-                        out.push(self.push_value(Cow::Owned(child.into_owned())));
-                    }
-                }
-                out
-            }
-            Value::Set(values) => {
-                let mut out = Vec::with_capacity(values.len());
-                for child in values {
-                    out.push(self.push_value(Cow::Owned(child.clone())));
-                }
-                out
-            }
-            Value::Map { entries, .. } => {
-                let count = pairs::members(entries.len());
-                let mut out = Vec::with_capacity(count);
-                for at in 0..count {
-                    if let Some(child) = pairs::member(entries, at) {
-                        out.push(self.push_value(Cow::Owned(child.clone())));
-                    }
-                }
-                out
-            }
-            Value::Struct(fields) => {
-                let count = pairs::members(fields.len());
-                let mut out = Vec::with_capacity(count);
-                for at in 0..count {
-                    let (field, half) = pairs::half(at);
-                    if let Some((name, child)) = fields.get_index(field) {
-                        let idx = match half {
-                            Half::First => self.push_entry(Entry::Name(Cow::Owned(name.clone())), Vec::new()),
-                            Half::Second => self.push_value(Cow::Owned(child.clone())),
-                        };
-                        out.push(idx);
-                    }
-                }
-                out
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn push_entry(&mut self, entry: Entry<'a>, children: Vec<usize>) -> usize {
         let index = self.entries.len();
         self.entries.push((entry, children));
         index
     }
 
+    fn push_members(&mut self, count: usize, member: impl Fn(usize) -> Option<Entry<'a>>) -> Vec<usize> {
+        let mut out = Vec::with_capacity(count);
+        for at in 0..count {
+            if let Some(entry) = member(at) {
+                out.push(self.push(entry));
+            }
+        }
+        out
+    }
+
     pub(super) fn nodes(&self) -> (Vec<ValueNode<'_>>, usize) {
         let nodes: Vec<ValueNode<'_>> = self.entries.iter()
-            .map(|(entry, children)| ValueNode { head: entry.held(), members: children.clone() })
+            .map(|(entry, children)| ValueNode { head: entry.head(), members: children.clone() })
             .collect();
-        let root = nodes.len().saturating_sub(1);
+        let root = opened_step::root(nodes.len());
         (nodes, root)
     }
 }
@@ -157,17 +112,17 @@ impl Value {
             Self::Undefined => Held::Undefined,
             Self::Null => Held::Null,
             Self::Bool(value) => Held::Bool(*value),
-            Self::I8(value) => Held::Signed { bits: 8, value: i64::from(*value) },
-            Self::I16(value) => Held::Signed { bits: 16, value: i64::from(*value) },
-            Self::I32(value) => Held::Signed { bits: 32, value: i64::from(*value) },
+            Self::I8(value) => opened_step::signed_8(*value),
+            Self::I16(value) => opened_step::signed_16(*value),
+            Self::I32(value) => opened_step::signed_32(*value),
             Self::I64(value) => Held::Signed { bits: 64, value: *value },
-            Self::U8(value) => Held::Unsigned { bits: 8, value: u64::from(*value) },
-            Self::U16(value) => Held::Unsigned { bits: 16, value: u64::from(*value) },
-            Self::U32(value) => Held::Unsigned { bits: 32, value: u64::from(*value) },
+            Self::U8(value) => opened_step::unsigned_8(*value),
+            Self::U16(value) => opened_step::unsigned_16(*value),
+            Self::U32(value) => opened_step::unsigned_32(*value),
             Self::U64(value) => Held::Unsigned { bits: 64, value: *value },
-            Self::F16(bits) => Held::Float { bits: 16, word: u64::from(*bits) },
-            Self::F32(value) => Held::Float { bits: 32, word: u64::from(value.to_bits()) },
-            Self::F64(value) => Held::Float { bits: 64, word: value.to_bits() },
+            Self::F16(bits) => opened_step::float_16(*bits),
+            Self::F32(value) => opened_step::float_32(value.to_bits()),
+            Self::F64(value) => opened_step::float_64(value.to_bits()),
             Self::Utf8(text) => Held::Utf8(text.as_bytes()),
             Self::Binary(bytes) => Held::Binary(bytes),
             Self::FixedSizeBinary(bytes) => Held::FixedSizeBinary(bytes),

@@ -14,6 +14,11 @@
 //! The row is shared by every subject in the group, so an erase cannot puncture it without corrupting the others'
 //! counts; keyed, it neither holds nor confirms the erased value, as the iids of erased rows do not.
 
+#[path = "group_counts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod group_counts_step;
+use group_counts_step as step;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod name_parts;
 
@@ -56,7 +61,7 @@ impl CountedGroup {
     /// of a group is not all zero, but by the chance that two groups share one.
     pub fn unplaced(&self) -> Self { Self { group: [0; 32], ..self.clone() } }
 
-    pub fn is_unplaced(&self) -> bool { self.group == [0; 32] }
+    pub fn is_unplaced(&self) -> bool { step::unplaced(&self.group) }
 
     /// The count row's `_id`: every part length-prefixed, so distinct groups never share one.
     pub fn id(&self) -> EntityId { EntityId::Binary(self.id_bytes()) }
@@ -101,7 +106,7 @@ impl GroupCount {
     /// This count with `steps` added, the steps below `floor` merged into one at the start of time.
     pub fn merged(&self, steps: &[(Timestamp, i64)], floor: Timestamp) -> Result<Self> {
         let merged = group_steps::merge(&self.0, steps, floor).ok_or_else(out_of_range)?;
-        if merged.len() > MAX_GROUP_COUNT_STEPS {
+        if !step::steps_fit(merged.len(), MAX_GROUP_COUNT_STEPS) {
             return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_FULL, "The group's count holds too many future steps"));
         }
         Ok(Self(merged))
@@ -115,7 +120,8 @@ impl GroupCount {
 
     /// The count row of `group`.
     pub fn cells(&self, group: &CountedGroup) -> StructFields<Value> {
-        let mut steps = Vec::with_capacity(self.0.len() * 16);
+        // Each allocated (Timestamp, i64) already occupies at least sixteen bytes.
+        let mut steps = Vec::with_capacity(step::step_bytes(self.0.len()));
         for (time, step) in &self.0 {
             steps.extend_from_slice(&time.0.to_be_bytes());
             steps.extend_from_slice(&step.to_be_bytes());
@@ -130,7 +136,7 @@ impl GroupCount {
         let Some(Value::Binary(steps)) = cells.get(STEPS_COLUMN) else { return Err(invalid()); };
         let (words, bytes) = steps.as_chunks::<8>();
         let (pairs, odd) = words.as_chunks::<2>();
-        if !bytes.is_empty() || !odd.is_empty() { return Err(invalid()); }
+        if !step::complete_pairs(bytes.len(), odd.len()) { return Err(invalid()); }
         let steps = pairs.iter()
             .map(|&[time, step]| (Timestamp(i64::from_be_bytes(time)), i64::from_be_bytes(step))).collect::<Vec<_>>();
         Self::from_steps(steps).map_err(|_| invalid())
@@ -148,7 +154,7 @@ impl Definitions {
         let history = self.tables.get(table)?;
         let newest = history.last()?;
         let mut current = &newest.definition;
-        if current.dropped || !current.grouped_constraints.contains_key(constraint) { return None; }
+        if !step::counts_rule(current.dropped, current.grouped_constraints.contains_key(constraint)) { return None; }
         let mut oldest = newest;
         for defined in history.iter().rev().skip(1) {
             if !keeps_group_counts(Some(&defined.definition), current, constraint) { return Some(oldest.basis.position()); }
@@ -156,7 +162,7 @@ impl Definitions {
             current = &defined.definition;
         }
         // The run reaches the oldest retained definition, which carries any start eviction took from before it.
-        Some(oldest.carried.count_epochs.get(constraint).copied().unwrap_or(oldest.basis.position()))
+        Some(step::epoch_start(oldest.carried.count_epochs.get(constraint).copied(), oldest.basis.position()))
     }
 }
 
@@ -164,8 +170,9 @@ impl Definitions {
 /// neither dropped nor given a new generation, and the rule is unchanged.
 pub fn keeps_group_counts(previous: Option<&BranchTable>, next: &BranchTable, constraint: &str) -> bool {
     previous.is_some_and(|previous| {
-        !next.dropped && previous.generation == next.generation
-            && previous.grouped_constraints.get(constraint).is_some_and(|rule| next.grouped_constraints.get(constraint) == Some(rule))
+        let rule = previous.grouped_constraints.get(constraint)
+            .map(|rule| next.grouped_constraints.get(constraint) == Some(rule));
+        step::keeps_epoch(next.dropped, previous.generation, next.generation, rule)
     })
 }
 

@@ -7,6 +7,10 @@
 //! row afterwards. A conflicting body under an already-decided key returns [`SubmitRefusal::KeyConflict`] carrying the
 //! durable [`Receipt`], and never before that receipt is durable.
 
+#[path = "ledger_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ledger_step;
+
 use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::head::HeadState;
@@ -31,7 +35,7 @@ pub const DEFAULT_MAX_RETRY_WINDOW: Duration = Duration::from_secs(3_600);
 
 /// Decodes canonical ledger bytes into a typed [`RetryIdentity`], refusing untagged or malformed keys.
 pub fn validate_key(key: &[u8]) -> Result<RetryIdentity> {
-    RetryIdentity::decode_ledger_bytes(key).map_err(|_| {
+    ledger_step::decoded(RetryIdentity::decode_ledger_bytes(key)).ok_or_else(|| {
         Anomaly::from_code(
             crate::errors::INVALID_IDEMPOTENCY_KEY,
             "An idempotency key must be a valid perpetual (17..=64 bytes, 0x00 tag) or bounded (24..=64 bytes) retry identity",
@@ -61,11 +65,14 @@ impl ProjectedReceipt {
         head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
         mut receipt: Receipt, labels: Option<&LabelScope>,
     ) -> Result<Self> {
-        if let Some(labels) = labels {
+        let projected = if let Some(labels) = labels {
             let cut = receipt.timed_cut();
-            let position = Box::pin(rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels)).await?;
-            receipt.basis = Cut::new(receipt.basis.database_id(), position);
-        }
+            Some(Box::pin(rtdb_fold_persisted::persisted::projected_basis(head, buffers, memory, cut, labels)).await?)
+        } else {
+            None
+        };
+        let (database, position) = ledger_step::receipt_basis(receipt.basis.database_id(), receipt.basis.position(), projected);
+        receipt.basis = Cut::new(database, position);
         Ok(Self(receipt))
     }
 
@@ -89,7 +96,7 @@ impl From<SubmitRefusal> for Anomaly {
             .with_context("not-after-micros", not_after.0.into())
             .with_context(
                 "max-window-micros",
-                i64::try_from(max_window.as_micros()).unwrap_or(i64::MAX).into(),
+                ledger_step::window_micros(max_window.as_micros()).into(),
             ),
         }
     }
@@ -98,11 +105,13 @@ impl From<SubmitRefusal> for Anomaly {
 /// Builds a `KeyConflict` anomaly carrying the durable receipt's decided position, system time,
 /// and outcome (Pass N §3.1, N-5a).
 pub fn conflicting_key_with(ProjectedReceipt(receipt): &ProjectedReceipt) -> Anomaly {
-    let outcome = match &receipt.outcome {
-        crate::transaction_api::settlement::Outcome::Then => "then",
-        crate::transaction_api::settlement::Outcome::Otherwise { .. } => "otherwise",
-        crate::transaction_api::settlement::Outcome::Refused { .. } => "refused",
+    use crate::transaction_api::settlement::Outcome;
+    let decision = match &receipt.outcome {
+        Outcome::Then => Ok(true),
+        Outcome::Otherwise { .. } => Ok(false),
+        Outcome::Refused { error } => Err(error.code.name),
     };
+    let (outcome, refusal) = ledger_step::conflict_details(decision, "then", "otherwise", "refused");
     let mut anomaly = Anomaly::from_code(
         crate::errors::IDEMPOTENCY_KEY,
         "The key belongs to a different transaction",
@@ -113,8 +122,8 @@ pub fn conflicting_key_with(ProjectedReceipt(receipt): &ProjectedReceipt) -> Ano
     if let Some(not_after) = receipt.key.horizon() {
         anomaly = anomaly.with_context("receipt-not-after-micros", not_after.0.into());
     }
-    if let crate::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome {
-        anomaly = anomaly.with_context("receipt-refusal-code", error.code.name.into());
+    if let Some(code) = refusal {
+        anomaly = anomaly.with_context("receipt-refusal-code", code.into());
     }
     anomaly
 }

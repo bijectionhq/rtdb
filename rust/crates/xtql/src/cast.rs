@@ -1,11 +1,38 @@
+#[path = "cast_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cast_step;
+
 use crate::{Edn, EdnKind, error, xtql_step};
-use rtdb_plan::{CastTarget, CastTimezone};
-use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::Result};
+use cast_step::{Fraction, Point, Whole};
+use rtdb_plan::{CastTarget, CastTimezone, IntervalField, IntervalQualifier, SourceSpan};
+use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::{Anomaly, Result}};
+
+fn invalid_type(message: impl rtdb_value::error::Wording) -> Anomaly {
+    error(crate::errors::RTDB_VALUE_INVALID_TYPE, message)
+}
+
+fn is_nil(form: &Edn) -> bool {
+    matches!(form.kind, EdnKind::Nil)
+}
+
+fn is_given(form: &Edn) -> bool {
+    cast_step::is_given(is_nil(form), matches!(form.kind, EdnKind::Bool(false)))
+}
+
+/// The option `name`, unless it is null.
+fn stated<'a>(options: Option<&'a Edn>, name: &str) -> Option<&'a Edn> {
+    options.and_then(|options| options.option(name)).filter(|value| !is_nil(value))
+}
+
+fn check_options(options: Option<&Edn>) -> Result<()> {
+    if cast_step::options_formed(options.map(|options| (options.map().is_some(), is_nil(options)))) { return Ok(()); }
+    Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map"))
+}
 
 pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
-    let EdnKind::Tagged { tag, value } = &form.kind else { return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Cast target requires #xt/type")); };
-    if tag != "xt/type" { return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Cast target requires #xt/type")); }
-    if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
+    let EdnKind::Tagged { tag, value } = &form.kind else { return Err(invalid_type("Cast target requires #xt/type")); };
+    if tag != "xt/type" { return Err(invalid_type("Cast target requires #xt/type")); }
+    check_options(options)?;
     expression_target(data_type(value)?, options, false)
 }
 
@@ -14,71 +41,105 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
         LogicalType::RunEndEncoded { value, width } => (*value, Some(width)),
         value => (value, None),
     };
-    let target = match dispatch {
-        LogicalType::Scalar(S::Decimal { .. }) => {
-            let precision = options.and_then(|options| options.option("precision")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()?;
-            let scale = if precision.is_some() { options.and_then(|options| options.option("scale")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()? } else { None };
-            CastTarget::decimal(precision, scale)?
-        }
-        LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options, true)?)),
-        LogicalType::Scalar(S::Time { unit, .. }) => temporal_precision(CastTarget::Time { unit, precision: None }, options)?,
-        LogicalType::Scalar(S::Timestamp { unit, timezone }) => {
+    match dispatch {
+        LogicalType::Scalar(scalar) => scalar_target(scalar, encoding, options),
+        LogicalType::List { kind: ListKind::List, element } => Ok(CastTarget::List(Box::new(expression_target(*element, options, true)?))),
+        nullable @ LogicalType::Maybe(_) if list_element => Ok(CastTarget::fixed(nullable)),
+        logical => layout_target(logical, encoding),
+    }
+}
+
+fn scalar_target(scalar: S, encoding: Option<RunEndWidth>, options: Option<&Edn>) -> Result<CastTarget> {
+    match scalar {
+        S::Decimal { .. } => decimal_target(options),
+        S::Time { unit, .. } => temporal_precision(CastTarget::Time { unit, precision: None }, options),
+        S::Timestamp { unit, timezone } => {
             let timezone = timezone.map_or(CastTimezone::Local, CastTimezone::Explicit);
-            temporal_precision(CastTarget::Timestamp { unit, timezone, precision: None }, options)?
+            temporal_precision(CastTarget::Timestamp { unit, timezone, precision: None }, options)
         }
-        LogicalType::Scalar(S::Duration(unit)) => temporal_precision(CastTarget::Duration { unit, precision: None }, options)?,
-        LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro) => interval_options(options)?,
-        nullable @ LogicalType::Maybe(_) if list_element => CastTarget::fixed(nullable),
-        logical => match encoding {
-            Some(width) => CastTarget::ExplicitLogical(logical.run_end_encoded(width)?),
-            None if matches!(logical, LogicalType::Maybe(_)) || logical.unencoded() != logical => {
-                CastTarget::ExplicitLogical(logical)
-            },
-            None => CastTarget::fixed(logical),
-        },
-    };
-    Ok(target)
+        S::Duration(unit) => temporal_precision(CastTarget::Duration { unit, precision: None }, options),
+        S::Interval(_) | S::IntervalMonthDayMicro => interval_options(options),
+        scalar => layout_target(LogicalType::Scalar(scalar), encoding),
+    }
+}
+
+/// A target that keeps the layout of its type where the type says one.
+fn layout_target(logical: LogicalType, encoding: Option<RunEndWidth>) -> Result<CastTarget> {
+    if let Some(width) = encoding { return Ok(CastTarget::ExplicitLogical(logical.run_end_encoded(width)?)); }
+    let nullable = matches!(logical, LogicalType::Maybe(_));
+    if cast_step::keeps_layout(nullable, logical.unencoded() != logical) { return Ok(CastTarget::ExplicitLogical(logical)); }
+    Ok(CastTarget::fixed(logical))
+}
+
+/// A scale without a precision says nothing, and is not read.
+fn decimal_target(options: Option<&Edn>) -> Result<CastTarget> {
+    let precision = stated(options, "precision").map(integer).transpose()?;
+    let scale = precision.and_then(|_| stated(options, "scale")).map(integer).transpose()?;
+    CastTarget::decimal(precision, scale)
+}
+
+fn invalid_arity() -> Anomaly {
+    error(crate::errors::RTDB_LANG_ARITY_ERROR, "Invalid interval constructor argument count")
+}
+
+fn nonliteral() -> Anomaly {
+    error(rtdb_lang::errors::NON_LITERAL_INTERVAL_METADATA, "Interval constructor metadata must be literal")
+}
+
+/// The arguments of an interval constructor behind its value.
+struct Constructor<'a> { start: &'a Edn, leading: &'a Edn, end: Option<&'a Edn>, fraction: &'a Edn }
+
+impl<'a> Constructor<'a> {
+    fn of(args: &'a [Edn], multiple: bool) -> Result<Self> {
+        if !xtql_step::interval_arity_valid(multiple, args.len()) { return Err(invalid_arity()); }
+        match args {
+            [_, start, leading, fraction] => Ok(Self { start, leading, end: None, fraction }),
+            [_, start, leading, end, fraction] => Ok(Self { start, leading, end: Some(end), fraction }),
+            _ => Err(invalid_arity()),
+        }
+    }
+
+    fn lacks_part(&self) -> bool {
+        cast_step::lacks_part(is_nil(self.start), is_nil(self.leading), self.end.map(is_nil))
+    }
+
+    fn fraction(&self, start: IntervalField) -> Fraction {
+        cast_step::fraction(is_year_month(start), is_nil(self.fraction), written_integer(self.fraction))
+    }
 }
 
 pub(crate) fn interval_constructor(args: &[Edn], multiple: bool) -> Result<Option<CastTarget>> {
-    use rtdb_plan::{IntervalField, IntervalQualifier};
-
-    if !xtql_step::interval_arity_valid(multiple, args.len()) {
-        return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Invalid interval constructor argument count"));
-    }
-    let (start, leading, end, fraction) = match (multiple, args) {
-        (false, [_, start, leading, fraction]) => (start, leading, None, fraction),
-        (true, [_, start, leading, end, fraction]) => (start, leading, Some(end), fraction),
-        _ => return Err(error(crate::errors::RTDB_LANG_ARITY_ERROR, "Invalid interval constructor argument count")),
+    let written = Constructor::of(args, multiple)?;
+    if written.lacks_part() { return Ok(None); }
+    let start = interval_field(written.start)?;
+    let end = written.end.map(interval_field).transpose()?;
+    let leading = written_integer(written.leading).ok_or_else(nonliteral)?;
+    let fractional_precision = match written.fraction(start) {
+        Fraction::Unused => None,
+        Fraction::Null => return Ok(None),
+        Fraction::Digits(digits) => Some(digits),
+        Fraction::Malformed => return Err(nonliteral()),
     };
-    if matches!(start.kind, EdnKind::Nil) || matches!(leading.kind, EdnKind::Nil)
-        || end.is_some_and(|end| matches!(end.kind, EdnKind::Nil))
-    {
-        return Ok(None);
-    }
-    let nonliteral = || error(rtdb_lang::errors::NON_LITERAL_INTERVAL_METADATA, "Interval constructor metadata must be literal");
-    let field = |value: &Edn| match &value.kind {
-        EdnKind::String(name) => IntervalField::parse(name),
-        _ => Err(nonliteral()),
-    };
-    let start = field(start)?;
-    let end = end.map(field).transpose()?;
-    let EdnKind::Integer(leading) = leading.kind else { return Err(nonliteral()); };
-    let fractional_precision = if matches!(start, IntervalField::Year | IntervalField::Month) {
-        None
-    } else {
-        match fraction.kind {
-            EdnKind::Nil => return Ok(None),
-            EdnKind::Integer(value) => Some(value),
-            _ => return Err(nonliteral()),
-        }
-    };
-    if !xtql_step::interval_leading_precision_valid(leading) {
-        return Err(error(rtdb_lang::errors::INVALID_INTERVAL_PRECISION, "Leading interval precision must be between 1 and 8"));
-    }
+    check_leading_precision(leading)?;
     let qualifier = IntervalQualifier { start, end, leading_precision: Some(leading), fractional_precision };
     qualifier.validate_units()?;
     Ok(Some(CastTarget::Interval(qualifier)))
+}
+
+fn check_leading_precision(leading: i64) -> Result<()> {
+    if xtql_step::interval_leading_precision_valid(leading) { return Ok(()); }
+    Err(error(rtdb_lang::errors::INVALID_INTERVAL_PRECISION, "Leading interval precision must be between 1 and 8"))
+}
+
+fn is_year_month(field: IntervalField) -> bool {
+    matches!(field, IntervalField::Year | IntervalField::Month)
+}
+
+fn interval_field(form: &Edn) -> Result<IntervalField> {
+    match &form.kind {
+        EdnKind::String(name) => IntervalField::parse(name),
+        _ => Err(nonliteral()),
+    }
 }
 
 pub(crate) fn interval_options(options: Option<&Edn>) -> Result<CastTarget> {
@@ -90,53 +151,51 @@ pub(crate) fn interval_alias(options: Option<&Edn>) -> Result<CastTarget> {
 }
 
 fn interval_target(options: Option<&Edn>, alias: bool) -> Result<CastTarget> {
-    use rtdb_lang::{DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput};
-    let Some(options) = options.filter(|options| !matches!(options.kind, EdnKind::Nil)) else {
-        return Ok(CastTarget::IntervalDefault);
-    };
-    let entries = options.map().ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Cast options must be a map"))?;
-    if entries.is_empty() { return Ok(CastTarget::IntervalDefault); }
-    let read = |option| options.option(option).filter(|v| !matches!(v.kind, EdnKind::Nil));
-    let field = |option| read(option).map(|value| match &value.kind {
-        EdnKind::String(name) => IntervalFieldInput::Name(name.clone()),
-        _ => IntervalFieldInput::Malformed,
-    });
-    let start = field("start-field");
-    let fractional = read("fractional-precision");
-    let fractional = if alias {
-        let year_month = start.as_ref().and_then(|field| field.resolve().ok())
-            .is_some_and(|field| matches!(field, IntervalField::Year | IntervalField::Month));
-        match fractional.filter(|v| !year_month && !matches!(v.kind, EdnKind::Bool(false))) {
-            None => None,
-            Some(value) => {
-                let checked = match value.kind {
-                    EdnKind::Character(character) => i64::from(u32::from(character)),
-                    _ => deferred_precision(value)?.execution()?,
-                };
-                Some(DeferredPrecision::Number { planning: checked, execution: Some(checked) })
-            },
-        }
-    } else {
-        fractional.map(deferred_precision).transpose()?
-    };
-    Ok(CastTarget::DeferredInterval(DeferredInterval {
+    check_options(options)?;
+    if options.and_then(Edn::map).is_none_or(<[_]>::is_empty) { return Ok(CastTarget::IntervalDefault); }
+    let start = field_input(options, "start-field");
+    let fractional = stated(options, "fractional-precision");
+    let read = if alias { alias_fraction(start.as_ref(), fractional) } else { fractional.map(deferred_precision).transpose() };
+    let fractional = read?;
+    Ok(CastTarget::DeferredInterval(rtdb_lang::DeferredInterval {
         start,
-        end: field("end-field"),
-        leading: read("leading-precision").map(deferred_precision).transpose()?,
+        end: field_input(options, "end-field"),
+        leading: stated(options, "leading-precision").map(deferred_precision).transpose()?,
         fractional,
     }))
 }
 
+fn field_input(options: Option<&Edn>, name: &str) -> Option<rtdb_lang::IntervalFieldInput> {
+    use rtdb_lang::IntervalFieldInput;
+    stated(options, name).map(|value| match &value.kind {
+        EdnKind::String(name) => IntervalFieldInput::Name(name.clone()),
+        _ => IntervalFieldInput::Malformed,
+    })
+}
+
+/// The alias reads its fractional precision at once, so planning and execution hold one number.
+fn alias_fraction(start: Option<&rtdb_lang::IntervalFieldInput>, fractional: Option<&Edn>) -> Result<Option<rtdb_lang::DeferredPrecision>> {
+    let year_month = start.and_then(|field| field.resolve().ok()).is_some_and(is_year_month);
+    let read = |value: &&Edn| cast_step::alias_reads_fraction(year_month, matches!(value.kind, EdnKind::Bool(false)));
+    let checked = fractional.filter(read).map(checked_precision).transpose()?;
+    Ok(checked.map(|checked| rtdb_lang::DeferredPrecision::Number { planning: checked, execution: Some(checked) }))
+}
+
+fn checked_precision(value: &Edn) -> Result<i64> {
+    match value.kind {
+        EdnKind::Character(character) => Ok(i64::from(u32::from(character))),
+        _ => deferred_precision(value)?.execution(),
+    }
+}
+
 pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
-    use rtdb_plan::CastTimezone;
-    if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
+    check_options(options)?;
     let unit = options.and_then(|options| options.option("unit")).map(unit).transpose()?.unwrap_or(TimeUnit::Microsecond);
     temporal_precision(CastTarget::Timestamp { unit, timezone: CastTimezone::Session, precision: None }, options)
 }
 
 fn temporal_precision(target: CastTarget, options: Option<&Edn>) -> Result<CastTarget> {
-    let option = options.and_then(|options| options.option("precision"));
-    let Some(option) = option.filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))) else {
+    let Some(option) = stated(options, "precision").filter(|value| is_given(value)) else {
         return Ok(target);
     };
     target.with_deferred_temporal_precision(deferred_precision(option)?)
@@ -147,11 +206,7 @@ fn deferred_precision(option: &Edn) -> Result<rtdb_lang::DeferredPrecision> {
     Ok(match &option.kind {
         EdnKind::Integer(value) => DeferredPrecision::Number { planning: *value, execution: Some(*value) },
         EdnKind::Float(value) => DeferredPrecision::Number { planning: *value as i64, execution: Some(*value as i64) },
-        EdnKind::Decimal(value) => {
-            let (planning, checked) = decimal_longs(value)?;
-            let execution = checked.and_then(|_| value.parse::<f64>().ok()).map(|value| value as i64);
-            DeferredPrecision::Number { planning, execution }
-        },
+        EdnKind::Decimal(value) => decimal_precision(value)?,
         EdnKind::BigInteger(value) => DeferredPrecision::Number {
             planning: wrapping_decimal_integer(value), execution: value.parse().ok(),
         },
@@ -159,111 +214,209 @@ fn deferred_precision(option: &Edn) -> Result<rtdb_lang::DeferredPrecision> {
     })
 }
 
+fn decimal_precision(text: &str) -> Result<rtdb_lang::DeferredPrecision> {
+    let (planning, checked) = decimal_longs(text)?;
+    let execution = checked.and_then(|_| text.parse::<f64>().ok()).map(|value| value as i64);
+    Ok(rtdb_lang::DeferredPrecision::Number { planning, execution })
+}
+
 fn wrapping_decimal_integer(text: &str) -> i64 {
     let (negative,digits) = text.strip_prefix('-').map_or((false,text),|digits| (true,digits));
-    let value = digits.bytes().fold(0u64,|value,digit| value.wrapping_mul(10).wrapping_add(u64::from(digit - b'0')));
+    let value = digits.bytes().fold(0u64,|value,digit| cast_step::with_digit(value, digit - b'0'));
     if negative { value.wrapping_neg() as i64 } else { value as i64 }
 }
 
+fn invalid_decimal_option() -> Anomaly {
+    error(crate::errors::MALFORMED_CAST, "Invalid decimal option")
+}
+
+/// The integer part of a decimal as planning wraps it, and as execution checks it.
 fn decimal_longs(text: &str) -> Result<(i64, Option<i64>)> {
     use std::str::FromStr;
-    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| error(crate::errors::MALFORMED_CAST, "Invalid decimal option"))?;
+    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| invalid_decimal_option())?;
     let (coefficient, scale) = value.as_bigint_and_exponent();
     let digits = coefficient.to_string();
-    if scale >= 0 {
-        if scale as u64 >= digits.trim_start_matches('-').len() as u64 { return Ok((0, Some(0))); }
-        let truncated = usize::try_from(scale).ok()
-            .and_then(|scale| digits.get(..digits.len().checked_sub(scale)?))
-            .ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Invalid decimal option"))?;
-        return Ok((wrapping_decimal_integer(truncated), truncated.parse().ok()));
+    match cast_step::whole(digits.trim_start_matches('-').len(), digits == "0", scale) {
+        Whole::Zero => Ok((0, Some(0))),
+        Whole::Without(last) => truncated_longs(&digits, last),
+        Whole::Times(power) => Ok(raised_longs(&digits, power)),
     }
-    if digits == "0" { return Ok((0, Some(0))); }
-    let exponent = scale.unsigned_abs();
-    let planning = if exponent < 64 {
-        wrapping_decimal_integer(&digits).wrapping_mul(10i64.wrapping_pow(exponent as u32))
-    } else { 0 };
-    let execution = u32::try_from(exponent).ok().and_then(|exponent| 10i64.checked_pow(exponent))
-        .zip(digits.parse::<i64>().ok()).and_then(|(factor, coefficient)| coefficient.checked_mul(factor));
-    Ok((planning, execution))
+}
+
+fn truncated_longs(digits: &str, last: usize) -> Result<(i64, Option<i64>)> {
+    let truncated = digits.len().checked_sub(last).and_then(|kept| digits.get(..kept)).ok_or_else(invalid_decimal_option)?;
+    Ok((wrapping_decimal_integer(truncated), truncated.parse().ok()))
+}
+
+fn raised_longs(digits: &str, power: u64) -> (i64, Option<i64>) {
+    let planning = cast_step::kept_power(power)
+        .map_or(0, |power| wrapping_decimal_integer(digits).wrapping_mul(10i64.wrapping_pow(power)));
+    let factor = u32::try_from(power).ok().and_then(|power| 10i64.checked_pow(power));
+    (planning, cast_step::exact_product(digits.parse().ok(), factor))
+}
+
+fn written_integer(form: &Edn) -> Option<i64> {
+    if let EdnKind::Integer(value) = form.kind { Some(value) } else { None }
 }
 
 fn integer(form: &Edn) -> Result<i64> {
-    if let EdnKind::Integer(value) = form.kind { Ok(value) } else { Err(error(crate::errors::MALFORMED_CAST, "Type and cast numeric options require integers")) }
+    written_integer(form).ok_or_else(|| error(crate::errors::MALFORMED_CAST, "Type and cast numeric options require integers"))
 }
 
 fn unit(form: &Edn) -> Result<TimeUnit> {
     match form.keyword() {
         Some("second") => Ok(TimeUnit::Second), Some("milli") => Ok(TimeUnit::Millisecond),
         Some("micro") => Ok(TimeUnit::Microsecond), Some("nano") => Ok(TimeUnit::Nanosecond),
-        _ => Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Unknown temporal unit")),
+        _ => Err(invalid_type("Unknown temporal unit")),
     }
 }
 
 pub(crate) fn data_type(form: &Edn) -> Result<LogicalType> {
-    if let EdnKind::Tagged { tag, value } = &form.kind {
-        return if tag == "xt/type" { data_type(value) } else { Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Nested type tags require #xt/type")) };
+    match &form.kind {
+        EdnKind::Tagged { tag, value } if tag == "xt/type" => data_type(value),
+        EdnKind::Tagged { .. } => Err(invalid_type("Nested type tags require #xt/type")),
+        EdnKind::Set(legs) => Ok(LogicalType::from_legs(legs.iter().map(data_type).collect::<Result<Vec<_>>>()?)),
+        EdnKind::Keyword(head) => TypeForm { span: form.span, head, args: &[] }.logical(),
+        EdnKind::Vector(values) => TypeForm::of(form.span, values)?.logical(),
+        _ => Err(invalid_type("Type specification requires a keyword, vector, or set")),
     }
-    if let EdnKind::Set(legs) = &form.kind { return Ok(LogicalType::from_legs(legs.iter().map(data_type).collect::<Result<Vec<_>>>()?)); }
-    let (head, args) = match &form.kind {
-        EdnKind::Keyword(head) => (head.as_str(), &[][..]),
-        EdnKind::Vector(values) => {
-            let (head, args) = values.split_first().ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Empty type specification"))?;
-            (head.keyword().ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Type specification requires a keyword"))?, args)
+}
+
+/// The types that a keyword alone names.
+const NAMED_SCALARS: [(&str, S); 16] = [
+    ("bool", S::Bool), ("i8", S::I8), ("i16", S::I16), ("i32", S::I32), ("i64", S::I64),
+    ("f32", S::F32), ("f64", S::F64), ("utf8", S::Utf8), ("varbinary", S::Binary),
+    ("keyword", S::Keyword), ("uuid", S::Uuid), ("uri", S::Uri),
+    ("oid", S::Oid), ("regclass", S::RegClass), ("regproc", S::RegProc),
+    ("iid", S::FixedSizeBinary(16)),
+];
+
+fn utc_timestamp() -> S {
+    S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }
+}
+
+/// A type as a keyword and its arguments.
+struct TypeForm<'a> { span: SourceSpan, head: &'a str, args: &'a [Edn] }
+
+impl<'a> TypeForm<'a> {
+    fn of(span: SourceSpan, values: &'a [Edn]) -> Result<Self> {
+        let (head, args) = values.split_first().ok_or_else(|| invalid_type("Empty type specification"))?;
+        let head = head.keyword().ok_or_else(|| invalid_type("Type specification requires a keyword"))?;
+        Ok(Self { span, head, args })
+    }
+
+    fn arg(&self, index: usize) -> Result<&'a Edn> {
+        self.args.get(index).ok_or_else(|| invalid_type("Type specification is missing an argument"))
+    }
+
+    fn logical(&self) -> Result<LogicalType> {
+        match self.head {
+            "?" => Ok(data_type(&Edn { span: self.span, kind: EdnKind::Vector(self.args.to_vec()) })?.maybe()),
+            "list" => list_of(ListKind::List, self.arg(0)?),
+            "set" => list_of(ListKind::Set, self.arg(0)?),
+            "struct" => self.structure(),
+            "map" => self.map(),
+            "tstz-range" => Ok(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(LogicalType::Scalar(utc_timestamp())) }),
+            _ => self.leaf(),
         }
-        _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Type specification requires a keyword, vector, or set")),
-    };
-    let arg = |index| args.get(index).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Type specification is missing an argument"));
-    let scalar = match head {
-        "null" => return Ok(LogicalType::Null), "nothing" => return Ok(LogicalType::Nothing),
-        "?" => {
-            let inner = data_type(&Edn { span: form.span, kind: EdnKind::Vector(args.to_vec()) })?;
-            return Ok(inner.maybe());
+    }
+
+    fn leaf(&self) -> Result<LogicalType> {
+        match self.head {
+            "null" => Ok(LogicalType::Null),
+            "nothing" => Ok(LogicalType::Nothing),
+            "ree" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I32),
+            "ree-i16" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I16),
+            "ree-i64" => data_type(self.arg(0)?)?.run_end_encoded(RunEndWidth::I64),
+            _ => self.scalar(),
         }
-        "list" | "set" => return Ok(LogicalType::List { kind: if head == "list" { ListKind::List } else { ListKind::Set }, element: Box::new(data_type(arg(0)?)?) }),
-        "struct" => {
-            let fields = match args.first().map(|value| &value.kind) {
-                None | Some(EdnKind::Nil) => &[][..],
-                Some(EdnKind::Map(fields)) => fields.as_slice(),
-                _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Struct fields require a map")),
-            };
-            return Ok(LogicalType::Struct(fields.iter().map(|(name, value)| Ok((field_name(name)?, data_type(value)?))).collect::<Result<_>>()?));
+    }
+
+    fn structure(&self) -> Result<LogicalType> {
+        let fields = match self.args.first().map(|value| &value.kind) {
+            None | Some(EdnKind::Nil) => &[][..],
+            Some(EdnKind::Map(fields)) => fields.as_slice(),
+            _ => return Err(invalid_type("Struct fields require a map")),
+        };
+        Ok(LogicalType::Struct(fields.iter().map(|(name, value)| Ok((field_name(name)?, data_type(value)?))).collect::<Result<_>>()?))
+    }
+
+    fn map(&self) -> Result<LogicalType> {
+        let (element, options) = self.args.split_last().ok_or_else(|| invalid_type("Map type requires its entry type"))?;
+        let sorted = options.first().and_then(|options| options.option("sorted?")).is_some_and(is_given);
+        list_of(ListKind::Map { sorted }, element)
+    }
+
+    fn scalar(&self) -> Result<LogicalType> {
+        let named = NAMED_SCALARS.into_iter().find_map(|(name, scalar)| (name == self.head).then_some(scalar));
+        let scalar = named.map_or_else(|| self.sized(), Ok)?;
+        scalar.validate()?;
+        Ok(LogicalType::Scalar(scalar))
+    }
+
+    fn sized(&self) -> Result<S> {
+        match self.head {
+            "fixed-size-binary" => Ok(S::FixedSizeBinary(self.narrowed(0, "Fixed binary width exceeds signed 32 bits")?)),
+            "decimal" => Ok(S::Decimal {
+                precision: self.narrowed(0, "Decimal precision exceeds signed 32 bits")?,
+                scale: self.narrowed(1, "Decimal scale exceeds signed 32 bits")?,
+                bit_width: self.narrowed(2, "Invalid decimal bit width")?,
+            }),
+            "date" => date(self.arg(0)?),
+            "interval" => interval(self.arg(0)?),
+            _ => self.timed(),
         }
-        "map" => {
-            let element = args.last().ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Map type requires its entry type"))?;
-            let sorted = args.len() > 1 && args.first().and_then(|options| options.option("sorted?")).is_some_and(|value| !matches!(value.kind, EdnKind::Nil | EdnKind::Bool(false)));
-            return Ok(LogicalType::List { kind: ListKind::Map { sorted }, element: Box::new(data_type(element)?) });
+    }
+
+    fn narrowed<T: TryFrom<i64>>(&self, index: usize, refusal: &'static str) -> Result<T> {
+        integer(self.arg(index)?)?.try_into().map_err(|_| invalid_type(refusal))
+    }
+
+    fn timed(&self) -> Result<S> {
+        match self.head {
+            "timestamp-local" => Ok(S::Timestamp { unit: unit(self.arg(0)?)?, timezone: None }),
+            "instant" => Ok(utc_timestamp()),
+            "timestamp-tz" => {
+                let timezone = timezone(self.arg(1)?)?;
+                Ok(S::Timestamp { unit: unit(self.arg(0)?)?, timezone: Some(timezone) })
+            }
+            "duration" => Ok(S::Duration(unit(self.arg(0)?)?)),
+            "time-local" => time_local(self.arg(0)?),
+            head => Err(invalid_type(format!("Unsupported cast type {head}"))),
         }
-        "ree" | "ree-i16" | "ree-i64" => return data_type(arg(0)?)?.run_end_encoded(match head { "ree-i16" => RunEndWidth::I16, "ree-i64" => RunEndWidth::I64, _ => RunEndWidth::I32 }),
-        "tstz-range" => return Ok(LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(LogicalType::Scalar(S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })) }),
-        "bool" => S::Bool, "i8" => S::I8, "i16" => S::I16, "i32" => S::I32, "i64" => S::I64,
-        "f32" => S::F32, "f64" => S::F64, "utf8" => S::Utf8, "varbinary" => S::Binary,
-        "keyword" => S::Keyword, "uuid" => S::Uuid, "uri" => S::Uri,
-        "oid" => S::Oid, "regclass" => S::RegClass, "regproc" => S::RegProc,
-        "iid" => S::FixedSizeBinary(16),
-        "fixed-size-binary" => S::FixedSizeBinary(i32::try_from(integer(arg(0)?)?).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Fixed binary width exceeds signed 32 bits"))?),
-        "decimal" => S::Decimal {
-            precision: i32::try_from(integer(arg(0)?)?).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Decimal precision exceeds signed 32 bits"))?,
-            scale: i32::try_from(integer(arg(1)?)?).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Decimal scale exceeds signed 32 bits"))?,
-            bit_width: integer(arg(2)?)?.try_into().map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal bit width"))?,
-        },
-        "date" => match arg(0)?.keyword() { Some("day") => S::DateDay, Some("milli") => S::DateMilli, _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Unknown date unit")) },
-        "timestamp-local" => S::Timestamp { unit: unit(arg(0)?)?, timezone: None },
-        "instant" => S::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) },
-        "timestamp-tz" => {
-            let EdnKind::String(timezone) = &arg(1)?.kind else { return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Timezone requires a string")); };
-            S::Timestamp { unit: unit(arg(0)?)?, timezone: Some(timezone.clone()) }
-        }
-        "duration" => S::Duration(unit(arg(0)?)?),
-        "time-local" => { let unit = unit(arg(0)?)?; S::Time { unit, bit_width: xtql_step::time_local_bit_width(unit >= TimeUnit::Microsecond) as u8 } }
-        "interval" => match arg(0)?.keyword() {
-            Some("year-month") => S::Interval(IntervalUnit::YearMonth), Some("day-time") => S::Interval(IntervalUnit::DayTime),
-            Some("month-day-nano") => S::Interval(IntervalUnit::MonthDayNano), Some("month-day-micro") => S::IntervalMonthDayMicro,
-            _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Unknown interval unit")),
-        },
-        _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, format!("Unsupported cast type {head}"))),
-    };
-    scalar.validate()?;
-    Ok(LogicalType::Scalar(scalar))
+    }
+}
+
+fn list_of(kind: ListKind, element: &Edn) -> Result<LogicalType> {
+    Ok(LogicalType::List { kind, element: Box::new(data_type(element)?) })
+}
+
+fn timezone(form: &Edn) -> Result<String> {
+    let EdnKind::String(timezone) = &form.kind else { return Err(invalid_type("Timezone requires a string")); };
+    Ok(timezone.clone())
+}
+
+fn time_local(form: &Edn) -> Result<S> {
+    let unit = unit(form)?;
+    Ok(S::Time { unit, bit_width: xtql_step::time_local_bit_width(unit >= TimeUnit::Microsecond) as u8 })
+}
+
+fn date(form: &Edn) -> Result<S> {
+    match form.keyword() {
+        Some("day") => Ok(S::DateDay),
+        Some("milli") => Ok(S::DateMilli),
+        _ => Err(invalid_type("Unknown date unit")),
+    }
+}
+
+fn interval(form: &Edn) -> Result<S> {
+    match form.keyword() {
+        Some("year-month") => Ok(S::Interval(IntervalUnit::YearMonth)),
+        Some("day-time") => Ok(S::Interval(IntervalUnit::DayTime)),
+        Some("month-day-nano") => Ok(S::Interval(IntervalUnit::MonthDayNano)),
+        Some("month-day-micro") => Ok(S::IntervalMonthDayMicro),
+        _ => Err(invalid_type("Unknown interval unit")),
+    }
 }
 
 pub(crate) fn field_name(form: &Edn) -> Result<String> {
@@ -271,68 +424,109 @@ pub(crate) fn field_name(form: &Edn) -> Result<String> {
 }
 
 fn field_text(form: &Edn, readable: bool) -> Result<String> {
-    Ok(match &form.kind {
-        EdnKind::String(value) if readable => {
-            let mut result = String::from("\"");
-            for ch in value.chars() { match ch {
-                '\"' => result.push_str("\\\""), '\\' => result.push_str("\\\\"), '\n' => result.push_str("\\n"), '\r' => result.push_str("\\r"),
-                '\t' => result.push_str("\\t"), '\u{8}' => result.push_str("\\b"), '\u{c}' => result.push_str("\\f"), ch => result.push(ch),
-            } }
-            result.push('\"'); result
+    match &form.kind {
+        EdnKind::Vector(values) => items_text("[", values, "]"),
+        EdnKind::List(values) => items_text("(", values, ")"),
+        EdnKind::Set(values) => items_text("#{", values, "}"),
+        EdnKind::Map(fields) => entries_text(fields),
+        _ => atom_text(form, readable),
+    }
+}
+
+fn items_text(open: &str, values: &[Edn], close: &str) -> Result<String> {
+    Ok(format!("{open}{}{close}", values.iter().map(|value| field_text(value, true)).collect::<Result<Vec<_>>>()?.join(" ")))
+}
+
+fn entries_text(fields: &[(Edn, Edn)]) -> Result<String> {
+    Ok(format!("{{{}}}", fields.iter().map(|(key, value)| Ok(format!("{} {}", field_text(key, true)?, field_text(value, true)?))).collect::<Result<Vec<_>>>()?.join(", ")))
+}
+
+fn atom_text(form: &Edn, readable: bool) -> Result<String> {
+    match &form.kind {
+        EdnKind::String(value) if readable => Ok(quoted(value)),
+        EdnKind::String(value) | EdnKind::Symbol(value) => Ok(value.clone()),
+        EdnKind::Keyword(value) => Ok(format!(":{value}")),
+        EdnKind::Character(value) => Ok(character_text(*value, readable)),
+        EdnKind::Bool(value) => Ok(value.to_string()),
+        EdnKind::Nil => Ok(suffix(readable, "nil").into()),
+        _ => numeral_text(form, readable),
+    }
+}
+
+/// What only a readable form writes.
+fn suffix(readable: bool, text: &str) -> &str {
+    if readable { text } else { "" }
+}
+
+fn quoted(value: &str) -> String {
+    let mut result = String::from("\"");
+    for character in value.chars() {
+        if let Some(letter) = cast_step::escape_letter(character) {
+            result.push('\\');
+            result.push(letter);
+        } else {
+            result.push(character);
         }
-        EdnKind::String(value) | EdnKind::Symbol(value) => value.clone(),
-        EdnKind::Keyword(value) => format!(":{value}"),
-        EdnKind::Integer(value) => value.to_string(),
-        EdnKind::Float(value) => match () {
-            () if readable && value.is_nan() => "##NaN".into(),
-            () if readable && *value == f64::INFINITY => "##Inf".into(),
-            () if readable && *value == f64::NEG_INFINITY => "##-Inf".into(),
-            () => rtdb_value::float_text::java_f64_text(*value),
-        },
-        EdnKind::BigInteger(value) => {
-            use std::str::FromStr;
-            let mut text = num_bigint::BigInt::from_str(value).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid integer field name"))?.to_string();
-            if readable { text.push('N'); } text
-        }
-        EdnKind::Decimal(value) => {
-            let mut text = decimal_field_text(value)?;
-            if readable { text.push('M'); } text
-        }
-        EdnKind::Bool(value) => value.to_string(),
-        EdnKind::Nil => if readable { "nil".into() } else { String::new() },
-        EdnKind::Character(value) if readable => match value {
-            '\n' => "\\newline".into(), ' ' => "\\space".into(), '\t' => "\\tab".into(), '\r' => "\\return".into(),
-            '\u{8}' => "\\backspace".into(), '\u{c}' => "\\formfeed".into(), ch => format!("\\{ch}"),
-        },
-        EdnKind::Character(value) => value.to_string(),
-        EdnKind::Vector(values) | EdnKind::List(values) | EdnKind::Set(values) => {
-            let (open, close) = match &form.kind { EdnKind::Vector(_) => ("[", "]"), EdnKind::List(_) => ("(", ")"), _ => ("#{", "}") };
-            format!("{open}{}{close}", values.iter().map(|value| field_text(value, true)).collect::<Result<Vec<_>>>()?.join(" "))
-        }
-        EdnKind::Map(fields) => format!("{{{}}}", fields.iter().map(|(key, value)| Ok(format!("{} {}", field_text(key, true)?, field_text(value, true)?))).collect::<Result<Vec<_>>>()?.join(", ")),
-        _ => return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Object-valued struct field names require their reader-specific string representation")),
-    })
+    }
+    result.push('\"');
+    result
+}
+
+fn character_text(value: char, readable: bool) -> String {
+    if !readable { return value.to_string(); }
+    match value {
+        '\n' => "\\newline".into(), ' ' => "\\space".into(), '\t' => "\\tab".into(), '\r' => "\\return".into(),
+        '\u{8}' => "\\backspace".into(), '\u{c}' => "\\formfeed".into(), ch => format!("\\{ch}"),
+    }
+}
+
+fn numeral_text(form: &Edn, readable: bool) -> Result<String> {
+    match &form.kind {
+        EdnKind::Integer(value) => Ok(value.to_string()),
+        EdnKind::Float(value) => Ok(float_text(*value, readable)),
+        EdnKind::BigInteger(value) => Ok(big_integer_text(value)? + suffix(readable, "N")),
+        EdnKind::Decimal(value) => Ok(decimal_field_text(value)? + suffix(readable, "M")),
+        _ => Err(invalid_type("Object-valued struct field names require their reader-specific string representation")),
+    }
+}
+
+fn float_text(value: f64, readable: bool) -> String {
+    if !readable || value.is_finite() { return rtdb_value::float_text::java_f64_text(value); }
+    if value.is_nan() { return "##NaN".into(); }
+    if value > 0.0 { "##Inf".into() } else { "##-Inf".into() }
+}
+
+fn big_integer_text(text: &str) -> Result<String> {
+    use std::str::FromStr;
+    Ok(num_bigint::BigInt::from_str(text).map_err(|_| invalid_type("Invalid integer field name"))?.to_string())
 }
 
 fn decimal_field_text(text: &str) -> Result<String> {
     use std::str::FromStr;
-    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
+    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| invalid_type("Invalid decimal field name"))?;
     let (coefficient, scale) = value.as_bigint_and_exponent();
     let raw = coefficient.to_string();
     let (sign, digits) = raw.strip_prefix('-').map_or(("", raw.as_str()), |digits| ("-", digits));
-    let exponent = i64::try_from(digits.len()).map_err(|_| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Decimal field name exceeds addressable memory"))? - 1 - scale;
-    if xtql_step::decimal_scientific_notation(scale, exponent) {
-        let (first, rest) = digits.split_at_checked(1).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
-        let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
-        return Ok(format!("{sign}{first}{fraction}E{}{exponent}", if exponent >= 0 { "+" } else { "" }));
+    let exponent = i64::try_from(digits.len()).map_err(|_| invalid_type("Decimal field name exceeds addressable memory"))? - 1 - scale;
+    if xtql_step::decimal_scientific_notation(scale, exponent) { return scientific_text(sign, digits, exponent); }
+    match cast_step::point(digits.len() as i64 - scale, scale) {
+        Point::Before(zeros) => Ok(format!("{sign}0.{}{digits}", "0".repeat(zeros as usize))),
+        Point::Nowhere => Ok(raw),
+        Point::After(whole) => {
+            let (whole, fraction) = split_digits(digits, whole as usize)?;
+            Ok(format!("{sign}{whole}.{fraction}"))
+        }
     }
-    let point = digits.len() as i64 - scale;
-    if point <= 0 { Ok(format!("{sign}0.{}{digits}", "0".repeat((-point) as usize))) }
-    else if scale == 0 { Ok(raw) }
-    else {
-        let (whole, fraction) = digits.split_at_checked(point as usize).ok_or_else(|| error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Invalid decimal field name"))?;
-        Ok(format!("{sign}{whole}.{fraction}"))
-    }
+}
+
+fn split_digits(digits: &str, at: usize) -> Result<(&str, &str)> {
+    digits.split_at_checked(at).ok_or_else(|| invalid_type("Invalid decimal field name"))
+}
+
+fn scientific_text(sign: &str, digits: &str, exponent: i64) -> Result<String> {
+    let (first, rest) = split_digits(digits, 1)?;
+    let fraction = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+    Ok(format!("{sign}{first}{fraction}E{}{exponent}", if exponent >= 0 { "+" } else { "" }))
 }
 
 #[cfg(test)]

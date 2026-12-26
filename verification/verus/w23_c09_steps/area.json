@@ -1,0 +1,588 @@
+{
+  "summary": "Pure decisions for the parts of object keys, gossip exchanges, counted reads of the cold archive, gossip protocols and cursor counts.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/unit_name.rs",
+    "rust/crates/cell-membership/src/membership/gossip.rs",
+    "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
+    "rust/crates/identity/src/network_caps/gossip.rs",
+    "rust/crates/query/src/trace/cursor_metrics.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::unit_name_step::word_end": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::slash": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::part_between": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::family_part": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::closed_part": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::open_part": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::next_part": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::is_archive": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::unit_name_step::lies_in": "rust/crates/unit-store/src/unit_name_step.rs",
+    "proof::exchange_step::exchange_time": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::exchange_step::tells_tag": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::exchange_step::takes_body": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::exchange_step::stated_length": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::exchange_step::follows_held": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::exchange_step::holds_summary": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::cold_manifests_step::one_more": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::summary_step": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::tallied": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::may_hold": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::admits_row": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::opens_section": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::cold_manifests_step::is_sealed": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+    "proof::gossip_step::offering": "rust/crates/identity/src/network_caps/gossip_step.rs",
+    "proof::gossip_step::refusal_text": "rust/crates/identity/src/network_caps/gossip_step.rs",
+    "proof::cursor_metrics_step::added": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::counted": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::unpulled": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::first_pull": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::told_millis": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::first_name": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::cursor_metrics_step::count_name": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+    "proof::laws::a_part_lies_in_its_key": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::one_rule_owns_a_key": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::every_stated_body_is_taken": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::no_entry_is_applied_twice": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::no_more_summaries_are_pruned_than_considered": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::counters_ignore_the_order_of_steps": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::an_offered_protocol_stays_offered": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::a_later_pull_keeps_the_first_time": "verification/verus/w23_c09_steps/laws.rs",
+    "proof::laws::counts_ignore_the_order_of_pulls": "verification/verus/w23_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c09_unit_name_word_end": {
+      "defect": "Ends a word where it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "    Some(from + word.len())\n",
+          "replace": "    Some(from)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "word_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_slash": {
+      "defect": "Finds the slash where the search begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "            return Some(at);\n",
+          "replace": "            return Some(from);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "slash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_part_between": {
+      "defect": "Takes the part without what has to stand behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "                None => None,\n                Some(_) => Some((from, to)),\n",
+          "replace": "                None => Some((from, to)),\n                Some(_) => Some((from, to)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "part_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_family_part": {
+      "defect": "Begins the names at the slash before the family.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "        Some((_, to)) => Some(to + 1 + family.len()),\n",
+          "replace": "        Some((_, to)) => Some(to),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "family_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_closed_part": {
+      "defect": "Takes a part that ends where it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "        Some(to) => Some((from, to)),\n",
+          "replace": "        Some(_) => Some((from, from)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "closed_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_open_part": {
+      "defect": "Leaves the last part of a key empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "        None => (from, raw.len()),\n",
+          "replace": "        None => (from, from),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "open_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_next_part": {
+      "defect": "Finds no part behind a slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "if end < raw.len() { Some(open_part(raw, end + 1)) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "next_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_is_archive": {
+      "defect": "Takes a key below an archive for the archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "        Some(from) => slash(raw, from).is_none(),\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "is_archive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_unit_name_lies_in": {
+      "defect": "Takes a longer name for the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "find": "        Some(end) => end == raw.len() || raw[end] == 47,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit_name_step.rs",
+          "function": "lies_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_exchange_time": {
+      "defect": "Lets a time before the epoch stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "    if ms < 0 { 0 } else { ms }\n}",
+          "replace": "    ms\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "exchange_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_tells_tag": {
+      "defect": "Takes an empty tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "    tag > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "tells_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_takes_body": {
+      "defect": "Reads a body of any length.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "    stated as usize <= limit\n",
+          "replace": "    stated as usize <= limit || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "takes_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_stated_length": {
+      "defect": "States no length for a body that may be sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "{ Some(bytes as u32) } else { None }",
+          "replace": "{ None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "stated_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_follows_held": {
+      "defect": "Takes entries with a gap before them.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "=> through < first && first - through == 1,\n",
+          "replace": "=> through < first,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "follows_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_exchange_holds_summary": {
+      "defect": "Tells a follower without a summary that nothing changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+          "function": "holds_summary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_one_more": {
+      "defect": "Never counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "{ count + 1 } else { count }",
+          "replace": "{ count } else { count }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "one_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_summary_step": {
+      "defect": "Counts every summary as kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "{ ColdStep::SummaryKept } else { ColdStep::SummaryPruned }",
+          "replace": "{ ColdStep::SummaryKept } else { ColdStep::SummaryKept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "summary_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_tallied": {
+      "defect": "Leaves a loaded manifest out of the count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "            stats.manifests_loaded = one_more(held.manifests_loaded);\n",
+          "replace": "            stats.manifests_loaded = held.manifests_loaded;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "tallied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_may_hold": {
+      "defect": "Opens a run that ends before the first new commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "    stands && reaches\n",
+          "replace": "    stands\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_admits_row": {
+      "defect": "Skips every run where no row is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "admits_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_opens_section": {
+      "defect": "Opens a manifest without the section.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "    reaches && records\n",
+          "replace": "    reaches\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "opens_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cold_is_sealed": {
+      "defect": "Takes metadata without a length.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "    object && length\n",
+          "replace": "    object\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "is_sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_gossip_offering": {
+      "defect": "Offers an empty name for the protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/network_caps/gossip_step.rs",
+          "find": "    offers.push(name);\n",
+          "replace": "    offers.push(Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/network_caps/gossip_step.rs",
+          "function": "offering",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_gossip_refusal_text": {
+      "defect": "Tells of a missing certificate as of another protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/identity/src/network_caps/gossip_step.rs",
+          "find": "=> \"Membership server certificate is missing\",",
+          "replace": "=> \"The peer did not negotiate membership gossip\","
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/identity/src/network_caps/gossip_step.rs",
+          "function": "refusal_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_added": {
+      "defect": "Starts at zero again past the greatest count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "{ sum + more } else { u64::MAX }",
+          "replace": "{ sum + more } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "added",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_counted": {
+      "defect": "Counts no pull.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "pulls: added(held.pulls, 1) }",
+          "replace": "pulls: held.pulls }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_unpulled": {
+      "defect": "Starts with one pull.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "    Pulls { rows: 0, pulls: 0 }\n",
+          "replace": "    Pulls { rows: 0, pulls: 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "unpulled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_first_pull": {
+      "defect": "Keeps the time of the last pull.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "        Some(first) => Some(first),\n",
+          "replace": "        Some(_) => Some(elapsed),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "first_pull",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_told_millis": {
+      "defect": "Tells a time past the range as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "{ ms as u64 } else { u64::MAX }",
+          "replace": "{ ms as u64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "told_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_first_name": {
+      "defect": "Names the first page as a pull.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "{ \"cursor.time_to_first_page_ms\" } else",
+          "replace": "{ \"cursor.time_to_first_pull_ms\" } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "first_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c09_cursor_count_name": {
+      "defect": "Names the pages as pulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "find": "{ \"cursor.page_count\" } else",
+          "replace": "{ \"cursor.pull_count\" } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/trace/cursor_metrics_step.rs",
+          "function": "count_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

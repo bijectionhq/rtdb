@@ -12,10 +12,16 @@ use crate::column_need::{Operator, asked, needs_witness, stays};
 use crate::rewrite::over_children;
 use super::{Rewrite, broken};
 
+#[path = "columns_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod columns_step;
+
 /// `Columns.a_pruned_plan_refines`: drops each column that nothing above it reads.
 pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
     let plan = prune(Arc::clone(query), &query.schema().ids())?;
-    if plan.schema() != query.schema() { return Err(broken("A plan without its unused columns lost a column that is read")); }
+    let same_schema = plan.schema() == query.schema();
+    let plan = columns_step::checked_plan(plan, same_schema)
+        .ok_or_else(|| broken("A plan without its unused columns lost a column that is read"))?;
     Ok(Rewrite::to(query, plan))
 }
 
@@ -23,8 +29,10 @@ pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
 /// still count.
 fn asked_of(operator: Operator, required: &BTreeSet<ColumnId>, read: &BTreeSet<ColumnId>, input: &Relation) -> BTreeSet<ColumnId> {
     let shown = || input.schema().fields().iter().map(|field| field.id);
-    let mut columns: BTreeSet<_> = shown().filter(|id| asked(operator, required.contains(id), read.contains(id))).collect();
-    if needs_witness(operator, columns.len()) { columns.extend(shown().next()); }
+    let mut columns: BTreeSet<_> = shown().filter_map(|id| {
+        columns_step::input_column(id, asked(operator, required.contains(&id), read.contains(&id)))
+    }).collect();
+    columns.extend(columns_step::row_witness(needs_witness(operator, columns.len()), shown().next()));
     columns
 }
 
@@ -37,10 +45,11 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
     let Some(operator) = operator_of(relation.node()) else { return Ok(relation) };
     let read = reads(&relation);
     let pruned = over_children(&relation, |input| prune(Arc::clone(input), &asked_of(operator, required, &read, input)))?;
-    match pruned {
-        Some(node) => Ok(Arc::new(Relation::new(schema_over(&relation, &node)?, node)?)),
-        None => Ok(relation),
-    }
+    let rewritten = match pruned {
+        Some(node) => Some(Arc::new(Relation::new(schema_over(&relation, &node)?, node)?)),
+        None => None,
+    };
+    Ok(columns_step::with_child(relation, rewritten))
 }
 
 /// `None` for a node whose inputs stay as they are.
@@ -52,14 +61,22 @@ fn operator_of(node: &RelationNode) -> Option<Operator> {
         RelationNode::Filter { .. } | RelationNode::Extend { .. } | RelationNode::Sort { .. } | RelationNode::SortLimit { .. }
         | RelationNode::Limit { .. } | RelationNode::Let { .. } | RelationNode::Window { .. } | RelationNode::Unnest { .. } => Some(Operator::Passing),
         RelationNode::Join { .. } => Some(Operator::Join),
+        RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Ordinality { .. }
+        | RelationNode::Mark { .. } | RelationNode::Apply { .. }
+        | RelationNode::Scan(_) | RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } | RelationNode::Reference { .. }
+        | RelationNode::List { .. } | RelationNode::ColumnTable { .. }
+        // An opened VALUES table evaluates every cell, including fields discarded by a parent projection.
+        | RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => whole_row_operator(node),
+    }
+}
+
+fn whole_row_operator(node: &RelationNode) -> Option<Operator> {
+    match node {
         RelationNode::Distinct { .. } => Some(Operator::Distinct),
         RelationNode::Set { .. } => Some(Operator::Set),
         RelationNode::Ordinality { .. } => Some(Operator::Numbered),
         RelationNode::Mark { .. } | RelationNode::Apply { .. } => Some(Operator::Applied),
-        RelationNode::Scan(_) | RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } | RelationNode::Reference { .. }
-        | RelationNode::List { .. } | RelationNode::ColumnTable { .. }
-        // An opened VALUES table evaluates every cell, including fields discarded by a parent projection.
-        | RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => None,
+        _ => None,
     }
 }
 
@@ -81,9 +98,11 @@ fn reads(relation: &Relation) -> BTreeSet<ColumnId> {
 fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
     match relation.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-            let kept = |named: &&NamedExpr| stays(required.contains(&named.field.id), named.expr.is_volatile());
-            let expressions: Vec<_> = expressions.iter().filter(kept).cloned().collect();
-            if expressions.len() == relation.schema().len() { return Ok(relation); }
+            let expressions: Vec<_> = expressions.iter().filter_map(|named: &NamedExpr| {
+                let keep = stays(required.contains(&named.field.id), named.expr.is_volatile());
+                columns_step::projection_output(named, keep)
+            }).cloned().collect();
+            if columns_step::reuse_projection(expressions.len(), relation.schema().len()) { return Ok(relation); }
             let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
             let input = Arc::clone(input);
             let node = match relation.node() {
@@ -92,17 +111,21 @@ fn narrowed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<Ar
             };
             Ok(Arc::new(Relation::new(schema, node)?))
         }
-        RelationNode::Scan(scan) => {
-            // Its predicates read the rows of the table that it shows.
-            let columns = asked_of(Operator::Passing, required, &reads(&relation), &relation);
-            if scan.columns.iter().map(|field| &field.id).chain(&scan.nullness).all(|id| columns.contains(id)) { return Ok(relation); }
-            let mut scan = scan.clone();
-            scan.columns.retain(|field| columns.contains(&field.id));
-            scan.nullness.retain(|id| columns.contains(id));
-            Ok(Arc::new(Relation::scan(scan)?))
-        }
+        RelationNode::Scan(scan) => narrow_scan(&relation, scan, required),
         _ => Ok(relation),
     }
+}
+
+fn narrow_scan(relation: &Arc<Relation>, scan: &crate::Scan, required: &BTreeSet<ColumnId>) -> Result<Arc<Relation>> {
+    // Its predicates read the rows of the table that it shows.
+    let columns = asked_of(Operator::Passing, required, &reads(relation), relation);
+    let values = scan.columns.iter().all(|field| columns.contains(&field.id));
+    let nulls = scan.nullness.is_subset(&columns);
+    if columns_step::reuse_scan(values, nulls) { return Ok(Arc::clone(relation)); }
+    let mut scan = scan.clone();
+    scan.columns.retain(|field| columns.contains(&field.id));
+    scan.nullness.retain(|id| columns.contains(id));
+    Ok(Arc::new(Relation::scan(scan)?))
 }
 
 /// The schema of the operator of `relation` over its new inputs.
@@ -114,7 +137,7 @@ fn schema_over(relation: &Relation, node: &RelationNode) -> Result<Schema> {
         RelationNode::Join { left, right, kind, .. } => kind.result_schema(left.schema(), right.schema()),
         RelationNode::Extend { input, expressions } => beside(input, expressions.iter().map(|named| named.field.clone()).collect()),
         RelationNode::Window { input, expressions, .. } => beside(input, expressions.iter().map(|expression| expression.field.clone()).collect()),
-        RelationNode::Unnest { input, element, ordinality, .. } => beside(input, [element].into_iter().chain(ordinality).cloned().collect()),
+        RelationNode::Unnest { input, element, ordinality, .. } => beside(input, columns_step::unnest_fields(element.clone(), ordinality.clone())),
         RelationNode::Ordinality { input, field, .. } => beside(input, vec![field.clone()]),
         // The others show columns of their own, or have inputs with every column.
         _ => Ok(relation.schema().clone()),

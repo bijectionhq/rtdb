@@ -1,4 +1,9 @@
+#[path = "edn_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod edn_step;
+
 use crate::xtql_step;
+use edn_step::{CharDigits, Collection, Dispatch, Form, Literal, Unread};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
@@ -72,11 +77,15 @@ impl<'a> Reader<'a> {
     fn peek(&self) -> Option<char> { self.rest().chars().next() }
     fn next(&mut self) -> Option<char> { let ch = self.peek()?; self.offset += ch.len_utf8(); Some(ch) }
 
+    fn separators(&mut self) {
+        while self.peek().is_some_and(|ch| edn_step::separates(ch, ch.is_whitespace())) { self.next(); }
+    }
+
     fn whitespace(&mut self) -> Result<()> {
         loop {
-            while self.peek().is_some_and(|ch| ch.is_whitespace() || ch == ',') { self.next(); }
+            self.separators();
             if self.peek() == Some(';') {
-                while self.next().is_some_and(|ch| ch != '\n' && ch != '\r') {}
+                while self.next().is_some_and(|ch| !edn_step::ends_comment(ch)) {}
             } else if self.rest().starts_with("#_") {
                 self.offset += 2;
                 self.form()?;
@@ -91,81 +100,109 @@ impl<'a> Reader<'a> {
         self.whitespace()?;
         let start = self.offset;
         let ch = self.next().ok_or_else(|| self.failure("Expected an EDN form"))?;
-        let kind = match ch {
-            '(' => EdnKind::List(self.sequence(')')?),
-            '[' => EdnKind::Vector(self.sequence(']')?),
-            '{' => self.map(None)?,
-            '"' => {
-                let s = self.string()?;
-                self.charge(s.len())?;
-                EdnKind::String(s)
-            }
-            ':' => {
-                let token = self.token();
-                if token.is_empty() || token.starts_with(':') { return Err(self.failure("Keyword requires an explicit name")); }
-                self.charge(token.len())?;
-                EdnKind::Keyword(token.into())
-            }
-            '\\' => EdnKind::Character(self.character()?),
-            '#' => match self.peek() {
-                Some(':') => {
-                    self.next();
-                    let namespace = self.form()?;
-                    let EdnKind::Symbol(namespace) = namespace.kind else { return Err(self.failure("Namespaced map requires an unqualified namespace symbol")); };
-                    if namespace.contains('/') && namespace != "/" { return Err(self.failure("Namespaced map namespace must be unqualified")); }
-                    while self.peek().is_some_and(|ch| ch.is_whitespace() || ch == ',') { self.next(); }
-                    if self.next() != Some('{') { return Err(self.failure("Namespaced map requires a map literal")); }
-                    self.map(Some(&namespace))?
-                }
-                Some('{') => {
-                    self.next();
-                    let values = self.sequence('}')?;
-                    for (index, value) in values.iter().enumerate() {
-                        if values.iter().take(index).any(|existing| same_form(existing, value)) { return Err(self.failure("Duplicate EDN set element")); }
-                    }
-                    EdnKind::Set(values)
-                }
-                Some('(') => {
-                    let value = self.form()?;
-                    EdnKind::AnonymousFunction(Box::new(value))
-                }
-                Some('#') => {
-                    self.next();
-                    let value = match self.token() { "Inf" => f64::INFINITY, "-Inf" => f64::NEG_INFINITY, "NaN" => f64::NAN, _ => return Err(self.failure("Unknown symbolic floating-point literal")) };
-                    EdnKind::Float(value)
-                }
-                Some('=') => return Err(self.failure("Reader evaluation is not an EDN operation")),
-                Some('?') => return Err(self.failure("Reader conditionals are not supported")),
-                Some('"') => return Err(self.failure("Regex objects are not EDN literals; use a string pattern")),
-                Some('<') => return Err(self.failure("Unreadable object form")),
-                Some('^') => { self.next(); self.metadata()? }
-                _ => {
-                    let tag = self.token().to_owned();
-                    if tag.is_empty() { return Err(self.failure("Tagged value requires a tag name")); }
-                    EdnKind::Tagged { tag, value: Box::new(self.form()?) }
-                }
-            },
-            '\'' => {
-                let symbol = Edn { span: SourceSpan { start, end: start + 1 }, kind: EdnKind::Symbol("quote".into()) };
-                EdnKind::List(vec![symbol, self.form()?])
-            }
-            '^' => self.metadata()?,
-            ')' | ']' | '}' => return Err(self.failure("Unexpected closing delimiter")),
-            _ => {
-                let rest = self.token();
-                self.charge(rest.len().saturating_add(ch.len_utf8()))?;
-                let token = format!("{ch}{rest}");
-                match token.as_str() {
-                    "nil" => EdnKind::Nil,
-                    "true" => EdnKind::Bool(true),
-                    "false" => EdnKind::Bool(false),
-                    token if numeric_token(token) => parse_number(token).map_err(|message| self.failure(message))?,
-                    _ => EdnKind::Symbol(token),
-                }
-            }
+        let kind = match edn_step::form_kind(ch) {
+            Form::Collection(collection) => self.collection(collection)?,
+            Form::Literal(literal) => self.literal(literal)?,
+            Form::Dispatch => self.dispatched()?,
+            Form::Quote => self.quoted(start)?,
+            Form::Metadata => self.metadata()?,
+            Form::Closing => return Err(self.failure("Unexpected closing delimiter")),
+            Form::Token => self.word(ch)?,
         };
         self.depth -= 1;
         Ok(Edn { span: SourceSpan { start, end: self.offset }, kind })
+    }
+
+    fn collection(&mut self, collection: Collection) -> Result<EdnKind> {
+        match collection {
+            Collection::List => self.sequence(')').map(EdnKind::List),
+            Collection::Vector => self.sequence(']').map(EdnKind::Vector),
+            Collection::Map => self.map(None),
+        }
+    }
+
+    fn literal(&mut self, literal: Literal) -> Result<EdnKind> {
+        match literal {
+            Literal::Text => {
+                let text = self.string()?;
+                self.charge(text.len())?;
+                Ok(EdnKind::String(text))
+            }
+            Literal::Keyword => {
+                let token = self.token();
+                if token.is_empty() || token.starts_with(':') { return Err(self.failure("Keyword requires an explicit name")); }
+                self.charge(token.len())?;
+                Ok(EdnKind::Keyword(token.into()))
+            }
+            Literal::Character => self.character().map(EdnKind::Character),
+        }
+    }
+
+    /// The form after a `#`.
+    fn dispatched(&mut self) -> Result<EdnKind> {
+        match edn_step::dispatch(self.peek()) {
+            Dispatch::NamespacedMap => self.namespaced_map(),
+            Dispatch::Set => self.set(),
+            Dispatch::Function => self.form().map(|form| EdnKind::AnonymousFunction(Box::new(form))),
+            Dispatch::Symbolic => self.symbolic(),
+            Dispatch::Metadata => { self.next(); self.metadata() }
+            Dispatch::Unread(form) => Err(self.failure(unread(form))),
+            Dispatch::Tagged => self.tagged(),
+        }
+    }
+
+    fn namespaced_map(&mut self) -> Result<EdnKind> {
+        self.next();
+        let namespace = self.form()?;
+        let EdnKind::Symbol(namespace) = namespace.kind else { return Err(self.failure("Namespaced map requires an unqualified namespace symbol")); };
+        if namespace.contains('/') && namespace != "/" { return Err(self.failure("Namespaced map namespace must be unqualified")); }
+        self.separators();
+        if self.next() != Some('{') { return Err(self.failure("Namespaced map requires a map literal")); }
+        self.map(Some(&namespace))
+    }
+
+    fn set(&mut self) -> Result<EdnKind> {
+        self.next();
+        let values = self.sequence('}')?;
+        for (index, value) in values.iter().enumerate() {
+            if values.iter().take(index).any(|existing| same_form(existing, value)) { return Err(self.failure("Duplicate EDN set element")); }
+        }
+        Ok(EdnKind::Set(values))
+    }
+
+    fn symbolic(&mut self) -> Result<EdnKind> {
+        self.next();
+        match self.token() {
+            "Inf" => Ok(EdnKind::Float(f64::INFINITY)),
+            "-Inf" => Ok(EdnKind::Float(f64::NEG_INFINITY)),
+            "NaN" => Ok(EdnKind::Float(f64::NAN)),
+            _ => Err(self.failure("Unknown symbolic floating-point literal")),
+        }
+    }
+
+    fn tagged(&mut self) -> Result<EdnKind> {
+        let tag = self.token().to_owned();
+        if tag.is_empty() { return Err(self.failure("Tagged value requires a tag name")); }
+        Ok(EdnKind::Tagged { tag, value: Box::new(self.form()?) })
+    }
+
+    fn quoted(&mut self, start: usize) -> Result<EdnKind> {
+        let symbol = Edn { span: SourceSpan { start, end: start + 1 }, kind: EdnKind::Symbol("quote".into()) };
+        Ok(EdnKind::List(vec![symbol, self.form()?]))
+    }
+
+    /// A number, a word with a meaning of its own, or a symbol, after its first character.
+    fn word(&mut self, first: char) -> Result<EdnKind> {
+        let rest = self.token();
+        self.charge(rest.len().saturating_add(first.len_utf8()))?;
+        let token = format!("{first}{rest}");
+        Ok(match token.as_str() {
+            "nil" => EdnKind::Nil,
+            "true" => EdnKind::Bool(true),
+            "false" => EdnKind::Bool(false),
+            token if numeric_token(token) => parse_number(token).map_err(|message| self.failure(message))?,
+            _ => EdnKind::Symbol(token),
+        })
     }
 
     fn map(&mut self, namespace: Option<&str>) -> Result<EdnKind> {
@@ -196,7 +233,7 @@ impl<'a> Reader<'a> {
 
     fn token(&mut self) -> &'a str {
         let start = self.offset;
-        while self.peek().is_some_and(|ch| !ch.is_whitespace() && ch != ',' && !(reader_macro(ch) && ch != '#')) { self.next(); }
+        while self.peek().is_some_and(|ch| edn_step::continues_token(ch, ch.is_whitespace(), true)) { self.next(); }
         self.since(start)
     }
 
@@ -213,25 +250,23 @@ impl<'a> Reader<'a> {
         if token.len() == first.len_utf8() {
             return Ok(first);
         }
-        let numeric = |digits: &str, radix, is_unicode| {
-            let value = digits.chars().try_fold(0, |value, ch| {
-                edn_digit(ch, radix).map(|digit| value * radix + digit)
-            }).ok_or_else(|| self.failure("Invalid numeric character literal"))?;
-            char::from_u32(value).filter(|_| xtql_step::char_literal_in_range(is_unicode, value)).ok_or_else(|| self.failure("Character literal is out of range"))
-        };
-        match token {
-            "newline" => Ok('\n'),
-            "space" => Ok(' '),
-            "tab" => Ok('\t'),
-            "return" => Ok('\r'),
-            "backspace" => Ok('\u{8}'),
-            "formfeed" => Ok('\u{c}'),
-            _ => match token.strip_prefix(['u', 'o']) {
-                Some(digits) if first == 'u' && digits.chars().count() == 4 => numeric(digits, 16, true),
-                Some(digits) if first == 'o' && digits.chars().count() <= 3 => numeric(digits, 8, false),
-                _ => Err(self.failure("Invalid character literal")),
-            },
+        if let Some(character) = named_character(token) { return Ok(character); }
+        let digits = token.strip_prefix(['u', 'o']).ok_or_else(|| self.failure("Invalid character literal"))?;
+        match edn_step::char_digits(first, digits.chars().count()) {
+            CharDigits::Unicode => self.numbered_character(digits, true),
+            CharDigits::Octal => self.numbered_character(digits, false),
+            CharDigits::Neither => Err(self.failure("Invalid character literal")),
         }
+    }
+
+    fn numbered_character(&self, digits: &str, is_unicode: bool) -> Result<char> {
+        let radix = if is_unicode { 16 } else { 8 };
+        let value = digits.chars()
+            .try_fold(0, |value, ch| edn_step::shifted(value, is_unicode, edn_digit(ch, radix)?))
+            .ok_or_else(|| self.failure("Invalid numeric character literal"))?;
+        char::from_u32(value)
+            .filter(|_| xtql_step::char_literal_in_range(is_unicode, value))
+            .ok_or_else(|| self.failure("Character literal is out of range"))
     }
 
     fn string(&mut self) -> Result<String> {
@@ -239,38 +274,49 @@ impl<'a> Reader<'a> {
         loop {
             match self.next().ok_or_else(|| self.failure("Unterminated string"))? {
                 '"' => return Ok(result),
-                '\\' => match self.next().ok_or_else(|| self.failure("Unterminated escape"))? {
-                    'n' => result.push('\n'), 'r' => result.push('\r'), 't' => result.push('\t'),
-                    'b' => result.push('\u{8}'), 'f' => result.push('\u{c}'), '"' => result.push('"'), '\\' => result.push('\\'),
-                    'u' => {
-                        let mut code = self.unicode_escape()?;
-                        if xtql_step::is_high_surrogate(code) {
-                            if self.next() != Some('\\') || self.next() != Some('u') { return Err(self.failure("High surrogate requires a following low surrogate")); }
-                            let low = self.unicode_escape()?;
-                            code = xtql_step::surrogate_codepoint(code, low).ok_or_else(|| self.failure("Invalid low surrogate"))?;
-                        }
-                        result.push(char::from_u32(code).ok_or_else(|| self.failure("Unicode escape is not a scalar value"))?);
-                    }
-                    ch if rtdb_value::decimal_text::decimal_digit(ch).is_some() => {
-                        let mut value = edn_digit(ch, 8).ok_or_else(|| self.failure("Invalid octal escape"))?;
-                        for _ in 1..3 {
-                            let Some(next) = self.peek().filter(|ch| !ch.is_whitespace() && *ch != ',' && !reader_macro(*ch)) else { break };
-                            value = value * 8 + edn_digit(next, 8).ok_or_else(|| self.failure("Invalid octal escape"))?;
-                            self.next();
-                        }
-                        let byte = u8::try_from(value).map_err(|_| self.failure("Octal escape must be in the range 0 through 377"))?;
-                        result.push(char::from(byte));
-                    }
-                    _ => return Err(self.failure("Unknown string escape")),
-                },
+                '\\' => result.push(self.escaped()?),
                 ch => result.push(ch),
             }
         }
     }
 
+    /// The character that the text after a backslash writes.
+    fn escaped(&mut self) -> Result<char> {
+        let ch = self.next().ok_or_else(|| self.failure("Unterminated escape"))?;
+        if let Some(character) = edn_step::letter_escape(ch) { return Ok(character); }
+        if ch == 'u' { return self.unicode_character(); }
+        if rtdb_value::decimal_text::decimal_digit(ch).is_some() { return self.octal_character(ch); }
+        Err(self.failure("Unknown string escape"))
+    }
+
+    fn unicode_character(&mut self) -> Result<char> {
+        let mut code = self.unicode_escape()?;
+        if xtql_step::is_high_surrogate(code) {
+            if self.next() != Some('\\') || self.next() != Some('u') { return Err(self.failure("High surrogate requires a following low surrogate")); }
+            let low = self.unicode_escape()?;
+            code = xtql_step::surrogate_codepoint(code, low).ok_or_else(|| self.failure("Invalid low surrogate"))?;
+        }
+        char::from_u32(code).ok_or_else(|| self.failure("Unicode escape is not a scalar value"))
+    }
+
+    fn octal_character(&mut self, first: char) -> Result<char> {
+        let mut value = edn_digit(first, 8).ok_or_else(|| self.failure("Invalid octal escape"))?;
+        for _ in 1..3 {
+            let Some(next) = self.peek().filter(|ch| edn_step::continues_token(*ch, ch.is_whitespace(), false)) else { break };
+            value = edn_digit(next, 8).and_then(|digit| edn_step::shifted(value, false, digit)).ok_or_else(|| self.failure("Invalid octal escape"))?;
+            self.next();
+        }
+        u8::try_from(value).map(char::from).map_err(|_| self.failure("Octal escape must be in the range 0 through 377"))
+    }
+
     fn unicode_escape(&mut self) -> Result<u32> {
         let mut code = 0;
-        for _ in 0..4 { code = code * 16 + self.next().and_then(|ch| edn_digit(ch, 16)).ok_or_else(|| self.failure("Invalid Unicode escape"))?; }
+        for _ in 0..4 {
+            code = self.next()
+                .and_then(|ch| edn_digit(ch, 16))
+                .and_then(|digit| edn_step::shifted(code, true, digit))
+                .ok_or_else(|| self.failure("Invalid Unicode escape"))?;
+        }
         Ok(code)
     }
 }
@@ -282,16 +328,31 @@ fn qualify_map_key(kind: &mut EdnKind, namespace: &str) {
     }
 }
 
-fn reader_macro(ch: char) -> bool {
-    matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | '"' | ';' | '^' | '\\' | '#')
+fn unread(form: Unread) -> &'static str {
+    match form {
+        Unread::Evaluation => "Reader evaluation is not an EDN operation",
+        Unread::Conditional => "Reader conditionals are not supported",
+        Unread::Regex => "Regex objects are not EDN literals; use a string pattern",
+        Unread::Object => "Unreadable object form",
+    }
+}
+
+fn named_character(name: &str) -> Option<char> {
+    match name {
+        "newline" => Some('\n'),
+        "space" => Some(' '),
+        "tab" => Some('\t'),
+        "return" => Some('\r'),
+        "backspace" => Some('\u{8}'),
+        "formfeed" => Some('\u{c}'),
+        _ => None,
+    }
 }
 
 fn edn_digit(ch: char, radix: u32) -> Option<u32> {
-    let digit = match ch {
-        'Ａ'..='Ｆ' => u32::from(ch) - u32::from('Ａ') + 10,
-        'ａ'..='ｆ' => u32::from(ch) - u32::from('ａ') + 10,
-        _ => ch.to_digit(16).or_else(|| rtdb_value::decimal_text::decimal_digit(ch).map(u32::from))?,
-    };
+    let digit = edn_step::full_width_letter(u32::from(ch))
+        .or_else(|| ch.to_digit(16))
+        .or_else(|| rtdb_value::decimal_text::decimal_digit(ch).map(u32::from))?;
     xtql_step::edn_radix_digit(digit, radix)
 }
 
@@ -300,23 +361,33 @@ fn numeric_token(value: &str) -> bool {
     value.chars().next().and_then(rtdb_value::decimal_text::decimal_digit).is_some()
 }
 
-/// The most digits of an exact number. The time to read one grows with the square of its digits.
-const MAX_DIGITS: usize = 1024;
 const TOO_LONG: &str = "An exact number has at most 1024 digits";
 
-fn parse_number(value: &str) -> std::result::Result<EdnKind, &'static str> {
+type Parsed<T> = std::result::Result<T, &'static str>;
+
+fn parse_number(value: &str) -> Parsed<EdnKind> {
     if !value.is_ascii() { return Err("Invalid numeric literal"); }
-    if let Some(value) = value.strip_suffix('M') {
-        if value.len() > MAX_DIGITS { return Err(TOO_LONG); }
-        if rtdb_value::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
-        return Ok(EdnKind::Decimal(value.into()));
-    }
+    if let Some(value) = value.strip_suffix('M') { return decimal(value); }
     if let Some(value) = value.strip_suffix('N') { return Ok(EdnKind::BigInteger(integer_token(value)?.to_string())); }
     match integer_token(value) {
-        Ok(parsed) => return Ok(match parsed.to_i64() { Some(value) => EdnKind::Integer(value), None => EdnKind::BigInteger(parsed.to_string()) }),
-        Err(TOO_LONG) => return Err(TOO_LONG),
-        Err(_) => {}
+        Ok(parsed) => Ok(narrowest(&parsed)),
+        Err(TOO_LONG) => Err(TOO_LONG),
+        Err(_) => ratio_or_float(value),
     }
+}
+
+fn decimal(value: &str) -> Parsed<EdnKind> {
+    if !edn_step::digits_fit(value.len()) { return Err(TOO_LONG); }
+    if rtdb_value::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
+    Ok(EdnKind::Decimal(value.into()))
+}
+
+fn narrowest(value: &BigInt) -> EdnKind {
+    match value.to_i64() { Some(value) => EdnKind::Integer(value), None => EdnKind::BigInteger(value.to_string()) }
+}
+
+/// A number that is no integer.
+fn ratio_or_float(value: &str) -> Parsed<EdnKind> {
     if let Some((numerator, denominator)) = value.split_once('/') {
         return parse_ratio(numerator, denominator);
     }
@@ -324,64 +395,102 @@ fn parse_number(value: &str) -> std::result::Result<EdnKind, &'static str> {
     Err("Invalid integer literal")
 }
 
-fn parse_ratio(numerator: &str, denominator: &str) -> std::result::Result<EdnKind, &'static str> {
+fn parse_ratio(numerator: &str, denominator: &str) -> Parsed<EdnKind> {
+    let (numerator, denominator) = ratio_operands(numerator, denominator)?;
+    // The width of each original operand determines the class of an integral ratio.
+    let wide = edn_step::ratio_is_wide(numerator.magnitude().bits(), denominator.magnitude().bits());
+    let (numerator, denominator) = reduced(numerator, denominator);
+    if denominator != BigInt::from(1) { return Ok(EdnKind::Ratio(format!("{numerator}/{denominator}"))); }
+    Ok(if wide { EdnKind::BigInteger(numerator.to_string()) } else { narrowest(&numerator) })
+}
+
+fn ratio_operands(numerator: &str, denominator: &str) -> Parsed<(BigInt, BigInt)> {
     let unsigned = numerator.strip_prefix(['+', '-']).unwrap_or(numerator);
-    if unsigned.is_empty() || denominator.is_empty() || !unsigned.bytes().chain(denominator.bytes()).all(|byte| byte.is_ascii_digit()) {
-        return Err("Invalid ratio literal");
-    }
-    if unsigned.len().max(denominator.len()) > MAX_DIGITS { return Err(TOO_LONG); }
+    if !decimal_digits(unsigned) || !decimal_digits(denominator) { return Err("Invalid ratio literal"); }
+    if !edn_step::digits_fit(unsigned.len().max(denominator.len())) { return Err(TOO_LONG); }
     let numerator = numerator.parse::<BigInt>().map_err(|_| "Invalid ratio numerator")?;
     let denominator = denominator.parse::<BigInt>().map_err(|_| "Invalid ratio denominator")?;
     if denominator.is_zero() { return Err("Ratio denominator is zero"); }
-    // The width of each original operand determines the class of an integral ratio.
-    let wide = numerator.magnitude().bits() > 63 || denominator.magnitude().bits() > 63;
-    let (mut num, mut den) = if denominator < BigInt::from(0) { (-numerator, -denominator) } else { (numerator, denominator) };
-    let (mut a, mut b) = (if num < BigInt::from(0) { -&num } else { num.clone() }, den.clone());
+    Ok((numerator, denominator))
+}
+
+fn decimal_digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The ratio in lowest terms, with a denominator above zero.
+fn reduced(numerator: BigInt, denominator: BigInt) -> (BigInt, BigInt) {
+    let zero = BigInt::from(0);
+    let (numerator, denominator) = if denominator < zero { (-numerator, -denominator) } else { (numerator, denominator) };
+    let (mut a, mut b) = (if numerator < zero { -&numerator } else { numerator.clone() }, denominator.clone());
     while !b.is_zero() {
         let r = &a % &b;
         a = b;
         b = r;
     }
-    if a > BigInt::from(1) {
-        num /= &a;
-        den /= &a;
-    }
-    if den == BigInt::from(1) {
-        return Ok(match num.to_i64() {
-            Some(small) if !wide => EdnKind::Integer(small),
-            _ => EdnKind::BigInteger(num.to_string()),
-        });
-    }
-    Ok(EdnKind::Ratio(format!("{num}/{den}")))
+    if a > BigInt::from(1) { (numerator / &a, denominator / &a) } else { (numerator, denominator) }
 }
 
-fn integer_token(value: &str) -> std::result::Result<BigInt, &'static str> {
-    let (negative, unsigned) = if let Some(value) = value.strip_prefix('-') { (true, value) } else { (false, value.strip_prefix('+').unwrap_or(value)) };
-    let (digits, radix) = if let Some(hex) = unsigned.strip_prefix("0x").or_else(|| unsigned.strip_prefix("0X")) { (hex, 16) }
-        else if let Some((radix, digits)) = unsigned.split_once(['r', 'R']) {
-            if radix.is_empty() || radix.len() > 2 || radix.starts_with('0') || !radix.bytes().all(|byte| byte.is_ascii_digit()) { return Err("Invalid integer radix"); }
-            let radix: u32 = radix.parse().map_err(|_| "Invalid integer radix")?;
-            if !(2..=36).contains(&radix) { return Err("Integer radix must be between 2 and 36"); }
-            (digits, radix)
-        }
-        else if let Some(octal) = unsigned.strip_prefix('0').filter(|octal| !octal.is_empty()) { (octal, 8) }
-        else { (unsigned, 10) };
+fn integer_token(value: &str) -> Parsed<BigInt> {
+    let (negative, unsigned) = signed(value);
+    let (digits, radix) = radix_digits(unsigned)?;
     if digits.is_empty() || !digits.chars().all(|ch| ch.is_ascii_alphanumeric() && ch.to_digit(radix).is_some()) { return Err("Invalid integer literal"); }
-    if digits.len() > MAX_DIGITS { return Err(TOO_LONG); }
+    if !edn_step::digits_fit(digits.len()) { return Err(TOO_LONG); }
     let parsed = BigInt::parse_bytes(digits.as_bytes(), radix).ok_or("Invalid integer literal")?;
     Ok(if negative { -parsed } else { parsed })
 }
 
+/// Whether an integer is negative, and its text without the sign.
+fn signed(value: &str) -> (bool, &str) {
+    if let Some(value) = value.strip_prefix('-') { return (true, value); }
+    (false, value.strip_prefix('+').unwrap_or(value))
+}
+
+/// The digits of an integer without a sign, and the radix that its prefix names.
+fn radix_digits(unsigned: &str) -> Parsed<(&str, u32)> {
+    if let Some(hex) = unsigned.strip_prefix("0x").or_else(|| unsigned.strip_prefix("0X")) { return Ok((hex, 16)); }
+    if let Some((radix, digits)) = unsigned.split_once(['r', 'R']) { return Ok((digits, named_radix(radix)?)); }
+    if let Some(octal) = unsigned.strip_prefix('0').filter(|octal| !octal.is_empty()) { return Ok((octal, 8)); }
+    Ok((unsigned, 10))
+}
+
+fn named_radix(radix: &str) -> Parsed<u32> {
+    if !edn_step::radix_text(radix.len(), radix.starts_with('0'), decimal_digits(radix)) { return Err("Invalid integer radix"); }
+    let radix: u32 = radix.parse().map_err(|_| "Invalid integer radix")?;
+    if !edn_step::radix_allowed(radix) { return Err("Integer radix must be between 2 and 36"); }
+    Ok(radix)
+}
+
 fn same_form(left: &Edn, right: &Edn) -> bool {
     match (&left.kind, &right.kind) {
-        (EdnKind::Integer(a), EdnKind::BigInteger(b)) | (EdnKind::BigInteger(b), EdnKind::Integer(a)) => b.parse::<i64>().ok() == Some(*a),
-        (EdnKind::Decimal(a), EdnKind::Decimal(b)) => a.parse::<bigdecimal::BigDecimal>().ok().zip(b.parse::<bigdecimal::BigDecimal>().ok()).is_some_and(|(a, b)| a == b),
-        (EdnKind::List(a) | EdnKind::Vector(a), EdnKind::List(b) | EdnKind::Vector(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_form(a, b)),
-        (EdnKind::Set(a), EdnKind::Set(b)) => a.len() == b.len() && a.iter().all(|value| b.iter().any(|other| same_form(value, other))),
-        (EdnKind::Map(a), EdnKind::Map(b)) => a.len() == b.len() && a.iter().all(|(key, value)| b.iter().any(|(other_key, other_value)| same_form(key, other_key) && same_form(value, other_value))),
+        (EdnKind::Integer(a), EdnKind::BigInteger(b)) | (EdnKind::BigInteger(b), EdnKind::Integer(a)) => same_integer(*a, b),
+        (EdnKind::Decimal(a), EdnKind::Decimal(b)) => same_decimal(a, b),
+        (EdnKind::List(a) | EdnKind::Vector(a), EdnKind::List(b) | EdnKind::Vector(b)) => same_sequence(a, b),
+        (EdnKind::Set(a), EdnKind::Set(b)) => same_set(a, b),
+        (EdnKind::Map(a), EdnKind::Map(b)) => same_map(a, b),
         (EdnKind::Tagged { tag: a, value: av }, EdnKind::Tagged { tag: b, value: bv }) => a == b && same_form(av, bv),
         (a, b) => a == b,
     }
+}
+
+fn same_integer(small: i64, big: &str) -> bool { big.parse::<i64>() == Ok(small) }
+
+fn same_decimal(left: &str, right: &str) -> bool {
+    let (left, right) = (left.parse::<bigdecimal::BigDecimal>(), right.parse::<bigdecimal::BigDecimal>());
+    matches!((left, right), (Ok(left), Ok(right)) if left == right)
+}
+
+fn same_sequence(left: &[Edn], right: &[Edn]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_form(a, b))
+}
+
+fn same_set(left: &[Edn], right: &[Edn]) -> bool {
+    left.len() == right.len() && left.iter().all(|value| right.iter().any(|other| same_form(value, other)))
+}
+
+fn same_map(left: &[(Edn, Edn)], right: &[(Edn, Edn)]) -> bool {
+    let holds = |key: &Edn, value: &Edn| right.iter().any(|(other_key, other)| same_form(key, other_key) && same_form(value, other));
+    left.len() == right.len() && left.iter().all(|(key, value)| holds(key, value))
 }
 
 #[cfg(test)]

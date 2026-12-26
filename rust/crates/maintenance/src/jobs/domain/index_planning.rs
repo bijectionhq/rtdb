@@ -1,5 +1,9 @@
 //! Index section planning from an admitted catalog root.
 
+#[path = "index_planning_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod index_planning_step;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
@@ -14,10 +18,6 @@ use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 
 use uuid::Uuid;
-
-/// The cold manifests of one table and key a planning pass sections. Each section job derives up to
-/// [`rtdb_catalog::MAX_COLD_MANIFEST_RUNS`] runs' sections, so a table's archive is sectioned a few manifests at a time.
-const COLD_SECTIONS_PER_PASS: usize = 4;
 
 use super::{DomainJobs, ErasureCoverage, JobRequest, JobRoot, JobWriter, JobPlan, Removal, SuccessorSource};
 use crate::{MergeConfig, unit_purge::UnitPurge, walk::each};
@@ -56,13 +56,16 @@ impl DomainJobs {
     pub(in crate::jobs) async fn retire_stage_sections(
         &self, db_id: Uuid, root: JobRoot, table: &TableRef, writer: &dyn JobWriter,
     ) -> Result<bool> {
-        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(false) };
+        let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(index_planning_step::retry_retirement(None)) };
         let head = self.root_head(db_id, &catalog).await?;
-        let Some(record) = self.stage_retirement(&head, table).await? else { return Ok(false); };
+        let Some(record) = self.stage_retirement(&head, table).await? else { return Ok(index_planning_step::retry_retirement(None)); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let decision = writer.publish_job(&root, record, ledger).await?;
-        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied))
+        let settled = index_planning_step::retirement_settled(
+            matches!(decision, Decision::Applied), matches!(decision, Decision::AlreadyApplied),
+        );
+        Ok(index_planning_step::retry_retirement(Some(settled)))
     }
 
     /// The exact names detached in the supplied owner's catalog and retained definition fold.
@@ -70,23 +73,26 @@ impl DomainJobs {
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None) };
         let tries = catalog.tries(table).await?;
-        if !tries.files().iter().any(|file| file.descriptor.index_objects().next().is_some()) {
+        let has_index = tries.files().iter().any(|file| file.descriptor.index_objects().next().is_some());
+        if index_planning_step::skip_discovery(has_index) {
             return Ok(None);
         }
         let storage = self.section_storage();
         let detached = self.derived_kinds.sections().detached_stages(head, &storage, table).await?;
         let retirements: BTreeSet<_> = tries.files().iter()
             .flat_map(|file| file.descriptor.index_objects())
-            .filter_map(|(identity, name)| detached.contains(&identity).then_some(name))
+            .filter_map(|(identity, name)| index_planning_step::retire_name(detached.contains(&identity), name))
             .collect();
-        if retirements.is_empty() { return Ok(None); }
+        if !index_planning_step::publish_retirement(retirements.len()) { return Ok(None); }
         derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
 
     pub(super) fn cold_section_archive<'a>(
         head: &'a HeadState, table: &TableRef,
     ) -> Option<(&'a rtdb_catalog::ColdArchiveRoot, Version)> {
-        Some((head.cold_archive(table)?, head.catalog().last_erase(table).unwrap_or(Version(0))))
+        let archive = head.cold_archive(table)?;
+        let last = head.catalog().last_erase(table).map(|version| version.0);
+        Some((archive, Version(index_planning_step::erase_floor(last))))
     }
 
     pub(super) fn owes_cold_section(summary: &rtdb_catalog::ColdManifestSummary, key: &SectionKey, last_erase: Version) -> bool {
@@ -94,7 +100,7 @@ impl DomainJobs {
     }
 
     /// The manifests of `key`'s table's cold archive at `head` whose runs owe `key`'s section, at most
-    /// [`COLD_SECTIONS_PER_PASS`]: each reaches the key's generation without recording it, and its erasure settlement
+    /// four manifests per pass: each reaches the key's generation without recording it, and its erasure settlement
     /// reaches the table's latest erase (one that lags waits for settlement). Every read of the key refuses
     /// `section-missing` until each such manifest's successor lands.
     pub(super) fn owed_cold_sections<'a>(
@@ -103,7 +109,7 @@ impl DomainJobs {
         Self::cold_section_archive(head, &key.table).into_iter().flat_map(move |(archive, last_erase)| {
             crate::job::planning_order(&archive.manifests, turn)
                 .filter(move |summary| Self::owes_cold_section(summary, key, last_erase))
-                .take(COLD_SECTIONS_PER_PASS)
+                .take(index_planning_step::cold_limit(archive.manifests.len()))
         })
     }
 

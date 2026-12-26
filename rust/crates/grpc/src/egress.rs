@@ -6,6 +6,10 @@
 //! as long as the client keeps the connection. So each body is also watched from outside: it is dropped once no later frame of it may be sent, or once its client has pulled nothing for [`UNPULLED`]. The frames
 //! HTTP/2 had already taken leave with the connection, which ends [`UNSENT`] later if the stream is still there.
 
+#[path = "egress_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod egress_step;
+
 use std::{
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
@@ -168,7 +172,7 @@ impl http_body::Body for EgressBody {
     /// A body that was taken from here is not a finished one: its client has to be told that rows are missing, and a gRPC
     /// client can read a stream that ends without its status as a whole answer.
     fn is_end_stream(&self) -> bool {
-        self.ended || held(&self.answer).body.as_ref().is_some_and(Body::is_end_stream)
+        egress_step::ends_in_order(self.ended, held(&self.answer).body.as_ref().map(Body::is_end_stream))
     }
 
     fn size_hint(&self) -> SizeHint {

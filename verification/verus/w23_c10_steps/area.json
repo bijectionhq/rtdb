@@ -1,0 +1,682 @@
+{
+  "summary": "Pure steps for spatial joins, token keys, member ranks, batch times, index entries and point reads of history.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/spatial_join.rs",
+    "rust/crates/unit-store/src/crypt/token_keys.rs",
+    "rust/crates/cell-membership/src/rank.rs",
+    "rust/crates/fold-persisted/src/persisted/batch_times.rs",
+    "rust/crates/index/src/encoding.rs",
+    "rust/crates/query/src/point_read/entity_history.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::batch_times_step::precedes_batches": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::reads_alone": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::lookup_limits": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::is_recorded_at": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::stored_time": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::after_live": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::after_segments": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::batch_times_step::after_files": "rust/crates/fold-persisted/src/persisted/batch_times_step.rs",
+    "proof::encoding_step::length_word": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::key_arity": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::reads_more": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::tail_width": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::tail_start": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::expiry": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::is_spent": "rust/crates/index/src/encoding_step.rs",
+    "proof::encoding_step::agrees": "rust/crates/index/src/encoding_step.rs",
+    "proof::entity_history_step::bounded": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::answers": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::reads_again": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::awaits_reads": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::opens_more": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::sum": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::keys_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::versions_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::directory_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::page_charge": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::entity_history_step::grown": "rust/crates/query/src/point_read/entity_history_step.rs",
+    "proof::rank_step::sample": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::drawn": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::draws": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::room": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::reversed": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::is_decided": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::first_decided": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::rank_step::place": "rust/crates/cell-membership/src/rank_step.rs",
+    "proof::spatial_join_step::rows_skipped": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::is_confirmed": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::admits": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::is_sound_if_stated": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::is_on_page": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::left_limit": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::join_bounds": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::nearest_bounds": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::spatial_join_step::origin_point": "rust/crates/typed/src/query/spatial_join_step.rs",
+    "proof::token_keys_step::is_foreign": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::start": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::settled": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::begun": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::may_follow": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::next_number": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::walked": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::token_keys_step::went_on": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+    "proof::laws::a_page_with_a_pending_fact_keeps_its_left_page": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::an_absent_key_ends_a_walk": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_walk_never_goes_back": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_place_does_not_depend_on_who_asks": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::every_draw_is_a_proper_share": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_draw_grows_with_its_score": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_live_time_settles_the_search": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_row_of_the_segments_settles_the_search": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::an_expiry_is_found_behind_its_fields": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::an_expiry_is_told_as_it_was_stored": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::more_versions_never_take_less": "verification/verus/w23_c10_steps/laws.rs",
+    "proof::laws::a_grown_charge_covers_the_need": "verification/verus/w23_c10_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c10_encoding_length_word": {
+      "defect": "Hashes every field with the same length.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "    length as u64\n",
+          "replace": "    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "length_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_key_arity": {
+      "defect": "Reads a key of the SQL codec as one without fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "KeyColumns::Sql => None,",
+          "replace": "KeyColumns::Sql => Some(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "key_arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_reads_more": {
+      "defect": "Reads a field after the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "    read < arity\n",
+          "replace": "    read <= arity\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "reads_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_tail_width": {
+      "defect": "Looks for an expiry in every payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "pub(super) fn tail_width(expires: bool) -> usize {\n    if expires { 8 } else { 0 }",
+          "replace": "pub(super) fn tail_width(expires: bool) -> usize {\n    if expires { 8 } else { 8 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "tail_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_tail_start": {
+      "defect": "Takes a payload without its expiry for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "if length < width { None } else",
+          "replace": "if length < width { Some(0) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "tail_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_expiry": {
+      "defect": "Tells the last time as an expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "if stored < i64::MAX { Some(stored) } else { None }",
+          "replace": "if stored <= i64::MAX { Some(stored) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_is_spent": {
+      "defect": "Leaves a byte unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "    rest == 0\n",
+          "replace": "    rest <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "is_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_encoding_agrees": {
+      "defect": "Takes an entry under the version of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "find": "Some(same) => same, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/encoding_step.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_bounded": {
+      "defect": "Starts a count again that is too large.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "{ total as usize } else { usize::MAX }",
+          "replace": "{ total as usize } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_answers": {
+      "defect": "Answers a read of several valid times.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    !retired && one_system_time && one_valid_time\n",
+          "replace": "    !retired && one_system_time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_reads_again": {
+      "defect": "Reads again although nothing more was held.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    exhausted && (read_ahead || keeps_pages)\n",
+          "replace": "    exhausted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "reads_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_awaits_reads": {
+      "defect": "Awaits the reads under way after any error.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    read_ahead && exhausted\n",
+          "replace": "    read_ahead\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "awaits_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_opens_more": {
+      "defect": "Opens a ninth file.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "    under_way < 8\n",
+          "replace": "    under_way <= 8\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "opens_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_sum": {
+      "defect": "Leaves the added count out.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "bounded(held as u128 + more as u128)",
+          "replace": "bounded(held as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_keys_charge": {
+      "defect": "Charges less than the keys take.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "bounded(4096 + 480 * (keys as u128))",
+          "replace": "bounded(4096 + 384 * (keys as u128))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "keys_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_versions_charge": {
+      "defect": "Leaves the keys of the versions out of their charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "bounded(4096 + 384 * (rows as u128) + key_bytes as u128)",
+          "replace": "bounded(4096 + 384 * (rows as u128))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "versions_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_directory_charge": {
+      "defect": "Charges a directory once.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "bounded(4096 + 2 * (length as u128))",
+          "replace": "bounded(4096 + length as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "directory_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_page_charge": {
+      "defect": "Charges a page as a directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "bounded(4096 + 4 * (length as u128))",
+          "replace": "bounded(4096 + 2 * (length as u128))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "page_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_entity_history_grown": {
+      "defect": "Grows a charge by no more than the need.",
+      "mutate": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "find": "if needed > doubled { Some(needed) } else { Some(doubled) }",
+          "replace": "Some(needed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query/src/point_read/entity_history_step.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_sample": {
+      "defect": "Keeps more bits of a score than a float holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "    bits / 4096\n}",
+          "replace": "    bits / 2048\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "sample",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_drawn": {
+      "defect": "Draws 0, whose logarithm is no number.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "    sample(bits) + 1\n",
+          "replace": "    sample(bits)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "drawn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_draws": {
+      "defect": "Makes the greatest draw the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "    0x10_0000_0000_0001\n",
+          "replace": "    0x10_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "draws",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_room": {
+      "defect": "Gives room to a member whose load is full or no number.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "    if !below_whole {\n        Room::Full",
+          "replace": "    if !below_whole {\n        Room::Part"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_reversed": {
+      "defect": "Puts the lesser score first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "        Ordering::Greater => Ordering::Less,\n    }\n}\n\n/// Whether an order",
+          "replace": "        Ordering::Greater => Ordering::Greater,\n    }\n}\n\n/// Whether an order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "reversed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_is_decided": {
+      "defect": "Takes a tie for a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "Ordering::Equal => false,",
+          "replace": "Ordering::Equal => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "is_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_first_decided": {
+      "defect": "Lets the later order overrule the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "if is_decided(first) { first } else { second }",
+          "replace": "if is_decided(second) { second } else { first }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "first_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_rank_place": {
+      "defect": "Prefers the lesser score.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "find": "first_decided(first_decided(priority, reversed(score)), key)",
+          "replace": "first_decided(first_decided(priority, score), key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-membership/src/rank_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_is_foreign": {
+      "defect": "Makes a key of another domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "    !held && !same_domain\n",
+          "replace": "    held && !same_domain\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "is_foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_start": {
+      "defect": "Refuses an install where a key could be made.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "        Some(key) => Start::Held(key),\n        None => Start::Create,",
+          "replace": "        Some(key) => Start::Held(key),\n        None => Start::Foreign,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_settled": {
+      "defect": "Loses the error of the write.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "Err(error) => Err(Some(error)),",
+          "replace": "Err(_) => Err(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_begun": {
+      "defect": "Starts a walk that is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "Some(key) => Some(Walk { number, key, open: true }),",
+          "replace": "Some(key) => Some(Walk { number, key, open: false }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_may_follow": {
+      "defect": "Goes on after an absent key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "    open && number < u64::MAX\n",
+          "replace": "    number < u64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "may_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_next_number": {
+      "defect": "Reads the same number again.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "{ Some(walk.number + 1) } else { None }",
+          "replace": "{ Some(walk.number) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "next_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_walked": {
+      "defect": "Leaves a walk open after an absent key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "        None => Walk { number: walk.number, key: walk.key, open: false },\n    }\n}\n\n/// Whether a walk",
+          "replace": "        None => Walk { number: walk.number, key: walk.key, open: true },\n    }\n}\n\n/// Whether a walk"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c10_token_keys_went_on": {
+      "defect": "Moves the start of later walks where none went on.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "find": "    first < reached\n",
+          "replace": "    first <= reached\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/token_keys_step.rs",
+          "function": "went_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

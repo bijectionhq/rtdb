@@ -9,6 +9,11 @@ use rtdb_value::{calendar::CivilDate, error::Result, logical::{LogicalType, RunE
 use crate::CompactionJob;
 use super::input_io::InputSegment;
 
+#[path = "schema_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod schema_step;
+use schema_step::{self as step, FieldKind};
+
 #[derive(Clone)]
 pub(super) struct OutputSchema {
     pub(super) put: Option<Arc<StructFields<LogicalType>>>,
@@ -36,24 +41,15 @@ impl OutputSchema {
     }
 
     pub(super) fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {
-        self.recency = partition.is_some();
-        self.iid_encoding = self.recency.then_some(RunEndWidth::I32);
+        (self.recency, self.iid_encoding) = step::recency_layout(partition, RunEndWidth::I32);
         self
     }
 
     pub(super) fn supports_retention(&self) -> bool {
         // The spill codec can rewrite nested union slots before the final writer reads them.
-        self.put.as_ref().is_none_or(|fields| {
-            fields.iter().all(|(_, ty)| {
-                let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => ty };
-                matches!(ty, LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16
-                    | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
-                    | ScalarType::U32 | ScalarType::U64 | ScalarType::F32 | ScalarType::F64
-                    | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(1..)
-                    | ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Time { .. }
-                    | ScalarType::Timestamp { .. } | ScalarType::Duration(_) | ScalarType::Uuid))
-            })
-        })
+        step::retains_put(self.put.as_ref().map(|fields| {
+            fields.iter().all(|(_, ty)| step::retainable(field_kind(ty)))
+        }))
     }
 
     pub(super) fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
@@ -91,17 +87,40 @@ impl OutputSchema {
     }
 }
 
+fn field_kind(ty: &LogicalType) -> FieldKind {
+    let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => ty };
+    match ty {
+        LogicalType::Scalar(ScalarType::FixedSizeBinary(width)) => FieldKind::Fixed(*width),
+        LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16
+            | ScalarType::I32 | ScalarType::I64 | ScalarType::U8 | ScalarType::U16
+            | ScalarType::U32 | ScalarType::U64 | ScalarType::F32 | ScalarType::F64
+            | ScalarType::Utf8 | ScalarType::Binary | ScalarType::DateDay | ScalarType::DateMilli
+            | ScalarType::Time { .. } | ScalarType::Timestamp { .. } | ScalarType::Duration(_)
+            | ScalarType::Uuid) => FieldKind::Supported,
+        _ => FieldKind::Unsupported,
+    }
+}
+
+fn put_type(input: &InputSegment) -> Result<Option<LogicalType>> {
+    let schema = input.data.reader.schema();
+    let op = schema.field_with_name("op").map_err(crate::invalid)?;
+    let DataType::Union(fields, _) = op.data_type() else { return Err(crate::invalid("Input event schema lacks operation union")); };
+    let put = fields.iter().find(|(_, field)| {
+        let width = match field.data_type() {
+            DataType::Struct(fields) => Some(fields.len()),
+            _ => None,
+        };
+        step::include_leg(field.name() == "put", width)
+    });
+    put.map(|(_, field)| from_field(field)).transpose()
+}
+
 pub(super) fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<LogicalType>>> {
     let mut puts = Vec::new();
     for input in inputs {
-        let schema = input.data.reader.schema();
-        let op = schema.field_with_name("op").map_err(crate::invalid)?;
-        let DataType::Union(fields, _) = op.data_type() else { return Err(crate::invalid("Input event schema lacks operation union")); };
-        if let Some((_, field)) = fields.iter().find(|(_, field)| field.name() == "put" && !matches!(field.data_type(), DataType::Struct(fields) if fields.is_empty())) {
-            puts.push(from_field(field)?);
-        }
+        if let Some(put) = put_type(input)? { puts.push(put); }
     }
-    if puts.is_empty() { return Ok(None); }
+    if !step::needs_join(puts.len()) { return Ok(None); }
     let LogicalType::Struct(fields) = LogicalType::join_all(&puts) else { return Err(crate::invalid("Merged put schema is not a struct")); };
     Ok(Some(fields))
 }

@@ -1,3 +1,7 @@
+#[path = "transition_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transition_step;
+
 use super::{phase_step::{Act, Count, counted, phase_after, pool_takes}, *};
 
 /// The action a database intent asks one partition to commit.
@@ -21,20 +25,31 @@ pub(super) enum RouteWrite {
 impl RouteWrite {
     fn act(&self, before: &RouteState) -> Act {
         match self {
-            Self::Claim { .. } => Act::Claim,
-            Self::ReserveBirth => Act::ReserveBirth,
-            Self::KeepBirth => Act::KeepBirth,
-            Self::PublishBirth => Act::PublishBirth,
-            Self::Replace { .. } => Act::Replace,
-            Self::Reserve { .. } => Act::Reserve,
-            Self::Admit => Act::Admit,
-            Self::AbortAdmitted => Act::AbortAdmitted,
-            Self::Cancel => Act::Cancel,
-            Self::Finish => Act::Finish {
-                settled: matches!(before, RouteState::Moving { relocation: Relocation::DirectoryMove, .. }),
-            },
-            Self::Vacate => Act::Vacate,
+            Self::Claim { .. } => transition_step::claim(),
+            Self::ReserveBirth | Self::KeepBirth => self.reserve_birth_act(),
+            Self::PublishBirth => transition_step::publish_birth(),
+            Self::Replace { .. } | Self::Vacate => self.leave_route_act(),
+            Self::Reserve { .. } => transition_step::reserve_move(),
+            Self::Admit => transition_step::admit_move(),
+            Self::AbortAdmitted | Self::Cancel => self.withdraw_act(),
+            Self::Finish => Self::finish_act(before),
         }
+    }
+
+    fn reserve_birth_act(&self) -> Act {
+        transition_step::reserve_birth(matches!(self, Self::KeepBirth))
+    }
+
+    fn leave_route_act(&self) -> Act {
+        transition_step::leave_route(matches!(self, Self::Replace { .. }))
+    }
+
+    fn withdraw_act(&self) -> Act {
+        transition_step::withdraw(matches!(self, Self::AbortAdmitted))
+    }
+
+    fn finish_act(before: &RouteState) -> Act {
+        transition_step::finish_move(matches!(before, RouteState::Moving { relocation: Relocation::DirectoryMove, .. }))
     }
 }
 

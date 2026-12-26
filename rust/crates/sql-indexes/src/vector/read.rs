@@ -18,6 +18,10 @@ use rtdb_value::{
 
 use crate::common::{OrderedCandidates, capture, check_cancellation, entries};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_step;
+use read_step::Unscored;
+
 #[async_trait]
 pub trait RouterRecords: Send + Sync {
     async fn committed(&self, context: &PartitionReadContext<'_>, admission: &mut Admission) -> Result<Vec<CommittedRouter>>;
@@ -43,20 +47,22 @@ impl IndexReader for VectorReader {
         };
         let limit = usize::from(u8::from_be_bytes(claim.payload.as_slice().try_into().map_err(|_| invalid_claim())?));
         let spec = VectorSpec::decode(&declaration.spec)?;
-        let dimensions = spec.dimensions as usize;
-        let components = cosine_components(probe).filter(|(exact, _)| exact.len() == dimensions);
+        let null_probe = matches!(probe, Value::Null | Value::Undefined);
+        let components = cosine_components(probe).filter(|(exact, _)| read_step::fits_index(exact.len(), spec.dimensions));
         let read = partition.partition.read();
         let target = captured_target(partition.partition, declaration, 0)?;
         check_cancellation(partition)?;
         let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), partition.memory)?;
         let now = partition.index_clock();
 
-        let limits_match_cut = matches!(partition.population, IndexPopulation::Unfiltered(_))
-            && partition.bounds.system_time.is_point()
-            && partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower())
-            && partition.bounds.valid_time.is_point()
-            && !read.snapshot().has_overlays();
-        let routers = if limit != 0 && spec.recall < 1.0 && limits_match_cut && components.is_some() {
+        let limits_match_cut = read_step::reads_pinned_cut(
+            matches!(partition.population, IndexPopulation::Unfiltered(_)),
+            partition.bounds.system_time.is_point(),
+            partition.partition.cut().recorded_time == Some(partition.bounds.system_time.lower()),
+            partition.bounds.valid_time.is_point(),
+            read.snapshot().has_overlays(),
+        );
+        let routers = if read_step::asks_routers(limit, spec.recall < 1.0, limits_match_cut, components.is_some()) {
             self.0.committed(partition, &mut candidates.admission).await?
         } else {
             Vec::new()
@@ -66,14 +72,18 @@ impl IndexReader for VectorReader {
             let cut = partition.partition.cut().basis.version();
             routers.iter().filter(|router| {
                 let scope = &router.generation.id().scope;
-                scope.table == target.key.table && scope.projection == target.key.identity
-                    && scope.table_generation == target.key.generation && scope.place.as_slice() == place
+                read_step::routes_index(
+                    scope.table == target.key.table, scope.projection == target.key.identity,
+                    scope.table_generation == target.key.generation, scope.place.as_slice() == place,
+                )
             }).fold(None, |held, router| if router.takes_over(held, cut) { Some(router) } else { held })
                 .filter(|router| router.calibration.is_some())
         };
         let all = (Vec::new(), Vec::new());
         let home_exceptions = prefix_range(vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS));
-        let check_home_exceptions = read.snapshot().placement(&declaration.table).is_home() && calibrated(b"").is_some();
+        let check_home_exceptions = read_step::exceptions_first(
+            read.snapshot().placement(&declaration.table).is_home(), calibrated(b"").is_some(),
+        );
         let range = if check_home_exceptions { &home_exceptions } else { &all };
         let sections = capture(partition, declaration, 0, range).await?;
         let view = sections.read();
@@ -100,8 +110,7 @@ impl IndexReader for VectorReader {
             for entry in entries(view, &flat, partition.bounds, now) {
                 let key = match &components {
                     Some((exact, _)) => distance_key(score(entry, exact)?),
-                    None if matches!(probe, Value::Null | Value::Undefined) => OrderKey::Null,
-                    None => minimum(candidates.direction),
+                    None => unscored_key(null_probe, candidates.direction),
                 };
                 check_cancellation(partition)?;
                 candidates.insert(Iid(entry.version.iid), key, 0)?;
@@ -116,7 +125,7 @@ impl IndexReader for VectorReader {
                 candidates.insert(Iid(entry.version.iid), OrderKey::Null, 0)?;
             }
             for entry in entries(view, &exception(SQL_VECTOR_RESIDUAL), partition.bounds, now) {
-                let key = if matches!(probe, Value::Null | Value::Undefined) { OrderKey::Null } else { minimum(candidates.direction) };
+                let key = unscored_key(null_probe, candidates.direction);
                 check_cancellation(partition)?;
                 candidates.insert(Iid(entry.version.iid), key, 0)?;
             }
@@ -127,8 +136,8 @@ impl IndexReader for VectorReader {
 
 fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {
     let dimensions = probe.len();
-    let bytes = entry.payload.get(..dimensions * 8).ok_or_else(invalid_record)?;
-    if entry.payload.len() != bytes.len() + dimensions.div_ceil(8) + 8 { return Err(invalid_record()); }
+    let end = read_step::components_end(dimensions, entry.payload.len()).ok_or_else(invalid_record)?;
+    let bytes = entry.payload.get(..end).ok_or_else(invalid_record)?;
     let (components, _) = bytes.as_chunks::<8>();
     let component = |index: usize| {
         let value = f64::from_be_bytes(*components.get(index).ok_or_else(invalid_record)?);
@@ -140,8 +149,11 @@ fn score(entry: &SignedEntry, probe: &[f64]) -> Result<f64> {
 
 fn distance_key(distance: f64) -> OwnedOrderKey { OrderKey::Float(TotalF64::new(distance)) }
 
-fn minimum(direction: Direction) -> OwnedOrderKey {
-    if direction.nulls_first { OrderKey::Null } else { distance_key(0.0) }
+fn unscored_key(null_probe: bool, direction: Direction) -> OwnedOrderKey {
+    match read_step::unscored(null_probe, direction.nulls_first) {
+        Unscored::Null => OrderKey::Null,
+        Unscored::Least => distance_key(0.0),
+    }
 }
 
 struct CalibratedProbe<'a> {
@@ -171,7 +183,7 @@ impl CalibratedProbe<'_> {
         let now = partition.index_clock();
         for (index, cell) in self.router.model.probe(self.routing)?.into_iter().enumerate() {
             check_cancellation(partition)?;
-            if index >= budget && candidates.len() - prior_candidates > FLAT_POPULATION
+            if read_step::read_enough(index, budget, candidates.len(), prior_candidates, FLAT_POPULATION)
                 && first_page.certifies(sql_lower_bound(cell.lower_bound))
             {
                 break;
@@ -193,7 +205,8 @@ fn observe_candidate(
     iid: Iid, distance: f64,
 ) -> Result<()> {
     // Keep ordered window boundaries stable even when resolution skips this IID.
-    if candidates.insert(iid, distance_key(distance), 0)? && population.may_contain(iid) {
+    let nominated = candidates.insert(iid, distance_key(distance), 0)?;
+    if read_step::witnesses_rank(nominated, population.may_contain(iid)) {
         first_page.observe(distance);
     }
     Ok(())

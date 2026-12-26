@@ -9,6 +9,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::{NodeIdentity, NodeSubject, PeerPolicy, Trust, Usage, errors::INVALID_CERTIFICATE, peer_step};
 
+#[path = "gossip_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod gossip_step;
+use gossip_step::Refusal;
 
 pub const GOSSIP_ALPN: &[u8] = b"rtdb-membership/4";
 
@@ -37,7 +41,7 @@ pub struct GossipDialer {
 impl GossipDialer {
     pub fn bind(scope: GossipDial, network: Arc<dyn Network>, wall: Arc<dyn WallClock>) -> Result<Self> {
         let mut tls = scope.trust.server_client_config(PeerPolicy::Cell(scope.own.scope.cell.clone()))?;
-        tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
+        tls.alpn_protocols = gossip_step::offering(std::mem::take(&mut tls.alpn_protocols), GOSSIP_ALPN);
         Ok(Self { network, wall, tls: Arc::new(tls), scope })
     }
 
@@ -47,21 +51,21 @@ impl GossipDialer {
 
     pub async fn open(&self, target: GossipTarget<'_>) -> Result<GossipChannel> {
         let stream = dial_name(self.network.as_ref(), target.address, self.scope.within).await?;
-        let name = ServerName::try_from("rtdb-peer").map_err(|_| invalid("Invalid peer name"))?;
+        let name = ServerName::try_from("rtdb-peer").map_err(|_| refused(Refusal::PeerName))?;
         let stream = stream.secure_client(name, Arc::clone(&self.tls), self.scope.within).await?;
         stream.peer_addr().require_member_family()?;
         if stream.alpn_protocol() != Some(GOSSIP_ALPN) {
-            return Err(invalid("The peer did not negotiate membership gossip"));
+            return Err(refused(Refusal::Protocol));
         }
         let (stream, ()) = stream.admit_peer_lifetime(Arc::clone(&self.wall), |stream, now| {
-            let chain = stream.peer_chain().ok_or_else(|| invalid("Membership server certificate is missing"))?;
+            let chain = stream.peer_chain().ok_or_else(|| refused(Refusal::NoCertificate))?;
             let peer = self.scope.trust.verify(chain, now, Usage::Server)?;
             let own = &self.scope.own;
             let connects = peer_step::may_connect(peer.scope.cell == own.scope.cell, peer.scope.same_pool(&own.scope), peer.shares_home_of(own));
             if !peer_step::is_pool_member(connects && peer.scope.pool() == target.pool, peer.scope.is_data(), peer.role)
                 || !peer_step::is_chosen(peer.node.to_string() == target.node, Some(peer.key == target.key))
             {
-                return Err(invalid("Membership server certificate does not match the advertised writer"));
+                return Err(refused(Refusal::OtherWriter));
             }
             Ok(((), peer.not_after))
         })?;
@@ -88,10 +92,10 @@ pub struct GossipListener(Arc<ServerConfig>);
 impl GossipListener {
     pub fn bind(identity: &NodeIdentity) -> Result<Self> {
         if !peer_step::is_pool_member(true, identity.scope().is_data(), identity.role()) {
-            return Err(invalid("Membership gossip requires a data-pool member identity"));
+            return Err(refused(Refusal::NoMember));
         }
         let mut tls = identity.server_only_config()?;
-        tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
+        tls.alpn_protocols = gossip_step::offering(std::mem::take(&mut tls.alpn_protocols), GOSSIP_ALPN);
         Ok(Self(Arc::new(tls)))
     }
 
@@ -101,7 +105,7 @@ impl GossipListener {
 
     pub fn accept(&self, stream: NetStream) -> Result<GossipServing> {
         if stream.alpn_protocol() != Some(GOSSIP_ALPN) || stream.peer_chain().is_some() {
-            return Err(invalid("Membership gossip requires the keyless-client listener"));
+            return Err(refused(Refusal::OtherListener));
         }
         Ok(GossipServing(stream))
     }
@@ -115,6 +119,6 @@ impl GossipServing {
     }
 }
 
-fn invalid(message: &'static str) -> Anomaly {
-    Anomaly::from_code(INVALID_CERTIFICATE, message)
+fn refused(refusal: Refusal) -> Anomaly {
+    Anomaly::from_code(INVALID_CERTIFICATE, gossip_step::refusal_text(refusal))
 }

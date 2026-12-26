@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::{
-    CatalogTrie, ColdArchiveRoot, ColdManifestSummary, ColdRunEntry, ForkCap, load_cold_manifest,
+    CatalogTrie, ColdArchiveRoot, ColdManifest, ColdManifestSummary, ColdRunEntry, ForkCap, load_cold_manifest,
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -23,13 +23,14 @@ use rtdb_value::{
 use super::read_set::file_choice::reaches;
 use crate::snapshot::Snapshot;
 
-/// Counters tracking in-memory cold-manifest summary pruning and `BufferPool` manifest loads.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ColdReadStats {
-    pub summaries_considered: u64,
-    pub summaries_pruned: u64,
-    pub manifests_loaded: u64,
-    pub cold_runs_selected: u64,
+#[path = "cold_manifests_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_manifests_step;
+use cold_manifests_step::{self as step, ColdStep};
+pub use cold_manifests_step::ColdReadStats;
+
+fn tally(stats: Option<&mut ColdReadStats>, took: ColdStep) {
+    if let Some(stats) = stats { *stats = step::tallied(*stats, took); }
 }
 
 /// The inclusive range of system time that a read asks for. It prunes [`ColdManifestSummary`] and [`ColdRunEntry`] metadata.
@@ -49,15 +50,10 @@ pub fn select_cold_manifests<'a>(
 ) -> Vec<(&'a ColdManifestSummary, Option<ForkCap>)> {
     let mut selected = Vec::new();
     for summary in &archive.manifests {
-        if let Some(stats) = stats.as_deref_mut() {
-            stats.summaries_considered = stats.summaries_considered.saturating_add(1);
-        }
         let cap = cap_for_summary(summary);
-        if summary.matches_time_range(window.from, window.to, cap) {
-            selected.push((summary, cap));
-        } else if let Some(stats) = stats.as_deref_mut() {
-            stats.summaries_pruned = stats.summaries_pruned.saturating_add(1);
-        }
+        let stands = summary.matches_time_range(window.from, window.to, cap);
+        tally(stats.as_deref_mut(), step::summary_step(stands));
+        if stands { selected.push((summary, cap)); }
     }
     selected
 }
@@ -78,7 +74,7 @@ pub async fn load_cold_tries(
     stats: Option<&mut ColdReadStats>,
 ) -> Result<Vec<CatalogTrie>> {
     matching_cold_tries(snapshot, storage, memory, table, window, Version(0),
-        |entry| Ok(iid.is_none_or(|iid| entry.matches_iid(iid))), stats).await
+        |entry| Ok(step::admits_row(iid.map(|iid| entry.matches_iid(iid)))), stats).await
 }
 
 /// The cold runs that may hold a row of a version in `(after, upper]`. A run is dated by the valid time of its rows, so a
@@ -103,9 +99,6 @@ pub(super) async fn matching_cold_tries(
     let Some(archive) = snapshot.cold_archive(table) else {
         return Ok(Vec::new());
     };
-    if archive.is_empty() {
-        return Ok(Vec::new());
-    }
     let selected = select_cold_manifests(
         archive,
         window,
@@ -113,36 +106,31 @@ pub(super) async fn matching_cold_tries(
         |summary| snapshot.inherited_cold_cap(table, summary.max_through.0),
         stats.as_deref_mut(),
     );
-    if selected.is_empty() {
-        return Ok(Vec::new());
-    }
     let mut tries = Vec::new();
     for (summary, _) in selected {
         if !reaches(summary.max_through.0.0, written.0) { continue; }
-        let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
-        if manifest.summary(summary.manifest_key.clone())? != *summary {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
-                "The loaded cold manifest disagrees with its checkpoint"));
-        }
-        if let Some(stats) = stats.as_deref_mut() {
-            stats.manifests_loaded = stats.manifests_loaded.saturating_add(1);
-        }
+        let manifest = load_agreed(storage, summary, memory).await?;
+        tally(stats.as_deref_mut(), ColdStep::ManifestLoaded);
         for entry in &manifest.entries {
             let entry_cap = snapshot.inherited_cold_cap(table, entry.trie_key.through());
-            if !entry_matches_window(entry, window, entry_cap) {
-                continue;
-            }
-            if !reaches(entry.trie_key.through().0, written.0) || !matches(entry)? {
-                continue;
-            }
+            let stands = entry_matches_window(entry, window, entry_cap);
+            if !step::may_hold(stands, reaches(entry.trie_key.through().0, written.0)) || !matches(entry)? { continue; }
             tries.push(cold_run_trie(snapshot, table, entry).await?);
-            if let Some(stats) = stats.as_deref_mut() {
-                stats.cold_runs_selected = stats.cold_runs_selected.saturating_add(1);
-            }
+            tally(stats.as_deref_mut(), ColdStep::RunSelected);
         }
     }
     tries.sort_by(|left, right| left.key.scan_precedence().cmp(&right.key.scan_precedence()));
     Ok(tries)
+}
+
+/// The manifest that `summary` names, refused unless it has exactly that summary.
+async fn load_agreed(storage: &BufferPool, summary: &ColdManifestSummary, memory: &Arc<MemoryBudget>) -> Result<ColdManifest> {
+    let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
+    if manifest.summary(summary.manifest_key.clone())? != *summary {
+        return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
+            "The loaded cold manifest disagrees with its checkpoint"));
+    }
+    Ok(manifest)
 }
 
 /// The scan view of one cold run: its descriptor read through the successors the reading database follows, under the
@@ -158,7 +146,7 @@ pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRu
     file.require_held_unit_evidence(table)?;
     let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap).with_patched_by(patched_by);
     snapshot.check_patches_held(table, &trie)?;
-    if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
+    if !step::is_sealed(trie.metadata_object().is_some(), trie.metadata_file_size.is_some()) {
         return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
             "A selected cold run requires sealed metadata identity and length"));
     }
@@ -175,12 +163,8 @@ pub async fn cold_section_tries(
 ) -> Result<Vec<CatalogTrie>> {
     let Some(archive) = snapshot.cold_archive(&key.table) else { return Ok(Vec::new()) };
     let mut tries = Vec::new();
-    for summary in archive.manifests.iter().filter(|summary| summary.reaches(key.generation) && summary.covers(key)) {
-        let manifest = load_cold_manifest(storage, &summary.manifest_key, memory).await?;
-        if manifest.summary(summary.manifest_key.clone())? != *summary {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
-                "The loaded cold manifest disagrees with its checkpoint"));
-        }
+    for summary in archive.manifests.iter().filter(|summary| step::opens_section(summary.reaches(key.generation), summary.covers(key))) {
+        let manifest = load_agreed(storage, summary, memory).await?;
         for entry in &manifest.entries {
             tries.push(cold_run_trie(snapshot, &key.table, entry).await?);
         }
@@ -191,7 +175,7 @@ pub async fn cold_section_tries(
 #[cfg(test)]
 mod tests {
     use rtdb_blob::key::ObjectKey;
-    use rtdb_catalog::{ColdManifest, TableCatalog, TrieCatalog, publish::ForkEdge, put_cold_manifest};
+    use rtdb_catalog::{TableCatalog, TrieCatalog, publish::ForkEdge, put_cold_manifest};
     use rtdb_format::{table_keys::TrieKey, trie::TrieConfig};
     use rtdb_value::{
         calendar::CivilDate,

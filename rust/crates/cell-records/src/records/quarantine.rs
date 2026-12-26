@@ -1,5 +1,9 @@
 //! Equivocation evidence and quarantine state transitions.
 
+#[path = "quarantine_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod quarantine_step;
+
 use crate::standing::quarantined;
 
 use super::*;
@@ -28,16 +32,17 @@ impl QuarantineEvidenceRecord {
         let mut hasher = Sha256::new();
         hasher.update(b"rtdb/quarantine-evidence/v1\0");
         hasher.update(self.database.0.as_bytes());
-        hasher.update((self.genesis.len() as u32).to_be_bytes());
+        let (genesis, (tag, held), sent) = quarantine_step::evidence_lengths(
+            self.genesis.len(), self.held.as_ref().map(Vec::len), self.sent.len(),
+        );
+        hasher.update(genesis.to_be_bytes());
         hasher.update(&self.genesis);
-        if let Some(held) = &self.held {
-            hasher.update([1]);
-            hasher.update((held.len() as u32).to_be_bytes());
-            hasher.update(held);
-        } else {
-            hasher.update([0]);
+        hasher.update([tag]);
+        if let Some((length, seal)) = held.zip(self.held.as_ref()) {
+            hasher.update(length.to_be_bytes());
+            hasher.update(seal);
         }
-        hasher.update((self.sent.len() as u32).to_be_bytes());
+        hasher.update(sent.to_be_bytes());
         hasher.update(&self.sent);
         hasher.finalize().into()
     }
@@ -47,7 +52,9 @@ impl ControlRecords {
     pub fn quarantine_evidence(&self) -> Register<QuarantineEvidenceRecord> { self.store.family(ControlFamily::QuarantineEvidence.declaration()) }
 
     pub fn quarantine_evidence_key(&self, cell: &Cell, db: Db, digest: &[u8; 32]) -> Result<RegisterKey> {
-        ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string(), &rtdb_value::ordered_hex::hex_bytes(digest)])
+        let database = db.to_string();
+        let digest = rtdb_value::ordered_hex::hex_bytes(digest);
+        ControlFamily::QuarantineEvidence.key(cell.as_str(), &quarantine_step::evidence_suffix(database.as_str(), digest.as_str()))
     }
 
     pub async fn read_quarantine_evidence(&self, cell: &Cell, db: Db, digest: &[u8; 32]) -> Result<QuarantineEvidenceRecord> {
@@ -73,7 +80,8 @@ impl ControlRecords {
     }
 
     pub async fn require_clear_quarantine(&self, cell: &Cell, db: Db) -> Result<()> {
-        if self.quarantine(cell, db).await?.is_some_and(|record| record.active()) {
+        let active = self.quarantine(cell, db).await?.map(|record| record.active());
+        if !quarantine_step::clear(active) {
             return Err(quarantined(db));
         }
         Ok(())
@@ -82,12 +90,18 @@ impl ControlRecords {
     pub async fn record_quarantine(&self, cell: &Cell, db: Db, incident: &QuarantineRecord) -> Result<()> {
         let key = self.quarantine_key(cell, db)?;
         let step = |held: Option<&QuarantineRecord>| step::recording::<std::convert::Infallible>(held, incident).cloned();
-        match self.quarantines().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
-            Exchanged::Written(_) | Exchanged::Kept(_) => Ok(()),
+        use quarantine_step::{Exchange, Failure};
+        let outcome = match self.quarantines().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), step).await? {
+            Exchanged::Written(_) => Exchange::Written,
+            Exchanged::Kept(_) => Exchange::Kept,
             Exchanged::Refused(never) => match never {},
-            Exchanged::Contended => Err(quarantined(db)),
-            Exchanged::Unsettled => Err(unsettled(key.as_str())),
-        }
+            Exchanged::Contended => Exchange::Contended,
+            Exchanged::Unsettled => Exchange::Unsettled,
+        };
+        quarantine_step::recorded(outcome).map_err(|failure| match failure {
+            Failure::Contended => quarantined(db),
+            Failure::Unsettled => unsettled(key.as_str()),
+        })
     }
 
     /// Forgets how far a disposed database's quarantine was resolved. The evidence of each incident stays.

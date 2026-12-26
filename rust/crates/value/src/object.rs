@@ -1,5 +1,9 @@
 //! Stable stored-object names and references.
 
+#[path = "object_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod object_step;
+
 use std::{fmt, str::FromStr};
 
 use crate::{
@@ -25,13 +29,13 @@ impl ObjectSpace {
 
     /// The UUID v4 allocation encoded by this space, when it belongs to a default producer.
     pub fn allocation_uuid(self) -> Option<Uuid> {
-        let mut uuid = [0; 16];
-        uuid.copy_from_slice(&self.0[16..]);
-        let allocation = Uuid::from_bytes(uuid);
-        (self.0[..16] == [0; 16]
-            && allocation.get_variant() == Variant::RFC4122
-            && allocation.get_version_num() == 4)
-            .then_some(allocation)
+        let allocation = Uuid::from_bytes(object_step::allocation_half(&self.0));
+        object_step::names_allocation(
+            object_step::is_default_space(&self.0),
+            allocation.get_variant() == Variant::RFC4122,
+            allocation.get_version_num(),
+        )
+        .then_some(allocation)
     }
 }
 
@@ -90,19 +94,22 @@ impl fmt::Display for PhysicalObjectName {
     }
 }
 
+/// The spellings of the database and of the sequence in an object key.
+fn key_parts(key: &str) -> Option<(&str, &str)> {
+    let (from, end, sequence) = object_step::split_key(key.as_bytes())?;
+    key.get(from..end).zip(key.get(sequence..))
+}
+
 impl FromStr for PhysicalObjectName {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        let (database_id, sequence) = key
-            .strip_prefix("~objects/")
-            .and_then(|tail| tail.split_once('/'))
-            .ok_or_else(|| invalid_storage_key(key))?;
+        let (database_id, sequence) = key_parts(key).ok_or_else(|| invalid_storage_key(key))?;
         let name = Self {
             database_id: Uuid::parse_str(database_id).map_err(|_| invalid_storage_key(key))?,
             sequence: parse_lex_hex(sequence).map_err(|_| invalid_storage_key(key))?,
         };
-        if name.to_string() != key {
+        if !object_step::same_spelling(name.to_string().as_bytes(), key.as_bytes()) {
             return Err(invalid_storage_key(key));
         }
         Ok(name)

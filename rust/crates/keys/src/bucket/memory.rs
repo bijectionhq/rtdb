@@ -1,5 +1,9 @@
 //! Deterministic in-memory key media for the simulator, development and tests.
 
+#[path = "memory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+
 use crate::service::Qualification;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -36,12 +40,13 @@ pub struct MemoryBucket {
 
 impl MemoryBucket {
     pub fn new(region: impl Into<String>) -> Self {
+        let (versioning_never_enabled, replication, object_lock) = memory_step::bucket_flags();
         Self {
             posture: Mutex::new(BucketPosture {
                 region: region.into(),
-                versioning_never_enabled: true,
-                replication: false,
-                object_lock: false,
+                versioning_never_enabled,
+                replication,
+                object_lock,
                 object_store: None,
             }),
             objects: Mutex::new(BTreeMap::new()),
@@ -73,15 +78,15 @@ impl KeyBucket for MemoryBucket {
     }
 
     async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.objects.lock().get(name).cloned())
+        Ok(memory_step::read_bytes(self.objects.lock().get(name)))
     }
 
     async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
         let mut objects = self.objects.lock();
-        if objects.contains_key(name) {
+        let Some(value) = memory_step::create_bytes(objects.contains_key(name), bytes) else {
             return Ok(false);
-        }
-        objects.insert(name.to_owned(), bytes.to_vec());
+        };
+        objects.insert(name.to_owned(), value);
         Ok(true)
     }
 
@@ -95,7 +100,7 @@ impl KeyBucket for MemoryBucket {
                 "The key bucket is contended",
             ));
         }
-        self.objects.lock().insert(name.to_owned(), bytes.to_vec());
+        self.objects.lock().insert(name.to_owned(), memory_step::object_bytes(bytes));
         #[cfg(test)]
         if fault == Some(ReplaceFault::ReplyLost) {
             return Err(Anomaly::from_code(
@@ -126,13 +131,14 @@ impl MemoryDomainKey {
     ) -> Result<(Self, Self)> {
         let material = Arc::new(KeyMaterial::from_secret(random_key(entropy.as_ref())?));
         let key_id = key_id.into();
+        let (multi_region, enabled, symmetric) = memory_step::replica_flags();
         let replica = |region: String| Self {
             posture: Mutex::new(KeyPosture {
                 key_id: key_id.clone(),
                 region,
-                multi_region: true,
-                enabled: true,
-                symmetric: true,
+                multi_region,
+                enabled,
+                symmetric,
             }),
             material: Arc::clone(&material),
             entropy: entropy.clone(),
@@ -147,7 +153,7 @@ impl MemoryDomainKey {
 
     /// A disabled key neither encrypts nor decrypts, as in KMS.
     fn require_enabled(&self) -> Result<()> {
-        if self.posture.lock().enabled {
+        if !memory_step::key_disabled(self.posture.lock().enabled) {
             return Ok(());
         }
         Err(Anomaly::from_code(
@@ -197,7 +203,7 @@ impl BucketKeyService {
                 bucket: Arc::new(MemoryBucket::new(REPLICA)),
                 key: Arc::new(replica_key),
             },
-            Qualification { replica_in_step: false },
+            Qualification { replica_in_step: memory_step::replica_in_step() },
             effects,
         )
         .await

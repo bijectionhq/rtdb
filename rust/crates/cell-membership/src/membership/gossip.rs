@@ -9,14 +9,19 @@ use bijection_effects::{Monotonic, WallClock};
 use rtdb_net::{Network, read_stated, timeout};
 use rtdb_identity::{NodeSubject, Trust};
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
-use rtdb_store::register::{Pool, Tag, Tagged};
+use rtdb_store::register::{Millis, Pool, Tag, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use super::{Membership, PoolView};
 use crate::{peer_protocol::{read_frame, write_frame}, rank::Candidate};
-use rtdb_cell_records::records::{ControlRecords, MembershipSummaryRecord};
+use rtdb_cell_records::records::{ControlRecords, MembershipDelta, MembershipSummaryRecord};
+
+#[path = "exchange_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod exchange_step;
+use exchange_step as step;
 
 const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v4";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
@@ -75,7 +80,7 @@ impl MembershipClient {
             pool: pool.as_str(), node: target.key.node.as_str(), address: target.record.addr(), key,
         }).await?;
         let stream = channel.io();
-        let now = wall.now().as_millis().max(0);
+        let now = step::exchange_time(wall.now().as_millis());
         let held = current.map(|view| Held { summary: view.version, through: view.through() });
         write_frame(stream, GOSSIP_PROTOCOL_ID, &held).await?;
         let (version, summary, log) = match read_frame(stream, GOSSIP_PROTOCOL_ID).await? {
@@ -83,24 +88,13 @@ impl MembershipClient {
                 channel.check_live()?;
                 return Ok(Followed::Unchanged);
             }
-            MembershipReply::Advanced { version, summary, log } => (version, summary, Some(log)),
-            MembershipReply::Behind { version, summary } => (version, summary, None),
-            _ => return Err(unavailable("Peer has no current membership version")),
+            reply => bodies_of(reply)?,
         };
-        if version.is_empty() {
-            return Err(unavailable("Membership tag is missing"));
-        }
-        let tag = Tag::told_by_peer(&ControlRecords::membership_summary_key(pool)?, version);
-        let summary = ControlRecords::decode_summary(&read_body(stream, summary).await?)?;
-        if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
-            return Err(unavailable("Peer membership is stale"));
-        }
+        let tag = peer_tag(pool, version)?;
+        let summary = read_summary(stream, summary, current, now).await?;
         let followed = match (current, log) {
             (Some(view), Some(log)) => {
-                let deltas = ControlRecords::decode_deltas(&read_body(stream, log).await?)?;
-                if deltas.first().is_some_and(|delta| delta.version != view.through() + 1) {
-                    return Err(unavailable("Peer log does not follow the held membership"));
-                }
+                let deltas = read_deltas(stream, log, view.through()).await?;
                 Followed::Advanced(view.advanced(tag, summary, deltas)?)
             }
             _ => Followed::Behind(Tagged { value: summary, tag }),
@@ -110,44 +104,88 @@ impl MembershipClient {
     }
 }
 
-async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32) -> Result<Bytes> {
-    if bytes as usize > MAXIMUM_EXCHANGE_BYTES { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
+/// The tag of the peer's summary, and the lengths of the bodies that follow the reply: the summary, then any log entries.
+fn bodies_of(reply: MembershipReply) -> Result<(String, u32, Option<u32>)> {
+    match reply {
+        MembershipReply::Advanced { version, summary, log } => Ok((version, summary, Some(log))),
+        MembershipReply::Behind { version, summary } => Ok((version, summary, None)),
+        MembershipReply::Unavailable | MembershipReply::Unchanged => Err(unavailable("Peer has no current membership version")),
+    }
+}
+
+fn peer_tag(pool: &Pool, version: String) -> Result<Tag> {
+    if !step::tells_tag(version.len()) { return Err(unavailable("Membership tag is missing")); }
+    Ok(Tag::told_by_peer(&ControlRecords::membership_summary_key(pool)?, version))
+}
+
+/// The peer's summary, refused unless it is fresh at `now` and newer than the one that the follower holds.
+async fn read_summary(
+    stream: &mut (impl AsyncRead + Unpin), bytes: u32, current: Option<&PoolView>, now: Millis,
+) -> Result<MembershipSummaryRecord> {
+    let summary = ControlRecords::decode_summary(&read_body(stream, bytes).await?)?;
+    if summary.refresh_by_millis <= now || current.is_some_and(|view| summary.version <= view.version) {
+        return Err(unavailable("Peer membership is stale"));
+    }
+    Ok(summary)
+}
+
+/// The peer's log entries, refused unless they go on from the version `through`.
+async fn read_deltas(stream: &mut (impl AsyncRead + Unpin), bytes: u32, through: u64) -> Result<Vec<MembershipDelta>> {
+    let deltas = ControlRecords::decode_deltas(&read_body(stream, bytes).await?)?;
+    if !step::follows_held(deltas.first().map(|delta| delta.version), through) {
+        return Err(unavailable("Peer log does not follow the held membership"));
+    }
+    Ok(deltas)
+}
+
+async fn read_body(stream: &mut (impl AsyncRead + Unpin), bytes: u32) -> Result<Bytes> {
+    if !step::takes_body(bytes, MAXIMUM_EXCHANGE_BYTES) { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
     read_stated(stream, bytes, MAXIMUM_EXCHANGE_BYTES).await.map(Bytes::from).map_err(unavailable)
 }
 
 pub async fn serve_gossip(membership: &Membership, pool: &Pool, mut channel: GossipServing, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
-    let _ = timeout(monotonic, EXCHANGE_WITHIN, async {
-        let stream = channel.io();
-        let held: Option<Held> = read_frame(stream, GOSSIP_PROTOCOL_ID).await?;
-        let Some(view) = membership.pool(pool).filter(|view| view.is_fresh(wall.now().as_millis().max(0))) else {
-            return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
-        };
-        if held.as_ref().is_some_and(|held| held.summary == view.version) {
-            return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
-        }
-        let version = view.tag.wire().to_owned();
-        let summary = ControlRecords::encode_summary(&view.summary)?;
-        let log = match held.and_then(|held| view.log.since(held.through)) {
-            Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),
-            None => None,
-        };
-        let summary_bytes = body_size(summary.len())?;
-        let reply = match &log {
-            Some(log) => MembershipReply::Advanced { version, summary: summary_bytes, log: body_size(log.len())? },
-            None => MembershipReply::Behind { version, summary: summary_bytes },
-        };
-        write_frame(stream, GOSSIP_PROTOCOL_ID, &reply).await?;
-        stream.write_all(&summary).await.map_err(unavailable)?;
-        if let Some(log) = log {
-            stream.write_all(&log).await.map_err(unavailable)?;
-        }
-        stream.flush().await.map_err(unavailable)
-    }).await;
+    let _ = timeout(monotonic, EXCHANGE_WITHIN, answer_follower(membership, pool, channel.io(), wall)).await;
+}
+
+async fn answer_follower(
+    membership: &Membership, pool: &Pool, stream: &mut (impl AsyncRead + AsyncWrite + Unpin), wall: &dyn WallClock,
+) -> Result<()> {
+    let held: Option<Held> = read_frame(stream, GOSSIP_PROTOCOL_ID).await?;
+    let Some(view) = membership.pool(pool).filter(|view| view.is_fresh(step::exchange_time(wall.now().as_millis()))) else {
+        return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
+    };
+    if step::holds_summary(held.as_ref().map(|held| held.summary), view.version) {
+        return write_frame(stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unchanged).await;
+    }
+    let summary = ControlRecords::encode_summary(&view.summary)?;
+    let log = match held.and_then(|held| view.log.since(held.through)) {
+        Some(deltas) => Some(ControlRecords::encode_deltas(&deltas)?),
+        None => None,
+    };
+    let reply = reply_with(view.tag.wire().to_owned(), &summary, log.as_ref())?;
+    write_frame(stream, GOSSIP_PROTOCOL_ID, &reply).await?;
+    write_bodies(stream, &summary, log.as_ref()).await
+}
+
+/// The reply that states the bodies to follow it.
+fn reply_with(version: String, summary: &Bytes, log: Option<&Bytes>) -> Result<MembershipReply> {
+    let summary = body_size(summary.len())?;
+    Ok(match log {
+        Some(log) => MembershipReply::Advanced { version, summary, log: body_size(log.len())? },
+        None => MembershipReply::Behind { version, summary },
+    })
+}
+
+async fn write_bodies(stream: &mut (impl AsyncWrite + Unpin), summary: &Bytes, log: Option<&Bytes>) -> Result<()> {
+    stream.write_all(summary).await.map_err(unavailable)?;
+    if let Some(log) = log {
+        stream.write_all(log).await.map_err(unavailable)?;
+    }
+    stream.flush().await.map_err(unavailable)
 }
 
 fn body_size(bytes: usize) -> Result<u32> {
-    if bytes > MAXIMUM_EXCHANGE_BYTES { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
-    Ok(bytes as u32)
+    step::stated_length(bytes, MAXIMUM_EXCHANGE_BYTES).ok_or_else(|| unavailable("Membership exchange exceeds the transfer limit"))
 }
 
 fn unavailable(error: impl std::fmt::Display) -> Anomaly {

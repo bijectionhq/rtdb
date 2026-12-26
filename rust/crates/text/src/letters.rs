@@ -3,20 +3,24 @@
 //! These functions decide tokens, and tokens are stored. The standard library answers the same questions from the tables of
 //! its own release, so its answers change with the compiler. These do not.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod letters_step;
 mod tables;
 use crate::text_step::in_ranges;
+use letters_step::Lowering;
 
 /// Whether `character` is alphabetic or numeric.
 pub(crate) fn is_alphanumeric(character: char) -> bool {
-    if character.is_ascii() { character.is_ascii_alphanumeric() } else { in_ranges(tables::ALPHANUMERIC, u32::from(character)) }
+    let code = u32::from(character);
+    if letters_step::is_ascii(code) { letters_step::ascii_alphanumeric(code) } else { in_ranges(tables::ALPHANUMERIC, code) }
 }
 
 /// The lowercase mapping of one character, whatever stands around it.
 pub(crate) fn lowercase(character: char) -> impl Iterator<Item = char> {
-    let (first, second) = match character {
-        'İ' => ('i', Some('\u{307}')),
-        _ if character.is_ascii() => (character.to_ascii_lowercase(), None),
-        _ => (tables::LOWERCASE.binary_search_by_key(&character, |(upper, _)| *upper).ok()
+    let (first, second) = match letters_step::lowering(u32::from(character)) {
+        Lowering::Dotted => ('i', Some('\u{307}')),
+        Lowering::Ascii(lower) => (char::from(lower), None),
+        Lowering::Table => (letters_step::place_of(tables::LOWERCASE, character)
             .and_then(|at| tables::LOWERCASE.get(at)).map_or(character, |(_, lower)| *lower), None),
     };
     std::iter::once(first).chain(second)
@@ -26,9 +30,9 @@ pub(crate) fn lowercase(character: char) -> impl Iterator<Item = char> {
 /// looks at the characters around it and holds in every language.
 pub(crate) fn lowercase_word(word: &str, mut push: impl FnMut(char)) {
     for (at, character) in word.char_indices() {
-        if character == 'Σ' {
+        if letters_step::is_capital_sigma(u32::from(character)) {
             let (before, from) = word.split_at(at);
-            let ends = meets_cased(before.chars().rev()) && !meets_cased(from.chars().skip(1));
+            let ends = letters_step::ends_word(meets_cased(before.chars().rev()), meets_cased(from.chars().skip(1)));
             push(if ends { 'ς' } else { 'σ' });
         } else {
             lowercase(character).for_each(&mut push);
@@ -42,15 +46,13 @@ fn meets_cased(mut characters: impl Iterator<Item = char>) -> bool {
 }
 
 fn is_cased(character: char) -> bool {
-    if character.is_ascii() { character.is_ascii_alphabetic() } else { in_ranges(tables::CASED, u32::from(character)) }
+    let code = u32::from(character);
+    if letters_step::is_ascii(code) { letters_step::ascii_letter(code) } else { in_ranges(tables::CASED, code) }
 }
 
 fn is_case_ignorable(character: char) -> bool {
-    if character.is_ascii() {
-        matches!(character, '\'' | '.' | ':' | '^' | '`')
-    } else {
-        in_ranges(tables::CASE_IGNORABLE, u32::from(character))
-    }
+    let code = u32::from(character);
+    if letters_step::is_ascii(code) { letters_step::ascii_passed_over(code) } else { in_ranges(tables::CASE_IGNORABLE, code) }
 }
 
 #[cfg(test)]

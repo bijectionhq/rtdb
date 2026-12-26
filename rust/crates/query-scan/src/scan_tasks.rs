@@ -1,3 +1,7 @@
+#[path = "scan_tasks_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_tasks_step;
+
 use crate::invalid;
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -24,12 +28,12 @@ struct ReadyTasks { tasks: VecDeque<ScanTask>, _reservation: Arc<MemoryReservati
 pub struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, ready: Option<ReadyTasks>, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl ScanTaskPlan {
     pub fn new(ranges: impl ExactSizeIterator<Item=PageRange>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(193 * std::mem::size_of::<Work>() + 512)).ok_or_else(size)?;
+        let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(scan_tasks_step::plan_overhead(std::mem::size_of::<Work>()))).ok_or_else(size)?;
         let reservation = memory.reserve(bound)?;
         let ranges: Vec<_> = ranges.collect();
         if ranges.iter().any(|range|range.lower > range.upper) { return Err(invalid(crate::errors::SCAN_PAGE_RANGE,"Source page has inverted IID bounds")); }
-        let mut plan = Self { ranges,stack: Vec::with_capacity(193),ready: None,memory: Arc::clone(memory),_reservation: reservation };
-        if !plan.ranges.is_empty() {
+        let mut plan = Self { ranges,stack: Vec::with_capacity(scan_tasks_step::stack_capacity()),ready: None,memory: Arc::clone(memory),_reservation: reservation };
+        if scan_tasks_step::has_pages(plan.ranges.len()) {
             let reservation = plan.memory.reserve(index_bytes(plan.ranges.len())?)?;
             plan.stack.push(Work { task: ScanTask { range: PageRange { lower: Iid([0;16]),upper: Iid([255;16]) },pages: (0..plan.ranges.len()).collect(),_reservation: reservation },depth: 0 });
         }
@@ -39,29 +43,35 @@ impl ScanTaskPlan {
         if let Some(mut ready) = self.ready.take()
             && let Some(task) = ready.tasks.pop_front()
         {
-            if !ready.tasks.is_empty() { self.ready = Some(ready); }
+            if scan_tasks_step::keep_ready(ready.tasks.len()) { self.ready = Some(ready); }
             return Ok(Some(task));
         }
         self.advance()
     }
 
     pub fn look_ahead(&mut self, offset: usize) -> Option<&ScanTask> {
-        if offset >= SCAN_LOOK_AHEAD_TASKS { return None; }
+        if !scan_tasks_step::in_window(offset, SCAN_LOOK_AHEAD_TASKS) { return None; }
         if rtdb_effects::buggify!("query_scan.scan_tasks.disable_lookahead", 120_000) {
             return None;
         }
-        if offset == self.ready.as_ref().map_or(0, |ready| ready.tasks.len()) {
-            let mut ready = match self.ready.take() {
-                Some(ready) => ready,
-                None => {
-                    let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
-                    ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation }
-                }
-            };
-            ready.tasks.extend(self.advance().ok().flatten());
-            if !ready.tasks.is_empty() { self.ready = Some(ready); }
+        let queued = self.ready.as_ref().map_or(0, |ready| ready.tasks.len());
+        if scan_tasks_step::extend_ready(offset, queued, SCAN_LOOK_AHEAD_TASKS) {
+            self.prefetch_one()?;
         }
         self.ready.as_ref()?.tasks.get(offset)
+    }
+
+    fn prefetch_one(&mut self) -> Option<()> {
+        let mut ready = match self.ready.take() {
+            Some(ready) => ready,
+            None => {
+                let reservation = self.memory.reserve(READY_TASK_BYTES).ok()?;
+                ReadyTasks { tasks: VecDeque::with_capacity(SCAN_LOOK_AHEAD_TASKS), _reservation: reservation }
+            }
+        };
+        ready.tasks.extend(self.advance().ok().flatten());
+        if scan_tasks_step::keep_ready(ready.tasks.len()) { self.ready = Some(ready); }
+        Some(())
     }
 
     #[allow(clippy::indexing_slicing, reason = "Every task takes its pages from the first one, which numbers `ranges`.")]
@@ -70,17 +80,18 @@ impl ScanTaskPlan {
             if work.task.pages.iter().all(|index|self.ranges[*index].contains(work.task.range)) {
                 return Ok(self.stack.pop().map(|work| work.task));
             }
-            if work.depth == 64 { return Err(invalid(crate::errors::SCAN_PAGE_RANGE,"Page bounds cannot be partitioned by IID")); }
+            let depth = scan_tasks_step::next_depth(work.depth)
+                .ok_or_else(|| invalid(crate::errors::SCAN_PAGE_RANGE, "Page bounds cannot be partitioned by IID"))?;
             // The stack hands back the bucket pushed last, which is the one to read first.
             let mut children = [const { None }; 4];
-            for (child, bucket) in children.iter_mut().zip([3, 2, 1, 0]) {
+            for (child, bucket) in children.iter_mut().zip(scan_tasks_step::stack_buckets()) {
                 let range = work.task.range.child(work.depth,bucket);
                 let count = work.task.pages.iter().filter(|index|self.ranges[**index].intersects(range)).count();
-                if count == 0 { continue; }
+                if !scan_tasks_step::has_pages(count) { continue; }
                 let reservation = self.memory.reserve(index_bytes(count)?)?;
                 let mut pages = Vec::with_capacity(count);
                 pages_of_part(&self.ranges, &work.task.pages, range, &mut pages);
-                *child = Some(Work { task: ScanTask { range,pages,_reservation: reservation },depth: work.depth + 1 });
+                *child = Some(Work { task: ScanTask { range,pages,_reservation: reservation },depth });
             }
             self.stack.pop();
             self.stack.extend(children.into_iter().flatten());

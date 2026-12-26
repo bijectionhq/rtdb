@@ -1,6 +1,11 @@
 //! A lineage manifest as it is stored ([`stored::Body`]) and as this crate uses it. Every field is named on both sides, so
 //! one that is added is stored too.
 
+#[path = "body_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod body_step;
+use body_step as step;
+
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -12,15 +17,25 @@ use super::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
+fn child_id(name: &str) -> Option<u128> {
+    let key = name.as_bytes();
+    if !step::key_width(key.len()) { return None; }
+    let mut bytes = [0; 16];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = step::key_byte(key, index)?;
+    }
+    Some(u128::from_be_bytes(bytes))
+}
+
 /// The body of the manifest that `write` leaves. `None` for an edge that no [`edge_key`] names, and for the nil write.
 pub(super) fn written(write: Uuid, lineage: &Lineage) -> Option<Vec<u8>> {
     let Lineage { born_of, edges, live_children, child_edit, unlinked, unlink_refused, closed, birth } = lineage;
     // The keys are lowercase digits of one length, so their order is the order of the ids.
     let edges = edges.iter().map(|(name, edge)| {
-        let child = Uuid::parse_str(name).ok().filter(|child| edge_key(*child) == *name)?;
+        let child = child_id(name)?;
         let ForkEdge { opened, newest, roots, owner: EdgeOwner::BirthAttempt { attempt, expires_at }, loss } = edge;
         Some(stored::Edge {
-            child: child.as_u128(), opened: *opened,
+            child, opened: *opened,
             newest: newest.map_or(stored::Newest::None, |found| stored::Newest::Root(root(found))),
             roots: roots.iter().copied().map(root).collect(),
             attempt: attempt.as_u128(), expires_at: *expires_at, loss: *loss,
@@ -31,13 +46,7 @@ pub(super) fn written(write: Uuid, lineage: &Lineage) -> Option<Vec<u8>> {
         born_of: born_of.map_or(stored::Origin::None, |born| stored::Origin::Of(parent(born))),
         edges,
         live_children: *live_children,
-        child_edit: match *child_edit {
-            None => stored::Pending::None,
-            Some(ChildEdit { id, child, change: ChildChange::Link(born) }) =>
-                stored::Pending::Link { id: id.as_u128(), child: child.as_u128(), parent: parent(born) },
-            Some(ChildEdit { id, child, change: ChildChange::Unlink }) =>
-                stored::Pending::Unlink { id: id.as_u128(), child: child.as_u128() },
-        },
+        child_edit: pending(*child_edit),
         unlinked: *unlinked,
         unlink_refused: unlink_refused.map_or(stored::Refused::None, |unlink| stored::Refused::By(unlink.as_u128())),
         closed: *closed,
@@ -74,15 +83,7 @@ pub(super) fn read(bytes: &[u8]) -> Option<Lineage> {
         },
         edges,
         live_children,
-        child_edit: match child_edit {
-            stored::Pending::None => None,
-            stored::Pending::Link { id, child, parent } => Some(ChildEdit {
-                id: Uuid::from_u128(id), child: Uuid::from_u128(child), change: ChildChange::Link(parent_of(parent)),
-            }),
-            stored::Pending::Unlink { id, child } => Some(ChildEdit {
-                id: Uuid::from_u128(id), child: Uuid::from_u128(child), change: ChildChange::Unlink,
-            }),
-        },
+        child_edit: edit_of(child_edit),
         unlinked,
         unlink_refused: match unlink_refused {
             stored::Refused::None => None,
@@ -95,6 +96,28 @@ pub(super) fn read(bytes: &[u8]) -> Option<Lineage> {
             stored::Fate::Never => Fate::Never,
         },
     })
+}
+
+fn pending(child_edit: Option<ChildEdit>) -> stored::Pending {
+    match child_edit {
+        None => stored::Pending::None,
+        Some(ChildEdit { id, child, change: ChildChange::Link(born) }) =>
+            stored::Pending::Link { id: id.as_u128(), child: child.as_u128(), parent: parent(born) },
+        Some(ChildEdit { id, child, change: ChildChange::Unlink }) =>
+            stored::Pending::Unlink { id: id.as_u128(), child: child.as_u128() },
+    }
+}
+
+fn edit_of(child_edit: stored::Pending) -> Option<ChildEdit> {
+    match child_edit {
+        stored::Pending::None => None,
+        stored::Pending::Link { id, child, parent } => Some(ChildEdit {
+            id: Uuid::from_u128(id), child: Uuid::from_u128(child), change: ChildChange::Link(parent_of(parent)),
+        }),
+        stored::Pending::Unlink { id, child } => Some(ChildEdit {
+            id: Uuid::from_u128(id), child: Uuid::from_u128(child), change: ChildChange::Unlink,
+        }),
+    }
 }
 
 fn root((at, digest): (u64, [u8; 32])) -> stored::Root { stored::Root { at, digest } }
@@ -236,6 +259,16 @@ mod tests {
             assert!(edges(ids).written().is_none());
             assert_eq!(read(&rtdb_value::codec::image(&edges(ids))), None);
         }
+    }
+
+    #[test]
+    fn canonical_edge_keys_preserve_byte_order_and_all_digits() {
+        let id = Uuid::from_u128(0x0123456789abcdef_fedcba9876543210);
+        let key = edge_key(id);
+        assert_eq!(child_id(&key), Some(id.as_u128()));
+        assert_eq!(child_id(&key.to_uppercase()), None);
+        assert_eq!(child_id(&format!("{key}0")), None);
+        assert_eq!(child_id(&key.replace('9', "g")), None);
     }
 
     #[test]

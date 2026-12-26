@@ -2,6 +2,10 @@
 //! A contender must finish the one durable decision before changing policy.
 //! Projections only join, so a delayed helper cannot undo a later decision.
 
+#[path = "receipt_clock_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_clock_step;
+
 use super::{
     BirthFloorAdvance, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Pool, Register,
     RegisterKey, SendOutcome, UpdateOutcome, Uuid,
@@ -54,6 +58,20 @@ fn busy() -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::CONTENDED, "Receipt clock decision changed or remains unsettled")
 }
 
+fn envelope(bounds: ValidatedClockBounds) -> (u64, u64, u32) {
+    let limits = bounds.into_inner();
+    (limits.max_behind_us, limits.max_ahead_us, limits.max_rate_ppm)
+}
+
+fn registered_bounds(outcome: SendOutcome, bounds: ValidatedClockBounds) -> Result<ValidatedClockBounds> {
+    let applied = match outcome {
+        SendOutcome::Applied(_) => Some(true),
+        SendOutcome::NotApplied => Some(false),
+        SendOutcome::Unknown => None,
+    };
+    receipt_clock_step::registration_settled(applied).then_some(bounds).ok_or_else(busy)
+}
+
 impl ControlRecords {
     fn receipt_clock(&self, cell: &Cell) -> Result<(Register<ReceiptClock>, RegisterKey)> {
         let family = ControlFamily::ReceiptSweep;
@@ -62,25 +80,20 @@ impl ControlRecords {
 
     async fn project_clock(&self, cell: &Cell, clock: &ReceiptClock) -> Result<()> {
         match &clock.pending {
-            None => {}
-            Some(Publication::PoolPolicy { pool, bounds }) => {
-                self.project_pool_policy(cell, pool, *bounds).await?;
-            }
+            None => Ok(()),
+            Some(Publication::PoolPolicy { pool, bounds }) => self.project_pool_policy(cell, pool, *bounds).await,
             Some(Publication::Watermark { pool, through }) => {
-                if matches!(self.advance_receipt_watermark(pool, *through).await?, UpdateOutcome::Contended) {
-                    return Err(busy());
-                }
+                let update = self.advance_receipt_watermark(pool, *through).await?;
+                receipt_clock_step::watermark_settled(matches!(update, UpdateOutcome::Contended))
+                    .then_some(()).ok_or_else(busy)
             }
             Some(Publication::Birth { witness }) => {
                 let target = TargetClockPolicy::CellWide(clock.bounds);
-                if let BirthFloorAdvance::UncoveredPolicy { .. } =
-                    self.advance_receipt_birth_floor(cell, witness, target).await?
-                {
-                    return Err(busy());
-                }
+                let advance = self.advance_receipt_birth_floor(cell, witness, target).await?;
+                receipt_clock_step::birth_settled(matches!(advance, BirthFloorAdvance::UncoveredPolicy { .. }))
+                    .then_some(()).ok_or_else(busy)
             }
         }
-        Ok(())
     }
 
     /// Help an interrupted publication before accepting another decision. Never clear a
@@ -132,10 +145,9 @@ impl ControlRecords {
         &self, cell: &Cell, requested: ValidatedClockBounds,
     ) -> Result<ValidatedClockBounds> {
         let (rows, key) = self.receipt_clock(cell)?;
-        if let Some(current) = rows.read_identified(&key).await?
-            && current.value.bounds.covers(requested)
-        {
-            return Ok(current.value.bounds);
+        let held = rows.read_identified(&key).await?.map(|row| row.value.bounds);
+        if receipt_clock_step::reopen(held.map(envelope), envelope(requested)) {
+            return held.ok_or_else(busy);
         }
         self.acquire_cell_policy(cell, requested).await
     }
@@ -144,12 +156,12 @@ impl ControlRecords {
         &self, cell: &Cell, requested: ValidatedClockBounds,
     ) -> Result<ValidatedClockBounds> {
         let (rows, key) = self.receipt_clock(cell)?;
-        let current = match rows.read_identified(&key).await? {
-            Some(row) if row.value.pending.is_some() => Some(self.ready_clock(cell).await?),
-            other => other,
-        };
+        let mut current = rows.read_identified(&key).await?;
+        if receipt_clock_step::help_before_join(current.as_ref().map(|row| row.value.pending.is_some())) {
+            current = Some(self.ready_clock(cell).await?);
+        }
         let bounds = current.as_ref().map_or(requested, |row| row.value.bounds.join(requested));
-        if current.as_ref().is_some_and(|row| row.value.bounds == bounds) {
+        if !receipt_clock_step::write_cell(current.as_ref().map(|row| row.value.bounds == bounds)) {
             return Ok(bounds);
         }
         let next = ReceiptClock { bounds, pending: None };
@@ -157,10 +169,7 @@ impl ControlRecords {
             None => rows.prepare_create(&key, &next)?,
             Some(current) => rows.prepare_replace(current, &next)?,
         };
-        match rows.send(&mut proposal).await? {
-            SendOutcome::Applied(_) => Ok(bounds),
-            SendOutcome::NotApplied | SendOutcome::Unknown => Err(busy()),
-        }
+        registered_bounds(rows.send(&mut proposal).await?, bounds)
     }
 
     pub async fn acquire_pool_policy(
@@ -170,7 +179,7 @@ impl ControlRecords {
         let required = requested.join(snapshot.value.bounds);
         let persisted = self.pool_sweep_policy_floor(cell, pool).await?;
         let bounds = persisted.map_or(required, |prior| prior.join(required));
-        if persisted != Some(bounds) {
+        if receipt_clock_step::publish_pool(persisted.map(|prior| prior == bounds)) {
             self.decide_clock(cell, &snapshot, Publication::PoolPolicy { pool: pool.clone(), bounds }).await?;
         }
         Ok(bounds)

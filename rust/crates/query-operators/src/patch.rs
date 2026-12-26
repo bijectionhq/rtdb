@@ -13,6 +13,10 @@ use rtdb_value::{
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
+#[path = "patch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod patch_step;
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeline;
 use timeline::{PatchSpan, PatchTimeline};
@@ -38,6 +42,29 @@ fn read_iid(value: &Value) -> Result<Iid> {
     }
 }
 
+fn bound(
+    endpoint: PatchEndpoint,
+    lower: bool,
+    execution: &ExpressionExecution,
+    scope: &rtdb_budget::allocation::AllocationScope,
+) -> Result<Timestamp> {
+    match endpoint {
+        PatchEndpoint::Default if !lower => Ok(Timestamp::MAX),
+        PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time().as_micros(),
+        PatchEndpoint::At(dt) => {
+            let zone = rtdb_value::zone::ZoneId::parse(execution.context.timezone())?;
+            dt.resolve(zone)?.as_micros()
+        }
+        PatchEndpoint::Parameter(index) => {
+            let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid(crate::errors::PATCH_PARAMETER, "Patch endpoint parameter is absent"))?;
+            let bytes = patch_step::parameter_bytes(value.retained_bytes()?, execution.context.timezone().len())
+                .ok_or_else(|| invalid(crate::errors::PATCH_ENDPOINT_SIZE, "Patch endpoint conversion exceeds addressable memory"))?;
+            scope.reserve(bytes)?;
+            rtdb_lang::query_clock_instant(value, execution.context.timezone())?.as_micros()
+        }
+    }
+}
+
 impl PatchLayout {
     fn new(
         schema: &Schema,
@@ -47,36 +74,9 @@ impl PatchLayout {
         execution: ExpressionExecution,
     ) -> Result<Self> {
         let scope = execution.scope()?;
-        fn bound(
-            endpoint: PatchEndpoint,
-            lower: bool,
-            execution: &ExpressionExecution,
-            scope: &rtdb_budget::allocation::AllocationScope,
-        ) -> Result<Timestamp> {
-            match endpoint {
-                PatchEndpoint::Default if !lower => Ok(Timestamp::MAX),
-                PatchEndpoint::Default | PatchEndpoint::CurrentTime => execution.context.current_time().as_micros(),
-                PatchEndpoint::At(dt) => {
-                    let zone = rtdb_value::zone::ZoneId::parse(execution.context.timezone())?;
-                    dt.resolve(zone)?.as_micros()
-                }
-                PatchEndpoint::Parameter(index) => {
-                    let value = execution.parameters.get(index.0)?.ok_or_else(|| invalid(crate::errors::PATCH_PARAMETER, "Patch endpoint parameter is absent"))?;
-                    scope.reserve(
-                        value
-                            .retained_bytes()?
-                            .checked_add(execution.context.timezone().len())
-                            .and_then(|bytes| bytes.checked_mul(8))
-                            .and_then(|bytes| bytes.checked_add(16_384))
-                            .ok_or_else(|| invalid(crate::errors::PATCH_ENDPOINT_SIZE, "Patch endpoint conversion exceeds addressable memory"))?,
-                    )?;
-                    rtdb_lang::query_clock_instant(value, execution.context.timezone())?.as_micros()
-                }
-            }
-        }
         let from = bound(from, true, &execution, &scope)?;
         let to = bound(to, false, &execution, &scope)?;
-        if from >= to {
+        if !patch_step::valid_interval(from.0, to.0) {
             scope.reserve(4096)?;
             return Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "Invalid valid times")
                 .with_context("valid-from", serde_json::Value::String(Instant::from(from).to_iso_string()?))
@@ -92,7 +92,7 @@ impl PatchLayout {
     fn timeline(&self) -> PatchTimeline<Iid> { PatchTimeline::over(self.from, self.to) }
 
     fn read_time(&self, value: &Value, upper: bool) -> Result<Timestamp> {
-        if upper && matches!(value, Value::Null | Value::Undefined) { return Ok(Timestamp::MAX); }
+        if patch_step::open_end(upper, matches!(value, Value::Null | Value::Undefined)) { return Ok(Timestamp::MAX); }
         rtdb_lang::timestamp_micros(value, self.execution.context.timezone())
     }
 }
@@ -112,12 +112,104 @@ impl BatchPatchGaps {
     }
 }
 
+fn batch_iid(batch: &ColumnBatch, position: usize, row: usize) -> Result<Iid> {
+    use arrow_array::Array;
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    let ids = crate::column_at(batch, position)?;
+    if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = ids.arrow_cell(row)
+        && let Some(ids) = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>()
+        && ids.is_valid(offset)
+    {
+        return Iid::from_slice(ids.value(offset));
+    }
+    read_iid(&ids.value(row)?)
+}
+
+fn iid_column(spans: &[PatchSpan<Iid>]) -> Result<Column> {
+    use arrow_array::builder::FixedSizeBinaryBuilder;
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
+    for span in spans {
+        values.append_value(span.iid.0).map_err(|error| invalid(crate::errors::PATCH_IID, error.to_string()))?;
+    }
+    Ok(Column::Arrow {
+        array: Arc::new(values.finish()),
+        field: Arc::new(arrow_schema::Field::new("_iid", arrow_schema::DataType::FixedSizeBinary(16), false)),
+        logical: Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
+    })
+}
+
+impl PatchLayout {
+    fn batch_time(&self, batch: &ColumnBatch, position: usize, row: usize, upper: bool) -> Result<Timestamp> {
+        use arrow_array::{Array, TimestampMicrosecondArray};
+
+        let column = crate::column_at(batch, position)?;
+        if let Some(Some((array, _, _, offset))) = column.arrow_cell(row)
+            && let Some(times) = array.as_any().downcast_ref::<TimestampMicrosecondArray>()
+            && patch_step::direct_time(times.is_valid(offset), times.timezone().is_some())
+        {
+            return Ok(Timestamp(times.value(offset)));
+        }
+        self.read_time(&column.value(row)?, upper)
+    }
+
+    fn extend_spans(&self, batch: &ColumnBatch, timeline: &mut PatchTimeline<Iid>, spans: &mut Vec<PatchSpan<Iid>>) -> Result<()> {
+        let [iid, valid_from, valid_to, _] = self.columns;
+        for row in 0..batch.len {
+            self.execution.context.check_cancelled_at(row)?;
+            let id = batch_iid(batch, iid, row)?;
+            let from = self.batch_time(batch, valid_from, row, false)?;
+            let to = self.batch_time(batch, valid_to, row, true)?;
+            let (tail, gap, patched) = timeline.advance(row, id, from, to, |first: Iid, second: Iid| first == second);
+            spans.extend(tail.into_iter().chain(gap).chain([patched]));
+        }
+        Ok(())
+    }
+
+    fn span_column(&self, position: usize, spans: &[PatchSpan<Iid>]) -> Result<Column> {
+        let [iid, valid_from, valid_to, _] = self.columns;
+        Ok(match position {
+            index if index == iid => iid_column(spans)?,
+            index if index == valid_from => times("_valid_from", spans.iter().map(|span| span.from), false),
+            index if index == valid_to => times("_valid_to", spans.iter().map(|span| span.to), true),
+            _ => Column::Arrow {
+                array: Arc::new(arrow_array::NullArray::new(spans.len())),
+                field: Arc::new(arrow_schema::Field::new("null", arrow_schema::DataType::Null, true)),
+                logical: Some(rtdb_value::logical::LogicalType::Null),
+            },
+        })
+    }
+
+    fn output(&self, batch: Option<&ColumnBatch>, spans: &[PatchSpan<Iid>]) -> Result<ColumnBatch> {
+        let context = &self.execution.context;
+        let memory = context.memory();
+        let [_, _, _, document] = self.columns;
+        let bound = patch_step::output_bytes(self.width, size_of::<Column>() + 512, spans.len()).ok_or_else(size_error)?;
+        let mut reservation = memory.reserve(bound)?;
+        let mut output = Vec::with_capacity(self.width);
+        for position in 0..self.width {
+            context.check_cancelled()?;
+            let column = if let Some(input) = patch_step::gather_document(position, document, batch) {
+                let rows = spans.iter().map(|span| patch_step::document_row(span.document));
+                let (column, mut charge) = gather_nullable_column_iter(|_| input, rows, position, memory)?;
+                let lease = crate::sole(&mut reservation)?;
+                lease.absorb(crate::sole(&mut charge)?)?;
+                column
+            } else {
+                self.span_column(position, spans)?
+            };
+            output.push(column);
+        }
+        context.check_cancelled()?;
+        ColumnBatch::settled(output, spans.len(), reservation)
+    }
+}
+
 #[async_trait]
 impl BatchCursor for BatchPatchGaps {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        use arrow_array::{TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder};
-        use rtdb_value::logical::{LogicalType, ScalarType};
-
         let layout = &self.layout;
         let context = &layout.execution.context;
         let memory = context.memory();
@@ -127,80 +219,17 @@ impl BatchCursor for BatchPatchGaps {
         if batch.is_none() {
             self.input = None;
         }
-        let [iid, valid_from, valid_to, document] = layout.columns;
-        let capacity = batch.as_ref().map_or(Ok(1), |batch| batch.len.checked_mul(3).ok_or_else(size_error))?;
-        let span_bytes = capacity.checked_mul(size_of::<PatchSpan<Iid>>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+        let capacity = patch_step::span_capacity(batch.as_ref().map(|page| page.len)).ok_or_else(size_error)?;
+        let span_bytes = patch_step::scaled_bytes(capacity, size_of::<PatchSpan<Iid>>(), 4096).ok_or_else(size_error)?;
         let _spans = memory.reserve(span_bytes)?;
         let mut spans = Vec::with_capacity(capacity);
         if let Some(batch) = &batch {
-            let read_time = |position, row, upper| -> Result<Timestamp> {
-                let column = crate::column_at(batch, position)?;
-                if let Some(Some((array, _, _, offset))) = column.arrow_cell(row)
-                    && let Some(times) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
-                    use arrow_array::Array;
-                    if times.is_valid(offset) && times.timezone().is_some() { return Ok(Timestamp(times.value(offset))); }
-                }
-                layout.read_time(&column.value(row)?, upper)
-            };
-            let read_iid = |row| {
-                let ids = crate::column_at(batch, iid)?;
-                if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = ids.arrow_cell(row)
-                    && let Some(ids) = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
-                    use arrow_array::Array;
-                    if ids.is_valid(offset) { return Iid::from_slice(ids.value(offset)); }
-                }
-                read_iid(&ids.value(row)?)
-            };
-            for row in 0..batch.len {
-                context.check_cancelled_at(row)?;
-                let id = read_iid(row)?;
-                let from = read_time(valid_from, row, false)?;
-                let to = read_time(valid_to, row, true)?;
-                let (tail, gap, patched) = self.timeline.advance(row, id, from, to, |first: Iid, second: Iid| first == second);
-                spans.extend(tail.into_iter().chain(gap).chain([patched]));
-            }
+            layout.extend_spans(batch, &mut self.timeline, &mut spans)?;
         } else {
             spans.extend(self.timeline.finish());
         }
-        if batch.is_none() && spans.is_empty() { return Ok(None); }
-        let fixed_bytes = spans.len().checked_mul(16 + 4 * size_of::<i64>()).ok_or_else(size_error)?;
-        let output_bound = layout.width.checked_mul(size_of::<Column>() + 512)
-            .and_then(|bytes| bytes.checked_add(fixed_bytes))
-            .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
-        let mut reservation = memory.reserve(output_bound)?;
-        let mut output = Vec::with_capacity(layout.width);
-        for position in 0..layout.width {
-            context.check_cancelled()?;
-            let column = if position == document && let Some(input) = &batch {
-                let rows = spans.iter().map(|span| span.document.map(|source| (0, source)));
-                let (column, mut charge) = gather_nullable_column_iter(|_| input, rows, position, memory)?;
-                let lease = crate::sole(&mut reservation)?;
-                lease.absorb(crate::sole(&mut charge)?)?;
-                column
-            } else { match position {
-                index if index == iid => {
-                    let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
-                    for span in &spans {
-                        values.append_value(span.iid.0).map_err(|error| invalid(crate::errors::PATCH_IID, error.to_string()))?;
-                    }
-                    Column::Arrow {
-                        array: Arc::new(values.finish()),
-                        field: Arc::new(arrow_schema::Field::new("_iid", arrow_schema::DataType::FixedSizeBinary(16), false)),
-                        logical: Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
-                    }
-                }
-                index if index == valid_from => times("_valid_from", spans.iter().map(|span| span.from), false),
-                index if index == valid_to => times("_valid_to", spans.iter().map(|span| span.to), true),
-                _ => Column::Arrow {
-                    array: Arc::new(arrow_array::NullArray::new(spans.len())),
-                    field: Arc::new(arrow_schema::Field::new("null", arrow_schema::DataType::Null, true)),
-                    logical: Some(LogicalType::Null),
-                },
-            } };
-            output.push(column);
-        }
-        context.check_cancelled()?;
-        ColumnBatch::settled(output, spans.len(), reservation).map(Some)
+        if patch_step::finished(batch.is_some(), spans.len()) { return Ok(None); }
+        layout.output(batch.as_ref(), &spans).map(Some)
     }
 }
 

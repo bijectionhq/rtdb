@@ -7,6 +7,10 @@
 //! shares its task with the renewal of its claim and with its limits, and an erase that a writer runs shares the only thread
 //! of the writer's runtime with the uploads, appends and timers there. None of them could go on beside it.
 
+#[path = "row_groups_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_groups_step;
+
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
@@ -109,7 +113,7 @@ fn open(file: &ScratchFile, memory: &Arc<MemoryBudget>) -> Result<(EventFile, Ar
 fn read(reader: &mut EventFile, page: usize, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, RecordBatch)> {
     let mut held = memory.reserve(reader.page_allocation_bound(page)?)?;
     let batch = reader.read_page(page)?;
-    let retained = batch.get_array_memory_size().min(held.bytes());
+    let retained = row_groups_step::page_bytes(batch.get_array_memory_size(), held.bytes());
     if let Some(held) = Arc::get_mut(&mut held) { held.settle_to(retained)?; }
     Ok((held, batch))
 }
@@ -118,14 +122,18 @@ fn read(reader: &mut EventFile, page: usize, memory: &Arc<MemoryBudget>) -> Resu
 fn rows_of(batch: &RecordBatch) -> Result<[u8; 32]> {
     let events = EventBatch::new(batch.clone())?;
     let mut digest = Sha256::new();
-    for row in 0..batch.num_rows() {
+    let mut row = 0;
+    while row_groups_step::has_row(row, batch.num_rows()) {
         let header = events.header(row)?;
+        let (system, window, order) = row_groups_step::coordinates(
+            header.system_from.0, header.valid_time.lower().0, header.valid_time.upper().0,
+            header.version().transaction_version().0, header.ordinal(),
+        );
         digest.update(header.iid.0);
-        digest.update(header.system_from.0.to_be_bytes());
-        digest.update(header.valid_time.lower().0.to_be_bytes());
-        digest.update(header.valid_time.upper().0.to_be_bytes());
-        digest.update(header.version().transaction_version().0.to_be_bytes());
-        digest.update(header.ordinal().to_be_bytes());
+        digest.update(system.to_be_bytes());
+        digest.update(window.to_be_bytes());
+        digest.update(order.to_be_bytes());
+        row = row_groups_step::next_row(row);
     }
     Ok(digest.finalize().into())
 }

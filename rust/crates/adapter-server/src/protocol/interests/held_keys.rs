@@ -7,6 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "held_keys_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod held_keys_step;
+
 use std::{cmp::Ordering, sync::Arc};
 
 use rtdb_typed::{filter::{Column, OrderKey}, model::{Row as Stored, Value}, query::equijoin::JoinKey};
@@ -180,27 +184,9 @@ impl Key for Values {
 impl Heading for Columns {
     fn repeat(&self) -> Self { Arc::clone(self) }
 
-    #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
     fn agrees(&self, other: &Self) -> bool {
         let (one, two) = (&**self, &**other);
-        if one.len() != two.len() { return false; }
-        let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-            invariant
-                at <= one@.len(), one@.len() == two@.len(), one@ == self@, two@ == other@,
-                forall|i: int| 0 <= i < at ==> (#[trigger] one@[i])@ == two@[i]@,
-            decreases one@.len() - at,
-        ))]
-        while at < one.len() {
-            if one[at] == two[at] {
-                at += 1;
-            } else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { assert(self@[at as int]@ != other@[at as int]@); }
-                return false;
-            }
-        }
-        true
+        held_keys_step::same_texts(one.as_slice(), two.as_slice())
     }
 }
 

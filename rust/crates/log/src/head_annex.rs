@@ -8,6 +8,12 @@ use rtdb_value::{coord::Version, end_order::EndOrder};
 
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
+#[allow(clippy::indexing_slicing, reason = "The namespace comparison proves every index is in bounds.")]
+#[path = "head_annex_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod head_annex_step;
+use head_annex_step as step;
+
 mod bounded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection;
@@ -157,11 +163,11 @@ impl HeadAnnex {
     }
 
     pub fn has_pending_row_deadline_append(&self) -> bool {
-        self.row_deadline_append.is_some() || self.neutral_digest.is_some_and(|neutral| neutral.pending_append)
+        step::pending_append(self.row_deadline_append.is_some(), self.neutral_digest.map(|neutral| neutral.pending_append))
     }
 
     pub(crate) fn append_neutral(&self, out: &mut Vec<u8>) {
-        out.push(u8::from(self.row_deadline_append.is_some()));
+        out.push(step::append_tag(self.row_deadline_append.is_some()));
         if let Some(append) = self.row_deadline_append {
             out.extend_from_slice(&append.at().0.to_be_bytes());
             out.extend_from_slice(&append.commitment());
@@ -174,28 +180,27 @@ impl HeadAnnex {
 
     pub(crate) fn open_neutral(&mut self, body: &[u8]) -> Option<()> {
         let (&kind, mut body) = body.split_first()?;
-        self.row_deadline_append = match kind {
-            0 => None,
-            1 => {
+        self.row_deadline_append = match step::read_tag(kind)? {
+            false => None,
+            true => {
                 let (at, rest) = body.split_first_chunk::<8>()?;
                 let (commitment, rest) = rest.split_first_chunk::<32>()?;
                 body = rest;
                 Some(RowDeadlineAppend::new(Lsn(u64::from_be_bytes(*at)), *commitment, read_roots(&mut body)?)?)
             }
-            _ => return None,
         };
-        while !body.is_empty() {
+        while step::namespace_chunk(body.len())? {
             let (namespace, rest) = body.split_first_chunk::<32>()?;
-            if self.lineage_stamps.last().is_some_and(|last| last >= namespace) { return None; }
+            if self.lineage_stamps.last().is_some_and(|last| !step::namespace_before(last, namespace)) { return None; }
             self.lineage_stamps.insert(*namespace);
             body = rest;
         }
-        (self.row_deadline_append.is_some() || !self.lineage_stamps.is_empty()).then_some(())
+        step::neutral_present(self.row_deadline_append.is_some(), self.lineage_stamps.len()).then_some(())
     }
 
     /// The control record selected by this annex for the required kind.
     pub fn selected_control(&self, kind: ControlKind) -> Option<ControlDigest> {
-        self.control_digest.filter(|control| control.kind == kind)
+        self.control_digest.filter(|control| step::selects(control.kind.wire(), kind.wire()))
     }
 
     /// The annex's bytes. `TooLarge` when the inline control section or the lineage stamps exceed the `u16` their

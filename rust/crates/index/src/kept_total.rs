@@ -1,5 +1,9 @@
 //! Admissions and payload-free contributions retained by total indexes on erase.
 
+#[path = "kept_total_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod kept_total_step;
+
 use rtdb_value::index_key::{ordered_place, retained_field};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
@@ -40,14 +44,15 @@ impl<'a> AdmittedKeptTotal<'a> {
     pub fn contribution(&self, row: &dyn RowImage) -> Option<KeptContribution> {
         let mut group = ordered_place(row.place());
         for column in self.partitions.iter().chain(self.group_by) {
-            if !retained_field(&row.field(column), &mut group) { return None; }
+            kept_total_step::retained(retained_field(&row.field(column), &mut group))?;
         }
         let sums = self.sums.iter().map(|column| column.unscaled(row)).collect();
+        let (rows, length, sums) = kept_total_step::carry(sums);
         Some(KeptContribution {
             projection: self.projection.identity(),
             expiry_folded: matches!(self.projection.kind, ProjectionKind::Ordered(Ordered::ExpiryFoldedTotal { .. })),
             group,
-            summary: Summary { rows: 1, length: 0, sums },
+            summary: Summary { rows, length, sums },
         })
     }
 }
@@ -91,8 +96,8 @@ impl TryFrom<(Vec<u8>, Vec<i128>)> for KeptGroup {
 impl KeptGroup {
     pub fn new(key: Vec<u8>, sums: Vec<i128>) -> Option<Self> {
         let mut group = rtdb_value::index_key::skip_ordered_place(&key)?;
-        if group.is_empty() && sums.is_empty() { return None; }
-        while !group.is_empty() { group = rtdb_value::index_key::skip_ordered_field(group)?; }
+        if !kept_total_step::has_payload(group.len(), sums.len()) { return None; }
+        while kept_total_step::has_field(group.len()) { group = rtdb_value::index_key::skip_ordered_field(group)?; }
         Some(Self { key, sums })
     }
 
@@ -100,9 +105,10 @@ impl KeptGroup {
     pub fn sums(&self) -> &[i128] { &self.sums }
 
     pub fn contribution(&self, projection: [u8; 32], expiry_folded: bool) -> KeptContribution {
+        let (rows, length, sums) = kept_total_step::carry(self.sums.clone());
         KeptContribution {
             projection, expiry_folded, group: self.key.clone(),
-            summary: Summary { rows: 1, length: 0, sums: self.sums.clone() },
+            summary: Summary { rows, length, sums },
         }
     }
 }
@@ -159,22 +165,19 @@ impl KeptEvent {
         digest.update(self.projection);
         hash_field(&mut digest, &self.place);
         digest.update(self.version.to_bytes());
-        match self.deadline {
-            Some(deadline) => {
-                digest.update([1]);
-                digest.update(deadline.to_be_bytes());
-            }
-            None => digest.update([0]),
-        }
+        let (tag, deadline) = kept_total_step::evidence(self.deadline);
+        digest.update([tag]);
+        if let Some(at) = deadline { digest.update(at.to_be_bytes()); }
         digest.finalize().into()
     }
 
     /// Whether the expiry evidence shows the row unexpired at `time`, the ending cut's: only then does the ending count it.
-    pub fn unexpired_at(&self, time: i64) -> bool { self.deadline.is_none_or(|deadline| deadline > time) }
+    pub fn unexpired_at(&self, time: i64) -> bool { kept_total_step::unexpired(self.deadline, time) }
 
     /// What ends the version at the ending record, whose system time is `time`.
     pub fn ending(&self, time: i64) -> Ending {
-        ending::ends((self.version.system_from, self.version.version), self.deadline, (time, self.ended_at))
+        let (source, cut) = kept_total_step::ending_points(self.version.system_from, self.version.version, time, self.ended_at);
+        ending::ends(source, self.deadline, cut)
     }
 }
 

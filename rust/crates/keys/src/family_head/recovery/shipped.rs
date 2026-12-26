@@ -3,6 +3,10 @@
 //! Nothing else is in this module, so a cut enters a Cell manifest or a park record only after both regions gave back its
 //! certificate under their own generations.
 
+#[path = "shipped_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shipped_step;
+
 use sha2::{Digest, Sha256};
 
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
@@ -26,10 +30,22 @@ pub struct ShippedDatabaseCut {
 impl ShippedDatabaseCut {
     /// The confirmed cut, which the node holding the writer seat returns to the pass's coordinator.
     pub fn into_cut(self) -> DatabaseCut {
-        self.cut
+        self.into_parts().0
     }
 
     pub(super) fn into_parts(self) -> (DatabaseCut, HeadIdentity) {
+        // Only authenticated cuts reach this boundary. Check the facts retained after the certificate is dropped.
+        let cut = &self.cut;
+        let bucket = &cut.bucket;
+        let [first, partner] = &bucket.regional_keys;
+        debug_assert!(shipped_step::family_named(bucket.founder.as_u128(), self.certified.revision));
+        debug_assert!(shipped_step::generations_bound(
+            bucket.database.as_u128(), first.generation.database.as_u128(),
+            partner.generation.database.as_u128(), bucket.escrow.database.as_u128(),
+        ));
+        debug_assert!(shipped_step::cut_valid(
+            cut.open_erase, cut.covered_version, cut.covered_time.0, cut.bucket_time.0, bucket.start.0, bucket.expires_at.0,
+        ));
         (self.cut, self.certified)
     }
 

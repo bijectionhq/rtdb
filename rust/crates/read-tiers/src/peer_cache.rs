@@ -12,6 +12,11 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_domain::names::NodeId;
 use tokio::sync::Semaphore;
 
+#[path = "peer_cache_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_cache_step;
+use peer_cache_step as step;
+
 /// Domain separator for zone peer-cache rendezvous ranking.
 pub const PEER_CACHE_DOMAIN: &[u8] = b"rtdb.unit-store.peer-cache.v1\0";
 
@@ -96,7 +101,7 @@ impl PeerFetch {
         config: PeerCacheConfig,
         memory: Arc<MemoryBudget>,
     ) -> Self {
-        let bytes = config.max_bytes.min(Semaphore::MAX_PERMITS);
+        let bytes = step::byte_permits(config.max_bytes, Semaphore::MAX_PERMITS);
         Self {
             this,
             peers,
@@ -113,7 +118,7 @@ impl PeerFetch {
             .peers
             .peers()
             .into_iter()
-            .filter(|node| *node != self.this)
+            .filter(|node| step::is_other(node.as_uuid().as_u128(), self.this.as_uuid().as_u128()))
             .map(|node| (peer_rank_id(node), node))
             .collect();
         rtdb_domain::rendezvous::rank(PEER_CACHE_DOMAIN, key.as_str(), &peers, |(node, _)| {
@@ -124,11 +129,8 @@ impl PeerFetch {
     }
 
     pub async fn fetch_object(&self, key: &ObjectKey, length: Option<usize>) -> Option<PeerBytes> {
-        let limit = self.config.max_bytes.min(MAX_PEER_RANGE_BYTES);
-        let maximum_bytes = length.unwrap_or(limit);
-        if maximum_bytes > limit {
-            return None;
-        }
+        let limit = step::object_limit(self.config.max_bytes, MAX_PEER_RANGE_BYTES);
+        let maximum_bytes = step::object_bytes(length, limit)?;
         let peer = self.preferred(key)?;
         self.request(
             peer,
@@ -140,10 +142,7 @@ impl PeerFetch {
     }
 
     pub async fn fetch(&self, key: &ObjectKey, range: Range<u64>) -> Option<PeerBytes> {
-        let length = usize::try_from(range.end.checked_sub(range.start)?).ok()?;
-        if length == 0 || length > MAX_PEER_RANGE_BYTES {
-            return None;
-        }
+        let length = step::range_length(range.start, range.end, MAX_PEER_RANGE_BYTES)?;
         let peer = self.preferred(key)?;
         self.request(
             peer,
@@ -164,7 +163,7 @@ impl PeerFetch {
         let _request = self.requests.try_acquire().ok()?;
         let _bytes = self
             .bytes
-            .try_acquire_many(u32::try_from(maximum_bytes).ok()?)
+            .try_acquire_many(step::permits(maximum_bytes)?)
             .ok()?;
         let charge = match length {
             Some(length) => Some(self.memory.try_reserve(length)?),
@@ -172,11 +171,11 @@ impl PeerFetch {
         };
         match tokio::time::timeout(self.config.timeout, transfer).await {
             Ok(Ok(Some(bytes)))
-                if bytes.len() <= maximum_bytes && length.is_none_or(|n| bytes.len() == n) =>
+                if step::takes_answer(bytes.len(), maximum_bytes, length) =>
             {
-                let charge = match charge {
-                    Some(charge) => charge,
-                    None => self.memory.try_reserve(bytes.len())?,
+                let charge = match step::owed_bytes(length, bytes.len()) {
+                    Some(owed) => self.memory.try_reserve(owed)?,
+                    None => charge?,
                 };
                 Some(PeerBytes {
                     bytes,

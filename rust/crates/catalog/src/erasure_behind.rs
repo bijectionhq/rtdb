@@ -14,6 +14,10 @@
 //! never reaches a sibling shard, its pool or its cell. Every evaluation is judged on keeper-witnessed time through the effects port, never
 //! on a wall clock.
 
+#[path = "erasure_behind_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod erasure_behind_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use parking_lot::Mutex;
@@ -22,22 +26,7 @@ use uuid::Uuid;
 
 pub use crate::erasure_stage_step::ErasureStage;
 use crate::erasure_stage_step::{refused_alone, stage_after};
-
-/// The verdict of one evaluation, which the removal job acts on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErasureStep {
-    /// The stage did not change.
-    Held(ErasureStage),
-    /// The database fell behind its deadlines: the job raises its `erasure-behind` alert and reprioritizes.
-    Alerted,
-    /// Reprioritization failed: writes are refused from here.
-    Throttled,
-    /// What could be read is inside the deadlines again and some table could not be read: only writes to a table that was unread
-    /// when the throttle ended stay refused.
-    Eased,
-    /// The projection is inside the deadlines again: reprioritization and any throttle end.
-    Recovered,
-}
+pub use erasure_behind_step::ErasureStep;
 
 /// One database's standing, written by its removal job and read by its writers' admission.
 #[derive(Debug, Default)]
@@ -52,14 +41,14 @@ struct Standing {
 }
 
 impl Default for Standing {
-    fn default() -> Self { Self { stage: ErasureStage::OnTrack, refused: BTreeSet::new() } }
+    fn default() -> Self { Self { stage: erasure_behind_step::first_stage(), refused: BTreeSet::new() } }
 }
 
 impl ErasureBehind {
     pub fn stage(&self) -> ErasureStage { self.0.lock().stage }
 
     /// Whether the job runs its rewrites ahead of every other job, earliest deadline first.
-    pub fn reprioritized(&self) -> bool { self.stage() != ErasureStage::OnTrack }
+    pub fn reprioritized(&self) -> bool { erasure_behind_step::runs_ahead(self.stage()) }
 
     /// Whether every write of the database is refused.
     pub fn throttled(&self) -> bool { self.stage() == ErasureStage::Throttled }
@@ -83,13 +72,7 @@ impl ErasureBehind {
         let refused = unread.iter()
             .filter(|table| refused_alone(before, after, standing.refused.contains(*table), true)).cloned().collect();
         *standing = Standing { stage: after, refused };
-        match (before, after) {
-            (before, after) if before == after => ErasureStep::Held(after),
-            (_, ErasureStage::OnTrack) => ErasureStep::Recovered,
-            (_, ErasureStage::Throttled) => ErasureStep::Throttled,
-            (ErasureStage::OnTrack, ErasureStage::Reprioritized) => ErasureStep::Alerted,
-            (_, ErasureStage::Reprioritized) => ErasureStep::Eased,
-        }
+        erasure_behind_step::step_between(before, after)
     }
 }
 

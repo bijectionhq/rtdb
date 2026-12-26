@@ -2,12 +2,18 @@
 //!
 //! The kernel defines its own evidence values and never performs IO or reads storage records directly.
 
+#[path = "evidence_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
+
+pub use evidence_step::Coverage;
 
 /// A catalog root identified by `(catalog_owner, through, top_digest)`.
 pub type CatalogRoot = (Uuid, u64, [u8; 32]);
@@ -30,8 +36,8 @@ pub struct RootObjectInfo {
 impl RootObjectInfo {
     /// Published `(through, digest)` coordinate matched against `RootSet`, fork edges, birth refs, and pins.
     pub fn coord(&self) -> Option<(u64, [u8; 32])> {
-        let through = self.published_through.unwrap_or(self.through);
-        self.digest.map(|digest| (through.0, digest))
+        let through = evidence_step::published_at(self.published_through.map(|at| at.0), self.through.0);
+        evidence_step::root_coordinate(through, self.digest)
     }
 }
 
@@ -45,7 +51,7 @@ pub struct RootSet {
 
 impl RootSet {
     pub fn holds_before(&self, database: Uuid, at: u64) -> bool {
-        self.live.iter().any(|(owner, through, _)| *owner == database && *through < at)
+        self.live.iter().any(|(owner, through, _)| evidence_step::ends_before(*owner == database, *through, at))
     }
 }
 
@@ -98,7 +104,9 @@ pub struct LineageEvidence {
 
 impl LineageEvidence {
     pub fn has_lineage_holds(&self) -> bool {
-        self.has_live_children || self.has_open_edges || self.has_pending_child_edit || self.owes_beside_loss
+        evidence_step::holds_lineage(
+            self.has_live_children, self.has_open_edges, self.has_pending_child_edit, self.owes_beside_loss,
+        )
     }
 }
 
@@ -109,24 +117,15 @@ pub struct Witness {
     pub upper: Timestamp,
 }
 
-/// Generation-range certification coverage projected for reclamation and disposal (Pass D law 5).
-///
-/// Any uncertified generation range projects to [`Coverage::Unknown`], which is always kept.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Coverage {
-    Known,
-    Unknown,
-}
-
 impl Coverage {
     /// The coverage of a range that a judgement of its stored evidence found `certified` or not.
-    pub fn certified(certified: bool) -> Self { if certified { Self::Known } else { Self::Unknown } }
+    pub fn certified(certified: bool) -> Self { evidence_step::coverage_of(certified) }
 }
 
 /// Coverage of what an admitted drop still stores. Where the unread incident with the drop's own end is `recorded`, the
 /// admission was excused and nothing is left to certify: the ending released the objects, and not their coverage.
 pub fn admitted_drop_coverage(stored: Coverage, recorded: bool) -> Coverage {
-    if recorded { Coverage::Known } else { stored }
+    evidence_step::excused(stored, recorded)
 }
 
 /// The closed checked ending variants built from a verified log head (Pass D §3.5, N7b).

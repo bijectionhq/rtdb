@@ -1,5 +1,9 @@
 //! Derivation of signed sections over stored event histories.
 
+#[path = "derive_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod derive_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
@@ -7,7 +11,10 @@ use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage, claim::{Claim
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, time::{EventOp, Interval, RowVersion}, timestamp::Timestamp};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
-    event.header().version().into()
+    let row = event.header().version();
+    let at = row.position.map(|p| (p.transaction.0, p.ordinal));
+    let (system_from, version, ordinal) = derive_step::version_fields(row.system_from.0, at, row.commit_position);
+    VersionId { iid: row.iid.0, system_from, version, ordinal }
 }
 
 /// Distinct valid-time pieces can share the same source version.
@@ -45,7 +52,7 @@ pub fn derive_event<I: ProjectableImage>(
     indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
 ) {
     let header = event.header();
-    let span = if header.op == EventOp::Erase { (i64::MIN, i64::MAX) } else { span(&header.valid_time) };
+    let span = derive_step::replacement(header.op == EventOp::Erase, span(&header.valid_time));
     rtdb_index::derive::derive_event(held, span, put, stamp, indexes, delta);
 }
 

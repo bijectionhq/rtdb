@@ -6,6 +6,11 @@
 //! unit alone hides every row that carries it and refuses every later write of one. So nothing is readable from the first
 //! record on, and the versions still to name can only become fewer.
 
+#[path = "parts_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parts_step;
+use parts_step as step;
+
 use std::collections::BTreeSet;
 
 use rtdb_value::id::TableRef;
@@ -19,15 +24,15 @@ pub const ERASE_PART_BYTES: u64 = 4 << 20;
 /// About how many bytes a record takes to name one row under a storage key of `key` bytes, besides its versions: the row, its
 /// change entry, its ledger subject and the posting under each erased unit it carries.
 pub fn row_bytes<'u>(key: usize, units: impl IntoIterator<Item = &'u Vec<u8>>) -> u64 {
-    let postings: usize = units.into_iter().map(|unit| unit.len() + key + 64).sum();
-    (384 + 4 * key + postings) as u64
+    let postings: usize = units.into_iter().map(|unit| step::posting_bytes(unit.len(), key)).sum();
+    step::row_size(key, postings)
 }
 
 /// About how many bytes one exact version takes there.
 pub const VERSION_BYTES: u64 = 32;
 
 /// About how many bytes one ended `expires` entry of a row takes there, whose storage key has `key` bytes.
-pub fn end_bytes(key: usize) -> u64 { (2 * key + 128) as u64 }
+pub fn end_bytes(key: usize) -> u64 { step::expiry_size(key) }
 
 /// The rows that an erase leaves to later records.
 #[derive(Debug, Default, Eq, PartialEq)]
@@ -66,7 +71,7 @@ pub fn names_only_changed(writes: &[Write]) -> bool {
 pub fn leave<'a>(
     writes: &mut Vec<Write>, starts: impl IntoIterator<Item = &'a mut usize>, budget: u64, beyond: impl Fn(&TableName, &[u8]) -> usize,
 ) -> Option<Left> {
-    if writes.iter().map(bytes).fold(0, u64::saturating_add) <= budget { return None; }
+    if step::keep_batch(writes.iter().map(bytes).fold(0, step::charge), budget) { return None; }
     let changed = changed(writes);
     let mut left = Left::default();
     // How many writes left before each position.
@@ -77,23 +82,24 @@ pub fn leave<'a>(
         let Write::Erase { table, key, versions, .. } = write else { return true };
         let row = (table.clone(), key.clone());
         if changed.contains(&row) { return true; }
-        left.versions = left.versions.saturating_add(versions.len()).saturating_add(beyond(table, key));
+        left.versions = step::more_versions(step::more_versions(left.versions, versions.len()), beyond(table, key));
         left.rows.insert(row);
         taken += 1;
         false
     });
     before.push(taken);
     #[allow(clippy::indexing_slicing, reason = "A start is a position in `writes` or its end, and `before` has one entry for each.")]
-    for start in starts { *start -= before[*start]; }
-    (left.versions != 0).then_some(left)
+    for start in starts { *start = step::shifted(*start, before[*start]); }
+    step::has_deferred(left.versions).then_some(left)
 }
 
 /// About how many bytes `write` takes in a record. The copies of one value that a record holds compress to one.
 fn bytes(write: &Write) -> u64 {
     match write {
-        Write::Erase { key, units, versions, expiries, .. } => row_bytes(key.len(), units)
-            .saturating_add(VERSION_BYTES.saturating_mul(versions.len() as u64))
-            .saturating_add(end_bytes(key.len()).saturating_mul(expiries.len() as u64)),
+        Write::Erase { key, units, versions, expiries, .. } => {
+            let row = step::charge(row_bytes(key.len(), units), step::repeated(VERSION_BYTES, versions.len() as u64));
+            step::charge(row, step::repeated(end_bytes(key.len()), expiries.len() as u64))
+        }
         write => bincode::serialized_size(write).unwrap_or(u64::MAX),
     }
 }

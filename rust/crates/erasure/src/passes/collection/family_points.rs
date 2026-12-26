@@ -14,6 +14,10 @@
 //! later names an object without a current reader only after a claim on it, and a claim opens the name of the object again,
 //! so the deletion does not close it.
 
+#[path = "family_points_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_points_step;
+
 use super::*;
 use super::announcement::{answer_holds, can_claim};
 use super::late_erase::{Roots, released_by_custody, warn_held};
@@ -34,7 +38,12 @@ pub(super) struct RecoveryClaims {
 impl RecoveryClaims {
     /// Each root whose names stay for its point.
     pub(super) fn roots(&self) -> BTreeSet<RegisteredRoot> {
-        self.arriving.iter().copied().chain(self.complete.as_ref().map(|point| point.root)).collect()
+        let mut roots = self.arriving.clone();
+        let complete = self.complete.as_ref().map(|point| (point.root, roots.contains(&point.root)));
+        if let Some(root) = family_points_step::additional_root(complete) {
+            roots.insert(root);
+        }
+        roots
     }
 }
 
@@ -138,13 +147,14 @@ impl Reclamation<'_> {
     /// others of its point are held too.
     async fn whole_root_copy(&self, db: Uuid, key: &ObjectKey) -> Result<Option<Reached>> {
         let store = self.storage.store();
-        let bytes = match store.read_object(key, ObjectRead::Fresh).await {
-            Err(StorageError::MissingObject(_)) => return Ok(None),
-            bytes => bytes?,
-        };
-        if durable_roots::RootObject::stored(db, key, &bytes).is_err() { return Ok(None); }
+        let read = store.read_object(key, ObjectRead::Fresh).await;
+        let missing = matches!(&read, Err(StorageError::MissingObject(_)));
+        let Some(bytes) = family_points_step::read_bytes(read, missing)? else { return Ok(None) };
+        let checked = durable_roots::RootObject::stored(db, key, &bytes);
+        let Some(bytes) = family_points_step::validated_bytes(bytes, checked) else { return Ok(None) };
         let object = Reached { key: key.clone(), recorded: Recorded::Stored(rtdb_store::sha256(&bytes)) };
-        Ok(store.recovery_copy_is_whole(&object).await?.then_some(object))
+        let whole = store.recovery_copy_is_whole(&object).await;
+        Ok(family_points_step::history_answer(object, whole)?)
     }
 
     /// Withdraws the points of `member` that no current root covers, before a pass over a relative takes `key` for an erase

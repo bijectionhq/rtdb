@@ -9,7 +9,12 @@
 //! auxiliary-sphere angle spans at least b metres on the ellipsoid, which
 //! bounds every distance below for pruning. Exhausting work refuses without
 //! publishing an estimate.
+#[path = "segment_distance_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod segment_distance_step;
+
 use super::point_distance;
+use segment_distance_step::Place;
 use crate::{
     arcs,
     geodesy::{
@@ -32,6 +37,8 @@ const GEODESIC_WORK: usize = 4;
 /// Golden-section searches resolve an arc to this many metres.
 const RESOLUTION_METRES: f64 = 1e-4;
 const MAX_STEPS: usize = 96;
+/// The part of an interval that a golden-section probe leaves on its far side.
+const RATIO: f64 = 0.618_033_988_749_894_9;
 
 /// A lower bound in metres for the `angle` that `arcs::nearest_on_arc` gives
 /// for an arc of `arc` radians, with a margin for its rounding.
@@ -41,17 +48,18 @@ pub(crate) fn lower_bound(angle: f64, arc: f64) -> f64 {
 
 /// The position `fraction` of the way along the geodesic from `a` to `b`.
 pub(crate) fn geodesic_position(a: Pos, b: Pos, fraction: f64) -> Result<Pos, GeometryRefusal> {
-    if !fraction.is_finite() || !(0.0..=1.0).contains(&fraction) {
-        return Err(crate::invalid("Geodesic fraction must be in [0, 1]"));
+    match segment_distance_step::geodesic_place(fraction, a == b) {
+        None => Err(crate::invalid("Geodesic fraction must be in [0, 1]")),
+        Some(Place::Start) => Ok(a),
+        Some(Place::End) => Ok(b),
+        Some(Place::Within) => inside_geodesic(a, b, fraction),
     }
-    if fraction == 0.0 || a == b {
-        return Ok(a);
-    }
-    if fraction == 1.0 {
-        return Ok(b);
-    }
+}
+
+/// The position `fraction` of the way along the geodesic between two ends that are not one point.
+fn inside_geodesic(a: Pos, b: Pos, fraction: f64) -> Result<Pos, GeometryRefusal> {
     let line = crate::geodesy::inverse(a[1], a[0], b[1], b[0]);
-    if line.s12 >= super::MAX_POINT_DISTANCE_METRES - 1e-3 {
+    if segment_distance_step::is_antipodal(line.s12, super::MAX_POINT_DISTANCE_METRES - 1e-3) {
         return Err(crate::invalid(
             "Antipodal endpoints have no unique geodesic",
         ));
@@ -63,17 +71,26 @@ pub(crate) fn geodesic_position(a: Pos, b: Pos, fraction: f64) -> Result<Pos, Ge
 /// The position `fraction` of the way along the great elliptic arc from `a`
 /// to `b`, by auxiliary-sphere angle; the ends are returned exactly.
 pub(crate) fn arc_position(a: Pos, b: Pos, fraction: f64) -> Pos {
-    if fraction <= 0.0 {
-        a
-    } else if fraction >= 1.0 {
-        b
-    } else {
-        arcs::position(arcs::interpolate(
+    match segment_distance_step::place_on(fraction) {
+        Place::Start => a,
+        Place::End => b,
+        Place::Within => arcs::position(arcs::interpolate(
             arcs::direction(a),
             arcs::direction(b),
             fraction,
-        ))
+        )),
     }
+}
+
+/// The distance from `p` to the position `fraction` of the way along the arc a-b.
+fn distance_at(
+    p: Pos,
+    (a, b): (Pos, Pos),
+    fraction: f64,
+    work: &mut GeometryWork,
+) -> Result<f64, GeometryRefusal> {
+    work.charge(GEODESIC_WORK)?;
+    Ok(point_distance(p, arc_position(a, b, fraction)))
 }
 
 /// The distance from `p` to the great elliptic arc a-b, or `best` when the
@@ -85,7 +102,6 @@ pub(crate) fn point_to_arc(
     best: f64,
     work: &mut GeometryWork,
 ) -> Result<f64, GeometryRefusal> {
-    const RATIO: f64 = 0.618_033_988_749_894_9;
     work.charge(1)?;
     let (pv, av, bv) = (arcs::direction(p), arcs::direction(a), arcs::direction(b));
     if av == bv {
@@ -97,35 +113,46 @@ pub(crate) fn point_to_arc(
     if !crate::float::may_be_nearer(lower_bound(angle, arc), best) {
         return Ok(best);
     }
-    let evaluate = |t: f64, work: &mut GeometryWork| -> Result<f64, GeometryRefusal> {
-        work.charge(GEODESIC_WORK)?;
-        Ok(point_distance(p, arc_position(a, b, t)))
-    };
     // The distance along the arc has one minimum; golden-section search over
     // the whole arc finds it, and the auxiliary-sphere foot and the ends seed
     // the answer.
-    let mut found = best.min(evaluate(along, work)?);
+    let mut found = best.min(distance_at(p, (a, b), along, work)?);
     for end in [0.0, 1.0] {
-        found = found.min(evaluate(end, work)?);
+        found = found.min(distance_at(p, (a, b), end, work)?);
     }
-    let length = SEMI_MAJOR_AXIS_METRES * arc;
+    golden_section(p, (a, b), SEMI_MAJOR_AXIS_METRES * arc, found, work)
+}
+
+/// The least of `found` and the distances from `p` that a golden-section search over the whole arc meets. The arc measures
+/// `length` metres.
+fn golden_section(
+    p: Pos,
+    ends: (Pos, Pos),
+    length: f64,
+    mut found: f64,
+    work: &mut GeometryWork,
+) -> Result<f64, GeometryRefusal> {
     let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    let (mut c, mut d) = (hi - RATIO * (hi - lo), lo + RATIO * (hi - lo));
-    let (mut fc, mut fd) = (evaluate(c, work)?, evaluate(d, work)?);
+    let mut c = segment_distance_step::lower_probe(lo, hi, RATIO);
+    let mut d = segment_distance_step::upper_probe(lo, hi, RATIO);
+    let (mut fc, mut fd) = (distance_at(p, ends, c, work)?, distance_at(p, ends, d, work)?);
     found = found.min(fc).min(fd);
     for _ in 0..MAX_STEPS {
-        if (hi - lo) * length <= RESOLUTION_METRES {
+        let left = segment_distance_step::left_to_search(lo, hi, length);
+        if segment_distance_step::is_resolved(left, RESOLUTION_METRES) {
             break;
         }
-        if fc <= fd {
-            (hi, d, fd) = (d, c, fc);
-            c = hi - RATIO * (hi - lo);
-            fc = evaluate(c, work)?;
+        let lower = segment_distance_step::keeps_lower(fc, fd);
+        (lo, hi) = segment_distance_step::narrowed((lo, c, d, hi), lower);
+        if lower {
+            (d, fd) = (c, fc);
+            c = segment_distance_step::lower_probe(lo, hi, RATIO);
+            fc = distance_at(p, ends, c, work)?;
             found = found.min(fc);
         } else {
-            (lo, c, fc) = (c, d, fd);
-            d = lo + RATIO * (hi - lo);
-            fd = evaluate(d, work)?;
+            (c, fc) = (d, fd);
+            d = segment_distance_step::upper_probe(lo, hi, RATIO);
+            fd = distance_at(p, ends, d, work)?;
             found = found.min(fd);
         }
     }
@@ -141,10 +168,10 @@ pub(crate) fn arcs_meet(
 ) -> Result<bool, GeometryRefusal> {
     let (a0, a1) = (arcs::direction(a.0), arcs::direction(a.1));
     let (b0, b1) = (arcs::direction(b.0), arcs::direction(b.1));
-    if a0 == b0 || a0 == b1 || a1 == b0 || a1 == b1 {
+    if segment_distance_step::shares_vertex((a0 == b0, a0 == b1), (a1 == b0, a1 == b1)) {
         return Ok(true);
     }
-    if arcs::crossing_sign(a0, a1, b0, b1, work)? > 0 {
+    if segment_distance_step::crosses(arcs::crossing_sign(a0, a1, b0, b1, work)?) {
         return Ok(true);
     }
     for (p, (e, f)) in [

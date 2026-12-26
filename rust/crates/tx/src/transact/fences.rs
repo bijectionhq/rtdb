@@ -18,6 +18,11 @@ use super::{fence_gate::{Readiness, Register, readiness, same_incarnation}, fenc
 
 pub use crate::model::{FenceAdmission, FenceEnrollment, FenceGate, FencePremises};
 
+#[path = "fences_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fences_step;
+use fences_step as step;
+
 fn incarnation_key(at: FenceIncarnation) -> (u128, u64) {
     (u128::from_be_bytes(at.database.0), at.marker.0)
 }
@@ -52,7 +57,7 @@ impl FenceGate {
         self,
         expected: Option<FenceIncarnation>,
     ) -> Result<(), Refusal> {
-        if expected.is_some_and(|expected| !same_incarnation(incarnation_key(self.incarnation), incarnation_key(expected))) {
+        if !step::accepts_incarnation(incarnation_key(self.incarnation), expected.map(incarnation_key)) {
             return Err(Refusal::IncarnationChanged);
         }
         Ok(())
@@ -84,36 +89,45 @@ pub(super) fn prepare_fence_edits(
         return Ok(None);
     };
     let authority = authorization.filter(|auth| {
-        auth.namespace == namespace && same_incarnation(incarnation_key(auth.incarnation), incarnation_key(incarnation))
+        step::authority_scope(auth.namespace == namespace, same_incarnation(incarnation_key(auth.incarnation), incarnation_key(incarnation)))
     });
     for operation in edits.operations() {
-        let ledger = operation.ledger();
-        let tag = head.fence_floors().enrollment(namespace, ledger);
-        let sealed = matches!(operation, FenceWrite::Raise { key, .. }
-            if head.fence_floors().get(FenceId { namespace, key: *key }).is_some_and(|state| state.value == FenceValue::Sealed));
-        let enrolling = match fence_premise(
-            operation.issuer().map(|issuer| issuer.store_epoch), tag.map(|tag| tag.store_epoch), sealed,
-        ) {
-            FencePremise::Held => continue,
-            FencePremise::MissingIssuer => return Err(authority_refusal(FenceAuthorityRefusal::MissingIssuer)),
-            FencePremise::Register { enrolling } => enrolling,
-        };
-        let authority = authority.ok_or_else(registers_unavailable)?;
-        if enrolling && !authority.enrolled.contains(&ledger) {
-            return Err(registers_unavailable());
-        }
-        authority
-            .current_lineage
-            .admit(operation, enrolling)
-            .map_err(|refusal| fence_lineage_refusal(refusal, authority.current_lineage.issuer()))?;
-        if let Some(issuer) = operation.issuer()
-            && let Some(local) = head.fence_floors().authority(namespace)
-        {
-            local.admit_floor(issuer).map_err(|refusal| fence_lineage_refusal(refusal, local.floor()))?;
-        }
+        admit_operation(head, namespace, operation, authority)?;
     }
     let folded = edits.fold(head.fence_floors(), at)?;
     Ok(Some((edits, folded)))
+}
+
+fn admit_operation(
+    head: &DbHead, namespace: FenceNamespace, operation: &FenceWrite, authority: Option<&FenceAdmission>,
+) -> TxResult<()> {
+    let ledger = operation.ledger();
+    let tag = head.fence_floors().enrollment(namespace, ledger);
+    let sealed = match operation {
+        FenceWrite::Raise { key, .. } => step::sealed_raise(
+            head.fence_floors().get(FenceId { namespace, key: *key }).map(|state| state.value == FenceValue::Sealed),
+        ),
+        FenceWrite::Seal { .. } | FenceWrite::Confirm { .. } | FenceWrite::Stamp { .. } => false,
+    };
+    let enrolling = match fence_premise(
+        operation.issuer().map(|issuer| issuer.store_epoch), tag.map(|tag| tag.store_epoch), sealed,
+    ) {
+        FencePremise::Held => return Ok(()),
+        FencePremise::MissingIssuer => return Err(authority_refusal(FenceAuthorityRefusal::MissingIssuer)),
+        FencePremise::Register { enrolling } => enrolling,
+    };
+    let authority = authority.ok_or_else(registers_unavailable)?;
+    if !step::enrollment_covered(enrolling, authority.enrolled.contains(&ledger)) {
+        return Err(registers_unavailable());
+    }
+    authority
+        .current_lineage
+        .admit(operation, enrolling)
+        .map_err(|refusal| fence_lineage_refusal(refusal, authority.current_lineage.issuer()))?;
+    if let Some((issuer, local)) = step::floor_check(operation.issuer(), head.fence_floors().authority(namespace)) {
+        local.admit_floor(issuer).map_err(|refusal| fence_lineage_refusal(refusal, local.floor()))?;
+    }
+    Ok(())
 }
 
 pub(super) fn committed_fence_noop(
@@ -131,13 +145,11 @@ pub(super) fn committed_fence_noop(
         )
     };
     let head = committed
-        .filter(|head| head.fence_incarnation() == edits.incarnation())
+        .filter(|head| step::committed_scope(incarnation_key(head.fence_incarnation()), incarnation_key(edits.incarnation())))
         .ok_or_else(pending)?;
-    let folded = edits.fold(head.fence_floors(), at).map_err(|_| pending())?;
-    if folded.changed {
-        return Err(pending());
-    }
-    Ok((head.head(), folded.states))
+    let folded = edits.fold(head.fence_floors(), at).map(|result| (result.changed, result.states));
+    let states = step::confirmed_noop(folded).ok_or_else(pending)?;
+    Ok((head.head(), states))
 }
 
 fn registers_unavailable() -> Anomaly {
@@ -171,9 +183,9 @@ fn authority_refusal(refusal: FenceAuthorityRefusal) -> Anomaly {
 
 fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fence::FenceIssuer) -> Anomaly {
     let error = authority_refusal(refusal);
-    if refusal != FenceAuthorityRefusal::Superseded {
+    let Some(current) = step::lineage_detail(refusal == FenceAuthorityRefusal::Superseded, current) else {
         return error;
-    }
+    };
     error.with_current_lineage(CurrentLineage {
         lineage: current.lineage.bytes(), generation: current.generation.get(), store_epoch: current.store_epoch,
     })

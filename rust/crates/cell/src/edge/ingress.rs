@@ -17,6 +17,12 @@ use rtdb_cell_membership::routing::{Candidate, CellRouter};
 use super::front::{GRPC_ALPN, PGWIRE_ALPN};
 use super::opening_step::{admissible_limits, reserve_connection};
 
+#[allow(clippy::indexing_slicing, reason = "The label scan proves its index is in bounds.")]
+#[path = "ingress_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod ingress_step;
+use ingress_step as step;
+
 /// Bound the first flight even when the handshake spans multiple TLS records.
 const MAXIMUM_HELLO_BYTES: u64 = 4 * (5 + (1 << 14));
 
@@ -133,10 +139,11 @@ impl Splice {
         for candidate in candidates.take(self.options.k) {
             // A node advertises where its client front bound; one that serves no client protocol is never offered.
             let Some(addr) = candidate.record.client() else { continue };
-            match self.offer_to(addr, hello).await {
-                Ok(Some(answered)) => return Ok(Some(answered)),
-                Err(error) if error.is(&rtdb_net::errors::MEMBER_IPV4.kind) => return Err(error),
-                Ok(None) | Err(_) => {}
+            let reply = self.offer_to(addr, hello).await.map_err(|error| {
+                step::offer_failure(error.is(&rtdb_net::errors::MEMBER_IPV4.kind), error)
+            });
+            if let Some(answered) = step::offer_result(reply)? {
+                return Ok(Some(answered));
             }
         }
         Ok(None)
@@ -149,12 +156,12 @@ impl Splice {
             node.write_all(hello).await.map_err(io)?;
             let mut first = vec![0; 1 << 14];
             let read = node.read(&mut first).await.map_err(io)?;
-            Ok((read > 0).then(|| {
+            Ok(step::answered(read).then(|| {
                 first.truncate(read);
                 (node, first)
             }))
         };
-        timeout(self.network.monotonic().as_ref(), self.options.node_within, attempt).await.unwrap_or(Ok(None))
+        step::node_deadline(timeout(self.network.monotonic().as_ref(), self.options.node_within, attempt).await)
     }
 
     fn admit_pool(self: &Arc<Self>, name: &str) -> Option<PoolConnection> {
@@ -171,8 +178,8 @@ impl Drop for PoolConnection {
     fn drop(&mut self) {
         let mut counts = self.splice.per_pool.lock();
         if let Some(count) = counts.get_mut(&self.name) {
-            *count -= 1;
-            if *count == 0 { counts.remove(&self.name); }
+            *count = step::released(*count);
+            if step::vacant(*count) { counts.remove(&self.name); }
         }
     }
 }
@@ -214,7 +221,7 @@ where
 
 /// The first DNS label of the pool hostname.
 pub fn sni_pool(host: &str) -> Option<String> {
-    let label = host.split('.').next()?.to_ascii_lowercase();
+    let label = host.get(..step::label_end(host.as_bytes()))?.to_ascii_lowercase();
     rtdb_domain::names::PoolName::try_from(label).ok().map(String::from)
 }
 

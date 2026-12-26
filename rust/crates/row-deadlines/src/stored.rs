@@ -11,6 +11,11 @@ use uuid::Uuid;
 
 use super::{DeadlinePages, REMOVABLE, RowDeadlineIndex};
 
+#[path = "stored_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stored_step;
+use stored_step::{self as step, Deletion};
+
 pub(crate) const LIST_PAGE: usize = 1_000;
 /// A round ends its listing once it holds this many objects.
 pub(crate) const ROUND: usize = 8_192;
@@ -75,20 +80,26 @@ impl RowDeadlineIndex<'_> {
     /// A root stays while its page is kept: a later transition can shrink a tree back to exactly that root, and then finds it
     /// stored. A root that does not open says of no page whether it is kept, so it stays, and it names no row.
     async fn delete_unkept(&self, object: Stored, tag: Tag, keeps: &(impl Fn(Stored) -> bool + Sync)) -> Result<Option<String>> {
-        if keeps(object) { return Ok(None); }
+        let Some(object) = step::candidate(keeps(object), object) else { return Ok(None) };
         if let Stored::Root(root) = object {
-            let key = self.pages.key(PageDigest(root), "roots");
-            let Some((bytes, _)) = self.pages.objects.get_tagged(&key).await? else { return Ok(None) };
-            // A secret that does not answer ends the deletes here, so what fails below is the root itself.
-            let keys = self.pages.subkeys().await?;
-            match keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root)) {
-                Ok(root) if keeps(Stored::Page(root.address)) => return Ok(None),
-                Ok(_) => {}
-                Err(_) => return Ok(Some(key)),
+            match self.inspect_root(root, keeps).await? {
+                Deletion::Keep => return Ok(None),
+                Deletion::Damaged(key) => return Ok(Some(key)),
+                Deletion::Remove => {}
             }
         }
         self.pages.objects.delete_tagged(&REMOVABLE.removable_tag(&tag)?).await?;
         Ok(None)
+    }
+
+    async fn inspect_root(&self, root: [u8; 32], keeps: &(impl Fn(Stored) -> bool + Sync)) -> Result<Deletion<String>> {
+        let key = self.pages.key(PageDigest(root), "roots");
+        let Some((bytes, _)) = self.pages.objects.get_tagged(&key).await? else { return Ok(Deletion::Keep) };
+        // A secret that does not answer ends the deletes here, so what fails below is the root itself.
+        let keys = self.pages.subkeys().await?;
+        let decoded = keys.open(&self.pages.root_place(), bytes).and_then(|root| RootRef::decode(&root));
+        let kept = decoded.ok().map(|root| keeps(Stored::Page(root.address)));
+        Ok(step::root_answer(kept, key))
     }
 }
 
@@ -98,10 +109,7 @@ impl DeadlinePages<'_> {
         let name = key.strip_prefix(&self.prefix)?.strip_prefix('/')?;
         let (stored, written) = match name.strip_prefix("pages/") {
             Some(page) => {
-                let (allocation, sequence) = page.split_once('/')?;
-                let page = PhysicalObjectName {
-                    database_id: Uuid::parse_str(allocation).ok()?, sequence: u64::from_str_radix(sequence, 16).ok()?,
-                };
+                let page = page_name(page)?;
                 (Stored::Page(page), self.page_key(page))
             }
             None => {
@@ -110,15 +118,24 @@ impl DeadlinePages<'_> {
                 (Stored::Root(root), self.key(PageDigest(root), "roots"))
             }
         };
-        (written == key).then_some(stored)
+        step::canonical(written == key, stored)
     }
+}
+
+fn page_name(page: &str) -> Option<PhysicalObjectName> {
+    let (allocation, sequence) = page.split_once('/')?;
+    Some(PhysicalObjectName {
+        database_id: Uuid::parse_str(allocation).ok()?,
+        sequence: u64::from_str_radix(sequence, 16).ok()?,
+    })
 }
 
 fn root_digest(hex: &str) -> Option<[u8; 32]> {
     let mut digest = [0; 32];
-    if hex.len() != 64 || !hex.is_ascii() { return None; }
+    if !step::digest_shape(hex.len(), hex.is_ascii()) { return None; }
     for (byte, pair) in digest.iter_mut().zip(hex.as_bytes().chunks_exact(2)) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+        let &[high, low] = pair else { return None };
+        *byte = step::hex_pair(high, low)?;
     }
     Some(digest)
 }

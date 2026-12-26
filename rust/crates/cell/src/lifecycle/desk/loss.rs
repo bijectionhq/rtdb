@@ -1,5 +1,9 @@
 //! Admits a declared loss under the retry key that its operator supplies.
 
+#[path = "loss_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod loss_step;
+
 use rtdb_cell_records::records::{LossHolds, LossPlan, LossStated, ReceiptRecord};
 use rtdb_cell_records::standing::ReceiptKey;
 
@@ -27,26 +31,29 @@ pub(crate) struct LossDeclaration {
 impl LossDeclaration {
     pub(super) fn digest(&self) -> [u8; 32] {
         fn framed(h: &mut Sha256, bytes: &[u8]) {
-            h.update((bytes.len() as u64).to_be_bytes());
+            h.update(loss_step::frame_length(bytes.len()).to_be_bytes());
             h.update(bytes);
         }
         let Self { name, evidence: LossEvidence { keepers, replaced, terminated, statement, confirmed }, holds, custody_edep } = self;
         let mut h = Sha256::new_with_prefix(b"rtdb/declare-loss/v3\0");
         framed(&mut h, name.as_str().as_bytes());
         for named in [keepers, replaced] {
-            h.update((named.len() as u64).to_be_bytes());
+            h.update(loss_step::frame_length(named.len()).to_be_bytes());
             for keeper in named {
-                h.update(keeper.to_be_bytes());
+                let (high, low) = loss_step::keeper_words(*keeper);
+                h.update(high.to_be_bytes());
+                h.update(low.to_be_bytes());
             }
         }
-        h.update((terminated.len() as u64).to_be_bytes());
+        h.update(loss_step::frame_length(terminated.len()).to_be_bytes());
         for instance in terminated {
             framed(&mut h, instance.as_bytes());
         }
         framed(&mut h, statement.as_bytes());
         let accepted = match holds { LossHolds::NoneKnown => false, LossHolds::LossAccepted => true };
-        h.update([u8::from(*confirmed), u8::from(accepted), u8::from(custody_edep.is_some())]);
-        h.update(custody_edep.unwrap_or_default().to_be_bytes());
+        let (flags, custody) = loss_step::trailer(*confirmed, accepted, *custody_edep);
+        h.update(flags);
+        h.update(custody.to_be_bytes());
         h.finalize().into()
     }
 }

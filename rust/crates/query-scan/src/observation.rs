@@ -1,7 +1,11 @@
+#[path = "observation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observation_step;
+
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::RecordBatch;
-use arrow_buffer::{Buffer, NullBuffer};
+use arrow_buffer::Buffer;
 use arrow_data::ArrayData;
 
 use crate::scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
@@ -10,18 +14,35 @@ impl ScanCounts {
     pub fn record_decoded(&mut self, batch: &RecordBatch) {
         for column in batch.columns() {
             visit_arrow_buffers(&column.to_data(), &mut |buffer| {
-                self.decoded_bytes = self.decoded_bytes.saturating_add(buffer.len() as u64);
+                self.decoded_bytes = observation_step::decoded(self.decoded_bytes, buffer.len());
             });
         }
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "The traversal steps return indices below the corresponding slice length.")]
 pub(crate) fn visit_arrow_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buffer)) {
-    for buffer in data.buffers().iter().chain(data.nulls().map(NullBuffer::buffer)) {
-        visit(buffer);
-    }
-    for child in data.child_data() {
-        visit_arrow_buffers(child, visit);
+    use observation_step::Visit;
+    let values = data.buffers();
+    let validity = data.nulls();
+    let children = data.child_data();
+    let mut at = observation_step::start(values.len(), validity.is_some(), children.len());
+    loop {
+        at = match at {
+            Visit::Value(index) => {
+                visit(&values[index]);
+                observation_step::after_value(index, values.len(), validity.is_some(), children.len())
+            }
+            Visit::Validity => {
+                if let Some(bitmap) = validity { visit(bitmap.buffer()); }
+                observation_step::first_child(children.len())
+            }
+            Visit::Child(index) => {
+                visit_arrow_buffers(&children[index], visit);
+                observation_step::after_child(index, children.len())
+            }
+            Visit::Done => return,
+        };
     }
 }
 

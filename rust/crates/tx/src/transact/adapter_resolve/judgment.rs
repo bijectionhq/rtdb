@@ -1,5 +1,9 @@
 //! Order a typed submission against its predecessor and interpret its verdict.
 
+#[path = "judgment_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judgment_step;
+
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_typed::client_write;
 use rtdb_value::coord::HOME_OWNER;
@@ -83,7 +87,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     // The applied publication settles its staged parts in the same decision.
-    if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
+    if judgment_step::missing_settlement(adapter.publication_manifest.is_some(), adapter.publication_settlement.is_some()) {
         return Err(invalid_record());
     }
     if !is_leg_live(adapter.publication_live_until.map(|until| until.0), census_moment.map(|at| at.0)) {
@@ -106,7 +110,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
     if let Some(mutation) = submit.ops.iter().position(|op| matches!(op, adapter::Mutation::SettleOwnerCounter(_)))
-        && (adapter.publication_manifest.is_some() || adapter.fences.expected_incarnation.is_none())
+        && judgment_step::invalid_counter_context(adapter.publication_manifest.is_some(), adapter.fences.expected_incarnation.is_some())
     {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::InvalidMutation { mutation }))));
     }
@@ -117,13 +121,14 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     };
     let assigned = assignment.ok().map(AssignedTime::time);
     let assign = |_| assignment.map(AssignedTime::time).map_err(Refusal::from);
-    let predecessor_through = (!request.validates_only()).then_some(Version(position.saturating_sub(1)));
+    let predecessor_through = judgment_step::read_through(request.validates_only(), position).map(Version);
     let mut predecessor = ViewPredecessor::read(
         view, request.key.clone(), adapter, assigned, typed_places, answer_replays, predecessor_through,
     )?;
-    let binding_commit = census_moment.unwrap_or_else(|| {
-        assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
-    });
+    let binding_at = judgment_step::binding_clock(assigned.map(|time| time.0), view.cut.system_time.0);
+    let binding_commit = Timestamp(judgment_step::census_time(
+        census_moment.map(|time| time.0), binding_at, view.meta().census_fold().moment_time().0,
+    ));
     // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
     predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
         adapter.binding_retirement.map(|retirement| {
@@ -211,7 +216,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let time = assignment.map_err(crate::system_time::time_refusal)?;
     let mut batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
-        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
+        Resolution::Validated { head, branch } if judgment_step::answer_validation(adapter.publication_settlement.is_some()) => {
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
@@ -285,7 +290,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
                 use rtdb_typed::owner_counter::Tenure;
-                let epoch = counter_epoch.filter(|epoch| epoch.0 != 0).ok_or_else(invalid_record)?;
+                let epoch = counter_epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
                 let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
                 let edit = OwnerCounterEdit { tenure, decision };
                 view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
@@ -301,7 +306,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             decided.effects.extend(super::super::decide::router::erase_models(view, &super::super::decide::router::ErasedSamples::Units(&digests), Version(position))?);
             // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
             // in the ledger's readers, and each part of the erase a few more.
-            if *rows_owed != 0 { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }
+            if judgment_step::record_debt(*rows_owed) { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }
             // The copies that stand already are of the one open preparation, and this record names all of them or closes nothing:
             // a copy that it did not count was to be taken by an erase before it, and one that it misses was never written.
             let open = view.meta().open_held_copies();
@@ -362,7 +367,9 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         erasure,
         adapter: Some(evidence), reservation_guard: None, admission: None, decision: None, cancelled_deadlines: Vec::new(),
     };
-    let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    let census_moment = Timestamp(judgment_step::census_time(
+        census_moment.map(|time| time.0), cut.system_time.0, view.meta().census_fold().moment_time().0,
+    ));
     let fingerprint = *batch.fingerprint();
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
@@ -454,7 +461,7 @@ pub(super) fn counter_decision(
         adapter::Mutation::AddOwnerCounter(add) => Some(add.clone()),
         _ => None,
     }).collect::<Vec<_>>();
-    if adds.is_empty() { return Ok(None); }
+    if !judgment_step::needs_actor(adds.len()) { return Ok(None); }
     Ok(Some(CounterDecision::Add { actor: actor.ok_or_else(invalid_record)?, adds }))
 }
 

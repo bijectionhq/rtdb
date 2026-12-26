@@ -7,14 +7,22 @@ use rtdb_value::page::Cursor;
 
 use super::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod route_feed_step;
+use route_feed_step::{JournalGate, Remainder, SnapshotStart};
+
 impl BoundHeads {
     /// Read on the cell: a capability chain of this cell whose coverage is the whole cell and whose rights there
     /// include Read. The journal names every database of the cell, so nothing narrower reads it.
     fn reads_the_cell(&self) -> Reply<()> {
-        let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let reads = capability.rights_on(AccessTarget::Cell, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read));
-        self.heads.reaches_cell(CellRead::Journal, Some(capability), reads)
+        match route_feed_step::journal_gate(self.principal.capability(), self.heads.pool_watch.as_ref()) {
+            JournalGate::Unauthorized => Err(Reason::Unauthorized(Default::default())),
+            JournalGate::Unavailable => Err(Reason::Unavailable(Empty {})),
+            JournalGate::Judge(capability, watch) => {
+                let reads = capability.rights_on(AccessTarget::Cell, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read));
+                self.heads.reaches_cell(CellRead::Journal, Some(capability), reads)
+            }
+        }
     }
 
     async fn journal_release(&self) -> Reply<AnswerRelease> {
@@ -49,24 +57,15 @@ impl BoundHeads {
         self.reads_the_cell()?;
         let cell = self.heads.access.cell();
         let pool = request.pool;
-        let start = match request.continuation.as_deref() {
-            Some(bytes) => {
-                let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Default::default()))?;
-                let start = Cursor {
-                    question: (cursor.cell.as_str(), cursor.pool.as_str()), after: (RoutePosition(cursor.position), cursor.after),
-                }.open(&(cell, pool.as_str())).filter(|(_, after)| !after.is_empty());
-                Some(start.ok_or(Reason::InvalidRequest(Default::default()))?)
-            }
-            None => None,
-        };
+        let start = snapshot_start(cell, &pool, request.continuation.as_deref())?;
         let page = self.heads.access.route_snapshot(&pool, start, request.limit).await.map_err(|error| refusal(&error))?;
-        let remainder = match page.after {
-            Some(after) => proto::route_snapshot_page::Remainder::Continuation(
+        let remainder = match route_feed_step::remainder(page.after) {
+            Remainder::Continues(after) => proto::route_snapshot_page::Remainder::Continuation(
                 proto::RouteSnapshotCursor {
                     cell: cell.to_owned(), position: page.position.0, after, pool: pool.to_string(),
                 }.encode_to_vec().into(),
             ),
-            None => proto::route_snapshot_page::Remainder::Complete(Empty {}),
+            Remainder::Complete => proto::route_snapshot_page::Remainder::Complete(Empty {}),
         };
         let answer = proto::RouteSnapshotPage {
             position: page.position.0,
@@ -86,44 +85,49 @@ impl BoundHeads {
     }
 }
 
+/// Where a listing goes on: behind the last row of the page that its cursor continues, or `None` for its first page.
+fn snapshot_start(cell: &str, pool: &Pool, continuation: Option<&[u8]>) -> Reply<Option<(RoutePosition, String)>> {
+    let opened = continuation.and_then(|bytes| {
+        let cursor = proto::RouteSnapshotCursor::decode(bytes).ok()?;
+        Cursor {
+            question: (cursor.cell.as_str(), cursor.pool.as_str()), after: (RoutePosition(cursor.position), cursor.after),
+        }.open(&(cell, pool.as_str())).filter(|(_, after)| route_feed_step::names_row(after.len()))
+    });
+    match route_feed_step::snapshot_start(continuation.is_some(), opened) {
+        SnapshotStart::First => Ok(None),
+        SnapshotStart::After(start) => Ok(Some(start)),
+        SnapshotStart::Refused => Err(Reason::InvalidRequest(Default::default())),
+    }
+}
+
 fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
     use proto::route_change::Change;
-    let (database_id, route_generation, change) = match &entry.event {
-        RouteEvent::Route { database, generation, change, .. } => {
-            let change = match change {
-                RouteChange::Claimed { pool } => Change::Claimed(proto::RouteClaimed { to_pool: pool.to_string() }),
-                RouteChange::Moved { from, to } => Change::Moved(proto::RouteMoved {
-                    from_pool: from.to_string(), to_pool: to.to_string(),
-                }),
-                RouteChange::Gone { pool } => {
-                    Change::Gone(proto::RouteGone { from_pool: pool.to_string() })
-                }
-                RouteChange::MoveReserved { from, to } => Change::MoveReserved(proto::RouteMoveReserved {
-                    from_pool: from.to_string(), to_pool: to.to_string(),
-                }),
-                RouteChange::MoveAdmitted { from, to } => Change::MoveAdmitted(proto::RouteMoveAdmitted {
-                    from_pool: from.to_string(), to_pool: to.to_string(),
-                }),
-                RouteChange::MoveCancelled { from, to } => Change::MoveCancelled(proto::RouteMoveCancelled {
-                    from_pool: from.to_string(), to_pool: to.to_string(),
-                }),
-                RouteChange::MoveAborted { from, to } => Change::MoveAborted(proto::RouteMoveAborted {
-                    from_pool: from.to_string(), to_pool: to.to_string(),
-                }),
-            };
-            (Bytes::copy_from_slice(database.0.as_bytes()), generation.0, change)
-        }
-        RouteEvent::PoolClosed { pool } => {
-            (Bytes::new(), 0, Change::PoolClosed(proto::RoutePoolClosed { pool: pool.to_string() }))
-        }
-        RouteEvent::PoolDraining { pool } => {
-            (Bytes::new(), 0, Change::PoolDraining(proto::RoutePoolDraining { pool: pool.to_string() }))
-        }
-        RouteEvent::BirthReserved { pool } => {
-            (Bytes::new(), 0, Change::BirthReserved(proto::RouteBirthReserved { pool: pool.to_string() }))
-        }
+    let (routed, change) = match &entry.event {
+        RouteEvent::Route { database, generation, change, .. } => (Some((database.0.as_bytes(), generation.0)), wire_move(change)),
+        RouteEvent::PoolClosed { pool } => (None, Change::PoolClosed(proto::RoutePoolClosed { pool: pool.to_string() })),
+        RouteEvent::PoolDraining { pool } => (None, Change::PoolDraining(proto::RoutePoolDraining { pool: pool.to_string() })),
+        RouteEvent::BirthReserved { pool } => (None, Change::BirthReserved(proto::RouteBirthReserved { pool: pool.to_string() })),
     };
-    proto::RouteChange { position: entry.position.0, database_id, route_generation, change: Some(change) }
+    proto::RouteChange {
+        position: entry.position.0,
+        database_id: route_feed_step::event_database(routed.map(|(database, _)| database)).into(),
+        route_generation: route_feed_step::event_generation(routed.map(|(_, generation)| generation)),
+        change: Some(change),
+    }
+}
+
+fn wire_move(change: &RouteChange) -> proto::route_change::Change {
+    use proto::route_change::Change;
+    let named = |pool: &Pool| pool.to_string();
+    match change {
+        RouteChange::Claimed { pool } => Change::Claimed(proto::RouteClaimed { to_pool: named(pool) }),
+        RouteChange::Moved { from, to } => Change::Moved(proto::RouteMoved { from_pool: named(from), to_pool: named(to) }),
+        RouteChange::Gone { pool } => Change::Gone(proto::RouteGone { from_pool: named(pool) }),
+        RouteChange::MoveReserved { from, to } => Change::MoveReserved(proto::RouteMoveReserved { from_pool: named(from), to_pool: named(to) }),
+        RouteChange::MoveAdmitted { from, to } => Change::MoveAdmitted(proto::RouteMoveAdmitted { from_pool: named(from), to_pool: named(to) }),
+        RouteChange::MoveCancelled { from, to } => Change::MoveCancelled(proto::RouteMoveCancelled { from_pool: named(from), to_pool: named(to) }),
+        RouteChange::MoveAborted { from, to } => Change::MoveAborted(proto::RouteMoveAborted { from_pool: named(from), to_pool: named(to) }),
+    }
 }
 
 fn wire_unread(unread: &UnreadRoute) -> proto::UnreadRoute {

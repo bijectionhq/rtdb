@@ -4,6 +4,10 @@ use rtdb_value::error::{
     BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, UnavailableKind,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod error_step;
+
+use error_step::{LocalFault, WriteEnd};
 
 pub const INVALID_KEY: Code = Code::new("rtdb.storage/invalid-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MISSING_OBJECT: Code = Code::new("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject));
@@ -193,30 +197,34 @@ impl Error {
 
     /// Whether this error leaves a write or cancellation outcome unknown (the provider may have
     /// applied it or may still apply it), as opposed to a definite non-application refusal.
+    pub fn is_unknown_write(&self) -> bool { error_step::is_unknown(self.write_end()) }
+
+    /// What this error says of the write that ended with it.
     ///
     /// Every kind is named here, so a new one is not taken for a refusal before somebody has judged it.
-    pub fn is_unknown_write(&self) -> bool {
+    fn write_end(&self) -> WriteEnd {
         match self {
             // The system refused the call itself. A step that fails after the change goes through `after_change`.
-            Self::Io { source, .. } => source.kind() != std::io::ErrorKind::PermissionDenied,
-            Self::Task(_) | Self::Remote { .. } | Self::KeyHomeUnsettled { .. } => true,
+            Self::Io { source, .. } => WriteEnd::Local { denied: is_denied(source) },
             // The copies of a key home that disagree can disagree because of this very write.
-            Self::KeyHomeDamaged { .. } => true,
-            Self::MultipartAbort { upload, abort } => upload.is_unknown_write() || abort.is_unknown_write(),
-            Self::Anomaly(anomaly) => anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied,
+            Self::Task(_) | Self::Remote { .. } | Self::KeyHomeUnsettled { .. } | Self::KeyHomeDamaged { .. } => WriteEnd::Unanswered,
+            Self::MultipartAbort { upload, abort } =>
+                WriteEnd::Aborted { upload: upload.is_unknown_write(), abort: abort.is_unknown_write() },
+            Self::Anomaly(anomaly) =>
+                WriteEnd::Judged { may_have_applied: anomaly.effect() == rtdb_value::error::OutcomeEffect::MayHaveApplied },
             // Refused before anything was sent.
             Self::Unsent(_) | Self::InvalidKey(_) | Self::Closed(_) | Self::ProbeRefused { .. } | Self::ForeignUploadToken { .. }
             | Self::MemoryLimit { .. } | Self::MessageTooLarge { .. } | Self::ReadQueueFull | Self::ReadTransferLimit { .. }
             | Self::IoLaneFull | Self::RecoveryNotMounted { .. } | Self::KeyLeaseExpired { .. } | Self::KeyHomeInvalid { .. }
-            | Self::UnsealedKeyFamily { .. } | Self::UntaggedUpload { .. } | Self::MalformedUnit { .. } | Self::Unsupported(_) => false,
+            | Self::UnsealedKeyFamily { .. } | Self::UntaggedUpload { .. } | Self::MalformedUnit { .. } | Self::Unsupported(_) => WriteEnd::Refused,
             // The other side decided against it.
             Self::PermissionDenied { .. } | Self::ConflictingObject(_) | Self::ImmutableLength { .. } | Self::RegisterChanged { .. }
             | Self::KeyHomeRefused { .. } | Self::KeyHomeBusy { .. } | Self::KeyHomeConflict { .. } | Self::SuccessorMoved { .. }
-            | Self::SwapGenerationClosed { .. } => false,
+            | Self::SwapGenerationClosed { .. } => WriteEnd::Refused,
             // What a look says of an object or a key. No write ends with these.
             Self::MissingObject(_) | Self::InvalidRange { .. } | Self::InvalidInventory { .. } | Self::ErasedUnderView
             | Self::ReadLeaseExpired { .. } | Self::CorruptUnit { .. } | Self::KeyPunctured { .. } | Self::UnitKeyMissing { .. }
-            | Self::ForeignKeyring { .. } => false,
+            | Self::ForeignKeyring { .. } => WriteEnd::Refused,
         }
     }
 
@@ -233,6 +241,28 @@ impl Error {
     }
 }
 
+fn is_denied(source: &std::io::Error) -> bool { source.kind() == std::io::ErrorKind::PermissionDenied }
+
+fn local_code(source: &std::io::Error) -> Code {
+    match error_step::local_fault(is_denied(source)) {
+        LocalFault::Denied => PERMISSION_DENIED,
+        LocalFault::Unavailable => IO,
+    }
+}
+
+/// The anomaly of a failed upload whose abort failed too: that of the upload, with the doubt of either and the abort beside it.
+fn aborted(upload: Error, abort: Error, message: String) -> rtdb_value::error::Anomaly {
+    use rtdb_value::error::Anomaly;
+    let unknown = error_step::either_is_unknown(upload.is_unknown_write(), abort.is_unknown_write());
+    let mut anomaly = Anomaly::from(upload);
+    if unknown {
+        anomaly = anomaly.with_prior_use_unknown();
+    }
+    anomaly.message = Some(message);
+    anomaly.context.insert("multipart-abort".into(), serde_json::json!(Anomaly::from(abort)));
+    anomaly
+}
+
 impl From<Error> for rtdb_value::error::Anomaly {
     fn from(error: Error) -> Self {
         use rtdb_value::error::Anomaly;
@@ -243,8 +273,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::MissingObject(key) => (MISSING_OBJECT, serde_json::json!({"key": key})),
             Error::InvalidRange { key, start, end, length } => (INVALID_RANGE, serde_json::json!({"key": key, "start": start, "end": end, "length": length})),
             Error::ConflictingObject(key) => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key})),
-            Error::Io { path, source } if source.kind() == std::io::ErrorKind::PermissionDenied => (PERMISSION_DENIED, serde_json::json!({"path": path})),
-            Error::Io { path, .. } => (IO, serde_json::json!({"path": path})),
+            Error::Io { path, source } => (local_code(&source), serde_json::json!({"path": path})),
             Error::Closed(_) => (CLOSED, serde_json::json!({})),
             Error::Unsupported(_) => (UNSUPPORTED, serde_json::json!({})),
             Error::ProbeRefused { provider, reason } => (PROBE_REFUSED, serde_json::json!({"provider": provider, "reason": reason})),
@@ -280,16 +309,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::ErasedUnderView => (ERASED_UNDER_VIEW, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked } => (READ_LEASE_EXPIRED, serde_json::json!({})),
             Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider } => (CLOSED, serde_json::json!({})),
-            Error::MultipartAbort { upload, abort } => {
-                let unknown = upload.is_unknown_write() || abort.is_unknown_write();
-                let mut anomaly = Anomaly::from(*upload);
-                if unknown {
-                    anomaly = anomaly.with_prior_use_unknown();
-                }
-                anomaly.message = Some(message);
-                anomaly.context.insert("multipart-abort".into(), serde_json::json!(Anomaly::from(*abort)));
-                return anomaly;
-            }
+            Error::MultipartAbort { upload, abort } => return aborted(*upload, *abort, message),
         };
         let mut anomaly = Anomaly::from_code(code, message);
         if let serde_json::Value::Object(context) = context {

@@ -1,7 +1,6 @@
 //! The optional checkpoint image of the non-rewound tenure-fence floors.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 
 use prost::Message;
 use rtdb_typed::fence::{
@@ -12,7 +11,6 @@ use rtdb_typed::fence::{
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::Result,
-    needed::counted,
     schema::{Schema, SchemaId},
 };
 
@@ -22,34 +20,44 @@ use crate::{
     schemas::{FENCE_FLOORS_ID, FENCE_FLOORS_NAME},
 };
 
+#[path = "fence_floors_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_floors_step;
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct FenceFloors(pub FenceRegister);
 
 impl FenceFloors {
-    #[allow(clippy::expect_used, reason = "The register keeps each entry, seal and confirmation in the group of its own ledger, and every group is listed first.")]
-    fn wire(&self) -> proto::FenceFloors {
-        let mut ledgers: BTreeMap<_, _> = self
+    fn ledger_headers(&self) -> BTreeMap<(FenceNamespace, DatabaseId), wire::Ledger> {
+        self
             .0
             .ledgers()
             .map(|(namespace, ledger, enrollment)| {
+                let (enrolled, active_enrollment) = fence_floors_step::enrollment_flags(
+                    enrollment.is_some(), self.0.claim_enrollment(namespace, ledger).is_some(),
+                );
                 (
                     (namespace, ledger),
                     wire::Ledger {
                         namespace: Some(namespace.0.to_vec()),
                         ledger_id: Some(ledger.0.to_vec()),
-                        enrolled: Some(enrollment.is_some()),
+                        enrolled,
                         entries: Vec::new(),
                         seals: Vec::new(),
                         confirmations: Vec::new(),
                         enrollment: enrollment.map(issuer_to_wire),
-                        active_enrollment: Some(self.0.claim_enrollment(namespace, ledger).is_some()),
+                        active_enrollment,
                         entries_count: None,
                         seals_count: None,
                         confirmations_count: None,
                     },
                 )
             })
-            .collect();
+            .collect()
+    }
+
+    #[allow(clippy::expect_used, reason = "The register keeps each entry, seal and confirmation in the group of its own ledger, and every group is listed first.")]
+    fn write_floors(&self, ledgers: &mut BTreeMap<(FenceNamespace, DatabaseId), wire::Ledger>) {
         for entry in self.0.entries() {
             let scope = (entry.fence.namespace, entry.fence.key.lineage.ledger);
             let value = match entry.value {
@@ -82,6 +90,12 @@ impl FenceFloors {
                     raised_at: Some(range.raised_at.0),
                 });
         }
+    }
+
+    #[allow(clippy::expect_used, reason = "The register keeps each entry, seal and confirmation in the group of its own ledger, and every group is listed first.")]
+    fn wire(&self) -> proto::FenceFloors {
+        let mut ledgers = self.ledger_headers();
+        self.write_floors(&mut ledgers);
         for confirmation in self.0.confirmations() {
             let range = confirmation.range;
             let scope = (range.namespace, range.span.from().ledger);
@@ -96,14 +110,14 @@ impl FenceFloors {
                 });
         }
         for ledger in ledgers.values_mut() {
-            ledger.entries_count = Some(counted(&ledger.entries));
-            ledger.seals_count = Some(counted(&ledger.seals));
-            ledger.confirmations_count = Some(counted(&ledger.confirmations));
+            (ledger.entries_count, ledger.seals_count, ledger.confirmations_count) = fence_floors_step::ledger_counts(
+                ledger.entries.len(), ledger.seals.len(), ledger.confirmations.len(),
+            );
         }
         proto::FenceFloors {
-            ledgers_count: Some(ledgers.len() as u64),
+            ledgers_count: fence_floors_step::list_count(ledgers.len()),
             ledgers: ledgers.into_values().collect(),
-            authorities_count: Some(self.0.authorities().count() as u64),
+            authorities_count: fence_floors_step::list_count(self.0.authorities().count()),
             authorities: self
                 .0
                 .authorities()
@@ -112,7 +126,7 @@ impl FenceFloors {
                     floor: Some(issuer_to_wire(authority.floor())),
                     highest_stamp: authority.highest_stamp().map(|stamp| wire::Stamp {
                         issuer: Some(issuer_to_wire(stamp.issuer())),
-                        sealed_ids_count: Some(stamp.sealed_ids().len() as u64),
+                        sealed_ids_count: fence_floors_step::list_count(stamp.sealed_ids().len()),
                         sealed_ids: stamp.sealed_ids().iter().map(|id| id.0.to_vec()).collect(),
                         sealed_below: Some(stamp.sealed_below().bytes().to_vec()),
                     }),
@@ -127,7 +141,7 @@ impl Schema for FenceFloors {
     const ID: SchemaId = FENCE_FLOORS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.0.is_empty() {
+        if !fence_floors_step::write_image(self.0.is_empty()) {
             return Err(invalid("An empty fence floor image must be absent"));
         }
         Ok(self.wire().encode_to_vec())
@@ -137,57 +151,7 @@ impl Schema for FenceFloors {
         let message = proto::FenceFloors::decode(bytes).map_err(malformed)?;
         let mut image = FenceRegister::default();
         for ledger in &message.ledgers {
-            let namespace = FenceNamespace(SNAPSHOT.fixed(ledger.namespace.as_deref(), "a fence ledger's namespace")?);
-            let id = DatabaseId(SNAPSHOT.fixed(ledger.ledger_id.as_deref(), "a fence ledger's id")?);
-            image.remember_ledger(namespace, id);
-            let enrolled = SNAPSHOT.required(ledger.enrolled, "whether a fence ledger is enrolled")?;
-            let active = SNAPSHOT.required(ledger.active_enrollment, "whether a fence ledger's enrollment is active")?;
-            if enrolled != ledger.enrollment.is_some() {
-                return Err(invalid("A fence ledger is enrolled exactly where it names the issuer of its enrollment"));
-            }
-            if let Some(enrollment) = ledger.enrollment.as_ref() {
-                let issuer = issuer_of(Some(enrollment))?;
-                image.store_enrollment(namespace, id, issuer, active)
-                    .map_err(|_| invalid("Conflicting enrollment stamps"))?;
-            }
-            for seal in &ledger.seals {
-                let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
-                let upper = match &seal.upper {
-                    Some(wire::seal::Upper::To(to)) => {
-                        FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
-                    }
-                    Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
-                    None => return Err(invalid("A fence seal is missing its upper bound")),
-                };
-                let span = FenceSpan::new(from, upper)
-                    .ok_or_else(|| invalid("A fence seal's bounds must define a ledger range"))?;
-                image.seal(namespace, span, raised_at(seal.raised_at)?);
-            }
-            for entry in &ledger.entries {
-                let key = FenceKey::from_bytes(SNAPSHOT.fixed(entry.key.as_deref(), "a fence's key")?);
-                let value = match &entry.value {
-                    Some(wire::entry::Value::At(at)) => FenceValue::at(*at)
-                        .ok_or_else(|| invalid("A fence value must be positive"))?,
-                    Some(wire::entry::Value::Sealed(_)) => FenceValue::Sealed,
-                    None => return Err(invalid("A fence is missing its value")),
-                };
-                image.raise(
-                    FenceId { namespace, key },
-                    value,
-                    raised_at(entry.raised_at)?,
-                );
-            }
-            for confirmation in &ledger.confirmations {
-                let lineage = FenceLineage::from_bytes(SNAPSHOT.fixed(confirmation.lineage.as_deref(), "a fence confirmation's lineage")?);
-                let incarnation =
-                    FenceIncarnation::from_bytes(SNAPSHOT.fixed(confirmation.incarnation.as_deref(), "a fence confirmation's incarnation")?);
-                image.confirm(
-                    namespace,
-                    lineage,
-                    incarnation,
-                    raised_at(confirmation.raised_at)?,
-                );
-            }
+            restore_ledger(&mut image, ledger)?;
         }
         for authority in &message.authorities {
             let namespace = FenceNamespace(SNAPSHOT.fixed(authority.namespace.as_deref(), "a fence authority's namespace")?);
@@ -202,13 +166,84 @@ impl Schema for FenceFloors {
         }
         // The canonical form counts each of its lists, so one that got lost, or that lacks its count, is refused here.
         let section = Self(image);
-        if section.0.is_empty() || section.wire() != message {
+        let empty = section.0.is_empty();
+        if !fence_floors_step::read_image(empty, !empty && section.wire() == message) {
             return Err(invalid(
                 "Fence floors must be nonempty and canonical within each distinct ordered ledger",
             ));
         }
         Ok(section)
     }
+}
+
+fn restore_seal(image: &mut FenceRegister, namespace: FenceNamespace, seal: &wire::Seal) -> Result<()> {
+    let from = FenceLineage::from_bytes(SNAPSHOT.fixed(seal.from.as_deref(), "a fence seal's lower bound")?);
+    let upper = match &seal.upper {
+        Some(wire::seal::Upper::To(to)) => {
+            FenceUpper::To(FenceLineage::from_bytes(SNAPSHOT.fixed(Some(to), "a fence seal's upper bound")?))
+        }
+        Some(wire::seal::Upper::IdEnd(_)) => FenceUpper::IdEnd,
+        None => return Err(invalid("A fence seal is missing its upper bound")),
+    };
+    let span = FenceSpan::new(from, upper)
+        .ok_or_else(|| invalid("A fence seal's bounds must define a ledger range"))?;
+    image.seal(namespace, span, raised_at(seal.raised_at)?);
+    Ok(())
+}
+
+fn restore_entry(image: &mut FenceRegister, namespace: FenceNamespace, entry: &wire::Entry) -> Result<()> {
+    let key = FenceKey::from_bytes(SNAPSHOT.fixed(entry.key.as_deref(), "a fence's key")?);
+    let value = match &entry.value {
+        Some(wire::entry::Value::At(at)) => fence_floors_step::floor_value(*at).and_then(FenceValue::at)
+            .ok_or_else(|| invalid("A fence value must be positive"))?,
+        Some(wire::entry::Value::Sealed(_)) => FenceValue::Sealed,
+        None => return Err(invalid("A fence is missing its value")),
+    };
+    image.raise(
+        FenceId { namespace, key },
+        value,
+        raised_at(entry.raised_at)?,
+    );
+    Ok(())
+}
+
+fn restore_confirmation(image: &mut FenceRegister, namespace: FenceNamespace, confirmation: &wire::Confirmation) -> Result<()> {
+    let lineage = FenceLineage::from_bytes(SNAPSHOT.fixed(confirmation.lineage.as_deref(), "a fence confirmation's lineage")?);
+    let incarnation =
+        FenceIncarnation::from_bytes(SNAPSHOT.fixed(confirmation.incarnation.as_deref(), "a fence confirmation's incarnation")?);
+    image.confirm(
+        namespace,
+        lineage,
+        incarnation,
+        raised_at(confirmation.raised_at)?,
+    );
+    Ok(())
+}
+
+fn restore_ledger(image: &mut FenceRegister, ledger: &wire::Ledger) -> Result<()> {
+    let namespace = FenceNamespace(SNAPSHOT.fixed(ledger.namespace.as_deref(), "a fence ledger's namespace")?);
+    let id = DatabaseId(SNAPSHOT.fixed(ledger.ledger_id.as_deref(), "a fence ledger's id")?);
+    image.remember_ledger(namespace, id);
+    let enrolled = SNAPSHOT.required(ledger.enrolled, "whether a fence ledger is enrolled")?;
+    let active = SNAPSHOT.required(ledger.active_enrollment, "whether a fence ledger's enrollment is active")?;
+    if !fence_floors_step::enrollment_matches(enrolled, ledger.enrollment.is_some()) {
+        return Err(invalid("A fence ledger is enrolled exactly where it names the issuer of its enrollment"));
+    }
+    if let Some(enrollment) = ledger.enrollment.as_ref() {
+        let issuer = issuer_of(Some(enrollment))?;
+        image.store_enrollment(namespace, id, issuer, active)
+            .map_err(|_| invalid("Conflicting enrollment stamps"))?;
+    }
+    for seal in &ledger.seals {
+        restore_seal(image, namespace, seal)?;
+    }
+    for entry in &ledger.entries {
+        restore_entry(image, namespace, entry)?;
+    }
+    for confirmation in &ledger.confirmations {
+        restore_confirmation(image, namespace, confirmation)?;
+    }
+    Ok(())
 }
 
 pub(super) fn issuer_to_wire(issuer: FenceIssuer) -> wire::Issuer {
@@ -237,8 +272,8 @@ pub(super) fn stamp_of(stamp: &wire::Stamp) -> Result<LineageStamp> {
 }
 
 fn raised_at(at: Option<u64>) -> Result<Version> {
-    at.and_then(NonZeroU64::new)
-        .map(|at| Version(at.get()))
+    fence_floors_step::change_version(at)
+        .map(Version)
         .ok_or_else(|| invalid("A fence floor must name a positive change version"))
 }
 

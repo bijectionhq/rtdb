@@ -1,5 +1,10 @@
 //! Control's side of a pool KEK rotation: it checks the pool, records who ordered what, and asks one node of the pool.
 
+#[path = "pool_kek_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_kek_step;
+use pool_kek_step as step;
+
 use crate::pool_kek::{PoolKekAnswer, PoolKekRequest};
 
 use super::kek_rotation::{Asked, Ending, Told, asked, ending, replaced_by};
@@ -16,7 +21,7 @@ impl ControlPlane {
             None => None,
         };
         // A rotation can end between the two reads, and its order is then settled.
-        let unsettled = records.pool_kek_order(cell, pool, generation).await?.filter(|order| order.settled.is_none());
+        let unsettled = records.pool_kek_order(cell, pool, generation).await?.filter(|order| step::unsettled(order.settled.is_some()));
         Ok(Reply::PoolKek { pool: pool.clone(), generation, created_by, unsettled })
     }
 
@@ -44,16 +49,17 @@ impl ControlPlane {
 
     /// Has a node run the recorded order to replace `replaces`.
     async fn run_order(&self, pool: &Pool, replaces: u32, by: &str, budget: &DispatchBudget) -> AfterApply<Reply> {
-        let told = match self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await? {
-            PoolKekAnswer::Replaced { by } => Told::Replaced { by },
-            PoolKekAnswer::Other { newest } => Told::Other { newest },
-            PoolKekAnswer::Newest { .. } => Told::Unasked,
+        let answer = self.ask_pool_kek(pool, PoolKekRequest::Replace { from: replaces }, budget).await?;
+        let told = match step::rotation_answer(answer) {
+            Some(Ok(by)) => Told::Replaced { by },
+            Some(Err(newest)) => Told::Other { newest },
+            None => Told::Unasked,
         };
         match ending(told, replaces) {
             Ending::Stands => {
                 let order = self.desk.records()
-                    .settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await?
-                    .ok_or_else(unexpected_pool_kek)?;
+                    .settle_pool_kek(self.desk.cell(), pool, replaces, by, self.wall.now().as_millis()).await?;
+                let order = step::settlement(order).map_err(|()| unexpected_pool_kek())?;
                 Ok(Reply::PoolKekRotated { order })
             }
             Ending::Passed { newest } => self.passed(pool, replaces, newest, by).await,
@@ -70,30 +76,42 @@ impl ControlPlane {
     }
 
     async fn newest_pool_kek(&self, pool: &Pool, budget: &DispatchBudget) -> Result<u32> {
-        match self.ask_pool_kek(pool, PoolKekRequest::Newest, budget).await? {
-            PoolKekAnswer::Newest { generation } => Ok(generation),
-            PoolKekAnswer::Replaced { .. } | PoolKekAnswer::Other { .. } => Err(unexpected_pool_kek()),
-        }
+        let answer = self.ask_pool_kek(pool, PoolKekRequest::Newest, budget).await?;
+        step::read_answer(answer).ok_or_else(unexpected_pool_kek)
     }
 
     /// Asks one live node of `pool`, and the next one only if that one gave no answer. Each request can be sent twice.
-    async fn ask_pool_kek(&self, pool: &Pool, request: PoolKekRequest, budget: &DispatchBudget) -> Result<PoolKekAnswer> {
+    async fn ask_pool_kek(&self, pool: &Pool, request: PoolKekRequest, budget: &DispatchBudget) -> Result<step::Observation> {
         let DispatchResolution::Live(targets) = self.edge.resolve_dispatch(pool, "pool-kek", budget).await else {
             return Err(dispatch_unavailable());
         };
         let request = peer::Request::PoolKek(request);
         let mut failure = None;
-        for target in targets.iter().take(CANDIDATES) {
-            if budget.expired() { break; }
+        let count = step::candidate_count(targets.len(), CANDIDATES);
+        let mut candidate = step::first_candidate(count);
+        while let Some(index) = candidate {
+            if !step::can_send(index, count, budget.expired()) { break; }
+            let Some(target) = targets.get(index) else { break };
             match self.dialer.request_writer_peer(target, &request, budget).await {
-                Ok(Answer::PoolKek(answer)) => return Ok(answer),
+                Ok(Answer::PoolKek(answer)) => return Ok(observe(answer)),
                 other => match unanswered(other, unexpected_pool_kek) {
                     (AskNext::End, error) => return Err(error),
-                    (AskNext::Another, error) => failure = Some(error),
+                    (AskNext::Another, error) => {
+                        failure = Some(error);
+                        candidate = step::next_candidate(index, count);
+                    }
                 },
             }
         }
         Err(none_answered(failure, budget))
+    }
+}
+
+fn observe(answer: PoolKekAnswer) -> step::Observation {
+    match answer {
+        PoolKekAnswer::Newest { generation } => step::Observation::Newest(generation),
+        PoolKekAnswer::Replaced { by } => step::Observation::Replaced(by),
+        PoolKekAnswer::Other { newest } => step::Observation::Other(newest),
     }
 }
 

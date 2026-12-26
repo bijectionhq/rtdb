@@ -1,3 +1,7 @@
+#[path = "points_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod points_step;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_budget::credit::{Credit, FundedVec, try_push};
@@ -18,69 +22,97 @@ impl Points {
         let credit = Credit::new(memory);
         let mut values: FundedVec<Point> = FundedVec::new_in(credit.allocator());
         for metric in metrics {
-            let mut add = |suffix: &str, value: f64, unit: Unit, phi: Option<&str>| -> Result<()> {
-                if value.is_nan() { return Ok(()); }
-                let mut estimated = metric.name().len().checked_add(suffix.len()).ok_or_else(size_error)?;
-                for (key, val) in metric.tags() {
-                    estimated = estimated
-                        .checked_add(key.len())
-                        .and_then(|bytes| bytes.checked_add(val.len()))
-                        .and_then(|bytes| bytes.checked_add(64))
-                        .ok_or_else(size_error)?;
-                }
-                if let Some(phi) = phi {
-                    estimated = estimated.checked_add("phi".len() + phi.len() + 64).ok_or_else(size_error)?;
-                }
-                credit.charge(estimated)?;
-                let name = format!("{}{suffix}", metric.name());
-                let mut tags = metric.tags().clone();
-                if let Some(phi) = phi { tags.insert("phi".into(), phi.into()); }
-                let tags = tags.into_iter()
-                    .filter(|(_, value)| !value.chars().all(java_whitespace))
-                    .take(30)
-                    .map(|(key, value)| (truncate_utf16(&key, 255), truncate_utf16(&value, 1024)))
-                    .collect();
-                try_push(&mut values, Point { name, tags, value: cloudwatch_value(value), unit })
-            };
-            match metric {
-                CatalogMetric::Gauge { value, unit, .. } => add(".value", *value, Unit::from_catalog(*unit), None)?,
-                CatalogMetric::Counter { count, .. } => add(".count", *count, Unit::Count, None)?,
-                CatalogMetric::Timer { count, total_ns, max_ns, percentiles_ns, .. } => {
-                    let total = *total_ns / 1_000_000.0;
-                    let maximum = max_ns.unwrap_or(0) as f64 / 1_000_000.0;
-                    add(".sum", total, Unit::Milliseconds, None)?;
-                    add(".count", *count as f64, Unit::Count, None)?;
-                    if *count > 0 {
-                        add(".avg", total / *count as f64, Unit::Milliseconds, None)?;
-                        add(".max", maximum, Unit::Milliseconds, None)?;
-                    }
-                    for (phi, value) in ["0.75", "0.85", "0.95", "0.98", "0.99", "0.999"].into_iter().zip(percentiles_ns) {
-                        add(".percentile.value", *value / 1_000_000.0, Unit::Milliseconds, Some(phi))?;
-                    }
-                }
-                CatalogMetric::DistributionSummary { count, total, maximum, percentiles, unit, .. } => {
-                    let unit = Unit::from_catalog(*unit);
-                    add(".sum", *total, unit, None)?;
-                    add(".count", *count as f64, Unit::Count, None)?;
-                    if *count > 0 {
-                        add(".avg", *total / *count as f64, unit, None)?;
-                        add(".max", *maximum, unit, None)?;
-                    }
-                    for (phi, value) in ["0.5", "0.95", "0.99"].into_iter().zip(percentiles) {
-                        add(".percentile.value", *value, unit, Some(phi))?;
-                    }
-                }
-            }
+            Metric { metric, credit: &credit, values: &mut values }.points()?;
         }
         Ok(Self { values, _credit: credit })
     }
 }
 
-fn cloudwatch_value(value: f64) -> f64 { if value == 0.0 { 0.0 } else { value.abs().clamp(8.515920e-109, 1.174271e108).copysign(value) } }
-fn java_whitespace(character: char) -> bool { matches!(character, '\u{1c}'..='\u{1f}') || character.is_whitespace() && !matches!(character, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}') }
+/// One metric whose points are being added.
+struct Metric<'a> { metric: &'a CatalogMetric, credit: &'a Credit, values: &'a mut FundedVec<Point> }
+
+impl Metric<'_> {
+    fn points(&mut self) -> Result<()> {
+        let metric = self.metric;
+        match metric {
+            CatalogMetric::Gauge { value, unit, .. } => self.add(".value", *value, Unit::from_catalog(*unit), None),
+            CatalogMetric::Counter { count, .. } => self.add(".count", *count, Unit::Count, None),
+            CatalogMetric::Timer { count, total_ns, max_ns, percentiles_ns, .. } => {
+                let maximum = max_ns.unwrap_or(0) as f64;
+                self.summary(*count, milliseconds(*total_ns), milliseconds(maximum), Unit::Milliseconds)?;
+                self.percentiles(["0.75", "0.85", "0.95", "0.98", "0.99", "0.999"], percentiles_ns.map(milliseconds), Unit::Milliseconds)
+            }
+            CatalogMetric::DistributionSummary { count, total, maximum, percentiles, unit, .. } => {
+                let unit = Unit::from_catalog(*unit);
+                self.summary(*count, *total, *maximum, unit)?;
+                self.percentiles(["0.5", "0.95", "0.99"], *percentiles, unit)
+            }
+        }
+    }
+
+    fn summary(&mut self, count: i64, total: f64, maximum: f64, unit: Unit) -> Result<()> {
+        self.add(".sum", total, unit, None)?;
+        self.add(".count", count as f64, Unit::Count, None)?;
+        if points_step::shows_extremes(count) {
+            self.add(".avg", total / count as f64, unit, None)?;
+            self.add(".max", maximum, unit, None)?;
+        }
+        Ok(())
+    }
+
+    fn percentiles<const N: usize>(&mut self, names: [&str; N], values: [f64; N], unit: Unit) -> Result<()> {
+        for (phi, value) in names.into_iter().zip(values) {
+            self.add(".percentile.value", value, unit, Some(phi))?;
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, suffix: &str, value: f64, unit: Unit, phi: Option<&str>) -> Result<()> {
+        if points_step::is_no_number(value.to_bits()) { return Ok(()); }
+        self.credit.charge(self.bytes(suffix, phi).ok_or_else(size_error)?)?;
+        let name = format!("{}{suffix}", self.metric.name());
+        let tags = self.dimensions(phi);
+        try_push(self.values, Point { name, tags, value: cloudwatch_value(value), unit })
+    }
+
+    /// What a point is charged before it is made, unless a `usize` does not hold that.
+    fn bytes(&self, suffix: &str, phi: Option<&str>) -> Option<usize> {
+        let named = points_step::named_bytes(self.metric.name().len(), suffix.len())?;
+        let phi = phi.map(|phi| ("phi".len(), phi.len()));
+        self.metric.tags().iter()
+            .map(|(key, value)| (key.len(), value.len()))
+            .chain(phi)
+            .try_fold(named, |bytes, (key, value)| points_step::tagged_bytes(bytes, key, value))
+    }
+
+    fn dimensions(&self, phi: Option<&str>) -> BTreeMap<String, String> {
+        let mut tags = self.metric.tags().clone();
+        if let Some(phi) = phi { tags.insert("phi".into(), phi.into()); }
+        let mut taken = 0;
+        tags.into_iter()
+            .filter(|(_, value)| {
+                let takes = points_step::takes_tag(value.chars().all(java_whitespace), taken);
+                taken += usize::from(takes);
+                takes
+            })
+            .map(|(key, value)| (truncate_utf16(&key, 255), truncate_utf16(&value, 1024)))
+            .collect()
+    }
+}
+
+/// The least and the greatest size of a CloudWatch value beside zero.
+const LOWEST: f64 = 8.515920e-109;
+const HIGHEST: f64 = 1.174271e108;
+
+fn milliseconds(nanoseconds: f64) -> f64 { nanoseconds / 1_000_000.0 }
+fn cloudwatch_value(value: f64) -> f64 { f64::from_bits(points_step::clamped_bits(value.to_bits(), LOWEST.to_bits(), HIGHEST.to_bits())) }
+fn java_whitespace(character: char) -> bool { points_step::java_white(u32::from(character), character.is_whitespace()) }
 fn truncate_utf16(value: &str, units: usize) -> String {
-    let mut left = units;
-    value.chars().take_while(|character| { let size = character.len_utf16(); if size > left { false } else { left -= size; true } }).collect()
+    let mut left = Some(units);
+    value.chars().take_while(|character| {
+        left = left.and_then(|left| points_step::units_after(left, character.len_utf16()));
+        left.is_some()
+    }).collect()
 }
 fn size_error() -> Anomaly { Anomaly::from_code(crate::errors::EXPORT_SIZE, "Metric export allocation size overflow") }
 

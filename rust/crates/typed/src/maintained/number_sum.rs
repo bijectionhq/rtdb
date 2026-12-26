@@ -6,6 +6,11 @@
 
 #![allow(unexpected_cfgs)]
 
+#[path = "number_sum_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod number_sum_step;
+use number_sum_step as step;
+
 use rtdb_value::exact_sum::{ExactSum, LinearSum};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::exact_sum::{Tally, a_state_counts_its_rows};
@@ -120,16 +125,19 @@ impl NumberSum {
             (NumberKind::Integer, NumberSum::Empty | NumberSum::Linear(_)) => Ok(0),
             (NumberKind::Double, NumberSum::Empty | NumberSum::Linear(_)) => {
                 let held = self.extra_bytes();
-                if held > 0 { return Ok(std::mem::size_of::<ExactSum>() as u64 - held); }
-                if delta < 0 { return Err(Refusal::InvalidMultiplicity); }
+                if !step::double_allowed(held, delta) { return Err(Refusal::InvalidMultiplicity); }
+                if step::has_fraction(held) {
+                    return Ok(step::double_growth(held, std::mem::size_of::<ExactSum>() as u64));
+                }
                 Ok(std::mem::size_of::<ExactSum>() as u64)
             },
-            (NumberKind::Decimal(scale), NumberSum::Decimal(sum)) if scale <= MAX_DECIMAL_PRECISION => {
-                if delta > 0 { Ok(sum.growth(scale)) } else { Ok(0) }
+            (NumberKind::Decimal(scale), NumberSum::Decimal(sum)) => {
+                let widen = step::decimal_request(scale, MAX_DECIMAL_PRECISION, delta, Refusal::InvalidMeasure)?;
+                if widen { Ok(sum.growth(scale)) } else { Ok(0) }
             },
-            (NumberKind::Decimal(scale), NumberSum::Empty) if scale <= MAX_DECIMAL_PRECISION => {
-                if delta < 0 { Err(Refusal::InvalidMultiplicity) } else { Ok(0) }
-            },
+            (NumberKind::Decimal(scale), NumberSum::Empty) => step::first_decimal(
+                scale, MAX_DECIMAL_PRECISION, delta, Refusal::InvalidMeasure, Refusal::InvalidMultiplicity,
+            ),
             _ => Err(Refusal::InvalidMeasure),
         }
     }

@@ -1,0 +1,516 @@
+{
+  "summary": "Pure decisions for interest headings, answer egress, observed counters, batched SQL arguments and XTQL cast options.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests/held_keys.rs",
+    "rust/crates/grpc/src/egress.rs",
+    "rust/crates/host/src/metrics/observed.rs",
+    "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table.rs",
+    "rust/crates/xtql/src/cast.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+    "proof::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
+    "proof::observed_step::with_tag": "rust/crates/host/src/metrics/observed_step.rs",
+    "proof::observed_step::with_series": "rust/crates/host/src/metrics/observed_step.rs",
+    "proof::observed_step::reading_bytes": "rust/crates/host/src/metrics/observed_step.rs",
+    "proof::sql_argument_table_step::batches_page": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::takes_columns": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::argument_column": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::higher": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::is_row_local": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::parameter_bytes": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::has_one_kind": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::keeps_kind": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::inventory_bytes": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::sql_argument_table_step::is_of_a_row": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+    "proof::cast_step::is_given": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::options_formed": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::keeps_layout": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::lacks_part": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::fraction": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::alias_reads_fraction": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::with_digit": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::whole": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::kept_power": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::exact_product": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::point": "rust/crates/xtql/src/cast_step.rs",
+    "proof::cast_step::escape_letter": "rust/crates/xtql/src/cast_step.rs",
+    "proof::laws::headings_agree_either_way": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::headings_agree_through_a_third": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::a_taken_body_is_no_end": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::a_total_has_one_charge": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::less_is_charged_where_more_is": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::both_callers_charge_alike": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::a_later_batch_has_one_kind": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::a_later_batch_keeps_its_nulls": "verification/verus/w23_c04_steps/laws.rs",
+    "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c04_held_same_texts": {
+      "defect": "Takes two headings of different widths for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+          "find": "    if one.len() != two.len() { return false; }\n",
+          "replace": "    if one.len() != two.len() { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+          "function": "same_texts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_egress_ends_in_order": {
+      "defect": "Forgets that a stream which told its error has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "        Some(done) => ended || done,\n",
+          "replace": "        Some(done) => done,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "function": "ends_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_observed_with_tag": {
+      "defect": "Leaves the values of tags out of the charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "find": "    keyed.checked_add(value)\n",
+          "replace": "    Some(keyed)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "function": "with_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_observed_with_series": {
+      "defect": "Charges a series one byte too much.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "find": "    named.checked_add(64)\n",
+          "replace": "    named.checked_add(65)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "function": "with_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_observed_reading_bytes": {
+      "defect": "Charges a reading one byte too little.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "find": "    rows.checked_add(256)\n",
+          "replace": "    rows.checked_add(255)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/observed_step.rs",
+          "function": "reading_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_batches_page": {
+      "defect": "Batches a page whose types change when it runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    rows > 1 && plain_fields && same_types\n",
+          "replace": "    rows > 1 && plain_fields\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "batches_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_takes_columns": {
+      "defect": "Batches a write to another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    same_database && parameters == columns\n",
+          "replace": "    parameters == columns\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "takes_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_column": {
+      "defect": "Gives the arguments the id of a column that the plan has.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "        Some(highest) => highest.checked_add(1),\n",
+          "replace": "        Some(highest) => Some(highest),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "argument_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_higher": {
+      "defect": "Keeps the lower of two column ids.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    if one >= other { one } else { other }\n",
+          "replace": "    if one >= other { other } else { one }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "higher",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_is_row_local": {
+      "defect": "Reads a function that changes once for all rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    alone && !changes\n",
+          "replace": "    alone\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "is_row_local",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_parameter_bytes": {
+      "defect": "Charges one of the two offsets.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    schema.checked_add(2 * offset)\n",
+          "replace": "    schema.checked_add(offset)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "parameter_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_has_one_kind": {
+      "defect": "Refuses a column of nulls alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "fn has_one_kind(nulls: usize, rows: usize) -> bool {\n    nulls == 0 || nulls == rows\n",
+          "replace": "fn has_one_kind(nulls: usize, rows: usize) -> bool {\n    nulls == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "has_one_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_keeps_kind": {
+      "defect": "Lets values follow a batch of nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    if initial == 0 { nulls == 0 } else { nulls == rows }\n",
+          "replace": "    if initial == 0 { nulls == 0 } else { true }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "keeps_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_inventory_bytes": {
+      "defect": "Charges a sum in place of a product.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    rows.checked_mul(each)\n",
+          "replace": "    rows.checked_add(each)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "inventory_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_argument_is_of_a_row": {
+      "defect": "Runs a statement again that has met its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "find": "    incorrect && !limited\n",
+          "replace": "    incorrect\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs",
+          "function": "is_of_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_is_given": {
+      "defect": "Takes `false` for a precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    !nil && !no\n",
+          "replace": "    !nil\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "is_given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_options_formed": {
+      "defect": "Refuses options that are null.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "        Some((map, nil)) => map || nil,\n",
+          "replace": "        Some((map, nil)) => map,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "options_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_keeps_layout": {
+      "defect": "Loses the encoding of a type within the target.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    nullable || encoded\n",
+          "replace": "    nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "keeps_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_lacks_part": {
+      "defect": "Reads an end that is null.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    start || leading || ends\n",
+          "replace": "    start || leading\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "lacks_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_fraction": {
+      "defect": "Refuses a null precision in place of a null interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "        Fraction::Null\n    } else {",
+          "replace": "        Fraction::Malformed\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_alias_reads_fraction": {
+      "defect": "Reads the fraction of a year.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    !year_month && !no\n",
+          "replace": "    !no\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "alias_reads_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_with_digit": {
+      "defect": "Reads decimal digits in base eight.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "(value as u128 * 10 + digit as u128)",
+          "replace": "(value as u128 * 8 + digit as u128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "with_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_whole": {
+      "defect": "Keeps no digit of a fraction and does not call it zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "if scale as u64 >= digits as u64 {",
+          "replace": "if scale as u64 > digits as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_kept_power": {
+      "defect": "Keeps a power whose product is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    if power < 64 {",
+          "replace": "    if power <= 64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "kept_power",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_exact_product": {
+      "defect": "Adds the power of ten to the coefficient.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "coefficient.checked_mul(factor),",
+          "replace": "coefficient.checked_add(factor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "exact_product",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_point": {
+      "defect": "Splits an integer where it has no point.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "    } else if scale == 0 {\n",
+          "replace": "    } else if scale != 0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c04_cast_escape_letter": {
+      "defect": "Writes a tab as a line feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "find": "        '\\t' => Some('t'),\n",
+          "replace": "        '\\t' => Some('n'),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/cast_step.rs",
+          "function": "escape_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

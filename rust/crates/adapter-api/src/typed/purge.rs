@@ -1,5 +1,10 @@
 //! The typed evidence codec used by hosted and embedded purge callers.
 
+#[path = "purge_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod purge_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -15,19 +20,41 @@ use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}, 
 /// Encode the receipt payload for an admitting adapter or an embedded database.
 pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
     let PurgeOutcome { observed, target, erase_by, evidence, .. } = outcome;
+    let position = outcome.erased.basis.position();
+    proto::PurgeReceipt {
+        erasure: Bytes::copy_from_slice(&outcome.erasure),
+        erased: Some(proto::Cut {
+            database_id: Bytes::copy_from_slice(&outcome.erased.basis.database_id()),
+            position: Some(position),
+            time_micros: Some(outcome.erased.system_time.0),
+        }),
+        requested_micros: outcome.requested_at.map(|at| at.0),
+        purged_micros: observed.0,
+        target_micros: target.0,
+        deadline_micros: erase_by.0,
+        surfaces: evidence.surfaces.iter().map(surface_to_wire).collect(),
+        key_posture: Bytes::copy_from_slice(&evidence.key_posture),
+        databases: evidence.databases.iter().map(|id| Bytes::copy_from_slice(&id.0)).collect(),
+        held: Some(evidence.held),
+        audit: Bytes::copy_from_slice(&evidence.audit),
+        seal: Bytes::new(),
+        kept_totals: evidence.kept_totals.iter().map(kept_total_to_wire).collect(),
+        durable_settlement: evidence.durable_settlement.as_ref().map(|settlement| settlement_to_wire(settlement, position)),
+        family_mask_digest: evidence.family_mask_digest.map_or_else(Bytes::new, |digest| Bytes::copy_from_slice(&digest)),
+        retired: evidence.retired.map(|retired| proto::purge_receipt::Retirement {
+            floor: retired.floor,
+            digest: Bytes::copy_from_slice(&retired.digest),
+        }),
+        log_holds: evidence.log_holds.iter().map(log_hold_to_wire).collect(),
+        lost_regions: evidence.lost_regions.iter().map(lost_region_to_wire).collect(),
+        key_home: key_home_to_wire(evidence.key_home) as i32,
+    }
+}
+
+fn surface_to_wire(line: &SurfaceLine) -> proto::SurfacePurge {
     use proto::surface_purge::Status;
-    let surfaces = evidence.surfaces.iter().map(|line| proto::SurfacePurge {
-        surface: match line.surface {
-            StoreSurface::Pages => proto::PurgeSurface::Pages,
-            StoreSurface::Log => proto::PurgeSurface::Log,
-            StoreSurface::Objects => proto::PurgeSurface::Objects,
-            StoreSurface::Backups => proto::PurgeSurface::Backups,
-            StoreSurface::Derived => proto::PurgeSurface::Derived,
-            StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
-            StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
-            StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
-            StoreSurface::Replica => proto::PurgeSurface::Replica,
-        } as i32,
+    proto::SurfacePurge {
+        surface: surface_kind(line.surface) as i32,
         status: Some(match line.state {
             SurfaceState::Pending => Status::Pending(proto::Empty {}),
             SurfaceState::Deleted => Status::Deleted(proto::Empty {}),
@@ -35,68 +62,78 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
         }),
         deleted_count: line.deleted,
         punctured_count: line.punctured,
-        digest: bytes::Bytes::copy_from_slice(&line.digest),
+        digest: Bytes::copy_from_slice(&line.digest),
         settled_micros: line.settled.map(|at| at.0),
-    }).collect();
-    proto::PurgeReceipt {
-        erasure: Bytes::copy_from_slice(&outcome.erasure),
-        erased: Some(proto::Cut {
-            database_id: Bytes::copy_from_slice(&outcome.erased.basis.database_id()),
-            position: Some(outcome.erased.basis.position()),
-            time_micros: Some(outcome.erased.system_time.0),
-        }),
-        requested_micros: outcome.requested_at.map(|at| at.0),
-        purged_micros: observed.0,
-        target_micros: target.0,
-        deadline_micros: erase_by.0,
-        surfaces,
-        key_posture: bytes::Bytes::copy_from_slice(&evidence.key_posture),
-        databases: evidence.databases.iter().map(|id| bytes::Bytes::copy_from_slice(&id.0)).collect(),
-        held: Some(evidence.held),
-        audit: bytes::Bytes::copy_from_slice(&evidence.audit),
-        seal: bytes::Bytes::new(),
-        kept_totals: evidence.kept_totals.iter().map(|total| proto::purge_receipt::KeptTotal {
-            database_id: bytes::Bytes::copy_from_slice(&total.database),
-            table: Some(proto::Table { schema: total.table.schema.clone(), name: total.table.table.clone() }),
-            index: total.index.clone(),
-            generation: total.generation,
-            projection: bytes::Bytes::copy_from_slice(&total.projection),
+    }
+}
+
+fn surface_kind(surface: StoreSurface) -> proto::PurgeSurface {
+    match surface {
+        StoreSurface::Pages => proto::PurgeSurface::Pages,
+        StoreSurface::Log => proto::PurgeSurface::Log,
+        StoreSurface::Objects => proto::PurgeSurface::Objects,
+        StoreSurface::Backups => proto::PurgeSurface::Backups,
+        StoreSurface::Derived => proto::PurgeSurface::Derived,
+        StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
+        StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
+        StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
+        StoreSurface::Replica => proto::PurgeSurface::Replica,
+    }
+}
+
+fn kept_total_to_wire(total: &KeptTotalIdentity) -> proto::purge_receipt::KeptTotal {
+    proto::purge_receipt::KeptTotal {
+        database_id: Bytes::copy_from_slice(&total.database),
+        table: Some(proto::Table { schema: total.table.schema.clone(), name: total.table.table.clone() }),
+        index: total.index.clone(),
+        generation: total.generation,
+        projection: Bytes::copy_from_slice(&total.projection),
+    }
+}
+
+fn settlement_to_wire(settlement: &DurableSettlement, position: u64) -> WireSettlement {
+    WireSettlement {
+        members: settlement.members.iter().map(|(database, discharge)| MemberSettlement {
+            database_id: Bytes::copy_from_slice(&database.0),
+            erase_position: position,
+            discharge: Some(discharge_to_wire(*discharge)),
         }).collect(),
-        durable_settlement: evidence.durable_settlement.as_ref().map(|settlement| WireSettlement {
-            members: settlement.members.iter().map(|(database, discharge)| MemberSettlement {
-                database_id: Bytes::copy_from_slice(&database.0),
-                erase_position: outcome.erased.basis.position(),
-                discharge: Some(match *discharge {
-                    MemberDischarge::RewrittenAt(at) => Discharge::RewrittenAt(at),
-                    MemberDischarge::ClearAt(at) => Discharge::ClearAt(at),
-                    MemberDischarge::Disposed { at, end } => Discharge::Disposed(proto::purge_receipt::Disposal { at, end }),
-                    MemberDischarge::CoveredThrough(through) => Discharge::CoveredThrough(through),
-                }),
-            }).collect(),
-            key_shredded_positions: settlement.key_shredded_positions.iter().copied().collect(),
-        }),
-        family_mask_digest: evidence.family_mask_digest.map_or_else(Bytes::new, |digest| Bytes::copy_from_slice(&digest)),
-        retired: evidence.retired.map(|retired| proto::purge_receipt::Retirement {
-            floor: retired.floor,
-            digest: Bytes::copy_from_slice(&retired.digest),
-        }),
-        log_holds: evidence.log_holds.iter().map(|hold| proto::purge_receipt::LogHold {
-            database_id: Bytes::copy_from_slice(&hold.database.0),
-            reason: hold_reason(hold.held) as i32,
-            since_micros: hold.since.map(|at| at.0),
-        }).collect(),
-        lost_regions: evidence.lost_regions.iter().map(|lost| proto::purge_receipt::LostRegion {
-            cell: lost.cell.clone(),
-            region: lost.region.clone(),
-            loss_operation_id: Bytes::copy_from_slice(&lost.loss),
-            recorded_micros: lost.recorded_at.0,
-            statement_digest: Bytes::copy_from_slice(&lost.statement),
-        }).collect(),
-        key_home: match evidence.key_home {
-            None => proto::KeyHomeKind::Unspecified,
-            Some(KeyHomeKind::AttestedBuckets) => proto::KeyHomeKind::AttestedBuckets,
-            Some(KeyHomeKind::LocalFiles) => proto::KeyHomeKind::LocalFiles,
-        } as i32,
+        key_shredded_positions: settlement.key_shredded_positions.iter().copied().collect(),
+    }
+}
+
+fn discharge_to_wire(discharge: MemberDischarge) -> Discharge {
+    match discharge {
+        MemberDischarge::RewrittenAt(at) => Discharge::RewrittenAt(at),
+        MemberDischarge::ClearAt(at) => Discharge::ClearAt(at),
+        MemberDischarge::Disposed { at, end } => Discharge::Disposed(proto::purge_receipt::Disposal { at, end }),
+        MemberDischarge::CoveredThrough(through) => Discharge::CoveredThrough(through),
+    }
+}
+
+fn log_hold_to_wire(hold: &LogHold) -> proto::purge_receipt::LogHold {
+    proto::purge_receipt::LogHold {
+        database_id: Bytes::copy_from_slice(&hold.database.0),
+        reason: hold_reason(hold.held) as i32,
+        since_micros: hold.since.map(|at| at.0),
+    }
+}
+
+fn lost_region_to_wire(lost: &DestroyedLostRegion) -> proto::purge_receipt::LostRegion {
+    proto::purge_receipt::LostRegion {
+        cell: lost.cell.clone(),
+        region: lost.region.clone(),
+        loss_operation_id: Bytes::copy_from_slice(&lost.loss),
+        recorded_micros: lost.recorded_at.0,
+        statement_digest: Bytes::copy_from_slice(&lost.statement),
+    }
+}
+
+fn key_home_to_wire(home: Option<KeyHomeKind>) -> proto::KeyHomeKind {
+    match home {
+        None => proto::KeyHomeKind::Unspecified,
+        Some(KeyHomeKind::AttestedBuckets) => proto::KeyHomeKind::AttestedBuckets,
+        Some(KeyHomeKind::LocalFiles) => proto::KeyHomeKind::LocalFiles,
     }
 }
 
@@ -116,148 +153,207 @@ fn hold_reason(held: FramesHeld) -> proto::LogHoldReason {
     }
 }
 
+fn held_frames(reason: proto::LogHoldReason) -> Option<FramesHeld> {
+    use proto::LogHoldReason;
+    Some(match reason {
+        LogHoldReason::Unspecified => return None,
+        LogHoldReason::Unlogged => FramesHeld::Unlogged,
+        LogHoldReason::Unreviewed => FramesHeld::Unreviewed,
+        LogHoldReason::Unrewritten => FramesHeld::Unrewritten,
+        LogHoldReason::Unpublished => FramesHeld::Unpublished,
+        LogHoldReason::OpenSegment => FramesHeld::OpenSegment,
+        LogHoldReason::Undropped => FramesHeld::Undropped,
+        LogHoldReason::HistoryUnread => FramesHeld::HistoryUnread,
+        LogHoldReason::KeyTombstone => FramesHeld::KeyTombstone,
+        LogHoldReason::KeyLease => FramesHeld::KeyLease,
+        LogHoldReason::LossUnreleased => FramesHeld::LossUnreleased,
+        LogHoldReason::DeclaredLoss => FramesHeld::DeclaredLoss,
+    })
+}
+
 /// The holds of a pending log line: one per database, in order, each a database the receipt names. A receipt whose log
 /// line settled names none.
 fn log_holds_from_wire(
     holds: &[proto::purge_receipt::LogHold], surfaces: &[SurfaceLine], databases: &[DatabaseId],
 ) -> Result<Vec<LogHold>, Status> {
-    use proto::LogHoldReason;
-    let invalid = || invalid_request_status("invalid log hold in purge receipt");
-    let pending = surfaces.iter().any(|line| line.surface == StoreSurface::Log && line.state == SurfaceState::Pending);
-    let holds = holds.iter().map(|hold| {
-        let database = DatabaseId::from_slice(&hold.database_id).filter(|database| databases.contains(database)).ok_or_else(invalid)?;
-        let held = match LogHoldReason::try_from(hold.reason).map_err(|_| invalid())? {
-            LogHoldReason::Unspecified => return Err(invalid()),
-            LogHoldReason::Unlogged => FramesHeld::Unlogged,
-            LogHoldReason::Unreviewed => FramesHeld::Unreviewed,
-            LogHoldReason::Unrewritten => FramesHeld::Unrewritten,
-            LogHoldReason::Unpublished => FramesHeld::Unpublished,
-            LogHoldReason::OpenSegment => FramesHeld::OpenSegment,
-            LogHoldReason::Undropped => FramesHeld::Undropped,
-            LogHoldReason::HistoryUnread => FramesHeld::HistoryUnread,
-            LogHoldReason::KeyTombstone => FramesHeld::KeyTombstone,
-            LogHoldReason::KeyLease => FramesHeld::KeyLease,
-            LogHoldReason::LossUnreleased => FramesHeld::LossUnreleased,
-            LogHoldReason::DeclaredLoss => FramesHeld::DeclaredLoss,
-        };
-        Ok(LogHold { database, held, since: hold.since_micros.map(Timestamp) })
-    }).collect::<Result<Vec<_>, _>>()?;
-    if !holds.is_sorted_by(|before, after| before.database < after.database) || (!holds.is_empty() && !pending) {
-        return Err(invalid());
-    }
+    let pending = surfaces.iter()
+        .any(|line| purge_step::log_is_held(line.surface == StoreSurface::Log, line.state == SurfaceState::Pending));
+    let holds = holds.iter().map(|hold| log_hold_from_wire(hold, databases)).collect::<Result<Vec<_>, _>>()?;
+    let in_order = holds.is_sorted_by(|before, after| before.database < after.database);
+    if !purge_step::holds_admitted(in_order, holds.len(), pending) { return Err(invalid_hold()); }
     Ok(holds)
+}
+
+fn log_hold_from_wire(hold: &proto::purge_receipt::LogHold, databases: &[DatabaseId]) -> Result<LogHold, Status> {
+    let database = DatabaseId::from_slice(&hold.database_id).filter(|database| databases.contains(database)).ok_or_else(invalid_hold)?;
+    let reason = proto::LogHoldReason::try_from(hold.reason).map_err(|_| invalid_hold())?;
+    let held = held_frames(reason).ok_or_else(invalid_hold)?;
+    Ok(LogHold { database, held, since: hold.since_micros.map(Timestamp) })
+}
+
+fn invalid_hold() -> Status { invalid_request_status("invalid log hold in purge receipt") }
+
+fn invalid_receipt() -> Status { invalid_request_status("invalid purge receipt") }
+
+fn invalid_settlement() -> Status { invalid_request_status("invalid durable settlement in purge receipt") }
+
+fn invalid_surface() -> Status { invalid_request_status("invalid store surface in purge receipt") }
+
+fn receipt_bytes<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Status> {
+    bytes.try_into().map_err(|_| invalid_receipt())
 }
 
 /// Decode the typed payload of a receipt. The transport seal is verified separately by the evidence codec.
 pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> {
-    let invalid = || invalid_request_status("invalid purge receipt");
-    let erased = receipt.erased.as_ref().ok_or_else(invalid)?.told().map_err(field_refused)?;
-    let database = DatabaseId(erased.database);
-    let time = erased.time_micros.ok_or_else(invalid)?;
-    let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid)?;
-    rtdb_typed::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid)?;
-    let surfaces = receipt.surfaces.iter().map(surface_from_wire).collect::<Result<Vec<_>, _>>()?;
-    let databases = receipt.databases.iter().map(|db| DatabaseId::from_slice(db).ok_or_else(invalid)).collect::<Result<Vec<_>, _>>()?;
-    if databases.first() != Some(&database) {
-        return Err(invalid());
-    }
-    let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
-    let lost_regions = receipt.lost_regions.iter().map(|lost| Ok(DestroyedLostRegion {
-        cell: lost.cell.clone(),
-        region: lost.region.clone(),
-        loss: lost.loss_operation_id.as_ref().try_into().map_err(|_| invalid())?,
-        recorded_at: Timestamp(lost.recorded_micros),
-        statement: lost.statement_digest.as_ref().try_into().map_err(|_| invalid())?,
-    })).collect::<Result<Vec<_>, Status>>()?;
-    let kept_totals = receipt.kept_totals.iter().map(|total| {
-        let table = total.table.as_ref().ok_or_else(invalid)?;
-        Ok(KeptTotalIdentity {
-            database: total.database_id.as_ref().try_into().map_err(|_| invalid())?,
-            table: TableRef::new(&table.schema, &table.name),
-            index: total.index.clone(),
-            generation: total.generation,
-            projection: total.projection.as_ref().try_into().map_err(|_| invalid())?,
-        })
-    }).collect::<Result<_, Status>>()?;
-    let durable_settlement = receipt.durable_settlement.as_ref()
-        .map(|wire| settlement_from_wire(wire, erased.position, database, &databases)).transpose()?;
+    let erased = receipt.erased.as_ref().ok_or_else(invalid_receipt)?.told().map_err(field_refused)?;
+    let time = erased.time_micros.ok_or_else(invalid_receipt)?;
+    let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid_receipt)?;
+    rtdb_typed::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid_receipt)?;
     let outcome = PurgeOutcome {
         erasure,
-        erased: TimedCut { basis: Cut::new(database.0, erased.position), system_time: Timestamp(time) },
+        erased: TimedCut { basis: Cut::new(erased.database, erased.position), system_time: Timestamp(time) },
         requested_at: receipt.requested_micros.map(Timestamp),
         observed: Timestamp(receipt.purged_micros),
         target: Timestamp(receipt.target_micros),
         erase_by: Timestamp(receipt.deadline_micros),
-        evidence: PurgeEvidence {
-            surfaces,
-            key_posture: receipt.key_posture.as_ref().try_into().map_err(|_| invalid())?,
-            databases,
-            held: present("receipt.held", receipt.held).map_err(field_refused)?,
-            audit: receipt.audit.as_ref().try_into().map_err(|_| invalid())?,
-            kept_totals,
-            durable_settlement,
-            log_holds,
-            lost_regions,
-            key_home: match proto::KeyHomeKind::try_from(receipt.key_home).map_err(|_| invalid())? {
-                proto::KeyHomeKind::Unspecified => None,
-                proto::KeyHomeKind::AttestedBuckets => Some(KeyHomeKind::AttestedBuckets),
-                proto::KeyHomeKind::LocalFiles => Some(KeyHomeKind::LocalFiles),
-            },
-            family_mask_digest: if receipt.family_mask_digest.is_empty() { None } else {
-                Some(receipt.family_mask_digest.as_ref().try_into().map_err(|_| invalid())?)
-            },
-            retired: match &receipt.retired {
-                Some(retired) if erased.position < retired.floor => Some(Retirement {
-                    floor: retired.floor,
-                    digest: retired.digest.as_ref().try_into().map_err(|_| invalid())?,
-                }),
-                Some(_) => return Err(invalid()),
-                None => None,
-            },
-        },
+        evidence: evidence_from_wire(receipt, DatabaseId(erased.database), erased.position)?,
     };
-    if !outcome.evidence.well_formed() || outcome.observed < outcome.erased.system_time
-        || outcome.requested_at.is_some_and(|requested| requested > outcome.erased.system_time)
-        || outcome.evidence.surfaces.iter().any(|line| line.settled.is_some_and(|at| at > outcome.observed))
-        || outcome.evidence.lost_regions.iter().any(|lost| lost.recorded_at > outcome.observed)
-    {
-        return Err(invalid());
-    }
+    if !stands(&outcome) { return Err(invalid_receipt()); }
     Ok(outcome)
+}
+
+/// Whether the evidence is well formed and nothing in the receipt is dated after what it has to precede.
+fn stands(outcome: &PurgeOutcome) -> bool {
+    let (evidence, observed) = (&outcome.evidence, outcome.observed.0);
+    purge_step::receipt_stands(
+        evidence.well_formed(),
+        purge_step::times_in_order(outcome.requested_at.map(|at| at.0), outcome.erased.system_time.0, observed),
+        evidence.surfaces.iter().all(|line| purge_step::happened_by(line.settled.map(|at| at.0), observed)),
+        evidence.lost_regions.iter().all(|lost| purge_step::happened_by(Some(lost.recorded_at.0), observed)),
+    )
+}
+
+fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased: u64) -> Result<PurgeEvidence, Status> {
+    let surfaces = receipt.surfaces.iter().map(surface_from_wire).collect::<Result<Vec<_>, _>>()?;
+    let databases = family_from_wire(&receipt.databases, issuer)?;
+    let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
+    let lost_regions = receipt.lost_regions.iter().map(lost_region_from_wire).collect::<Result<_, _>>()?;
+    let kept_totals = receipt.kept_totals.iter().map(kept_total_from_wire).collect::<Result<_, _>>()?;
+    let durable_settlement = receipt.durable_settlement.as_ref()
+        .map(|wire| settlement_from_wire(wire, erased, issuer, &databases)).transpose()?;
+    Ok(PurgeEvidence {
+        surfaces,
+        key_posture: receipt_bytes(&receipt.key_posture)?,
+        databases,
+        held: present("receipt.held", receipt.held).map_err(field_refused)?,
+        audit: receipt_bytes(&receipt.audit)?,
+        kept_totals,
+        durable_settlement,
+        log_holds,
+        lost_regions,
+        key_home: key_home_from_wire(receipt.key_home)?,
+        family_mask_digest: mask_from_wire(&receipt.family_mask_digest)?,
+        retired: receipt.retired.as_ref().map(|retired| retirement_from_wire(retired, erased)).transpose()?,
+    })
+}
+
+/// The databases of the family, the one of the erase first.
+fn family_from_wire(databases: &[Bytes], issuer: DatabaseId) -> Result<Vec<DatabaseId>, Status> {
+    let databases = databases.iter().map(|db| DatabaseId::from_slice(db).ok_or_else(invalid_receipt)).collect::<Result<Vec<_>, _>>()?;
+    let first = databases.first().map(|first| u128::from_be_bytes(first.0));
+    if !purge_step::leads_family(first, u128::from_be_bytes(issuer.0)) { return Err(invalid_receipt()); }
+    Ok(databases)
+}
+
+fn lost_region_from_wire(lost: &proto::purge_receipt::LostRegion) -> Result<DestroyedLostRegion, Status> {
+    Ok(DestroyedLostRegion {
+        cell: lost.cell.clone(),
+        region: lost.region.clone(),
+        loss: receipt_bytes(&lost.loss_operation_id)?,
+        recorded_at: Timestamp(lost.recorded_micros),
+        statement: receipt_bytes(&lost.statement_digest)?,
+    })
+}
+
+fn kept_total_from_wire(total: &proto::purge_receipt::KeptTotal) -> Result<KeptTotalIdentity, Status> {
+    let table = total.table.as_ref().ok_or_else(invalid_receipt)?;
+    Ok(KeptTotalIdentity {
+        database: receipt_bytes(&total.database_id)?,
+        table: TableRef::new(&table.schema, &table.name),
+        index: total.index.clone(),
+        generation: total.generation,
+        projection: receipt_bytes(&total.projection)?,
+    })
+}
+
+fn key_home_from_wire(home: i32) -> Result<Option<KeyHomeKind>, Status> {
+    Ok(match proto::KeyHomeKind::try_from(home).map_err(|_| invalid_receipt())? {
+        proto::KeyHomeKind::Unspecified => None,
+        proto::KeyHomeKind::AttestedBuckets => Some(KeyHomeKind::AttestedBuckets),
+        proto::KeyHomeKind::LocalFiles => Some(KeyHomeKind::LocalFiles),
+    })
+}
+
+fn mask_from_wire(digest: &[u8]) -> Result<Option<[u8; 32]>, Status> {
+    if !purge_step::states_mask(digest.len()) { return Ok(None); }
+    receipt_bytes(digest).map(Some)
+}
+
+fn retirement_from_wire(retired: &proto::purge_receipt::Retirement, erased: u64) -> Result<Retirement, Status> {
+    if !purge_step::is_retired(erased, retired.floor) { return Err(invalid_receipt()); }
+    Ok(Retirement { floor: retired.floor, digest: receipt_bytes(&retired.digest)? })
 }
 
 fn settlement_from_wire(
     wire: &WireSettlement, erased: u64, issuer: DatabaseId, databases: &[DatabaseId],
 ) -> Result<DurableSettlement, Status> {
-    let invalid = || invalid_request_status("invalid durable settlement in purge receipt");
-    let mut members = BTreeMap::new();
-    if !wire.key_shredded_positions.is_sorted_by(|before, after| before < after)
+    if !purge_step::positions_rise(&wire.key_shredded_positions)
         || !wire.members.is_sorted_by(|before, after| before.database_id < after.database_id)
     {
-        return Err(invalid());
+        return Err(invalid_settlement());
     }
     let databases: BTreeSet<_> = databases.iter().copied().collect();
-    for member in &wire.members {
-        let database = DatabaseId::from_slice(&member.database_id).ok_or_else(invalid)?;
-        if member.erase_position != erased || !databases.contains(&database) {
-            return Err(invalid());
-        }
-        let discharge = match member.discharge.as_ref().ok_or_else(invalid)? {
-            &Discharge::RewrittenAt(at) => MemberDischarge::RewrittenAt(at),
-            &Discharge::ClearAt(at) => MemberDischarge::ClearAt(at),
-            Discharge::Disposed(disposal) => MemberDischarge::Disposed { at: disposal.at, end: disposal.end },
-            &Discharge::CoveredThrough(through) => MemberDischarge::CoveredThrough(through),
-        };
-        members.insert(database, discharge);
-    }
+    let members = wire.members.iter().map(|member| member_from_wire(member, erased, &databases)).collect::<Result<BTreeMap<_, _>, _>>()?;
     let settlement = DurableSettlement { members, key_shredded_positions: wire.key_shredded_positions.iter().copied().collect() };
-    settlement.settles(issuer, erased).then_some(settlement).ok_or_else(invalid)
+    settlement.settles(issuer, erased).then_some(settlement).ok_or_else(invalid_settlement)
+}
+
+fn member_from_wire(
+    member: &MemberSettlement, erased: u64, databases: &BTreeSet<DatabaseId>,
+) -> Result<(DatabaseId, MemberDischarge), Status> {
+    let database = DatabaseId::from_slice(&member.database_id).ok_or_else(invalid_settlement)?;
+    if !purge_step::member_fits(member.erase_position, erased, databases.contains(&database)) { return Err(invalid_settlement()); }
+    Ok((database, discharge_from_wire(member.discharge.as_ref().ok_or_else(invalid_settlement)?)))
+}
+
+fn discharge_from_wire(discharge: &Discharge) -> MemberDischarge {
+    match discharge {
+        &Discharge::RewrittenAt(at) => MemberDischarge::RewrittenAt(at),
+        &Discharge::ClearAt(at) => MemberDischarge::ClearAt(at),
+        Discharge::Disposed(disposal) => MemberDischarge::Disposed { at: disposal.at, end: disposal.end },
+        &Discharge::CoveredThrough(through) => MemberDischarge::CoveredThrough(through),
+    }
 }
 
 fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> {
-    use proto::{PurgeSurface, surface_purge::Status as WireState};
-    let invalid = || invalid_request_status("invalid store surface in purge receipt");
-    let surface = match PurgeSurface::try_from(line.surface).map_err(|_| invalid())? {
+    use proto::surface_purge::Status as WireState;
+    let surface = proto::PurgeSurface::try_from(line.surface).map_err(|_| invalid_surface())?;
+    let surface = stored_surface(surface).ok_or_else(invalid_surface)?;
+    let state = match line.status.as_ref().ok_or_else(invalid_surface)? {
+        WireState::Pending(_) => SurfaceState::Pending,
+        WireState::Deleted(_) => SurfaceState::Deleted,
+        WireState::Punctured(_) => SurfaceState::Punctured,
+    };
+    Ok(SurfaceLine {
+        surface, state, deleted: line.deleted_count, punctured: line.punctured_count,
+        digest: line.digest.as_ref().try_into().map_err(|_| invalid_surface())?,
+        settled: line.settled_micros.map(Timestamp),
+    })
+}
+
+fn stored_surface(surface: proto::PurgeSurface) -> Option<StoreSurface> {
+    use proto::PurgeSurface;
+    Some(match surface {
         PurgeSurface::Pages => StoreSurface::Pages,
         PurgeSurface::Log => StoreSurface::Log,
         PurgeSurface::Objects => StoreSurface::Objects,
@@ -267,17 +363,7 @@ fn surface_from_wire(line: &proto::SurfacePurge) -> Result<SurfaceLine, Status> 
         PurgeSurface::IndexHead => StoreSurface::IndexHead,
         PurgeSurface::IndexRouters => StoreSurface::IndexRouters,
         PurgeSurface::Replica => StoreSurface::Replica,
-        PurgeSurface::Unspecified => return Err(invalid()),
-    };
-    let state = match line.status.as_ref().ok_or_else(invalid)? {
-        WireState::Pending(_) => SurfaceState::Pending,
-        WireState::Deleted(_) => SurfaceState::Deleted,
-        WireState::Punctured(_) => SurfaceState::Punctured,
-    };
-    Ok(SurfaceLine {
-        surface, state, deleted: line.deleted_count, punctured: line.punctured_count,
-        digest: line.digest.as_ref().try_into().map_err(|_| invalid())?,
-        settled: line.settled_micros.map(Timestamp),
+        PurgeSurface::Unspecified => return None,
     })
 }
 

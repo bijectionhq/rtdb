@@ -2,6 +2,10 @@
 //! source of a gated reaction arm against (G2). One call takes one observation; every recorded source of the call is
 //! decided by `authorize_keyed_reaction` under it.
 
+#[path = "firing_authority_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod firing_authority_step;
+
 use std::sync::Arc;
 
 use rtdb_auth::{AuthConfig, RecordedConfiguredPolicy};
@@ -55,13 +59,13 @@ fn covers(position: AuthorityPosition, floor: AuthorityPosition) -> bool {
 /// Where a Permit of `origin` given under `observed` would stand: a capability at the version of the root set, and a
 /// configured grant at the version that recorded the policy.
 fn standing(observed: &PoolRoots, origin: &PermitOrigin) -> Result<AuthorityPosition> {
-    match origin {
-        PermitOrigin::Capability { .. } => observed.position().ok_or_else(unavailable)?,
-        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => {
-            let policy = observed.roots().configured_policy().ok_or_else(unavailable)?;
-            observed.stream().ok_or_else(unavailable)?.position(policy.version())
-        }
-    }
+    let capability = match origin {
+        PermitOrigin::Capability { .. } => true,
+        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => false,
+    };
+    let (roots, stream) = (observed.roots(), observed.stream().ok_or_else(unavailable)?);
+    let policy = roots.configured_policy().map(|policy| policy.version());
+    stream.position(firing_authority_step::standing_version(capability, roots.version(), policy).ok_or_else(unavailable)?)
 }
 
 #[async_trait::async_trait]

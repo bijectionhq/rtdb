@@ -1,3 +1,7 @@
+#[path = "scan_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan_step;
+
 use std::{future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
 
 use bytes::Bytes;
@@ -67,7 +71,14 @@ impl Stream for Records<'_> {
 impl SegmentLog {
     /// Reads the entire inclusive range in order, or stops at the first unreadable position.
     pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
-        records_from(Demand::Through(range), |stood, from, limit| self.page(stood, from, limit, OpeningPurpose::Read))
+        let (start, end) = range.into_inner();
+        let Some(first) = scan_step::first_position(start.0, end.0) else {
+            return Records { scan: stream::empty().boxed(), floor: None, head: None, consumed: None };
+        };
+        records_from(Demand::Through(Lsn(first)..=end), move |stood, from, limit| {
+            debug_assert!(scan_step::request_matches(first, end.0, from.0, limit, PAGE_SIZE));
+            self.page(stood, from, limit, OpeningPurpose::Read)
+        })
     }
 
     /// Reads the ordered replay input after keeper verification and record custody.
@@ -188,6 +199,7 @@ mod tests {
         records_from(Demand::Through(Lsn(start)..=Lsn(end)), move |_, at, limit| {
             let (expected, answer) = pages.pop_front().expect("only the requested pages are read");
             assert_eq!(at, Lsn(expected));
+            assert!(scan_step::request_matches(start, end, at.0, limit, PAGE_SIZE));
             assert_eq!(limit, (end - expected).min(PAGE_SIZE as u64 - 1) as usize + 1);
             ready(answer)
         })

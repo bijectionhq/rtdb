@@ -2,105 +2,167 @@ use rtdb_value::error::Result;
 
 use crate::{Expr, Field, Relation, RelationNode, Schema};
 
+#[path = "allocation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod allocation_step;
+use allocation_step as step;
+
 fn add(left: usize, right: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(left).plus(right).bytes_or(oversized) }
-fn multiply(value: usize, factor: usize) -> Result<usize> { rtdb_value::byte_sum::ByteSum::of(value).times(factor).bytes_or(oversized) }
 fn oversized() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::RUNTIME_SCHEMA_SIZE, "Runtime schema allocation exceeds addressable memory") }
+
 fn field_bound(field: &Field) -> Result<usize> {
-    let qualifier = field.qualifier.as_ref().map(|qualifier| qualifier.retained_bytes()).transpose()?.unwrap_or(0);
-    add(multiply(field.data_type.retained_bytes()?, 4)?, add(multiply(add(field.name.len(), qualifier)?, 8)?, 2048)?)
+    let qualifier = field.qualifier.as_ref().map(|name| name.retained_bytes()).transpose()?.unwrap_or(0);
+    let ty = step::owned_bytes(field.data_type.retained_bytes()?).ok_or_else(oversized)?;
+    let name = step::qualified_name(field.name.len(), qualifier).ok_or_else(oversized)?;
+    step::field_bytes(ty, name).ok_or_else(oversized)
 }
+
 pub fn schema_allocation_bound(schema: &Schema) -> Result<usize> {
     schema.fields().iter().try_fold(4096, |bytes, field| add(bytes, field_bound(field)?))
 }
+
 /// Bounds allocation for an expression and the values and types it owns.
 pub fn expression_allocation_bound(expr: &Expr) -> Result<usize> {
     stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || expression_bound_at(expr))
 }
+
 fn expression_bound_at(expr: &Expr) -> Result<usize> {
-    let mut bytes = 2048;
+    let bytes = match expr {
+        Expr::Literal(value) => return step::typed_expression(value.retained_bytes()?).ok_or_else(oversized),
+        Expr::Column { data_type, .. } | Expr::Parameter { data_type, .. } | Expr::Correlated { data_type, .. } =>
+            return step::typed_expression(data_type.retained_bytes()?).ok_or_else(oversized),
+        Expr::Unary { expr: first, .. } | Expr::Cast { expr: first, .. } | Expr::Field { expr: first, .. }
+        | Expr::In { expr: first, .. } | Expr::SimpleCase { operand: first, .. } =>
+            add(2048, expression_allocation_bound(first)?)?,
+        Expr::Binary { left, right, .. } | Expr::Subscript { expr: left, index: right, .. }
+        | Expr::Like { expr: left, pattern: right, .. } =>
+            return add(add(2048, expression_allocation_bound(left)?)?, expression_allocation_bound(right)?),
+        Expr::Between { operand, low, high, .. } => return between_bound(operand, low, high),
+        Expr::DurationLiteral(_) | Expr::Call { .. } | Expr::Coalesce(_) | Expr::List(_)
+        | Expr::Case { .. } | Expr::Struct(_) | Expr::RowCopy(_) => 2048,
+    };
+    let bytes = expression_metadata(expr, bytes)?;
+    expression_members(expr, bytes)
+}
+
+fn between_bound(operand: &Expr, low: &Expr, high: &Expr) -> Result<usize> {
+    let value = expression_allocation_bound(operand)?;
+    let bounds = add(expression_allocation_bound(low)?, expression_allocation_bound(high)?)?;
+    add(2048, add(value, bounds)?)
+}
+
+fn expression_metadata(expr: &Expr, bytes: usize) -> Result<usize> {
     match expr {
-        Expr::Literal(value) => bytes = add(bytes, multiply(value.retained_bytes()?, 4)?)?,
-        Expr::DurationLiteral(_) => {},
-        Expr::Column { data_type, .. } | Expr::Parameter { data_type, .. } | Expr::Correlated { data_type, .. } => bytes = add(bytes, multiply(data_type.retained_bytes()?, 4)?)?,
-        Expr::Unary { expr, .. } => bytes = add(bytes, expression_allocation_bound(expr)?)?,
-        Expr::Cast { expr, plan } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, cast_bound(&plan.target)?)?; }
-        Expr::Field { expr, name, data_type } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, add(multiply(name.len(), 8)?, multiply(data_type.retained_bytes()?, 4)?)?)?; }
-        Expr::Binary { left, right, .. } => { bytes = add(bytes, expression_allocation_bound(left)?)?; bytes = add(bytes, expression_allocation_bound(right)?)?; }
-        Expr::Call { dispatch, args, return_type } => { bytes = add(bytes, add(multiply(dispatch.scalar_id().canonical_name().len(), 8)?, multiply(return_type.retained_bytes()?, 4)?)?)?; for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; } }
-        Expr::Coalesce(args) | Expr::List(args) => for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; },
-        Expr::Between { operand,low,high,.. } => { bytes = add(bytes,add(expression_allocation_bound(operand)?,add(expression_allocation_bound(low)?,expression_allocation_bound(high)?)?)?)?; }
-        Expr::SimpleCase { operand, branches, otherwise } => { bytes = add(bytes, expression_allocation_bound(operand)?)?; for (candidate, value) in branches { bytes = add(bytes, add(expression_allocation_bound(candidate)?, expression_allocation_bound(value)?)?)?; } bytes = add(bytes, expression_allocation_bound(otherwise)?)?; }
-        Expr::Case { branches, otherwise } => { for (condition, value) in branches { bytes = add(bytes, add(expression_allocation_bound(condition)?, expression_allocation_bound(value)?)?)?; } bytes = add(bytes, expression_allocation_bound(otherwise)?)?; }
-        Expr::Subscript { expr, index, .. } => {
-            bytes = add(bytes, expression_allocation_bound(expr)?)?;
-            bytes = add(bytes, expression_allocation_bound(index)?)?;
+        Expr::Cast { plan, .. } => add(bytes, step::typed_expression(plan.target.retained_bytes()?).ok_or_else(oversized)?),
+        Expr::Field { name, data_type, .. } => {
+            let name = step::expanded_bytes(name.len()).ok_or_else(oversized)?;
+            add(bytes, add(name, step::owned_bytes(data_type.retained_bytes()?).ok_or_else(oversized)?)?)
         }
-        Expr::Struct(fields) => for (name, expr) in fields { bytes = add(bytes, add(multiply(name.len(), 8)?, expression_allocation_bound(expr)?)?)?; },
-        Expr::RowCopy(fields) => for field in fields { bytes = add(bytes, field_bound(field)?)?; },
-        Expr::In { expr, values, .. } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; for value in values { bytes = add(bytes, expression_allocation_bound(value)?)?; } }
-        Expr::Like { expr, pattern, .. } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, expression_allocation_bound(pattern)?)?; }
+        Expr::Call { dispatch, return_type, .. } => {
+            let name = step::expanded_bytes(dispatch.scalar_id().canonical_name().len()).ok_or_else(oversized)?;
+            let ty = step::owned_bytes(return_type.retained_bytes()?).ok_or_else(oversized)?;
+            add(bytes, add(name, ty)?)
+        }
+        _ => Ok(bytes),
     }
-    Ok(bytes)
 }
-fn cast_bound(target: &crate::CastTarget) -> Result<usize> {
-    add(2048, multiply(target.retained_bytes()?, 4)?)
+
+fn arguments_bound(bytes: usize, args: &[Expr]) -> Result<usize> {
+    args.iter().try_fold(bytes, |total, arg| add(total, expression_allocation_bound(arg)?))
 }
+
+fn case_bound(mut bytes: usize, branches: &[(Expr, Expr)], otherwise: &Expr) -> Result<usize> {
+    for (condition, value) in branches {
+        bytes = add(bytes, add(expression_allocation_bound(condition)?, expression_allocation_bound(value)?)?)?;
+    }
+    add(bytes, expression_allocation_bound(otherwise)?)
+}
+
+fn expression_members(expr: &Expr, bytes: usize) -> Result<usize> {
+    match expr {
+        Expr::Call { args, .. } | Expr::Coalesce(args) | Expr::List(args) | Expr::In { values: args, .. } =>
+            arguments_bound(bytes, args),
+        Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } =>
+            case_bound(bytes, branches, otherwise),
+        Expr::Struct(fields) => fields.iter().try_fold(bytes, |bytes, (name, value)| {
+            let name = step::expanded_bytes(name.len()).ok_or_else(oversized)?;
+            add(bytes, add(name, expression_allocation_bound(value)?)?)
+        }),
+        Expr::RowCopy(fields) => fields.iter().try_fold(bytes, |bytes, field| add(bytes, field_bound(field)?)),
+        _ => Ok(bytes),
+    }
+}
+
 pub fn local_relation_allocation_bound(relation: &Relation) -> Result<usize> {
-    let mut bytes = schema_allocation_bound(relation.schema())?;
-    let mut expression = |expr: &Expr| { bytes = add(bytes, expression_allocation_bound(expr)?)?; Ok::<_, rtdb_value::error::Anomaly>(()) };
-    match relation.node() {
-        RelationNode::Values { rows } => for row in rows { for expr in row { expression(expr)?; } },
+    let bytes = schema_allocation_bound(relation.schema())?;
+    let total = match relation.node() {
+        RelationNode::Scan(scan) => return scan_bound(bytes, scan),
+        RelationNode::Values { rows } => rows.iter().try_fold(bytes, |sum, row| arguments_bound(sum, row))?,
+        RelationNode::LiteralPages { pages } =>
+            pages.iter().flatten().try_fold(bytes, |sum, row| arguments_bound(sum, row))?,
+        _ => operator_expressions(bytes, relation)?,
+    };
+    relation_storage(total, relation.node())
+}
+
+fn operator_expressions(bytes: usize, relation: &Relation) -> Result<usize> {
+    let mut total = Ok(bytes);
+    relation.for_each_expression(|expr| {
+        if let Ok(held) = &total {
+            total = expression_allocation_bound(expr).and_then(|next| add(*held, next));
+        }
+    });
+    total
+}
+
+fn relation_storage(bytes: usize, node: &RelationNode) -> Result<usize> {
+    match node {
         RelationNode::LiteralPages { pages } => {
-            for expr in pages.iter().flatten().flatten() { expression(expr)?; }
-            bytes = add(bytes, multiply(pages.capacity(), std::mem::size_of::<Vec<Vec<Expr>>>())?)?;
-            for page in pages { bytes = add(bytes, multiply(page.capacity(), std::mem::size_of::<Vec<Expr>>())?)?; }
+            let slots = step::page_slots(pages.capacity(), std::mem::size_of::<Vec<Vec<Expr>>>()).ok_or_else(oversized)?;
+            pages.iter().try_fold(add(bytes, slots)?, |bytes, page| {
+                let rows = step::page_slots(page.capacity(), std::mem::size_of::<Vec<Expr>>()).ok_or_else(oversized)?;
+                add(bytes, rows)
+            })
         }
-        RelationNode::Scan(scan) => {
-            for filter in [&scan.valid_time, &scan.system_time] {
-                match filter {
-                    crate::TemporalFilter::At(at) => expression(at)?,
-                    crate::TemporalFilter::FromTo { from, to } => { expression(from)?; expression(to)?; }
-                    crate::TemporalFilter::Between { from, to } => { expression(from)?; expression(to)?; }
-                    crate::TemporalFilter::Default | crate::TemporalFilter::All => {}
-                }
-            }
-            for predicate in &scan.predicates { expression(predicate)?; }
-            for name in [&scan.table.name.database, &scan.table.name.table.schema, &scan.table.name.table.table] { bytes = add(bytes, multiply(name.len(), 8)?)?; }
-            for (name, ty) in &scan.table.columns { bytes = add(bytes, add(add(1024, multiply(name.len(), 8)?)?, multiply(ty.retained_bytes()?, 4)?)?)?; }
-            bytes = add(bytes, multiply(scan.table.backfill_bytes()?, 4)?)?;
-            if let Some(iids) = scan.access.points() { bytes = add(bytes, multiply(iids.len(), 64)?)?; }
-        }
-        RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } | RelationNode::Rename { expressions, .. } => for named in expressions { expression(&named.expr)?; },
-        RelationNode::Aggregate { groups, aggregates, .. } => {
-            for group in groups { expression(&group.expr)?; }
-            for aggregate in aggregates {
-                if let Some(argument) = &aggregate.argument { expression(argument)?; }
-                if let Some(filter) = &aggregate.filter { expression(filter)?; }
-                for order in &aggregate.order_by { expression(&order.expr)?; }
-            }
-        }
-        RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => expression(expr)?,
-        RelationNode::Join { condition, .. } => if let Some(condition) = condition { expression(condition)?; },
-        RelationNode::Apply { arguments, .. } => for (_, expr) in arguments { expression(expr)?; },
-        RelationNode::Mark { arguments, condition, comparison, .. } => { for (_, expr) in arguments { expression(expr)?; } for expr in condition.iter().chain([comparison]) { expression(expr)?; } },
-        RelationNode::Filter { predicate, .. } => expression(predicate)?,
-        RelationNode::Sort { order_by, .. } | RelationNode::Window { order_by, .. } => for order in order_by { expression(&order.expr)?; },
-        RelationNode::SortLimit { order_by, offset, fetch, .. } => {
-            for order in order_by { expression(&order.expr)?; }
-            for bound in [offset, fetch].into_iter().flatten() { expression(bound)?; }
-        }
-        RelationNode::Limit { offset, fetch, .. } => for bound in [offset, fetch].into_iter().flatten() { expression(bound)?; },
-        RelationNode::Effect { args, .. } => for arg in args { expression(arg)?; },
-        RelationNode::PatchGaps { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Set { .. } | RelationNode::Distinct { .. } | RelationNode::Ordinality { .. } => {}
+        RelationNode::Aggregate { aggregates, .. } => aggregates.iter().try_fold(bytes, |bytes, aggregate| {
+            add(bytes, step::expanded_bytes(aggregate.function.retained_bytes()?).ok_or_else(oversized)?)
+        }),
+        RelationNode::Rename { prefix, .. } => add(bytes, step::expanded_bytes(prefix.len()).ok_or_else(oversized)?),
+        RelationNode::Let { binding, .. } | RelationNode::Reference { binding } =>
+            add(bytes, step::expanded_bytes(binding.name.len()).ok_or_else(oversized)?),
+        _ => Ok(bytes),
     }
-    match relation.node() {
-        RelationNode::Aggregate { aggregates, .. } => for aggregate in aggregates { bytes = add(bytes, multiply(aggregate.function.retained_bytes()?, 8)?)?; },
-        RelationNode::Rename { prefix, .. } => bytes = add(bytes, multiply(prefix.len(), 8)?)?,
-        RelationNode::Let { binding, .. } | RelationNode::Reference { binding } => bytes = add(bytes, multiply(binding.name.len(), 8)?)?,
-        _ => {}
+}
+
+fn scan_bound(mut bytes: usize, scan: &crate::Scan) -> Result<usize> {
+    for filter in [&scan.valid_time, &scan.system_time] {
+        match filter {
+            crate::TemporalFilter::At(at) => bytes = add(bytes, expression_allocation_bound(at)?)?,
+            crate::TemporalFilter::FromTo { from, to } | crate::TemporalFilter::Between { from, to } => {
+                bytes = add(bytes, expression_allocation_bound(from)?)?;
+                bytes = add(bytes, expression_allocation_bound(to)?)?;
+            }
+            crate::TemporalFilter::Default | crate::TemporalFilter::All => {}
+        }
+    }
+    scan_storage(arguments_bound(bytes, &scan.predicates)?, scan)
+}
+
+fn scan_storage(mut bytes: usize, scan: &crate::Scan) -> Result<usize> {
+    for name in [&scan.table.name.database, &scan.table.name.table.schema, &scan.table.name.table.table] {
+        bytes = add(bytes, step::expanded_bytes(name.len()).ok_or_else(oversized)?)?;
+    }
+    for (name, ty) in &scan.table.columns {
+        let name = step::scan_column_name(name.len()).ok_or_else(oversized)?;
+        bytes = add(bytes, add(name, step::owned_bytes(ty.retained_bytes()?).ok_or_else(oversized)?)?)?;
+    }
+    bytes = add(bytes, step::owned_bytes(scan.table.backfill_bytes()?).ok_or_else(oversized)?)?;
+    if let Some(iids) = scan.access.points() {
+        bytes = add(bytes, step::point_bytes(iids.len()).ok_or_else(oversized)?)?;
     }
     Ok(bytes)
 }
+
 /// Bounds allocation across a relation tree, including expression and schema storage.
 pub fn relation_allocation_bound(relation: &Relation) -> Result<usize> {
     let mut bytes = local_relation_allocation_bound(relation)?;

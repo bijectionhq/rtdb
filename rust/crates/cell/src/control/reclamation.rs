@@ -24,6 +24,10 @@ use rtdb_cell_records::records::{BirthFloorAdvanceEvidence, WatermarkAdvanceEvid
 use super::*;
 use crate::passes::{Due, Job, run_job};
 
+#[path = "reclamation_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reclamation_step;
+
 const RECLAMATION_IDLE_INTERVAL: Duration = Duration::from_secs(30);
 const RECLAMATION_DRAIN_INTERVAL: Duration = Duration::from_secs(1);
 const RECLAMATION_ERROR_RETRY_INTERVAL: Duration = Duration::from_secs(5);
@@ -36,18 +40,13 @@ const RECEIPT_SWEEP_DELETE_LIMIT: usize = 64;
 const MAX_RECLAIM_POOLS_PER_STEP: usize = 8;
 
 fn next_reclamation_wait(step: &Result<bool>, was_draining: bool) -> (Duration, bool) {
-    match step {
-        Ok(true) => (RECLAMATION_DRAIN_INTERVAL, true),
-        Ok(false) => (RECLAMATION_IDLE_INTERVAL, false),
-        Err(_) => (
-            if was_draining {
-                RECLAMATION_ERROR_RETRY_INTERVAL
-            } else {
-                RECLAMATION_IDLE_INTERVAL
-            },
-            was_draining,
-        ),
-    }
+    let result = match step { Ok(more) => Some(*more), Err(_) => None };
+    let drain = reclamation_step::next_drain(result, was_draining);
+    let retry = reclamation_step::retry_soon(result, was_draining);
+    let wait = reclamation_step::wait_for(
+        drain, retry, RECLAMATION_IDLE_INTERVAL, RECLAMATION_DRAIN_INTERVAL, RECLAMATION_ERROR_RETRY_INTERVAL,
+    );
+    (wait, drain)
 }
 
 /// The reclamation of one cell between two steps.
@@ -83,11 +82,12 @@ fn best_witness_for(
         return Some(witness);
     }
     let required = target.clock_bounds();
-    partials
-        .iter()
-        .copied()
-        .filter(|witness| witness.covers(required))
-        .max_by_key(|witness| witness.lo_micros())
+    partials.iter().copied().fold(None, |best: Option<ForkTimeWitness>, witness| {
+        let prefer = reclamation_step::prefer_partial(
+            best.map(|held| held.lo_micros()), witness.lo_micros(), witness.covers(required),
+        );
+        reclamation_step::take_witness(best, witness, prefer)
+    })
 }
 
 #[async_trait::async_trait]
@@ -95,7 +95,9 @@ impl rtdb_cell_records::records::ReceiptLeader for &ControlPlane {
     fn instance(self) -> Uuid { self.instance }
 
     async fn ranked(self, authority: Option<Uuid>) -> Result<bool> {
-        Ok(authority.is_some() && self.reclamation_leader_authority().await? == authority)
+        let Some(expected) = authority else { return Ok(false) };
+        let ranked = self.reclamation_leader_authority().await?;
+        Ok(reclamation_step::holds_authority(expected.as_u128(), ranked.map(|id| id.as_u128())))
     }
 }
 
@@ -118,12 +120,12 @@ impl ControlPlane {
         .next();
         let own_node = self.dialer.identity().node().to_string();
         if !first.is_some_and(|member| {
-            member.instance() == self.instance && member.node().as_str() == own_node.as_str()
+            reclamation_step::ranked_member(member.instance() == self.instance, member.node().as_str() == own_node.as_str())
         }) {
             return Ok(None);
         }
         // AuthorityCut incarnations cannot recur. Bracket the roster's lease sample too.
-        Ok((records.active_authority_incarnation(cell).await? == authority).then_some(authority))
+        Ok(reclamation_step::stable_authority(authority, records.active_authority_incarnation(cell).await? == authority))
     }
 
     /// Active Object driving bounded, restartable cell-level reclamation on Control.

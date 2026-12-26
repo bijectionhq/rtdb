@@ -1,3 +1,8 @@
+#[path = "column_table_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_table_step;
+use column_table_step as step;
+
 use std::sync::Arc;
 
 use arrow_array::{
@@ -36,14 +41,7 @@ pub fn open_arrow(execution: &ExpressionExecution, position: usize) -> Result<Op
             row,
         }
     } else if let Some(cell) = execution.parameters.captured_arrow_cell(position) {
-        let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else { return Ok(None); };
-        if !cell.field.metadata().is_empty() || !rtdb_columnar::captured_list_child(child) {
-            return Ok(None);
-        }
-        let Ok(actual) = rtdb_columnar::from_field(cell.field) else { return Ok(None); };
-        if cell.logical.is_some_and(|logical| *logical != actual) || parameter_type.join(&actual) != *parameter_type {
-            return Ok(None);
-        }
+        let Some(actual) = captured_type(&cell, parameter_type) else { return Ok(None); };
         let output = list_parameter_batch(cell, &actual, memory)?;
         return Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))));
     } else {
@@ -53,23 +51,26 @@ pub fn open_arrow(execution: &ExpressionExecution, position: usize) -> Result<Op
     Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))))
 }
 
+fn captured_type(cell: &FundedArrowCell<'_>, expected: &LogicalType) -> Option<LogicalType> {
+    let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else { return None };
+    if !step::captured_shape(!cell.field.metadata().is_empty(), rtdb_columnar::captured_list_child(child)) {
+        return None;
+    }
+    let actual = rtdb_columnar::from_field(cell.field).ok()?;
+    step::compatible(cell.logical.map(|ty| *ty == actual), expected.join(&actual) == *expected).then_some(actual)
+}
+
 fn list_parameter_batch(
     cell: FundedArrowCell<'_>,
     parameter_type: &LogicalType,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
     let FundedArrowCell { array, field, owner, row, .. } = cell;
-    let mut reservation = memory.reserve(
-        field
-            .size()
-            .checked_mul(8)
-            .and_then(|bytes| bytes.checked_add(512))
-            .ok_or_else(rtdb_columnar::size_error)?,
-    )?;
+    let reservation = memory.reserve(step::field_reserve(field.size()).ok_or_else(rtdb_columnar::size_error)?)?;
     if !rtdb_columnar::stable_read_layout(parameter_type, field) || !rtdb_columnar::readable_list_type(parameter_type, field, true) {
         return Ok(None);
     }
-    if array.is_null(row) || *parameter_type == LogicalType::Null {
+    if step::empty_list(array.is_null(row), *parameter_type == LogicalType::Null) {
         return ColumnBatch::empty_with_width(1, memory).map(Some);
     }
     let (DataType::List(child) | DataType::FixedSizeList(child, _)) = field.data_type() else { return Ok(None); };
@@ -80,6 +81,14 @@ fn list_parameter_batch(
     if len == 0 {
         return ColumnBatch::empty_with_width(1, memory).map(Some);
     }
+    fund_slice(array, child, owner, reservation, memory)
+}
+
+fn fund_slice(
+    array: ArrayRef, child: &arrow_schema::FieldRef, owner: &Arc<MemoryReservation>,
+    mut reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    let len = array.len();
     let logical = rtdb_columnar::from_field(child)?;
     let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
     crate::sole(&mut reservation)?.settle_to(metadata)?;
@@ -87,7 +96,7 @@ fn list_parameter_batch(
     let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
         crate::batch_shape::excess_backing(array.get_buffer_memory_size(), visible)
     });
-    let (array, custody) = if holds_unused_buffers || bound > memory.available_bytes() {
+    let (array, custody) = if step::compact(holds_unused_buffers, bound, memory.available_bytes()) {
         let Ok(compacted) = rtdb_columnar::compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };
         compacted
     } else {
@@ -116,19 +125,10 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
     context.check_cancelled()?;
     let result = if rows == 0 {
         ColumnBatch::empty_with_width(1, memory)?
-    } else if pages.len() == 1 && let Some(page) = pages.pop() {
+    } else if step::reuse_page(rows, pages.len()) && let Some(page) = pages.pop() {
         page
     } else {
-        let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context.as_ref()).await? {
-            output
-        } else if let Some(output) = retain_list_spans(&pages, memory, || async {
-            rtdb_effects::yield_now().await;
-            context.check_cancelled()
-        }).await? {
-            output
-        } else {
-            gather_list_pages(&pages, rows, context.as_ref())?
-        };
+        let (column, charge) = merge_pages(&pages, rows, context.as_ref()).await?;
         drop(pages);
         drop(inventory);
         let mut result = ColumnBatch::settled(Vec::new(), rows, memory.reserve(256)?)?;
@@ -137,6 +137,22 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
     };
     context.check_cancelled()?;
     Ok(single_batch(Some(result), context))
+}
+
+async fn merge_pages(
+    pages: &[ColumnBatch], rows: usize, context: &dyn BatchWork,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    let memory = context.memory();
+    if let Some(output) = assemble_flat_pages(pages, rows, context).await? {
+        Ok(output)
+    } else if let Some(output) = retain_list_spans(pages, memory, || async {
+        rtdb_effects::yield_now().await;
+        context.check_cancelled()
+    }).await? {
+        Ok(output)
+    } else {
+        gather_list_pages(pages, rows, context)
+    }
 }
 
 fn size_error() -> rtdb_value::error::Anomaly {
@@ -150,38 +166,20 @@ async fn assemble_flat_pages(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
     let ty = field.data_type();
-    let width = match ty {
-        DataType::Utf8 | DataType::Binary => 4,
-        DataType::LargeUtf8 | DataType::LargeBinary => 8,
-        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
-        DataType::Boolean | DataType::Null => 0,
-        ty => match ty.primitive_width() {
-            Some(width) => width,
-            None => return Ok(None),
-        },
-    };
-    let mut payload = 0usize;
-    for (index, page) in pages.iter().enumerate() {
-        if index % 1024 == 0 {
-            rtdb_effects::yield_now().await;
-            context.check_cancelled()?;
-        }
-        let [Column::Arrow { array, field: other, logical: other_type }] = page.columns.as_slice() else { return Ok(None); };
-        if other != field || other_type != logical || array.data_type() != ty || array.len() != page.len {
-            return Ok(None);
-        }
-        let bytes = match ty {
-            DataType::Utf8 => byte_span::<Utf8Type>(array.as_ref()),
-            DataType::LargeUtf8 => byte_span::<LargeUtf8Type>(array.as_ref()),
-            DataType::Binary => byte_span::<BinaryType>(array.as_ref()),
-            DataType::LargeBinary => byte_span::<LargeBinaryType>(array.as_ref()),
-            _ => 0,
-        };
-        payload = payload.checked_add(bytes).ok_or_else(size_error)?;
-    }
+    let Some(width) = page_width(ty)? else { return Ok(None) };
+    let Some(payload) = page_payload(pages, field, logical, context).await? else { return Ok(None) };
+    let Some(bound) = flat_bound(ty, rows, width, payload, field, logical)? else { return Ok(None) };
+    let reservation = context.memory().reserve(bound)?;
+    let Some(array) = flat_array(pages, rows, payload, ty, context).await? else { return Ok(None) };
+    Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, reservation)))
+}
+
+fn flat_bound(
+    ty: &DataType, rows: usize, width: usize, payload: usize, field: &arrow_schema::FieldRef, logical: &Option<LogicalType>,
+) -> Result<Option<usize>> {
     let exceeds_offsets = match ty {
-        DataType::Utf8 | DataType::Binary => payload > i32::MAX as usize,
-        DataType::FixedSizeBinary(_) => rows.checked_mul(width).ok_or_else(size_error)? > i32::MAX as usize,
+        DataType::Utf8 | DataType::Binary => !step::fits_offset(payload),
+        DataType::FixedSizeBinary(_) => !step::fits_offset(rows.checked_mul(width).ok_or_else(size_error)?),
         _ => false,
     };
     if exceeds_offsets {
@@ -197,7 +195,56 @@ async fn assemble_flat_pages(
         .and_then(|bytes| bytes.checked_add(logical_bytes))
         .and_then(|bytes| bytes.checked_add(4096))
         .ok_or_else(size_error)?;
-    let reservation = context.memory().reserve(bound)?;
+    Ok(Some(bound))
+}
+
+fn page_width(ty: &DataType) -> Result<Option<usize>> {
+    let width = match ty {
+        DataType::Utf8 | DataType::Binary => 4,
+        DataType::LargeUtf8 | DataType::LargeBinary => 8,
+        DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
+        DataType::Boolean | DataType::Null => 0,
+        ty => match ty.primitive_width() {
+            Some(width) => width,
+            None => return Ok(None),
+        },
+    };
+    Ok(Some(width))
+}
+
+async fn page_payload(
+    pages: &[ColumnBatch], field: &arrow_schema::FieldRef, logical: &Option<LogicalType>, context: &dyn BatchWork,
+) -> Result<Option<usize>> {
+    let ty = field.data_type();
+    let mut payload = 0usize;
+    for (index, page) in pages.iter().enumerate() {
+        if step::page_checkpoint(index) {
+            rtdb_effects::yield_now().await;
+            context.check_cancelled()?;
+        }
+        let [Column::Arrow { array, field: other, logical: other_type }] = page.columns.as_slice() else { return Ok(None); };
+        if !step::page_matches(other == field, other_type == logical, array.data_type() == ty, array.len(), page.len) {
+            return Ok(None);
+        }
+        let bytes = payload_bytes(ty, array.as_ref());
+        payload = payload.checked_add(bytes).ok_or_else(size_error)?;
+    }
+    Ok(Some(payload))
+}
+
+fn payload_bytes(ty: &DataType, array: &dyn Array) -> usize {
+    match ty {
+        DataType::Utf8 => byte_span::<Utf8Type>(array),
+        DataType::LargeUtf8 => byte_span::<LargeUtf8Type>(array),
+        DataType::Binary => byte_span::<BinaryType>(array),
+        DataType::LargeBinary => byte_span::<LargeBinaryType>(array),
+        _ => 0,
+    }
+}
+
+async fn variable_array(
+    pages: &[ColumnBatch], rows: usize, payload: usize, ty: &DataType, context: &dyn BatchWork,
+) -> Result<Option<ArrayRef>> {
     let arrow_error = |error: arrow_schema::ArrowError| invalid(crate::errors::COLUMN_GATHER, error.to_string());
     macro_rules! bytes {
         ($ty:ty) => {
@@ -205,6 +252,23 @@ async fn assemble_flat_pages(
                 out.append_array(span.as_bytes::<$ty>()).map_err(arrow_error)).await?
         };
     }
+    let array = match ty {
+        DataType::Utf8 => bytes!(Utf8Type),
+        DataType::LargeUtf8 => bytes!(LargeUtf8Type),
+        DataType::Binary => bytes!(BinaryType),
+        DataType::LargeBinary => bytes!(LargeBinaryType),
+        _ => return Ok(None),
+    };
+    Ok(Some(array))
+}
+
+async fn flat_array(
+    pages: &[ColumnBatch], rows: usize, payload: usize, ty: &DataType, context: &dyn BatchWork,
+) -> Result<Option<ArrayRef>> {
+    if let Some(array) = variable_array(pages, rows, payload, ty, context).await? {
+        return Ok(Some(array));
+    }
+    let arrow_error = |error: arrow_schema::ArrowError| invalid(crate::errors::COLUMN_GATHER, error.to_string());
     macro_rules! primitive {
         ($ty:ty) => {
             build_spans(pages, context, PrimitiveBuilder::<$ty>::with_capacity(rows).with_data_type(ty.clone()), |out, span| {
@@ -221,13 +285,9 @@ async fn assemble_flat_pages(
         }).await?,
         DataType::FixedSizeBinary(width) => build_spans(pages, context, FixedSizeBinaryBuilder::with_capacity(rows, *width), |out, span|
             out.append_array(span.as_fixed_size_binary()).map_err(arrow_error)).await?,
-        DataType::Utf8 => bytes!(Utf8Type),
-        DataType::LargeUtf8 => bytes!(LargeUtf8Type),
-        DataType::Binary => bytes!(BinaryType),
-        DataType::LargeBinary => bytes!(LargeBinaryType),
         ty => downcast_primitive!(ty => (primitive), _ => return Ok(None)),
     };
-    Ok(Some((Column::Arrow { array, field: Arc::clone(field), logical: logical.clone() }, reservation)))
+    Ok(Some(array))
 }
 
 fn byte_span<T: ByteArrayType>(array: &dyn Array) -> usize {
@@ -248,19 +308,18 @@ async fn build_spans<B: ArrayBuilder>(
         };
         let mut start = 0;
         while start < page.len {
-            let count = (page.len - start).min(remaining);
-            if count == page.len {
+            let count = step::span_rows(page.len - start, remaining);
+            if step::whole_page(count, page.len) {
                 append(&mut output, array.as_ref())?;
             } else {
                 append(&mut output, array.slice(start, count).as_ref())?;
             }
             start += count;
-            remaining -= count;
-            if remaining == 0 {
+            if step::checkpoint(remaining, count) {
                 rtdb_effects::yield_now().await;
                 context.check_cancelled()?;
-                remaining = 1024;
             }
+            remaining = step::next_budget(remaining, count);
         }
     }
     Ok(output.finish())

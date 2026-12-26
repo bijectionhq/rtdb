@@ -1,9 +1,13 @@
+#[path = "observed_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod observed_step;
+
 use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use bijection_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
-use crate::metrics::{MetricRegistration, MetricScope, Registry, overflow, step::ObservedCounter};
+use crate::metrics::{MetricRegistration, MetricScope, Registry, overflow, registry_step::clock_ms, step::ObservedCounter};
 
 /// Reads the current process-wide totals, one per series, in registration order.
 pub(crate) type ObservedTotals = Arc<dyn Fn() -> Vec<u64> + Send + Sync>;
@@ -26,9 +30,7 @@ impl Registry {
     /// `totals` must return one value per series, in the order of `series`, and must not block.
     /// `scope` says whether the series are this process's own or shared by its group ([`MetricScope`]).
     pub(crate) fn register_observed_counters(&self, series: Vec<ObservedSeries>, totals: ObservedTotals, scope: MetricScope) -> Result<MetricRegistration> {
-        let bytes = series.iter().flat_map(|series| series.tags.iter().map(|(key, value)| key.len().saturating_add(value.len())).chain([series.name.len().saturating_add(64)]))
-            .try_fold(512usize, |bytes, more| bytes.checked_add(more)).ok_or_else(overflow)?;
-        let reservation = self.memory.reserve(bytes)?;
+        let reservation = self.memory.reserve(series.iter().try_fold(512, with_series).ok_or_else(overflow)?)?;
         let now = self.now_ms();
         let counters = Mutex::new(vec![ObservedCounter::new(now); series.len()]);
         self.register_provider(Arc::new(ObservedMetrics {
@@ -42,15 +44,20 @@ impl Registry {
         }), scope)
     }
 }
+/// The bytes of a provider with one more series.
+fn with_series(bytes: usize, series: &ObservedSeries) -> Option<usize> {
+    let tagged = series.tags.iter().try_fold(bytes, |bytes, (key, value)| observed_step::with_tag(bytes, key.len(), value.len()))?;
+    observed_step::with_series(tagged, series.name.len())
+}
 impl ObservedMetrics {
     fn now_ms(&self) -> i64 {
-        self.monotonic.now().saturating_duration_since(self.origin).as_millis().min(i64::MAX as u128) as i64
+        clock_ms(self.monotonic.now().saturating_duration_since(self.origin).as_millis())
     }
     fn observe(&self, counters: &mut [ObservedCounter]) {
         for (counter, total) in counters.iter_mut().zip((self.totals)()) { counter.observe(total); }
     }
     fn rows(&self, step: bool) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve(self.series.len().checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
+        let reservation = self.memory.reserve(observed_step::reading_bytes(self.series.len()).ok_or_else(overflow)?)?;
         let now = self.now_ms();
         let mut counters = self.counters.lock();
         self.observe(&mut counters);

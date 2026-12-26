@@ -1,0 +1,547 @@
+{
+  "summary": "Spatial requests, UTM and UPS grids, heads of flattened values, doubt about storage writes, built-in side indexes and kept mutation plans.",
+  "caller_sources": [
+    "rust/crates/geometry/src/spatial_read.rs",
+    "rust/crates/geometry/src/utm.rs",
+    "rust/crates/value/src/value/opened.rs",
+    "rust/crates/blob/src/error.rs",
+    "rust/crates/host/src/node_assembly.rs",
+    "rust/crates/resolve/src/resolver/mutation_plans.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::read_step::radius_holds": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::center_holds": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::radius_is_used": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::misasked": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::reference_bytes": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::grown": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::lacks_point": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::is_ordered": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::read_step::reaches": "rust/crates/geometry/src/spatial_read/read_step.rs",
+    "proof::utm_step::meridian_degrees": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::harmonic": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::false_northing": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::latitude_sign": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::northing_sign": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::is_north": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::utm_step::is_pole": "rust/crates/geometry/src/utm/utm_step.rs",
+    "proof::opened_step::root": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_8": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_16": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::signed_32": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_8": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_16": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::unsigned_32": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_16": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_32": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::opened_step::float_64": "rust/crates/value/src/value/opened/opened_step.rs",
+    "proof::error_step::local_is_unknown": "rust/crates/blob/src/error/error_step.rs",
+    "proof::error_step::either_is_unknown": "rust/crates/blob/src/error/error_step.rs",
+    "proof::error_step::is_unknown": "rust/crates/blob/src/error/error_step.rs",
+    "proof::error_step::local_fault": "rust/crates/blob/src/error/error_step.rs",
+    "proof::node_assembly_step::plugin_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+    "proof::node_assembly_step::scalars_at": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+    "proof::mutation_plans_step::is_keyable": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+    "proof::mutation_plans_step::is_shareable": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+    "proof::mutation_plans_step::ticked": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+    "proof::mutation_plans_step::makes_way": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+    "proof::mutation_plans_step::is_older": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+    "proof::laws::nearest_takes_every_sound_radius": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::a_plain_predicate_takes_nothing": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::a_radius_adds_no_row": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::an_index_more_reserves_no_less": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::zones_have_their_own_meridians": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::zero_is_not_positive": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::the_poles_mirror_each_other": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::a_failure_after_the_change_is_in_doubt": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::doubt_ignores_the_order_of_the_halves": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::plugins_have_their_own_places": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::scalars_have_their_own_places": "verification/verus/w23_c05_steps/laws.rs",
+    "proof::laws::the_cache_keeps_its_limit": "verification/verus/w23_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c05_utm_meridian_degrees": {
+      "defect": "Puts zone 1 around 180 degrees west.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "(zone as i32) - 183",
+          "replace": "(zone as i32) - 186"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "meridian_degrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_harmonic": {
+      "defect": "Counts the terms of a series from one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "{ 2 * (term + 1) } else",
+          "replace": "{ 2 * term } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "harmonic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_false_northing": {
+      "defect": "Moves northern positions instead of southern ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "if north { 0 } else { 10_000_000 }",
+          "replace": "if north { 10_000_000 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "false_northing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_latitude_sign": {
+      "defect": "Puts every pole in the north.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "if north { 1 } else { -1 }",
+          "replace": "if north { 1 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "latitude_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_northing_sign": {
+      "defect": "Lets northings rise at both poles.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "    if north { -1 } else { 1 }\n}\n\n/// Whether the latitude",
+          "replace": "    if north { 1 } else { 1 }\n}\n\n/// Whether the latitude"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "northing_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_is_north": {
+      "defect": "Takes a NaN latitude for a northern one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "    bits > 0 && bits <= 0x7ff0_0000_0000_0000\n",
+          "replace": "    bits > 0 && bits <= 0x7ff8_0000_0000_0000\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "is_north",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_utm_is_pole": {
+      "defect": "Gives the pole at negative zero a longitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "find": "    bits == 0 || bits == 0x8000_0000_0000_0000\n",
+          "replace": "    bits == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/utm/utm_step.rs",
+          "function": "is_pole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_root": {
+      "defect": "Takes the first node for the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "{ nodes - 1 } else { 0 }",
+          "replace": "{ 0 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_signed_8": {
+      "defect": "Records an 8-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Signed { bits: 8, value",
+          "replace": "Held::Signed { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "signed_8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_signed_16": {
+      "defect": "Records a 16-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Signed { bits: 16, value",
+          "replace": "Held::Signed { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "signed_16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_signed_32": {
+      "defect": "Records a 32-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Signed { bits: 32, value",
+          "replace": "Held::Signed { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "signed_32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_unsigned_8": {
+      "defect": "Records an 8-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Unsigned { bits: 8, value",
+          "replace": "Held::Unsigned { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "unsigned_8",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_unsigned_16": {
+      "defect": "Records a 16-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Unsigned { bits: 16, value",
+          "replace": "Held::Unsigned { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "unsigned_16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_unsigned_32": {
+      "defect": "Records a 32-bit integer with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Unsigned { bits: 32, value",
+          "replace": "Held::Unsigned { bits: 64, value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "unsigned_32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_float_16": {
+      "defect": "Records a 16-bit float with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Float { bits: 16, word",
+          "replace": "Held::Float { bits: 32, word"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "float_16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_float_32": {
+      "defect": "Records a 32-bit float with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Float { bits: 32, word",
+          "replace": "Held::Float { bits: 64, word"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "float_32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_opened_float_64": {
+      "defect": "Records a 64-bit float with the width of another type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "find": "Held::Float { bits: 64, word",
+          "replace": "Held::Float { bits: 32, word"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/value/opened/opened_step.rs",
+          "function": "float_64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_error_local_is_unknown": {
+      "defect": "Takes a denied call for one that may have changed something.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "find": "-> bool {\n    !denied\n",
+          "replace": "-> bool {\n    denied\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "function": "local_is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_error_either_is_unknown": {
+      "defect": "Drops the doubt of a half where the other is decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "find": "    upload || abort\n",
+          "replace": "    upload && abort\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "function": "either_is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_error_is_unknown": {
+      "defect": "Takes a request without an answer for a refused one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "find": "        WriteEnd::Unanswered => true,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown",
+          "replace": "        WriteEnd::Unanswered => false,\n        WriteEnd::Refused => false,\n        WriteEnd::Local { denied } => local_is_unknown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "function": "is_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_error_local_fault": {
+      "defect": "Tells every failure of the file system as a denial.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "find": "{ LocalFault::Denied } else { LocalFault::Unavailable }",
+          "replace": "{ LocalFault::Denied } else { LocalFault::Denied }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/error/error_step.rs",
+          "function": "local_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_assembly_plugin_at": {
+      "defect": "Registers the spatial index twice and the vector index never.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "find": "1 => Some(BuiltIn::Vector),",
+          "replace": "1 => Some(BuiltIn::Spatial),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "function": "plugin_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_assembly_scalars_at": {
+      "defect": "Leaves the functions of the vector index out.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "find": "        2 => Some(BuiltIn::Vector),\n",
+          "replace": "        2 => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/node_assembly/node_assembly_step.rs",
+          "function": "scalars_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_plans_is_keyable": {
+      "defect": "Keeps a plan whose memory its transaction still holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "find": "    retained_bytes == 0 && sql_bytes <= maximum\n",
+          "replace": "    sql_bytes <= maximum\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "function": "is_keyable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_plans_is_shareable": {
+      "defect": "Keeps a plan that writes no rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "find": "Some(held) => !held, None => false",
+          "replace": "Some(held) => !held, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "function": "is_shareable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_plans_ticked": {
+      "defect": "Lets the clock of uses stand still.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "find": "{ clock + 1 } else { clock }",
+          "replace": "{ clock } else { clock }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "function": "ticked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_plans_makes_way": {
+      "defect": "Lets one plan more in than the cache may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "find": "    held >= maximum && !present\n",
+          "replace": "    held > maximum && !present\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "function": "makes_way",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c05_plans_is_older": {
+      "defect": "Lets the most recently used plan make way.",
+      "mutate": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "find": "    one < other\n",
+          "replace": "    one > other\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs",
+          "function": "is_older",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

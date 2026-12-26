@@ -1,3 +1,8 @@
+#[path = "compiled_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod compiled_step;
+use compiled_step as step;
+
 use rtdb_plan::EmissionMode;
 use std::sync::{Arc, OnceLock};
 
@@ -19,8 +24,6 @@ pub struct CompiledQuery {
     row_batches: OnceLock<RowBatchPolicy>,
 }
 
-
-
 impl CompiledQuery {
     pub fn new() -> Self {
         Self::default()
@@ -35,13 +38,17 @@ impl CompiledQuery {
     }
 
     pub fn allocation_bound(&self, relation: &Relation) -> Result<usize> {
-        if let Some(bound) = self.allocation_bound.get() { return Ok(*bound); }
+        let relation = match step::cached_or_build(self.allocation_bound.get().copied(), relation) {
+            Ok(bound) => return Ok(bound),
+            Err(relation) => relation,
+        };
         let bound = rtdb_plan::relation_allocation_bound(relation)?;
         Ok(*self.allocation_bound.get_or_init(|| bound))
     }
 
     /// The parameter types `relation` declares for `width` parameters.
     pub fn declared(&self, relation: &Relation, width: usize, mode: EmissionMode) -> Result<Arc<[Option<L>]>> {
+        if !step::has_parameters(width) { return Ok(Arc::from([])); }
         Ok(declared_parameter_types(relation, width, mode).into())
     }
 
@@ -62,20 +69,23 @@ pub struct Operators {
 
 impl Operators {
     pub fn shape(&self, derive: impl FnOnce() -> Result<Option<crate::BatchShape>>) -> Result<Option<crate::BatchShape>> {
-        if let Some(shape) = self.shape.get() { return shape.clone(); }
+        if let Some(shape) = step::replay(self.shape.get().cloned())? { return Ok(shape); }
         let shape = derive();
         self.shape.get_or_init(|| shape).clone()
     }
 
     pub fn state_bound(&self, derive: impl FnOnce() -> Result<usize>) -> Result<usize> {
-        if let Some(bound) = self.state_bound.get() { return bound.clone(); }
+        if let Some(bound) = step::replay(self.state_bound.get().cloned())? { return Ok(bound); }
         let bound = derive();
         self.state_bound.get_or_init(|| bound).clone()
     }
 
     /// The node's template, built once per emitted relation.
     pub fn template(&self, build: impl FnOnce() -> Result<OperatorTemplate>) -> Result<Arc<OperatorTemplate>> {
-        if let Some(template) = self.template.get() { return Ok(Arc::clone(template)); }
+        let build = match step::cached_or_build(self.template.get(), build) {
+            Ok(template) => return Ok(Arc::clone(template)),
+            Err(build) => build,
+        };
         let template = Arc::new(build()?);
         Ok(Arc::clone(self.template.get_or_init(|| template)))
     }
@@ -104,7 +114,10 @@ pub struct Predicates {
 }
 
 impl PartialEq for Predicates {
-    fn eq(&self, other: &Self) -> bool { self.schema == other.schema && self.stages == other.stages }
+    fn eq(&self, other: &Self) -> bool {
+        step::comparison(self.schema == other.schema, self.stages.len(), other.stages.len())
+            .unwrap_or_else(|| self.stages == other.stages)
+    }
 }
 
 impl Predicates {
@@ -117,10 +130,14 @@ impl Predicates {
     /// The conjunction of `conjuncts`, bound whole as one stage; `None` where there is no conjunct. A conjunct that can fail
     /// is asked only for the rows that the earlier ones pass.
     pub fn conjunction(schema: Arc<Schema>, conjuncts: &[Expr]) -> Result<Option<Self>> {
-        let Some(whole) = rtdb_plan::tested_in_order(conjuncts.iter().cloned()) else {
-            return Ok(None);
+        if !step::has_expressions(conjuncts.len()) { return Ok(None); }
+        let whole = if step::single_conjunct(conjuncts.len()) {
+            conjuncts.first().cloned()
+        } else {
+            rtdb_plan::tested_in_order(conjuncts.iter().cloned())
         };
-        Self::new(schema, vec![whole].into()).map(Some)
+        let Some(whole) = whole else { return Ok(None) };
+        step::optional_binding(Self::new(schema, vec![whole].into()))
     }
 }
 
@@ -138,7 +155,8 @@ pub struct Projections {
 
 impl PartialEq for Projections {
     fn eq(&self, other: &Self) -> bool {
-        self.schema == other.schema && self.expressions == other.expressions
+        step::comparison(self.schema == other.schema, self.expressions.len(), other.expressions.len())
+            .unwrap_or_else(|| self.expressions == other.expressions)
     }
 }
 

@@ -1,0 +1,723 @@
+{
+  "summary": "Pure decisions for EDN reading, CloudWatch points, step meters, vector indexes and global subscriptions.",
+  "caller_sources": [
+    "rust/crates/xtql/src/edn.rs",
+    "rust/crates/host/src/metric_export/points.rs",
+    "rust/crates/host/src/metrics/step.rs",
+    "rust/crates/sql-indexes/src/vector.rs",
+    "rust/crates/adapter-server/src/data/service/globals.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::edn_step::form_kind": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::dispatch": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::reader_macro": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::separates": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::continues_token": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::ends_comment": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::full_width_letter": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::shifted": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::letter_escape": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::char_digits": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::digits_fit": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::ratio_is_wide": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::radix_text": "rust/crates/xtql/src/edn_step.rs",
+    "proof::edn_step::radix_allowed": "rust/crates/xtql/src/edn_step.rs",
+    "proof::points_step::named_bytes": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::tagged_bytes": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::takes_tag": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::units_after": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::java_white": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::is_negative": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::magnitude": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::is_no_number": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::bounded": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::clamped_bits": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::points_step::shows_extremes": "rust/crates/host/src/metric_export/points_step.rs",
+    "proof::turn_step::carried": "rust/crates/host/src/metrics/turn_step.rs",
+    "proof::turn_step::turned": "rust/crates/host/src/metrics/turn_step.rs",
+    "proof::turn_step::observation": "rust/crates/host/src/metrics/turn_step.rs",
+    "proof::vector_step::vector_column": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::dimension_count": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::recall_fits": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::reads_nearest": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::probe_is_fixed": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::row_bound": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::vector_step::registers": "rust/crates/sql-indexes/src/vector_step.rs",
+    "proof::globals_step::keys_are_distinct": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::page_leaves": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::judging_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+    "proof::globals_step::sent_witness": "rust/crates/adapter-server/src/data/service/globals_step.rs"
+  },
+  "controls": {
+    "w23_c03_edn_form_kind": {
+      "defect": "Reads a quote as metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "        Form::Quote\n",
+          "replace": "        Form::Metadata\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "form_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_dispatch": {
+      "defect": "Reads a symbolic number as a tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "        Dispatch::Symbolic\n",
+          "replace": "        Dispatch::Tagged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_reader_macro": {
+      "defect": "Lets an opening parenthesis stand inside a token.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "fn reader_macro(ch: char) -> bool {\n    ch == '(' || ",
+          "replace": "fn reader_macro(ch: char) -> bool {\n    "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "reader_macro",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_separates": {
+      "defect": "Takes a comma for the start of a form.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    whitespace || ch == ','\n",
+          "replace": "    whitespace\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "separates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_continues_token": {
+      "defect": "Lets a hash go on an octal escape.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "|| (takes_hash && ch == '#'))",
+          "replace": "|| ch == '#')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "continues_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_ends_comment": {
+      "defect": "Reads on over a carriage return in a comment.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    ch == '\\n' || ch == '\\r'\n}",
+          "replace": "    ch == '\\n'\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "ends_comment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_full_width_letter": {
+      "defect": "Gives the small full-width letters the value of the next one.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "Some(code - 0xff41 + 10)",
+          "replace": "Some(code - 0xff41 + 11)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "full_width_letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_shifted": {
+      "defect": "Reads octal digits as decimal ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "value as u64 * 8 + digit as u64 }",
+          "replace": "value as u64 * 10 + digit as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "shifted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_letter_escape": {
+      "defect": "Writes a vertical tab for a form feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "        Some('\\u{c}')\n",
+          "replace": "        Some('\\u{b}')\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "letter_escape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_char_digits": {
+      "defect": "Takes four octal digits for a character.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "first == 'o' && digits <= 3 {",
+          "replace": "first == 'o' && digits <= 4 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "char_digits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_digits_fit": {
+      "defect": "Refuses a number with the most digits that are allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    digits <= MAX_DIGITS\n",
+          "replace": "    digits < MAX_DIGITS\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "digits_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_ratio_is_wide": {
+      "defect": "Forgets a wide denominator.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    numerator_bits > 63 || denominator_bits > 63\n",
+          "replace": "    numerator_bits > 63\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "ratio_is_wide",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_radix_text": {
+      "defect": "Takes a radix with a leading zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    1 <= len && len <= 2 && !leading_zero && decimal\n",
+          "replace": "    1 <= len && len <= 2 && decimal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "radix_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_edn_radix_allowed": {
+      "defect": "Allows numbers to the base 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "find": "    2 <= radix && radix <= 36\n",
+          "replace": "    1 <= radix && radix <= 36\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/edn_step.rs",
+          "function": "radix_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_named_bytes": {
+      "defect": "Charges nothing for the suffix of a name.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "Some(name + suffix)",
+          "replace": "Some(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "named_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_tagged_bytes": {
+      "defect": "Charges a tag for its text alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "Some(valued + TAG_BYTES)",
+          "replace": "Some(valued)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "tagged_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_takes_tag": {
+      "defect": "Sends one dimension too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "    !blank && taken < MAX_TAGS\n",
+          "replace": "    !blank && taken <= MAX_TAGS\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "takes_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_units_after": {
+      "defect": "Never uses up the room of a text.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "Some(left - size)",
+          "replace": "Some(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "units_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_java_white": {
+      "defect": "Forgets the last separator that Java calls white space.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "(0x1c <= code && code <= 0x1f)",
+          "replace": "(0x1c <= code && code <= 0x1e)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "java_white",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_is_negative": {
+      "defect": "Takes negative zero for a positive number.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "    bits >= SIGN\n",
+          "replace": "    bits > SIGN\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "is_negative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_magnitude": {
+      "defect": "Takes every negative value for zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "{ bits - SIGN } else { bits }",
+          "replace": "{ 0 } else { bits }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "magnitude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_is_no_number": {
+      "defect": "Drops an infinite value.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "    magnitude(bits) > INFINITY\n",
+          "replace": "    magnitude(bits) >= INFINITY\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "is_no_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_bounded": {
+      "defect": "Leaves a value above the greatest as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "        highest\n",
+          "replace": "        size\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_clamped_bits": {
+      "defect": "Loses the sign of a negative value.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "{ SIGN + size }",
+          "replace": "{ size }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "clamped_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_points_shows_extremes": {
+      "defect": "Divides by the count of an empty meter.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "find": "    count > 0\n",
+          "replace": "    count >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metric_export/points_step.rs",
+          "function": "shows_extremes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_turn_carried": {
+      "defect": "Never leaves a step that was skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "find": "Rollover::Skip => Some(false),",
+          "replace": "Rollover::Skip => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_turn_turned": {
+      "defect": "Lets a closed meter roll again.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "find": "position: next_position(step, closing),",
+          "replace": "position: step,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "function": "turned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_turn_observation": {
+      "defect": "Lets the total that growth is measured from go back.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "find": "highest: highest(observed, total) }",
+          "replace": "highest: total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/metrics/turn_step.rs",
+          "function": "observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_vector_column": {
+      "defect": "Builds an index over a system column.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    columns == 1 && !unnamed && !reserved\n",
+          "replace": "    columns == 1 && !unnamed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "vector_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_dimension_count": {
+      "defect": "Takes a vector without dimensions.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "if 1 <= value &&",
+          "replace": "if 0 <= value &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "dimension_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_recall_fits": {
+      "defect": "Takes a recall of zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    0 < bits && bits <= ONE\n",
+          "replace": "    bits <= ONE\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "recall_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_reads_nearest": {
+      "defect": "Answers an order that starts with the farthest rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    cosine && !descending\n",
+          "replace": "    cosine\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "reads_nearest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_probe_is_fixed": {
+      "defect": "Claims no search from a parameter.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    literal || parameter\n",
+          "replace": "    literal\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "probe_is_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_row_bound": {
+      "defect": "Carries a bound above the one that a claim may have.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "rows <= MAX_BOUND {",
+          "replace": "rows <= 255 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "row_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_vector_registers": {
+      "defect": "Leaves the narrow cosine distance out.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    cosine || cosine_f32\n",
+          "replace": "    cosine\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "function": "registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_globals_keys_are_distinct": {
+      "defect": "Takes a key that is named twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "find": "    named == kept\n",
+          "replace": "    named >= kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "function": "keys_are_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_globals_page_leaves": {
+      "defect": "Holds back a page with one change.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "find": "    changes > 0\n",
+          "replace": "    changes > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "function": "page_leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_globals_judging_witness": {
+      "defect": "Judges a page by a witness that counts as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "find": "{ None } else { arrived }",
+          "replace": "{ arrived } else { arrived }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "function": "judging_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c03_globals_sent_witness": {
+      "defect": "Gives the witness to a reader and none to the next hop.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "find": "if forwarded { Some(arrived)",
+          "replace": "if !forwarded { Some(arrived)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/globals_step.rs",
+          "function": "sent_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

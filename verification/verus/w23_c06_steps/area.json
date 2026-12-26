@@ -1,0 +1,832 @@
+{
+  "summary": "Pure decisions for rank certificates, object keys, removal stages, segment distances, follower demand and reclaim evidence.",
+  "caller_sources": [
+    "rust/crates/text/src/score/stability.rs",
+    "rust/crates/value/src/object.rs",
+    "rust/crates/catalog/src/erasure_behind.rs",
+    "rust/crates/geometry/src/predicates/segment_distance.rs",
+    "rust/crates/host/src/read_demand.rs",
+    "rust/crates/reclaim/src/evidence.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "stability_step",
+    "--verify-module",
+    "object_step",
+    "--verify-module",
+    "erasure_behind_step",
+    "--verify-module",
+    "segment_distance_step",
+    "--verify-module",
+    "read_demand_step",
+    "--verify-module",
+    "evidence_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::stability_step::centering": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::every_count": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::holds_at_center": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::holds_in_box": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::average_corners": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::lowest_idf_counts": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::highest_idf_counts": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::stays_below": "rust/crates/text/src/score/stability_step.rs",
+    "proof::stability_step::climb": "rust/crates/text/src/score/stability_step.rs",
+    "proof::object_step::is_default_space": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::allocation_half": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::names_allocation": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::object_root": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::is_rooted": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::slash_from": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::split_key": "rust/crates/value/src/object_step.rs",
+    "proof::object_step::same_spelling": "rust/crates/value/src/object_step.rs",
+    "proof::erasure_behind_step::first_stage": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::erasure_behind_step::rank": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::erasure_behind_step::is_held": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::erasure_behind_step::runs_ahead": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::erasure_behind_step::entered": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::erasure_behind_step::step_between": "rust/crates/catalog/src/erasure_behind_step.rs",
+    "proof::segment_distance_step::is_fraction": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::place_on": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::geodesic_place": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::is_antipodal": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::shares_vertex": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::crosses": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::inset": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::lower_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::upper_probe": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::left_to_search": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::is_resolved": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::keeps_lower": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::segment_distance_step::narrowed": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+    "proof::read_demand_step::minute_target": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::tracked": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::counts_here": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::minute_of": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::needs_room": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::roll": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::counted": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::next_ticket": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::busier": "rust/crates/host/src/read_demand_step.rs",
+    "proof::read_demand_step::follower_width": "rust/crates/host/src/read_demand_step.rs",
+    "proof::evidence_step::published_at": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::root_coordinate": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::ends_before": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::holds_lineage": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::coverage_of": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::evidence_step::excused": "rust/crates/reclaim/src/evidence_step.rs",
+    "proof::laws::a_weight_is_bounded_from_opposite_corners": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::an_average_is_bounded_from_opposite_corners": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_climb_needs_what_an_outsider_needs": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_key_splits_in_one_place": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::an_unbroken_key_has_no_split": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::only_a_change_is_told": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_database_on_track_only_alerts_or_throttles": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_narrowed_interval_keeps_one_end": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_minute_rolls_once": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_quiet_database_is_forgotten_in_two_minutes": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::an_idle_database_has_one_follower": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::an_earlier_root_stays_earlier": "verification/verus/w23_c06_steps/laws.rs",
+    "proof::laws::a_published_coordinate_ignores_the_listing": "verification/verus/w23_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c06_object_is_default_space": {
+      "defect": "Takes a foreign space for the default one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "        if space[at] != 0 { return false; }\n",
+          "replace": "        if space[at] != 0 { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "is_default_space",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_allocation_half": {
+      "defect": "Repeats a byte of the allocation in place of its last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "space[29], space[30], space[31],\n",
+          "replace": "space[29], space[30], space[30],\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "allocation_half",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_names_allocation": {
+      "defect": "Takes an allocation of any version.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "    default_space && rfc4122 && version == 4\n}\n\n/// The bytes",
+          "replace": "    default_space && rfc4122\n}\n\n/// The bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "names_allocation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_object_root": {
+      "defect": "Starts the keys with another byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "    [126, 111, 98,",
+          "replace": "    [127, 111, 98,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "object_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_is_rooted": {
+      "defect": "Takes a key under another root.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "        if key[at] != root[at] { return false; }\n",
+          "replace": "        if key[at] != root[at] { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "is_rooted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_slash_from": {
+      "defect": "Says that no slash is there where it stands on one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "        if key[at] == 47 { return Some(at); }\n",
+          "replace": "        if key[at] == 47 { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "slash_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_split_key": {
+      "defect": "Starts the sequence at the slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "Some((9, end, end + 1))",
+          "replace": "Some((9, end, end))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "split_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_object_same_spelling": {
+      "defect": "Takes another spelling for the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "find": "        if written[at] != key[at] { return false; }\n",
+          "replace": "        if written[at] != key[at] { return true; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/object_step.rs",
+          "function": "same_spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_first_stage": {
+      "defect": "Starts a database behind its deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "    ErasureStage::OnTrack\n}",
+          "replace": "    ErasureStage::Reprioritized\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "first_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_rank": {
+      "defect": "Ranks a throttled database with a reprioritized one.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "        ErasureStage::Throttled => 2,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        ErasureStage::Throttled => 1,\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_is_held": {
+      "defect": "Takes a fall to a later stage for no change.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "    rank(before) == rank(after)\n",
+          "replace": "    rank(before) <= rank(after)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "is_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_runs_ahead": {
+      "defect": "Runs only a throttled removal ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "    rank(stage) > 0\n",
+          "replace": "    rank(stage) > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "runs_ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_entered": {
+      "defect": "Eases where the job has to alert.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "if rank(before) == 0 { ErasureStep::Alerted }",
+          "replace": "if rank(before) == 0 { ErasureStep::Eased }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "entered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_behind_step_between": {
+      "defect": "Never says that a stage was held.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "find": "    if is_held(before, after) { ErasureStep::Held(after) } else { entered(before, after) }\n",
+          "replace": "    entered(before, after)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_behind_step.rs",
+          "function": "step_between",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_is_fraction": {
+      "defect": "Takes a fraction past the end of the arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    at_most(0.0, fraction) && at_most(fraction, 1.0)\n",
+          "replace": "    at_most(0.0, fraction)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "is_fraction",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_place_on": {
+      "defect": "Puts the far end inside the arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "        Place::End\n    } else {\n",
+          "replace": "        Place::Within\n    } else {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "place_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_geodesic_place": {
+      "defect": "Goes along a geodesic between two ends that are one point.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "        Some(Place::Start)\n",
+          "replace": "        Some(Place::Within)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "geodesic_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_is_antipodal": {
+      "defect": "Refuses the ends that are near.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    at_most(limit, distance)\n",
+          "replace": "    at_most(distance, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "is_antipodal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_shares_vertex": {
+      "defect": "Misses the second end of the second arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    first.0 || first.1 || second.0 || second.1\n",
+          "replace": "    first.0 || first.1 || second.0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "shares_vertex",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_crosses": {
+      "defect": "Takes a shared vertex for a crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    sign > 0\n",
+          "replace": "    sign >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "crosses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_inset": {
+      "defect": "Takes the whole width for the part of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    times(ratio, width)\n",
+          "replace": "    width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "inset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_lower_probe": {
+      "defect": "Sets the lower probe off from the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    lowered(hi, step)\n",
+          "replace": "    lowered(lo, step)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "lower_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_upper_probe": {
+      "defect": "Sets the upper probe off from the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    raised(lo, step)\n",
+          "replace": "    raised(hi, step)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "upper_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_left_to_search": {
+      "defect": "Measures the interval without the length of its arc.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    times(width, length)\n",
+          "replace": "    width\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "left_to_search",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_is_resolved": {
+      "defect": "Stops while the interval is wide.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    at_most(left, resolution)\n",
+          "replace": "    at_most(resolution, left)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "is_resolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_keeps_lower": {
+      "defect": "Goes on beside the farther probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "    at_most(at_lower, at_upper)\n",
+          "replace": "    at_most(at_upper, at_lower)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "keeps_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_segment_narrowed": {
+      "defect": "Cuts the lower part off at the nearer probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "find": "{ (start, at_upper) }",
+          "replace": "{ (start, at_lower) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/segment_distance_step.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_minute_target": {
+      "defect": "Takes the reads of a second for those of a minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    per_second as u64 * 60\n",
+          "replace": "    per_second as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "minute_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_tracked": {
+      "defect": "Counts no database apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    if asked == 0 { 1 } else { asked }\n",
+          "replace": "    asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "tracked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_counts_here": {
+      "defect": "Counts a relayed read a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    !relayed\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "counts_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_minute_of": {
+      "defect": "Takes seconds for minutes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    seconds / 60\n",
+          "replace": "    seconds\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "minute_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_needs_room": {
+      "defect": "Forgets a database for one that is counted already.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    held == limit && !known\n}\n\n/// `(minute",
+          "replace": "    held == limit\n}\n\n/// `(minute"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "needs_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_roll": {
+      "defect": "Forgets the reads of the minute before.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "        (now, count, 0)\n",
+          "replace": "        (now, 0, 0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_counted": {
+      "defect": "Starts again from nothing after the last count.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    if count == u64::MAX { u64::MAX } else { count + 1 }\n",
+          "replace": "    if count == u64::MAX { 0 } else { count + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_next_ticket": {
+      "defect": "Gives the last ticket again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    if ticket == u64::MAX { 0 } else { ticket + 1 }\n",
+          "replace": "    if ticket == u64::MAX { u64::MAX } else { ticket + 1 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "next_ticket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_busier": {
+      "defect": "Takes the reads of the quieter minute.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "    if count < previous { previous } else { count }\n",
+          "replace": "    if count < previous { count } else { previous }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "busier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_demand_follower_width": {
+      "defect": "Leaves the last reads without a follower.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "find": "        whole as u32 + 1\n",
+          "replace": "        whole as u32\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/read_demand_step.rs",
+          "function": "follower_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_published_at": {
+      "defect": "Takes the coordinate of the listing over the published one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "        Some(at) => at,\n        None => listed,\n",
+          "replace": "        Some(_) => listed,\n        None => listed,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "published_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_root_coordinate": {
+      "defect": "Gives a root with a digest no coordinate.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "        Some(digest) => Some((at, digest)),\n        None => None,\n",
+          "replace": "        Some(_) => None,\n        None => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "root_coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_ends_before": {
+      "defect": "Holds a root of another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "    owned && through < at\n}\n\n/// Whether",
+          "replace": "    through < at\n}\n\n/// Whether"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_holds_lineage": {
+      "defect": "Lets go of a fork that a declared loss still owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "    live_children || open_edges || pending_edit || owes_beside_loss\n}",
+          "replace": "    live_children || open_edges || pending_edit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "holds_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_coverage_of": {
+      "defect": "Takes an uncertified range for a certified one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "    if known { Coverage::Known } else { Coverage::Unknown }\n}\n\n/// The recorded",
+          "replace": "    Coverage::Known\n}\n\n/// The recorded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "coverage_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c06_evidence_excused": {
+      "defect": "Excuses a drop that no incident recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "find": "    if recorded { Coverage::Known } else { stored }\n",
+          "replace": "    Coverage::Known\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/evidence_step.rs",
+          "function": "excused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

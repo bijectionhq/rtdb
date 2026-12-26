@@ -4,6 +4,11 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node_assembly_step;
+
+use node_assembly_step::BuiltIn;
+
 struct VectorRouterRecords;
 
 #[async_trait::async_trait]
@@ -22,22 +27,35 @@ impl rtdb_sql_indexes::vector::RouterRecords for VectorRouterRecords {
 
 /// The immutable row-local function catalog assembled at host startup with built-ins and side-index scalars.
 pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
-    let catalog = rtdb_lang::FunctionCatalogBuilder::with_builtins()
-        .register_plugin_scalars(rtdb_sql_indexes::search::scalar_defs())
-        .register_plugin_scalars(rtdb_sql_indexes::spatial::scalar_defs())
-        .register_plugin_scalars(rtdb_sql_indexes::vector::scalar_defs())
+    let catalog = (0..)
+        .map_while(node_assembly_step::scalars_at)
+        .fold(rtdb_lang::FunctionCatalogBuilder::with_builtins(), |catalog, kind| catalog.register_plugin_scalars(scalars(kind)))
         .build()?;
     Ok(Arc::new(catalog))
 }
 
+fn scalars(kind: BuiltIn) -> Vec<rtdb_lang::FunctionDef> {
+    match kind {
+        BuiltIn::Search => rtdb_sql_indexes::search::scalar_defs(),
+        BuiltIn::Vector => rtdb_sql_indexes::vector::scalar_defs(),
+        BuiltIn::Spatial => rtdb_sql_indexes::spatial::scalar_defs(),
+        BuiltIn::Ordered => Vec::new(),
+    }
+}
+
+fn plugin(kind: BuiltIn) -> rtdb_query_scan::side_index::SideIndexPlugin {
+    match kind {
+        BuiltIn::Search => rtdb_sql_indexes::search::search_plugin(),
+        BuiltIn::Vector => rtdb_sql_indexes::vector::vector_plugin(Arc::new(VectorRouterRecords)),
+        BuiltIn::Spatial => rtdb_sql_indexes::spatial::spatial_plugin(),
+        BuiltIn::Ordered => rtdb_sql_indexes::ordered::ordered_index_plugin(),
+    }
+}
+
 /// The immutable side-index plug-in registry assembled at host startup.
 pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
-    Ok(Arc::new(rtdb_query::SideIndexes::new([
-        rtdb_sql_indexes::search::search_plugin(),
-        rtdb_sql_indexes::vector::vector_plugin(Arc::new(VectorRouterRecords)),
-        rtdb_sql_indexes::spatial::spatial_plugin(),
-        rtdb_sql_indexes::ordered::ordered_index_plugin(),
-    ])?.with_functions(default_function_catalog()?)))
+    let plugins = (0..).map_while(node_assembly_step::plugin_at).map(plugin);
+    Ok(Arc::new(rtdb_query::SideIndexes::new(plugins)?.with_functions(default_function_catalog()?)))
 }
 
 /// Maintenance materializes the signed projections missing from files owned by the domain

@@ -1,3 +1,7 @@
+#[path = "scalar_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scalar_step;
+
 use arrow_array::{
     cast::AsArray,
     types::{
@@ -42,19 +46,21 @@ impl<'a> Temporal<'a> {
             DataType::Date64 => {
                 Self::Date(get!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))
             }
-            DataType::Time32(Second) => {
-                Self::Time(nanos(i64::from(get!(Time32SecondType)), TimeUnit::Second))
-            }
-            DataType::Time32(Millisecond) => Self::Time(nanos(
-                i64::from(get!(Time32MillisecondType)),
-                TimeUnit::Millisecond,
-            )),
-            DataType::Time64(Microsecond) => {
-                Self::Time(nanos(get!(Time64MicrosecondType), TimeUnit::Microsecond))
-            }
-            DataType::Time64(Nanosecond) => {
-                Self::Time(nanos(get!(Time64NanosecondType), TimeUnit::Nanosecond))
-            }
+            DataType::Time32(Second) => Self::Time(scalar_step::seconds(get!(Time32SecondType))),
+            DataType::Time32(Millisecond) => Self::Time(scalar_step::millis(get!(Time32MillisecondType))),
+            DataType::Time64(Microsecond) => Self::Time(scalar_step::micros(get!(Time64MicrosecondType))),
+            DataType::Time64(Nanosecond) => Self::Time(i128::from(get!(Time64NanosecondType))),
+            _ => return Self::read_span(ArrowCell { field, array, row }),
+        })
+    }
+
+    fn read_span(ArrowCell { field, array, row }: ArrowCell<'a>) -> Option<Self> {
+        macro_rules! get {
+            ($ty:ty) => {
+                array.as_primitive::<$ty>().value(row)
+            };
+        }
+        Some(match field.data_type() {
             DataType::Timestamp(unit, zone) => {
                 let (value, unit) = match unit {
                     Second => (get!(TimestampSecondType), TimeUnit::Second),
@@ -65,23 +71,24 @@ impl<'a> Temporal<'a> {
                 Self::Timestamp(value, unit, zone.as_deref())
             }
             DataType::Duration(unit) => {
-                let (value, unit) = match unit {
-                    Second => (get!(DurationSecondType), TimeUnit::Second),
-                    Millisecond => (get!(DurationMillisecondType), TimeUnit::Millisecond),
-                    Microsecond => (get!(DurationMicrosecondType), TimeUnit::Microsecond),
-                    Nanosecond => (get!(DurationNanosecondType), TimeUnit::Nanosecond),
-                };
+                let (value, unit) = duration_ticks(array, row, unit);
                 Self::Duration(nanos(value, unit))
             }
+            _ => return Self::read_interval(ArrowCell { field, array, row }),
+        })
+    }
+
+    fn read_interval(ArrowCell { field, array, row }: ArrowCell<'a>) -> Option<Self> {
+        Some(match field.data_type() {
             DataType::Interval(IntervalUnit::YearMonth) => {
-                Self::Interval(get!(IntervalYearMonthType), 0, 0)
+                Self::Interval(array.as_primitive::<IntervalYearMonthType>().value(row), 0, 0)
             }
             DataType::Interval(IntervalUnit::DayTime) => {
-                let value = get!(IntervalDayTimeType);
-                Self::Interval(0, value.days, i64::from(value.milliseconds) * 1_000_000)
+                let value = array.as_primitive::<IntervalDayTimeType>().value(row);
+                Self::Interval(0, value.days, scalar_step::interval_nanos(value.milliseconds))
             }
             DataType::Interval(IntervalUnit::MonthDayNano) => {
-                let value = get!(IntervalMonthDayNanoType);
+                let value = array.as_primitive::<IntervalMonthDayNanoType>().value(row);
                 Self::Interval(value.months, value.days, value.nanoseconds)
             }
             _ => return None,
@@ -93,11 +100,7 @@ impl<'a> Temporal<'a> {
             Self::Date(days) => ("xt:date", date_text(days)?),
             Self::Time(value) => ("xt:time", time_text(value, false)?),
             Self::Timestamp(value, unit, zone) => (
-                if zone.is_some() {
-                    "xt:timestamptz"
-                } else {
-                    "xt:timestamp"
-                },
+                scalar_step::timestamp_tag(zone.is_some(), "xt:timestamp", "xt:timestamptz"),
                 timestamp_text(value, unit, zone, TextDialect::Iso8601)?,
             ),
             Self::Duration(value) => ("xt:duration", duration_text(value)),
@@ -105,6 +108,15 @@ impl<'a> Temporal<'a> {
                 ("xt:interval", interval_text(months, days, nanos))
             }
         })
+    }
+}
+
+fn duration_ticks(array: &dyn arrow_array::Array, row: usize, unit: &arrow_schema::TimeUnit) -> (i64, TimeUnit) {
+    match unit {
+        Second => (array.as_primitive::<DurationSecondType>().value(row), TimeUnit::Second),
+        Millisecond => (array.as_primitive::<DurationMillisecondType>().value(row), TimeUnit::Millisecond),
+        Microsecond => (array.as_primitive::<DurationMicrosecondType>().value(row), TimeUnit::Microsecond),
+        Nanosecond => (array.as_primitive::<DurationNanosecondType>().value(row), TimeUnit::Nanosecond),
     }
 }
 
@@ -119,51 +131,62 @@ pub(super) fn write_scalar(
     environment: &SessionEnvironment,
     output: &mut impl Write,
 ) -> Result<bool> {
-    let binary = format == Format::Binary;
-    match (ty, Temporal::read(cell)) {
-        (PgType::Timestamp | PgType::TimestampTz, Some(Temporal::Timestamp(value, unit, zone))) => {
-            write_timestamp(
-                format,
-                value,
-                unit,
-                zone,
-                ty == PgType::TimestampTz,
-                environment,
-                output,
-            )?
+    match Temporal::read(cell) {
+        Some(value) => write_temporal(ty, format, cell, value, environment, output),
+        None => write_other(ty, cell, output),
+    }
+}
+
+fn write_temporal(
+    ty: PgType, format: Format, cell: ArrowCell<'_>, value: Temporal<'_>, environment: &SessionEnvironment, output: &mut impl Write,
+) -> Result<bool> {
+    match (ty, value) {
+        (PgType::Timestamp | PgType::TimestampTz, Temporal::Timestamp(value, unit, zone)) => {
+            write_timestamp(format, value, unit, zone, ty == PgType::TimestampTz, environment, output)?
         }
-        (PgType::Date, Some(Temporal::Date(days))) if binary => {
-            write_bytes(output, &date_binary(days)?)?
-        }
-        (PgType::Date, Some(Temporal::Date(days))) => {
-            write_bytes(output, date_text(days)?.as_bytes())?
-        }
-        (PgType::Time, Some(Temporal::Time(value))) if binary => {
-            write_bytes(output, &time_binary(value)?)?
-        }
-        (PgType::Time, Some(Temporal::Time(value))) => {
-            write_bytes(output, time_text(value, true)?.as_bytes())?
-        }
-        (PgType::Interval, Some(Temporal::Interval(months, days, nanos))) => write_bytes(
+        (PgType::Date, Temporal::Date(days)) => write_date(format, days, output)?,
+        (PgType::Time, Temporal::Time(value)) => write_time(format, value, output)?,
+        (PgType::Interval, Temporal::Interval(months, days, nanos)) => write_bytes(
             output,
-            interval_text(months, days, nanos / 1000 * 1000).as_bytes(),
+            interval_text(months, days, scalar_step::whole_micros(nanos)).as_bytes(),
         )?,
-        (PgType::Duration, Some(Temporal::Duration(_))) if binary => {
-            return Err(unsupported(ty, "binary writer"));
-        }
-        (PgType::Duration, Some(Temporal::Duration(value))) => {
+        (PgType::Duration, Temporal::Duration(value)) => {
+            if format == Format::Binary { return Err(unsupported(ty, "binary writer")); }
             write_bytes(output, duration_text(value).as_bytes())?
         }
-        (PgType::TsTzRange, _) if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::TimestampTzRange.name()) => {
+        _ => return write_other(ty, cell, output),
+    }
+    Ok(true)
+}
+
+fn write_date(format: Format, days: i64, output: &mut impl Write) -> Result<()> {
+    if format == Format::Binary {
+        write_bytes(output, &date_binary(days)?)
+    } else {
+        write_bytes(output, date_text(days)?.as_bytes())
+    }
+}
+
+fn write_time(format: Format, value: i128, output: &mut impl Write) -> Result<()> {
+    if format == Format::Binary {
+        write_bytes(output, &time_binary(value)?)
+    } else {
+        write_bytes(output, time_text(value, true)?.as_bytes())
+    }
+}
+
+fn write_other(ty: PgType, cell: ArrowCell<'_>, output: &mut impl Write) -> Result<bool> {
+    match ty {
+        PgType::TsTzRange if cell.field.extension_type_name() == Some(rtdb_value::extension::ExtensionType::TimestampTzRange.name()) => {
             let Some(period) = range_bounds(cell)? else {
                 return Ok(false);
             };
             write_range(period, output)?;
         }
-        (PgType::Oid | PgType::RegClass | PgType::RegProc, _)
+        PgType::Oid | PgType::RegClass | PgType::RegProc
             if cell.field.data_type() == &DataType::Int32 =>
         {
-            let number = cell.array.as_primitive::<Int32Type>().value(cell.row) as u32;
+            let number = scalar_step::oid(cell.array.as_primitive::<Int32Type>().value(cell.row));
             write!(output, "{number}").map_err(super::write_error)?;
         }
         _ => return Ok(false),
@@ -179,26 +202,25 @@ pub(super) fn range_bounds(cell: ArrowCell<'_>) -> Result<Option<Period>> {
     let (Some(lower), Some(upper), None) = (bounds.next(), bounds.next(), bounds.next()) else {
         return Ok(None);
     };
-    let timestamp = |bound: ArrowCell<'_>| -> Result<_> {
-        let bound = bound.physical()?;
-        Ok(if bound.is_null()? {
-            Some(None)
-        } else if let Some(Temporal::Timestamp(value, _, _)) = Temporal::read(bound) {
-            Some(Some(value))
-        } else {
-            None
-        })
-    };
-    let lower = timestamp(lower)?;
-    let upper = timestamp(upper)?;
-    match (lower, upper) {
-        (Some(Some(lower)), Some(Some(upper))) => match Period::new(Some(lower), Some(upper)) {
+    match scalar_step::bounds(timestamp_bound(lower)?, timestamp_bound(upper)?) {
+        Some(Ok((lower, upper))) => match Period::new(Some(lower), Some(upper)) {
             None => Err(invalid("Timestamp range must start before it ends")),
             period => Ok(period),
         },
-        (Some(_), Some(_)) => Err(invalid("Timestamp range requires two non-null timestamps")),
-        _ => Ok(None),
+        Some(Err(())) => Err(invalid("Timestamp range requires two non-null timestamps")),
+        None => Ok(None),
     }
+}
+
+fn timestamp_bound(bound: ArrowCell<'_>) -> Result<Option<Option<i64>>> {
+    let bound = bound.physical()?;
+    Ok(if bound.is_null()? {
+        Some(None)
+    } else if let Some(Temporal::Timestamp(value, _, _)) = Temporal::read(bound) {
+        Some(Some(value))
+    } else {
+        None
+    })
 }
 
 pub(super) fn json_integer(cell: ArrowCell<'_>) -> Option<i128> {
@@ -206,10 +228,16 @@ pub(super) fn json_integer(cell: ArrowCell<'_>) -> Option<i128> {
     Some(match field.data_type() {
         DataType::Int8 => array.as_primitive::<Int8Type>().value(row).into(),
         DataType::Int16 => array.as_primitive::<Int16Type>().value(row).into(),
-        DataType::Int32 if field.extension_type_name().is_none() => {
+        DataType::Int32 if scalar_step::plain_integer(field.extension_type_name().is_some()) => {
             array.as_primitive::<Int32Type>().value(row).into()
         }
         DataType::Int64 => array.as_primitive::<Int64Type>().value(row).into(),
+        _ => return unsigned_integer(cell),
+    })
+}
+
+fn unsigned_integer(ArrowCell { field, array, row }: ArrowCell<'_>) -> Option<i128> {
+    Some(match field.data_type() {
         DataType::UInt8 => array.as_primitive::<UInt8Type>().value(row).into(),
         DataType::UInt16 => array.as_primitive::<UInt16Type>().value(row).into(),
         DataType::UInt32 => array.as_primitive::<UInt32Type>().value(row).into(),

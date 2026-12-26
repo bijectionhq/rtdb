@@ -3,11 +3,15 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
+use rtdb_plan::{Relation, RelationNode};
 use rtdb_query::PreparedQuery;
 use rtdb_value::error::Result;
 
 use super::transaction_sql::PlannedStatement;
 use crate::lower::dml::{Lowered, RowWrite};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod mutation_plans_step;
 
 /// Statements a resolver planned and lowered for earlier transactions, by statement text, so that one submitted again is
 /// neither planned nor optimized again. A transaction reuses one only while its prepare options match and its own
@@ -29,6 +33,31 @@ struct Plans {
     clock: u64,
 }
 
+impl Plans {
+    fn tick(&mut self) -> u64 {
+        self.clock = mutation_plans_step::ticked(self.clock);
+        self.clock
+    }
+
+    /// Takes out the least recently used plan if one under `sql` finds no room.
+    fn make_way(&mut self, sql: &str) -> Option<Kept> {
+        let present = self.entries.contains_key(sql);
+        if !mutation_plans_step::makes_way(self.entries.len(), MutationPlans::MAXIMUM_PLANS, present) { return None; }
+        let oldest = self.entries.iter().reduce(older)?.0.clone();
+        self.entries.remove(&oldest)
+    }
+
+    /// Puts a plan in and hands back those that it displaced, to be dropped outside the lock.
+    fn keep(&mut self, sql: &str, mut kept: Kept) -> (Option<Kept>, Option<Kept>) {
+        kept.used = self.tick();
+        (self.make_way(sql), self.entries.insert(sql.into(), kept))
+    }
+}
+
+fn older<'p, K>(oldest: (K, &'p Kept), next: (K, &'p Kept)) -> (K, &'p Kept) {
+    if mutation_plans_step::is_older(next.1.used, oldest.1.used) { next } else { oldest }
+}
+
 impl MutationPlans {
     /// Statements longer than this are planned for their transaction alone.
     pub(crate) const MAXIMUM_SQL_BYTES: usize = 4096;
@@ -42,8 +71,7 @@ impl MutationPlans {
 
     pub(super) fn get(&self, sql: &str) -> Option<PlannedStatement> {
         let mut plans = self.plans();
-        plans.clock += 1;
-        let clock = plans.clock;
+        let clock = plans.tick();
         let kept = plans.entries.get_mut(sql)?;
         kept.used = clock;
         Some(kept.planned.clone())
@@ -52,28 +80,18 @@ impl MutationPlans {
     /// Keeps `planned`, which still holds `retained_bytes` its planning reserved, with its input prepared; the least
     /// recently used plan makes way. A plan that holds memory or literal rows, or a statement too long to key, is not kept.
     pub(super) fn remember(&self, sql: &str, planned: &PlannedStatement, retained_bytes: usize) {
-        if retained_bytes != 0 || sql.len() > Self::MAXIMUM_SQL_BYTES || !shareable(&planned.lowered) { return; }
-        // The prepared query's charge, twice its relation's bound, covers the source relation kept beside it.
-        let kept = (|| {
-            let query = input_query(&planned.lowered, &self.memory)?;
-            let lookups = self.memory.reserve(planned.lookups.retained_bytes()?)?;
-            rtdb_value::error::Result::Ok(Kept { planned: PlannedStatement { query, ..planned.clone() }, _lookups: lookups, used: 0 })
-        })();
-        let Ok(mut kept) = kept else { return; };
-        let evicted = {
-            let mut plans = self.plans();
-            plans.clock += 1;
-            kept.used = plans.clock;
-            let evicted = if plans.entries.len() >= Self::MAXIMUM_PLANS && !plans.entries.contains_key(sql) {
-                let oldest = plans.entries.iter().min_by_key(|(_, kept)| kept.used).map(|(sql, _)| sql.clone());
-                oldest.and_then(|oldest| plans.entries.remove(&oldest))
-            } else {
-                None
-            };
-            let replaced = plans.entries.insert(sql.into(), kept);
-            (evicted, replaced)
-        };
-        drop(evicted);
+        if !mutation_plans_step::is_keyable(retained_bytes, sql.len(), Self::MAXIMUM_SQL_BYTES) || !shareable(&planned.lowered) { return; }
+        let Ok(kept) = self.prepared(planned) else { return; };
+        let displaced = self.plans().keep(sql, kept);
+        drop(displaced);
+    }
+
+    /// `planned` with its input prepared, charged to this cache. The prepared query's charge, twice its relation's bound,
+    /// covers the source relation kept beside it.
+    fn prepared(&self, planned: &PlannedStatement) -> Result<Kept> {
+        let query = input_query(&planned.lowered, &self.memory)?;
+        let lookups = self.memory.reserve(planned.lookups.retained_bytes()?)?;
+        Ok(Kept { planned: PlannedStatement { query, ..planned.clone() }, _lookups: lookups, used: 0 })
     }
 
     #[cfg(test)]
@@ -81,22 +99,23 @@ impl MutationPlans {
 }
 
 /// Whether a plan may outlive its transaction: a put, patch, delete or erase whose input carries no literal pages.
-fn shareable(lowered: &Lowered) -> bool {
-    fn literal(relation: &rtdb_plan::Relation) -> bool {
-        use rtdb_plan::RelationNode as N;
-        matches!(relation.node(), N::LiteralPages { .. } | N::ArrowLiteralPages { .. })
-            || relation.children().into_iter().any(|child| literal(child))
-    }
+fn shareable(lowered: &Lowered) -> bool { mutation_plans_step::is_shareable(input(lowered).map(|input| literal(input))) }
+
+/// Whether a relation holds literal pages.
+fn literal(relation: &Relation) -> bool {
+    matches!(relation.node(), RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. })
+        || relation.children().into_iter().any(|child| literal(child))
+}
+
+/// The input of a put, patch, delete or erase.
+fn input(lowered: &Lowered) -> Option<&Arc<Relation>> {
     match lowered {
-        Lowered::Rows(RowWrite { input, .. }) => !literal(input),
-        Lowered::Assert { .. } | Lowered::Catalog(_) => false,
+        Lowered::Rows(RowWrite { input, .. }) => Some(input),
+        Lowered::Assert { .. } | Lowered::Catalog(_) => None,
     }
 }
 
 /// The input of a put, patch, delete or erase, prepared for execution.
 fn input_query(lowered: &Lowered, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
-    match lowered {
-        Lowered::Rows(RowWrite { input, .. }) => PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
-        Lowered::Assert { .. } | Lowered::Catalog(_) => Ok(None),
-    }
+    input(lowered).map(|input| PreparedQuery::new_in(Arc::clone(input), memory)).transpose()
 }

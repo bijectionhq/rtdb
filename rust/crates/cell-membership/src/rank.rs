@@ -7,6 +7,11 @@ use rtdb_cell_records::registers::ring_position;
 use rtdb_history::admission::AdmittedSchemas;
 use rtdb_store::register::{Millis, NodeId};
 
+#[path = "rank_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rank_step;
+use rank_step::{self as step, Room};
+
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
 pub const K: usize = 8;
 
@@ -56,19 +61,25 @@ pub(crate) fn leading_bits(score: &[u8; 32]) -> u64 {
     u64::from_be_bytes([a, b, c, d, e, f, g, h])
 }
 
+/// An eligible member with its priority and its score for `key`.
+fn weighed(key: &str, candidate: Candidate) -> (f64, [u8; 32], Candidate) {
+    let score = rtdb_domain::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
+    let uniform = step::drawn(leading_bits(&score)) as f64 / step::draws() as f64;
+    let load = candidate.record.utilization();
+    let headroom = match step::room(load <= 0.0, load < 1.0) {
+        Room::Whole => Some(1.0),
+        Room::Part => Some(1.0 - load),
+        Room::Full => None,
+    };
+    // Exponential races choose a candidate with probability proportional to its headroom.
+    let priority = headroom.map_or(f64::INFINITY, |headroom| -libm::log(uniform) / headroom);
+    (priority, score, candidate)
+}
+
 fn by_headroom(key: &str, eligible: Vec<Candidate>) -> Vec<Candidate> {
-    let mut ranked: Vec<_> = eligible.into_iter()
-        .map(|candidate| {
-            let score = rtdb_domain::rendezvous::score(RANK_DOMAIN, key, candidate.record.rank_id());
-            let sample = leading_bits(&score) >> 12;
-            let uniform = (sample + 1) as f64 / ((1_u64 << 52) + 1) as f64;
-            let headroom = 1.0 - candidate.record.utilization().clamp(0.0, 1.0);
-            // Exponential races choose a candidate with probability proportional to its headroom.
-            let priority = if headroom > 0.0 { -libm::log(uniform) / headroom } else { f64::INFINITY };
-            (priority, score, candidate)
-        }).collect();
+    let mut ranked: Vec<_> = eligible.into_iter().map(|candidate| weighed(key, candidate)).collect();
     ranked.sort_unstable_by(|(priority_a, score_a, a), (priority_b, score_b, b)| {
-        priority_a.total_cmp(priority_b).then_with(|| score_b.cmp(score_a)).then_with(|| a.key.cmp(&b.key))
+        step::place(priority_a.total_cmp(priority_b), score_a.cmp(score_b), a.key.cmp(&b.key))
     });
     ranked.into_iter().map(|(_, _, candidate)| candidate).collect()
 }

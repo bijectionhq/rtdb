@@ -13,6 +13,11 @@
 //! - No detached daemon threads or unbounded channels: every worker thread is
 //!   joined before returning (Passive Object discipline).
 
+#[path = "morsel_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod morsel_step;
+use morsel_step as step;
+
 use std::mem::size_of;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -32,7 +37,7 @@ pub const MAX_DEFAULT_THREADS: usize = 8;
 impl Default for MorselConfig {
     fn default() -> Self {
         let max_threads = std::thread::available_parallelism()
-            .map(|n| n.get().min(MAX_DEFAULT_THREADS))
+            .map(|n| step::thread_limit(n.get(), MAX_DEFAULT_THREADS))
             .unwrap_or(1);
         Self {
             max_threads,
@@ -57,7 +62,7 @@ pub(crate) fn slice_arrow_batch_readonly(
         return Ok(None);
     }
     let width = batch.columns.len();
-    let meta_bytes = width.saturating_mul(size_of::<Column>()).saturating_add(256);
+    let meta_bytes = step::metadata(width, size_of::<Column>());
     let reservation = memory.reserve(meta_bytes)?;
     let mut columns = Vec::with_capacity(width);
     for col in &batch.columns {
@@ -85,12 +90,12 @@ pub(crate) fn slice_arrow_batch_for_filter(
     }
     let width = batch.columns.len();
     let mut columns = Vec::with_capacity(width);
-    let mut slice_bytes = width.saturating_mul(size_of::<Column>()).saturating_add(256);
+    let mut slice_bytes = step::metadata(width, size_of::<Column>());
     for col in &batch.columns {
         let Column::Arrow { array, field, logical } = col else { return Ok(None) };
         let sliced = array.slice(range.start, range.len());
         let visible = sliced.to_data().get_slice_memory_size().unwrap_or(0);
-        slice_bytes = slice_bytes.saturating_add(visible);
+        slice_bytes = step::charge(slice_bytes, visible);
         columns.push(Column::Arrow {
             array: sliced,
             field: Arc::clone(field),
@@ -138,16 +143,9 @@ pub(crate) enum MorselOutcome<T> {
 }
 
 fn record_earliest_error(slot: &Mutex<Option<(usize, Anomaly)>>, morsel_idx: usize, err: Anomaly) {
-    let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    match &mut *guard {
-        Some((prev_idx, prev_err)) if morsel_idx < *prev_idx => {
-            *prev_idx = morsel_idx;
-            *prev_err = err;
-        }
-        None => {
-            *guard = Some((morsel_idx, err));
-        }
-        _ => {}
+    let mut guard = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if step::earlier(morsel_idx, guard.as_ref().map(|(index, _)| *index)) {
+        *guard = Some((morsel_idx, err));
     }
 }
 
@@ -173,11 +171,8 @@ where
     Out: Send,
     F: Fn(usize, &T, &AtomicBool) -> Result<Out> + Sync,
 {
-    let config = if rtdb_effects::buggify!("query_operators::serialize_ordered_morsels") {
-        MorselConfig { max_threads: 1, ..config }
-    } else {
-        config
-    };
+    let serial = rtdb_effects::buggify!("query_operators::serialize_ordered_morsels");
+    let config = MorselConfig { max_threads: step::ordered_threads(serial, config.max_threads), ..config };
     let outcome = run_morsel_workers(config, morsels, check_cancelled, |_| Ok(MorselOutcome::Done(Vec::new())),
         |done: &mut Vec<(usize, Out)>, idx, morsel, aborted| {
             done.push((idx, process(idx, morsel, aborted)?));
@@ -219,77 +214,17 @@ where
     if total == 0 {
         return Ok(MorselOutcome::Done(Vec::new()));
     }
-    let workers = config.max_threads.min(total).max(1);
-    let cursor = AtomicUsize::new(0);
-    let aborted = AtomicBool::new(false);
-    let fell_back = AtomicBool::new(false);
-    let first_error: Mutex<Option<(usize, Anomaly)>> = Mutex::new(None);
-
-    let worker_fn = |worker_id: usize| -> Option<State> {
-        if aborted.load(Ordering::Acquire) {
+    let workers = step::workers(config.max_threads, total);
+    let group = WorkerGroup::default();
+    let worker_fn = |id| {
+        if group.aborted.load(Ordering::Acquire) {
             return None;
         }
-        let mut state = match init_state(worker_id) {
-            Ok(MorselOutcome::Done(s)) => s,
-            Ok(MorselOutcome::Fallback) => {
-                fell_back.store(true, Ordering::Release);
-                aborted.store(true, Ordering::Release);
-                return None;
-            }
-            Err(err) => {
-                let was_aborted = aborted.swap(true, Ordering::AcqRel);
-                if !was_aborted || err.code != crate::errors::QUERY_CANCELLED {
-                    record_earliest_error(&first_error, 0, err);
-                }
-                return None;
-            }
-        };
-        let mut touched = false;
-        loop {
-            if aborted.load(Ordering::Acquire) {
-                break;
-            }
-            let idx = cursor.fetch_add(1, Ordering::Relaxed);
-            let Some(morsel) = morsels.get(idx) else {
-                break;
-            };
-            if let Err(err) = check_cancelled() {
-                aborted.store(true, Ordering::Release);
-                record_earliest_error(&first_error, idx, err);
-                return None;
-            }
-            match step(&mut state, idx, morsel, &aborted) {
-                Ok(MorselOutcome::Done(())) => {
-                    touched = true;
-                }
-                Ok(MorselOutcome::Fallback) => {
-                    fell_back.store(true, Ordering::Release);
-                    aborted.store(true, Ordering::Release);
-                    return None;
-                }
-                Err(err) => {
-                    let was_aborted = aborted.swap(true, Ordering::AcqRel);
-                    if !was_aborted || err.code != crate::errors::QUERY_CANCELLED {
-                        record_earliest_error(&first_error, idx, err);
-                    } else {
-                        let mut guard = first_error.lock().unwrap_or_else(|p| p.into_inner());
-                        if guard.is_none() {
-                            *guard = Some((idx, err));
-                        }
-                    }
-                    return None;
-                }
-            }
-        }
-        if aborted.load(Ordering::Acquire) || !touched {
-            None
-        } else {
-            Some(state)
-        }
+        let state = group.outcome(init_state(id), None)?;
+        group.consume(state, morsels, &check_cancelled, &step)
     };
-
-    let states: Vec<Option<State>> = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(workers - 1);
+    let states = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(step::spawn_count(workers));
         for worker_id in 1..workers {
             handles.push(scope.spawn(move || worker_fn(worker_id)));
         }
@@ -304,19 +239,87 @@ where
         }
         all
     });
+    group.finish(states)
+}
 
-    if let Some((_, err)) = first_error.into_inner().unwrap_or_else(|p| p.into_inner()) {
-        return Err(err);
+#[derive(Default)]
+struct WorkerGroup {
+    cursor: AtomicUsize,
+    aborted: AtomicBool,
+    fell_back: AtomicBool,
+    first_error: Mutex<Option<(usize, Anomaly)>>,
+}
+
+impl WorkerGroup {
+    fn outcome<T>(&self, result: Result<MorselOutcome<T>>, index: Option<usize>) -> Option<T> {
+        match result {
+            Ok(MorselOutcome::Done(value)) => Some(value),
+            Ok(MorselOutcome::Fallback) => {
+                self.fell_back.store(true, Ordering::Release);
+                self.aborted.store(true, Ordering::Release);
+                None
+            }
+            Err(err) => {
+                let prior = self.aborted.swap(true, Ordering::AcqRel);
+                if step::report_error(prior, err.code == crate::errors::QUERY_CANCELLED) {
+                    record_earliest_error(&self.first_error, index.unwrap_or(0), err);
+                } else if let Some(idx) = index {
+                    let mut guard = self.first_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    guard.get_or_insert((idx, err));
+                }
+                None
+            }
+        }
     }
-    if fell_back.load(Ordering::Acquire) {
-        return Ok(MorselOutcome::Fallback);
+
+    fn consume<T, State>(
+        &self, mut state: State, morsels: &[T], check_cancelled: &impl Fn() -> Result<()>,
+        process: &impl Fn(&mut State, usize, &T, &AtomicBool) -> Result<MorselOutcome<()>>,
+    ) -> Option<State> {
+        let mut touched = false;
+        while !self.aborted.load(Ordering::Acquire) {
+            let idx = self.cursor.fetch_add(1, Ordering::Relaxed);
+            let Some(morsel) = morsels.get(idx) else { break };
+            if let Err(err) = check_cancelled() {
+                self.aborted.store(true, Ordering::Release);
+                record_earliest_error(&self.first_error, idx, err);
+                return None;
+            }
+            self.outcome(process(&mut state, idx, morsel, &self.aborted), Some(idx))?;
+            touched = true;
+        }
+        step::keep_state(self.aborted.load(Ordering::Acquire), touched).then_some(state)
     }
-    Ok(MorselOutcome::Done(states.into_iter().flatten().collect()))
+
+    fn finish<State>(self, states: Vec<Option<State>>) -> Result<MorselOutcome<Vec<State>>> {
+        if let Some((_, err)) = self.first_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            return Err(err);
+        }
+        if self.fell_back.load(Ordering::Acquire) {
+            return Ok(MorselOutcome::Fallback);
+        }
+        Ok(MorselOutcome::Done(states.into_iter().flatten().collect()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_workers_that_completed_a_morsel_return_state() {
+        let outcome = run_morsel_workers(
+            MorselConfig::with_threads(4), &[1, 2], || Ok(()),
+            |_| Ok(MorselOutcome::Done(0usize)),
+            |count, _, _, _| {
+                *count += 1;
+                Ok(MorselOutcome::Done(()))
+            },
+        ).unwrap();
+        let MorselOutcome::Done(states) = outcome else { panic!("unexpected fallback") };
+        assert_eq!(states.iter().sum::<usize>(), 2);
+        assert!(states.iter().all(|count| *count > 0));
+    }
 
     #[test]
     fn small_batches_stay_strictly_serial() {

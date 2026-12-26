@@ -1,3 +1,7 @@
+#[path = "aggregate_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod aggregate_step;
+
 use std::collections::BTreeMap;
 
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
@@ -32,7 +36,7 @@ enum State<'a> {
     Groups {
         key_width: usize,
         measures: &'a [Measure],
-        groups: BTreeMap<GroupKey, Vec<MeasureFragment>>,
+        groups: Groups,
     },
 }
 
@@ -63,7 +67,9 @@ impl<'a> AggregateMerger<'a> {
     pub fn push_bounded(&mut self, fragment: AggregateFragment, limit: usize, budget: &mut impl Admission) -> Result<bool> {
         let before = budget.charged();
         let merged = self.merge(fragment, limit, budget);
-        if !matches!(merged, Ok(true)) { budget.release(budget.charged() - before); }
+        if aggregate_step::release_page(merged.as_ref().ok().copied()) {
+            budget.release(aggregate_step::pending_bytes(before, budget.charged()));
+        }
         merged
     }
 
@@ -73,49 +79,7 @@ impl<'a> AggregateMerger<'a> {
                 *total = group_limits::merge_count(*total, count).ok_or_else(overflow)?;
             }
             (State::Groups { key_width, measures, groups }, AggregateFragment::Groups(page)) => {
-                let mut updates = BTreeMap::new();
-                let mut distinct = groups.len();
-                let before = budget.charged();
-                if distinct > limit { return Ok(false); }
-                for GroupFragment { key, measures: terms } in page {
-                    if !group_limits::matches_width(key.len(), terms.len(), (*key_width, measures.len())) {
-                        return Err(invalid_fragment());
-                    }
-                    let key = group_key(key).ok_or_else(workspace::exhausted)?;
-                    // A merged slot is one of its two inputs, so both cover it.
-                    budget.charge(group_bytes(&key, &terms) as u64)?;
-                    let slots = match updates.entry(key) {
-                        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::btree_map::Entry::Vacant(entry) => {
-                            let prior = match groups.get(entry.key()) {
-                                Some(slots) => {
-                                    budget.charge(group_bytes(entry.key(), slots) as u64)?;
-                                    slots.clone()
-                                }
-                                None => {
-                                    let Some(next) = group_limits::next_distinct(distinct, limit) else { return Ok(false) };
-                                    distinct = next;
-                                    vec![MeasureFragment::Value(Value::Null); measures.len()]
-                                }
-                            };
-                            entry.insert(prior)
-                        }
-                    };
-                    for ((slot, term), measure) in slots.iter_mut().zip(terms).zip(measures.iter()) {
-                        *slot = combine(measure, slot, term)?;
-                    }
-                }
-                // Keep the committed groups' bytes and return the page's.
-                let pending = budget.charged() - before;
-                let (mut added, mut replaced) = (0u64, 0u64);
-                for (key, slots) in updates {
-                    added = added.saturating_add(group_bytes(&key, &slots) as u64);
-                    if let Some(prior) = groups.get(&key) {
-                        replaced = replaced.saturating_add(group_bytes(&key, prior) as u64);
-                    }
-                    groups.insert(key, slots);
-                }
-                budget.release(group_limits::released(pending, replaced, added));
+                return merge_groups(*key_width, measures, groups, page, limit, budget);
             }
             _ => return Err(invalid_fragment()),
         }
@@ -134,15 +98,82 @@ impl<'a> AggregateMerger<'a> {
     }
 }
 
+type Groups = BTreeMap<GroupKey, Vec<MeasureFragment>>;
+
+fn merge_groups(
+    key_width: usize, measures: &[Measure], groups: &mut Groups, page: Vec<GroupFragment>,
+    limit: usize, budget: &mut impl Admission,
+) -> Result<bool> {
+    let mut updates = BTreeMap::new();
+    let mut distinct = groups.len();
+    let before = budget.charged();
+    if !aggregate_step::within_limit(distinct, limit) { return Ok(false); }
+    for GroupFragment { key, measures: terms } in page {
+        if !group_limits::matches_width(key.len(), terms.len(), (key_width, measures.len())) {
+            return Err(invalid_fragment());
+        }
+        let key = group_key(key).ok_or_else(workspace::exhausted)?;
+        // A merged slot is one of its two inputs, so both cover it.
+        budget.charge(group_bytes(&key, &terms) as u64)?;
+        let Some(slots) = staged_slots(&mut updates, groups, key, measures.len(), &mut distinct, limit, budget)? else {
+            return Ok(false);
+        };
+        for ((slot, term), measure) in slots.iter_mut().zip(terms).zip(measures.iter()) {
+            *slot = combine(measure, slot, term)?;
+        }
+    }
+    let pending = aggregate_step::pending_bytes(before, budget.charged());
+    commit_groups(groups, updates, pending, budget);
+    Ok(true)
+}
+
+fn staged_slots<'a>(
+    updates: &'a mut Groups, groups: &Groups, key: GroupKey, width: usize,
+    distinct: &mut usize, limit: usize, budget: &mut impl Admission,
+) -> Result<Option<&'a mut Vec<MeasureFragment>>> {
+    let slots = match updates.entry(key) {
+        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            let prior = match groups.get(entry.key()) {
+                Some(slots) => {
+                    budget.charge(group_bytes(entry.key(), slots) as u64)?;
+                    slots.clone()
+                }
+                None => {
+                    let Some(next) = group_limits::next_distinct(*distinct, limit) else { return Ok(None) };
+                    *distinct = next;
+                    vec![MeasureFragment::Value(Value::Null); width]
+                }
+            };
+            entry.insert(prior)
+        }
+    };
+    Ok(Some(slots))
+}
+
+// Keep the committed groups' bytes and return the page's.
+fn commit_groups(groups: &mut Groups, updates: Groups, pending: u64, budget: &mut impl Admission) {
+    let (mut added, mut replaced) = (0u64, 0u64);
+    for (key, slots) in updates {
+        added = aggregate_step::account(added, group_bytes(&key, &slots));
+        if let Some(prior) = groups.get(&key) {
+            replaced = aggregate_step::account(replaced, group_bytes(&key, prior));
+        }
+        groups.insert(key, slots);
+    }
+    budget.release(group_limits::released(pending, replaced, added));
+}
+
 /// One merged group's bytes, with the finished [`Group`] it becomes.
 fn group_bytes(key: &GroupKey, measures: &[MeasureFragment]) -> usize {
     let values = key.held().iter().map(Value::held_bytes).chain([key.bytes().len()]).chain(measures.iter().map(|measure| {
-        size_of::<MeasureFragment>() + size_of::<Value>() + match measure {
+        let heap = match measure {
             MeasureFragment::IntegerSum(_) => 0,
             MeasureFragment::Value(value) => value.heap_bytes(),
-        }
+        };
+        aggregate_step::measure_storage(size_of::<MeasureFragment>(), size_of::<Value>(), heap)
     }));
-    values.fold(workspace::entry_bytes::<GroupKey, Vec<MeasureFragment>>() + size_of::<Group>(), usize::saturating_add)
+    values.fold(workspace::entry_bytes::<GroupKey, Vec<MeasureFragment>>() + size_of::<Group>(), aggregate_step::group_storage)
 }
 
 fn invalid_fragment() -> Anomaly {
@@ -162,33 +193,41 @@ fn integer_subtotal(term: &MeasureFragment) -> Result<Option<i128>> {
     }
 }
 
-fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) -> Result<MeasureFragment> {
+fn combine_count(left: &Value, right: i64) -> Result<i64> {
     use group_limits::CountRefusal;
+    let held = aggregate_step::count_base(match left {
+        Value::Null => None,
+        Value::Int64(count) => Some(*count),
+        _ => return Err(invalid_fragment()),
+    });
+    group_limits::merge_group_count(held, right).map_err(|why| match why {
+        CountRefusal::NegativeFragment => invalid_fragment(),
+        CountRefusal::Overflow => overflow(),
+    })
+}
+
+fn extreme(left: &Value, right: Value, minimum: bool) -> Result<Value> {
+    let right_shows = match aggregate_step::null_extreme(matches!(left, Value::Null), matches!(&right, Value::Null)) {
+        Some(take_right) => take_right,
+        None => takes_over(&right, Some(left), minimum).map_err(NoOrder::into_anomaly)?,
+    };
+    Ok(if right_shows { right } else { left.clone() })
+}
+
+fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) -> Result<MeasureFragment> {
     use MeasureFragment::{IntegerSum, Value as Scalar};
 
     Ok(match (measure, left, right) {
         (Measure::Count, Scalar(left), Scalar(Value::Int64(right))) => {
-            let held = match left {
-                Value::Null => 0,
-                Value::Int64(count) => *count,
-                _ => return Err(invalid_fragment()),
-            };
-            let total = group_limits::merge_group_count(held, right).map_err(|why| match why {
-                CountRefusal::NegativeFragment => invalid_fragment(),
-                CountRefusal::Overflow => overflow(),
-            })?;
-            Scalar(Value::Int64(total))
+            Scalar(Value::Int64(combine_count(left, right)?))
         }
         (Measure::Sum(_), left, right) => {
             let sum = group_limits::merge_sum(integer_subtotal(left)?, integer_subtotal(&right)?)
                 .map_err(|_| overflow())?;
             match sum { None => Scalar(Value::Null), Some(total) => IntegerSum(total) }
         }
-        (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
-        (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
         (Measure::Min(_) | Measure::Max(_), Scalar(left), Scalar(right)) => {
-            let right_shows = takes_over(&right, Some(left), matches!(measure, Measure::Min(_))).map_err(NoOrder::into_anomaly)?;
-            Scalar(if right_shows { right } else { left.clone() })
+            Scalar(extreme(left, right, matches!(measure, Measure::Min(_)))?)
         }
         _ => return Err(invalid_fragment()),
     })

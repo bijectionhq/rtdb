@@ -1,3 +1,8 @@
+#[path = "fork_child_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fork_child_step;
+use fork_child_step as step;
+
 use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_catalog::publish::ForkEdge};
@@ -21,20 +26,28 @@ pub struct BirthRoot {
     pub time: Timestamp,
 }
 
+fn cap_coordinates(ForkCap { at, position, system_time, valid_time }: ForkCap) -> step::Cap {
+    (at, position, system_time.0, valid_time.map(|time| time.0))
+}
+
 impl DbHead {
+    fn birth_coordinates(&self) -> Option<(u64, u64)> {
+        self.birth_edge().map(|edge| (edge.through.0, edge.frontier.0))
+    }
+
     /// The physical predecessor of this fork's first frame, projected from the persisted edge.
     pub fn birth_root_lsn(&self) -> Option<Lsn> {
-        self.birth_edge().map(|edge| edge.through)
+        step::root_lsn(self.birth_coordinates()).map(Lsn)
     }
 
     /// The version of the root this fork was born on. Its head stands there until its first commit, whatever the log position.
     pub fn birth_root_version(&self) -> Option<Version> {
-        self.birth_edge().map(|edge| edge.frontier)
+        step::root_version(self.birth_coordinates()).map(Version)
     }
 
     /// The version selected on the immediate parent's history line when this database was born.
     pub fn inherited_birth_version(&self) -> Option<Version> {
-        self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
+        step::immediate_parent(self.index.lineage.ancestors()).map(|parent| Version(parent.forked_at))
     }
 
     /// The last version of this line that its birth took from the parent, zero for a line of its own. A filtered birth
@@ -64,7 +77,10 @@ impl DbHead {
 
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
     pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Result<Self> {
-        let rebase = |basis: Basis| Basis::new(database, basis.position());
+        let rebase = |basis: Basis| {
+            let (id, position) = step::rebased(database, basis.position());
+            Basis::new(id, position)
+        };
         let mut next = self.clone();
         let index = next.index_mut();
         index.cut.basis = rebase(self.index.cut.basis);
@@ -155,7 +171,8 @@ impl DbHead {
     /// cut, since an owner's root holds rows above the cut even where home's image stands at it, which [`Self::fork_child`] alone
     /// would leave uncapped. A cap already held changes nothing.
     pub fn with_birth_cap(&self, cap: ForkCap) -> Self {
-        if self.index.lineage.caps.births().contains(&cap) {
+        let key = cap_coordinates(cap);
+        if self.index.lineage.caps.births().iter().any(|held| step::same_cap(cap_coordinates(*held), key)) {
             return self.clone();
         }
         let mut next = self.clone();

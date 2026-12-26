@@ -1,6 +1,11 @@
 //! A writer whose node cannot use its segment keys. The node keeps the seat, asks the ranked successor whether it can use
 //! its keys, and hands the database over only on a proof ([`key_act`] decides each step). A node that leaves asks at once.
 
+#[path = "key_watch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_watch_step;
+use key_watch_step as step;
+
 use std::{collections::HashMap, time::Duration};
 
 use futures::StreamExt;
@@ -102,15 +107,41 @@ struct Tested {
     alike: u32,
 }
 
+impl KeySeat {
+    fn same(self, other: Self) -> bool {
+        step::same_seat(self.writer_epoch, self.segment.0, other.writer_epoch, other.segment.0)
+    }
+}
+
 impl Doubt {
+    fn retain_moves(&mut self, now: Tick) {
+        self.moves.retain(|moved| {
+            step::within_window(now.saturating_duration_since(*moved).as_nanos(), MOVES_COUNTED_FOR.as_nanos())
+        });
+    }
+
+    fn for_seat(mut self, seat: KeySeat, now: Tick) -> Self {
+        self.unread = self.unread.and_then(|failure| step::failure_for(failure.0.same(seat), failure));
+        self.retain_moves(now);
+        self
+    }
+
+    fn remember_without_seat(&mut self, now: Tick) -> bool {
+        self.unread = None;
+        self.retain_moves(now);
+        let last = self.asked.max(self.tested.map(|test| test.at));
+        let age = last.map(|at| now.saturating_duration_since(at).as_nanos());
+        step::remember(self.moves.len(), step::recent_activity(age, SEAT_WITHOUT_KEY_FOR.as_nanos()))
+    }
+
     fn record_test(&mut self, seat: KeySeat, at: Tick, worked: bool) {
-        let last = self.tested.map(|last| (last.seat == seat, last.worked, last.alike));
+        let last = self.tested.and_then(|last| step::streak_input(last.seat.same(seat), last.worked, last.alike));
         self.tested = Some(Tested { seat, at, worked, alike: wait_step::streak(last, worked) });
     }
 
     /// Whether another own test of `seat` is due at `now`.
     fn test_due(&self, seat: KeySeat, now: Tick) -> bool {
-        let last = self.tested.map(|last| (last.seat == seat, last.alike, micros(now.saturating_duration_since(last.at))));
+        let last = self.tested.map(|last| (last.seat.same(seat), last.alike, micros(now.saturating_duration_since(last.at))));
         wait_step::seat_due(last, micros(LOOK_EVERY), micros(SEAT_WITHOUT_KEY_FOR))
     }
 }
@@ -152,23 +183,16 @@ impl Mover {
         let now = self.dialer.monotonic().now();
         let seats = self.residency.seats_in_key_doubt();
         let mut looks: Vec<_> = seats.into_iter().map(|(db_id, seat)| {
-            let mut doubt = doubts.remove(&db_id).unwrap_or_default();
-            if doubt.unread.is_some_and(|(of, _)| of != seat) { doubt.unread = None; }
-            doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
-            (db_id, seat, doubt)
+            let doubt = doubts.remove(&db_id).unwrap_or_default();
+            (db_id, seat, doubt.for_seat(seat, now))
         }).collect();
         // The other databases keep only what still delays a test or a question: the last ones and the moves of the last day.
-        doubts.retain(|_, doubt| {
-            doubt.unread = None;
-            doubt.moves.retain(|moved| now.saturating_duration_since(*moved) < MOVES_COUNTED_FOR);
-            !doubt.moves.is_empty()
-                || doubt.asked.max(doubt.tested.map(|last| last.at))
-                    .is_some_and(|last| now.saturating_duration_since(last) < SEAT_WITHOUT_KEY_FOR)
-        });
+        doubts.retain(|_, doubt| doubt.remember_without_seat(now));
         looks.sort_by_key(|(_, _, doubt)| doubt.tested.map(|last| last.at));
         let (due, later): (Vec<_>, Vec<_>) = looks.into_iter().partition(|(_, seat, doubt)| doubt.test_due(*seat, now));
         let mut due = due.into_iter();
-        let tested: Vec<_> = due.by_ref().take(TESTS_A_LOOK).collect();
+        let count = step::test_count(due.len(), TESTS_A_LOOK);
+        let tested: Vec<_> = due.by_ref().take(count).collect();
         doubts.extend(due.chain(later).map(|(db_id, _, doubt)| (db_id, doubt)));
         let questions = &tokio::sync::Semaphore::new(QUESTIONS_AT_ONCE);
         let looked: Vec<_> = futures::stream::iter(tested)

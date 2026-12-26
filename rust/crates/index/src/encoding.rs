@@ -9,9 +9,14 @@ use crate::{
     section::{SignedEntry, ValidSlice},
 };
 
+#[path = "encoding_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod encoding_step;
+use encoding_step::{self as step, KeyColumns};
+
 pub(crate) fn hash_field(digest: &mut Sha256, bytes: impl AsRef<[u8]>) {
     let bytes = bytes.as_ref();
-    digest.update((bytes.len() as u64).to_be_bytes());
+    digest.update(step::length_word(bytes.len()).to_be_bytes());
     digest.update(bytes);
 }
 
@@ -64,13 +69,7 @@ pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, Ke
     let Kind::Ordered(ordered) = &projection.kind else {
         return None;
     };
-    let key_arity = match ordered {
-        Ordered::Rows { columns } | Ordered::SlicedRows { columns } => columns.len(),
-        Ordered::Total { group_by }
-        | Ordered::KeptTotal { group_by }
-        | Ordered::ExpiryFoldedTotal { group_by, .. } => group_by.len(),
-        Ordered::SqlRows { .. } => return None,
-    };
+    let key_arity = step::key_arity(key_columns(ordered))?;
     Some((
         projection.partitions.len(),
         key_arity,
@@ -78,6 +77,32 @@ pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, Ke
         projection.filters.len(),
         carries_valid_slices(projection),
     ))
+}
+
+fn key_columns(ordered: &Ordered) -> KeyColumns {
+    match ordered {
+        Ordered::Rows { columns } | Ordered::SlicedRows { columns } => KeyColumns::Rows(columns.len()),
+        Ordered::Total { group_by }
+        | Ordered::KeptTotal { group_by }
+        | Ordered::ExpiryFoldedTotal { group_by, .. } => KeyColumns::Groups(group_by.len()),
+        Ordered::SqlRows { .. } => KeyColumns::Sql,
+    }
+}
+
+/// The first `arity` fields of `bytes` as `split` reads them, and the bytes after them.
+fn split_fields<'a>(
+    bytes: &'a [u8],
+    arity: usize,
+    split: impl Fn(&[u8]) -> Option<(OrderedField, &[u8])>,
+) -> Option<(Vec<OrderedField>, &'a [u8])> {
+    let mut fields = Vec::with_capacity(arity);
+    let mut rest = bytes;
+    while step::reads_more(fields.len(), arity) {
+        let (field, next) = split(rest)?;
+        fields.push(field);
+        rest = next;
+    }
+    Some((fields, rest))
 }
 
 /// Decodes the key bytes of an ordered index entry into `(place, partitions, key_values, id, temporal)`.
@@ -101,21 +126,11 @@ pub fn decode_ordered_key(
         (key, None, None)
     };
 
-    let (place, mut rest) = split_ordered_place(logical_key)?;
-    let mut partitions = Vec::with_capacity(partition_arity);
-    for _ in 0..partition_arity {
-        let (field, next) = split_ordered_field(rest)?;
-        partitions.push(field);
-        rest = next;
-    }
-    let mut key_values = Vec::with_capacity(key_arity);
-    for _ in 0..key_arity {
-        let (field, next) = key_form.split(rest)?;
-        key_values.push(field);
-        rest = next;
-    }
+    let (place, rest) = split_ordered_place(logical_key)?;
+    let (partitions, rest) = split_fields(rest, partition_arity, split_ordered_field)?;
+    let (key_values, rest) = split_fields(rest, key_arity, |bytes| key_form.split(bytes))?;
     let (id, trailing) = split_ordered_place(rest)?;
-    if !trailing.is_empty() {
+    if !step::is_spent(trailing.len()) {
         return None;
     }
     Some(DecodedOrderedKey {
@@ -134,23 +149,10 @@ pub fn decode_filter_payload(
     filter_arity: usize,
     has_expiry_tail: bool,
 ) -> Option<(Vec<OrderedField>, Option<i64>)> {
-    let (mut rest, expires) = if has_expiry_tail {
-        let (prefix, tail) = payload.split_last_chunk::<8>()?;
-        let raw = i64::from_be_bytes(*tail);
-        (prefix, (raw < i64::MAX).then_some(raw))
-    } else {
-        (payload, None)
-    };
-    let mut filter_values = Vec::with_capacity(filter_arity);
-    for _ in 0..filter_arity {
-        let (field, next) = split_retained_field(rest)?;
-        filter_values.push(field);
-        rest = next;
-    }
-    if !rest.is_empty() {
-        return None;
-    }
-    Some((filter_values, expires))
+    let (fields, tail) = payload.split_at_checked(step::tail_start(payload.len(), has_expiry_tail)?)?;
+    let expires = tail.first_chunk::<8>().and_then(|stored| step::expiry(i64::from_be_bytes(*stored)));
+    let (filter_values, rest) = split_fields(fields, filter_arity, split_retained_field)?;
+    step::is_spent(rest.len()).then_some((filter_values, expires))
 }
 
 /// Decodes a complete row-exact ordered [`SignedEntry`] into its lossless column components.
@@ -163,9 +165,7 @@ pub fn decode_ordered_entry(
     has_temporal_suffix: bool,
 ) -> Option<DecodedOrderedEntry> {
     let key = decode_ordered_key(&entry.key, partition_arity, key_arity, key_form, has_temporal_suffix)?;
-    if let Some(key_version) = key.version
-        && key_version != entry.version
-    {
+    if !step::agrees(key.version.map(|version| version == entry.version)) {
         return None;
     }
     let (filter_values, expires) = decode_filter_payload(&entry.payload, filter_arity, has_temporal_suffix)?;

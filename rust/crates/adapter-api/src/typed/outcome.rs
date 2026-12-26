@@ -1,5 +1,10 @@
 //! The recorded outcome an [`Applied`](proto::Applied) reply states, as the decision's signed commitment binds it.
 
+#[path = "outcome_step.rs"]
+#[allow(clippy::indexing_slicing, reason = "The loop invariants bound every index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod outcome_step;
+
 use rtdb_history::row_deadline::Armed;
 use rtdb_typed::submit::{
     AddResult, Branch, DeadlineMinimumArm, Evidence, Head, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
@@ -33,7 +38,7 @@ pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, 
 }
 
 fn edited(wire: &proto::RowDeadlineEdited) -> Result<RowDeadlineEdited, Status> {
-    use proto::row_deadline_edited::{MinimumArm, Outcome};
+    use proto::row_deadline_edited::Outcome;
     Ok(RowDeadlineEdited {
         mutation_ordinal: wire.mutation_ordinal,
         address: address(wire.address.as_ref())?,
@@ -41,12 +46,17 @@ fn edited(wire: &proto::RowDeadlineEdited) -> Result<RowDeadlineEdited, Status> 
             Outcome::Armed(deadline) => Some(armed(deadline)?),
             Outcome::Cancelled(_) => None,
         },
-        minimum_arm: wire.minimum_arm.map(|arm| match MinimumArm::try_from(arm) {
-            Ok(MinimumArm::Absolute) => Ok(DeadlineMinimumArm::Absolute),
-            Ok(MinimumArm::CommitRelative) => Ok(DeadlineMinimumArm::CommitRelative),
-            Ok(MinimumArm::Unspecified) | Err(_) => Err(invalid("a deadline minimum names its selected term")),
-        }).transpose()?,
+        minimum_arm: wire.minimum_arm.map(minimum).transpose()?,
     })
+}
+
+fn minimum(arm: i32) -> Result<DeadlineMinimumArm, Status> {
+    use proto::row_deadline_edited::MinimumArm;
+    match MinimumArm::try_from(arm) {
+        Ok(MinimumArm::Absolute) => Ok(DeadlineMinimumArm::Absolute),
+        Ok(MinimumArm::CommitRelative) => Ok(DeadlineMinimumArm::CommitRelative),
+        Ok(MinimumArm::Unspecified) | Err(_) => Err(invalid("a deadline minimum names its selected term")),
+    }
 }
 
 fn cancelled(wire: &proto::RowDeadlineCancelled) -> Result<RowDeadlineCancelled, Status> {
@@ -72,10 +82,12 @@ fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Status> {
 
 /// The edit generation repeats the event id, so a reply in which they differ states something that was never recorded.
 fn armed(wire: &proto::ArmedRowDeadline) -> Result<Armed, Status> {
-    if wire.edit_generation != wire.event_id { return Err(invalid("a deadline's edit generation is its event id")); }
-    let event_id = uuid::Uuid::from_bytes(fixed(&wire.event_id)?);
-    if event_id.is_nil() { return Err(invalid("an armed deadline names its event")); }
-    Ok(Armed { at_micros: wire.at_micros, event_id })
+    if !outcome_step::repeats_event(&wire.edit_generation, &wire.event_id) {
+        return Err(invalid("a deadline's edit generation is its event id"));
+    }
+    let event_id: [u8; 16] = fixed(&wire.event_id)?;
+    if !outcome_step::names_event(&event_id) { return Err(invalid("an armed deadline names its event")); }
+    Ok(Armed { at_micros: wire.at_micros, event_id: uuid::Uuid::from_bytes(event_id) })
 }
 
 #[cfg(test)]

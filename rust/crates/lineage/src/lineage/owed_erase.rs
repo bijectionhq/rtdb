@@ -6,6 +6,10 @@
 
 use super::{*, unread::{UnreadableRange, read_record, write_record}};
 
+#[path = "owed_erase_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owed_erase_step;
+
 const RECORD_FORMAT: u8 = 4;
 pub(super) const OWED_ERASES: &str = "owed-erases";
 
@@ -67,14 +71,25 @@ fn incident_key(database: Uuid) -> Result<ObjectKey> {
 impl OwedErase {
     /// Whether this record flags every living relative observed now, for the same end.
     pub fn covers(&self, end: u64, relatives: &BTreeSet<Uuid>) -> bool {
-        self.end == end && relatives.is_subset(&self.relatives)
+        let possible = owed_erase_step::can_cover(self.end, end, relatives.len(), self.relatives.len());
+        match owed_erase_step::coverage_hint(possible, relatives.len()) {
+            Some(covered) => covered,
+            None => relatives.is_subset(&self.relatives),
+        }
     }
 
     /// `database`'s incident. It is stored only after every flag it promises.
     pub async fn of(store: &UnitStore, database: Uuid) -> Result<Option<Self>> {
-        let Some((record, _)) = read_record::<Self>(store, &incident_key(database)?, RECORD_FORMAT).await? else { return Ok(None) };
-        if record.database != database { return Err(malformed()); }
-        Ok(Some(record))
+        Self::read_at(store, &incident_key(database)?, database).await
+    }
+
+    async fn read_at(store: &UnitStore, key: &ObjectKey, expected: Uuid) -> Result<Option<Self>> {
+        let read = read_record::<Self>(store, key, RECORD_FORMAT).await?;
+        let checked = owed_erase_step::unversioned(read).map(|record| {
+            let matches = owed_erase_step::record_matches(expected.as_u128(), record.database.as_u128());
+            owed_erase_step::checked_record(record, matches)
+        });
+        owed_erase_step::record_value(checked).map_err(|_| malformed())
     }
 
     /// The ended relatives whose last erase `database` may lack. A fork inherits the rows of its parent, so the flags of every
@@ -84,12 +99,14 @@ impl OwedErase {
         let mut flags = BTreeMap::new();
         for member in with_ancestors(store, database).await? {
             for dropped in indexed(store, member, OWED_ERASES).await? {
-                if let Some((record, _)) = read_record::<Self>(store, child_entry(member, OWED_ERASES, dropped)?.key(), RECORD_FORMAT).await? {
-                    if record.database != dropped { return Err(malformed()); }
-                    flags.insert(dropped, record);
-                }
+                let entry = child_entry(member, OWED_ERASES, dropped)?;
+                let record = Self::read_at(store, entry.key(), dropped).await?;
+                flags.extend(owed_erase_step::flag_entry(dropped, record));
             }
-            if member != database && let Some(record) = Self::of(store, member).await? { flags.insert(member, record); }
+            if let Some(source) = owed_erase_step::incident_source(database.as_u128(), member.as_u128()) {
+                let ancestor = Uuid::from_u128(source);
+                flags.extend(owed_erase_step::flag_entry(ancestor, Self::of(store, ancestor).await?));
+            }
         }
         Ok(flags.into_values().collect())
     }

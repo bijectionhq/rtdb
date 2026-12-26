@@ -16,6 +16,10 @@ use crate::{
     schemas::{RESTORED_ID, RESTORED_NAME},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod restore_step;
+use restore_step::Stated;
+
 /// The fork a `Restored` section keeps the undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptFork {
@@ -120,21 +124,18 @@ impl TryFrom<proto::Restored> for Restored {
         if !crate::frame_header::commitment::nonzero_predecessor_marker(previous_marker.map(|m| m.0)) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
-        let cap = cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;
-        let marker_commit_micros = marker_commit_micros.ok_or_else(|| invalid("A restore section requires its commit instant"))?;
+        let (cap, marker_commit_micros) = both_stated(
+            cap, marker_commit_micros,
+            ["A restore section requires its cap time", "A restore section requires its commit instant"],
+        )?;
         check_marker_time(cap, marker_commit_micros)?;
-        let position = position.ok_or_else(|| invalid("A restore section requires its target version"))?;
-        let at = at.ok_or_else(|| invalid("A restore section requires its root position"))?;
-        let root = root.and_then(|bytes| bytes.try_into().ok())
+        let (position, at) = both_stated(
+            position, at,
+            ["A restore section requires its target version", "A restore section requires its root position"],
+        )?;
+        let root = root.and_then(exact_bytes)
             .ok_or_else(|| invalid("A restore section requires a 32-byte root digest"))?;
-        let kept = kept.map(|kept| {
-            let child = kept.child.and_then(|bytes| bytes.try_into().ok())
-                .map(DatabaseId)
-                .ok_or_else(|| invalid("A kept fork requires a 16-byte child database id"))?;
-            let name = kept.name.filter(|name| !name.is_empty())
-                .ok_or_else(|| invalid("A kept fork requires a non-empty name"))?;
-            Ok::<_, Anomaly>(KeptFork { child, name })
-        }).transpose()?;
+        let kept = kept.map(decode_kept).transpose()?;
         let scope_change = scope_change.map(decode_scope).transpose()?;
         Ok(Self {
             cap,
@@ -147,6 +148,26 @@ impl TryFrom<proto::Restored> for Restored {
             previous_marker,
         })
     }
+}
+
+/// Both fields of a pair, or the refusal of the first of them that is absent.
+fn both_stated<A, B>(first: Option<A>, second: Option<B>, absent: [&'static str; 2]) -> Result<(A, B)> {
+    let [without_first, without_second] = absent;
+    match restore_step::both(first, second) {
+        Stated::Both(first, second) => Ok((first, second)),
+        Stated::FirstAbsent => Err(invalid(without_first)),
+        Stated::SecondAbsent => Err(invalid(without_second)),
+    }
+}
+
+fn exact_bytes<const N: usize>(bytes: Vec<u8>) -> Option<[u8; N]> { bytes.try_into().ok() }
+
+fn decode_kept(kept: proto::KeptFork) -> Result<KeptFork> {
+    let (child, name) = both_stated(
+        kept.child.and_then(exact_bytes), kept.name.filter(|name| restore_step::names_fork(name.len())),
+        ["A kept fork requires a 16-byte child database id", "A kept fork requires a non-empty name"],
+    )?;
+    Ok(KeptFork { child: DatabaseId(child), name })
 }
 
 impl RestoreScopeChange {
@@ -182,7 +203,7 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
     check_scope(scope.predecessor_epoch, scope.successor_epoch, &scope.pool, &scope.cell)?;
     let proof = match scope.proof.as_ref().ok_or_else(|| invalid("A recorded restore scope requires the proof of its cut"))? {
         RestoreCutProof::Genesis => RestoreProof::Genesis(proto::RestoreGenesis {}),
-        RestoreCutProof::Exact(exact) if exact.frame.is_empty() => return Err(malformed_scope()),
+        RestoreCutProof::Exact(exact) if !restore_step::records_frame(exact.frame.len()) => return Err(malformed_scope()),
         RestoreCutProof::Exact(exact) => RestoreProof::Exact(proto::RestoredCutSeal {
             frame_digest: Some(exact.seal.frame_digest.to_vec()),
             sealed: Some(exact.seal.sealed.clone()),
@@ -204,41 +225,48 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
     }))
 }
 
-fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> {
+fn decode_exact(exact: proto::RestoredCutSeal) -> Option<ExactRestoreCut> {
+    let (frame_digest, sealed, frame) = restore_step::exact_cut(
+        exact.frame_digest.and_then(exact_bytes), exact.sealed, restore_step::read_frame(exact.frame),
+    )?;
+    Some(ExactRestoreCut { seal: RestoredCutSeal { frame_digest, sealed }, frame })
+}
+
+fn decode_proof(proof: proto::restore_scope_change::Proof) -> Result<RestoreCutProof> {
     use proto::restore_scope_change::Proof as RestoreProof;
+    Ok(match proof {
+        RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
+        RestoreProof::Exact(exact) => RestoreCutProof::Exact(decode_exact(exact).ok_or_else(malformed_scope)?),
+        RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
+        RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
+    })
+}
+
+fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> {
     let malformed = malformed_scope;
     let ScopeFields {
         database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database,
     } = restore_fields::scope(scope);
-    let predecessor_epoch = predecessor_epoch.ok_or_else(malformed)?;
-    let successor_epoch = successor_epoch.ok_or_else(malformed)?;
-    let pool = pool.ok_or_else(malformed)?;
-    let cell = cell.ok_or_else(malformed)?;
+    let (predecessor_epoch, successor_epoch, pool, cell) =
+        restore_step::whole_scope(predecessor_epoch, successor_epoch, pool, cell).ok_or_else(malformed)?;
     check_scope(predecessor_epoch, successor_epoch, &pool, &cell)?;
-    let proof = match proof.ok_or_else(malformed)? {
-        RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
-        RestoreProof::Exact(exact) => RestoreCutProof::Exact(ExactRestoreCut {
-            seal: RestoredCutSeal {
-                frame_digest: exact.frame_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
-                sealed: exact.sealed.ok_or_else(malformed)?,
-            },
-            frame: exact.frame.filter(|bytes| !bytes.is_empty()).ok_or_else(malformed)?,
-        }),
-        RestoreProof::ForkBirth(birth) => RestoreCutProof::ForkBirth(birth),
-        RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
-    };
+    let proof = decode_proof(proof.ok_or_else(malformed)?)?;
+    let (database, retry_digest) = restore_step::whole_identity(
+        database.and_then(exact_bytes), retry_digest.and_then(exact_bytes),
+    ).ok_or_else(malformed)?;
+    let kept_database = restore_step::kept_database(
+        kept_database.is_some(), kept_database.and_then(exact_bytes),
+    ).ok_or_else(malformed)?;
     Ok(RestoreScopeChange {
-        database: database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
-        retry_digest: retry_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
+        database,
+        retry_digest,
         predecessor_epoch,
         successor_epoch,
         pool,
         cell,
         cut_time_micros,
         proof: Some(proof),
-        kept_database: kept_database
-            .map(|bytes| bytes.try_into().map_err(|_| malformed()))
-            .transpose()?,
+        kept_database,
     })
 }
 

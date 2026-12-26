@@ -21,6 +21,11 @@ use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, tim
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::TxOp;
 
+#[path = "writer_batch_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_batch_step;
+use writer_batch_step as step;
+
 /// The writes of a transaction so far, and what its record may still take.
 struct Staged {
     buffer: TransactionBuffer<Snapshot>,
@@ -43,19 +48,24 @@ struct WriterBatch {
 
 impl WriterBatch {
     fn open(base: Read, clock: Timestamp, options: SubmitOptions, visibility: DecisionVisibility, resolve: Arc<SqlResolve>) -> Result<Self> {
-        if options.system_time.is_some() {
+        let Some(observed) = step::observed_time(options.system_time, clock.0) else {
             return Err(Anomaly::from_code(crate::errors::SYSTEM_TIME, "A database's writer assigns every transaction's system time"));
-        }
+        };
         let predecessor = base.snapshot().tx_basis();
         let id = super::next_provisional_id(predecessor)?;
-        let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
+        let system_time = assign(step::lead_limit(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(observed))
             .map(Timestamp).map_err(time_refusal)?;
         let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&resolve.context.memory))?;
-        Ok(Self { base, staged: Some(Staged { buffer, room: RecordRoom::whole() }), options, visibility, resolve, reads: Arc::default() })
+        Ok(Self { base, staged: step::initial_stage(Staged { buffer, room: RecordRoom::whole() }), options, visibility, resolve, reads: Arc::default() })
+    }
+
+    fn operation(&mut self) -> Result<OpenTransaction<'_>> {
+        let Staged { buffer, room } = step::require_stage(self.staged.take()).map_err(|()| failed())?;
+        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, room, &self.options, &self.resolve.context, self.visibility.clone());
+        (tx.plans, tx.reads.claim_reads) = step::attachments(Arc::clone(&self.resolve.plans), Arc::clone(&self.reads));
+        Ok(tx)
     }
 }
-
-
 
 impl Resolver for SqlResolve {
     fn open(self: Arc<Self>, base: Read, now: Timestamp, options: SubmitOptions, visibility: DecisionVisibility) -> Result<Box<dyn ResolutionBatch>> {
@@ -74,29 +84,27 @@ impl ResolutionBatch for WriterBatch {
     }
 
     async fn apply(&mut self, operation: TxOp) -> Result<()> {
-        let Staged { buffer, room } = self.staged.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, room, &self.options, &self.resolve.context, self.visibility.clone());
-        tx.plans = Some(Arc::clone(&self.resolve.plans));
-        tx.reads.claim_reads = Some(Arc::clone(&self.reads));
+        let mut tx = self.operation()?;
         if rtdb_effects::buggify!("resolve::delay_batch_operation") {
             rtdb_effects::yield_now().await;
         }
-        tx.apply(&operation).await?;
-        self.staged = Some(Staged { buffer: tx.writes.buffer, room: tx.writes.room });
-        Ok(())
+        let result = tx.apply(&operation).await;
+        let staged = Staged { buffer: tx.writes.buffer, room: tx.writes.room };
+        let (next, answer) = step::complete(staged, result);
+        self.staged = next;
+        answer
     }
 
     async fn apply_returning(&mut self, sql: &str, binding: &rtdb_tx::SqlBinding, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
-        let Staged { buffer, room } = self.staged.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, room, &self.options, &self.resolve.context, self.visibility.clone());
-        tx.plans = Some(Arc::clone(&self.resolve.plans));
-        tx.reads.claim_reads = Some(Arc::clone(&self.reads));
+        let mut tx = self.operation()?;
         if rtdb_effects::buggify!("resolve::delay_returning") {
             rtdb_effects::yield_now().await;
         }
-        let rows = tx.sql().execute_returning(super::transaction_sql::BoundSql { text: sql, binding }, arguments).await?;
-        self.staged = Some(Staged { buffer: tx.writes.buffer, room: tx.writes.room });
-        Ok(rows)
+        let result = tx.sql().execute_returning(super::transaction_sql::BoundSql { text: sql, binding }, arguments).await;
+        let staged = Staged { buffer: tx.writes.buffer, room: tx.writes.room };
+        let (next, answer) = step::complete(staged, result);
+        self.staged = next;
+        answer
     }
 
     /// The staged operations and the read evidence their writer must check.

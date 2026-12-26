@@ -1,6 +1,11 @@
 use arrow_schema::{DataType, Field};
 use crate::error::{Anomaly, Result};
 
+#[path = "decimal_arrow_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_arrow_step;
+use decimal_arrow_step as step;
+
 pub use crate::decimal_storage::{decimal_storage_precision, decimal_storage_scale};
 
 /// Reserved native field metadata; external Arrow schemas must reject this key on ingress.
@@ -28,22 +33,26 @@ pub fn decimal_parameters(data_type: &DataType) -> Option<(u8, i8, u16)> {
 pub fn decimal_field_parameters(field: &Field) -> Result<Option<DecimalParameters>> {
     let precision = field.metadata().get(INTERNAL_DECIMAL_PRECISION_KEY);
     let scale = field.metadata().get(INTERNAL_DECIMAL_SCALE_KEY);
-    let Some((stored_precision, stored_scale, bit_width)) = decimal_parameters(field.data_type()) else {
-        return if precision.is_some() || scale.is_some() { Err(invalid("Decimal annotation requires decimal storage")) } else { Ok(None) };
-    };
-    fn annotated(value: Option<&String>, stored: i32, narrow: impl Fn(i32) -> bool) -> Result<i32> {
-        let Some(value) = value else { return Ok(stored); };
-        let parsed = value.parse::<i32>().map_err(|_| invalid("Invalid full-width decimal parameter"))?;
-        let digits = value.strip_prefix('-').unwrap_or(value);
-        let canonical = if parsed == 0 { value == "0" } else { matches!(digits.as_bytes().first(), Some(b'1'..=b'9')) };
-        if narrow(parsed) || stored != 1 || !canonical { return Err(invalid("Decimal annotation disagrees with its carrier")); }
-        Ok(parsed)
+    let storage = decimal_parameters(field.data_type());
+    if step::is_stray(storage.is_some(), precision.is_some(), scale.is_some()) {
+        return Err(invalid("Decimal annotation requires decimal storage"));
     }
+    let Some((stored_precision, stored_scale, bit_width)) = storage else { return Ok(None); };
     Ok(Some(DecimalParameters {
-        precision: annotated(precision, i32::from(stored_precision), |value| u8::try_from(value).is_ok())?,
-        scale: annotated(scale, i32::from(stored_scale), |value| i8::try_from(value).is_ok())?,
+        precision: annotated(precision, i32::from(stored_precision), step::fits_precision)?,
+        scale: annotated(scale, i32::from(stored_scale), step::fits_scale)?,
         bit_width,
     }))
+}
+
+/// The annotated value, or the stored one where there is no annotation. `narrow` says that the carrier holds a value itself.
+fn annotated(value: Option<&String>, stored: i32, narrow: fn(i32) -> bool) -> Result<i32> {
+    let Some(value) = value else { return Ok(stored); };
+    let parsed = value.parse::<i32>().map_err(|_| invalid("Invalid full-width decimal parameter"))?;
+    if !step::settles(narrow(parsed), stored, step::is_canonical(value.as_bytes(), parsed == 0)) {
+        return Err(invalid("Decimal annotation disagrees with its carrier"));
+    }
+    Ok(parsed)
 }
 
 /// Reads the true scale of a native field, validating both logical decimal parameters.
@@ -51,14 +60,15 @@ pub fn decimal_scale(field: &Field) -> Result<Option<i32>> { Ok(decimal_field_pa
 
 /// Attaches logical parameters after the caller has established matching physical decimal storage.
 pub fn with_decimal_parameters(mut field: Field, parameters: DecimalParameters) -> Result<Field> {
-    if decimal_parameters(field.data_type()) != Some((decimal_storage_precision(parameters.precision), decimal_storage_scale(parameters.scale), parameters.bit_width)) {
+    let (precision, scale) = (decimal_storage_precision(parameters.precision), decimal_storage_scale(parameters.scale));
+    if !step::carries(decimal_parameters(field.data_type()), precision, scale, parameters.bit_width) {
         return Err(invalid("Decimal storage disagrees with its logical parameters"));
     }
     let mut metadata = field.metadata().clone();
     metadata.remove(INTERNAL_DECIMAL_SCALE_KEY);
     metadata.remove(INTERNAL_DECIMAL_PRECISION_KEY);
-    if i8::try_from(parameters.scale).is_err() { metadata.insert(INTERNAL_DECIMAL_SCALE_KEY.into(), parameters.scale.to_string()); }
-    if u8::try_from(parameters.precision).is_err() { metadata.insert(INTERNAL_DECIMAL_PRECISION_KEY.into(), parameters.precision.to_string()); }
+    if !step::fits_scale(parameters.scale) { metadata.insert(INTERNAL_DECIMAL_SCALE_KEY.into(), parameters.scale.to_string()); }
+    if !step::fits_precision(parameters.precision) { metadata.insert(INTERNAL_DECIMAL_PRECISION_KEY.into(), parameters.precision.to_string()); }
     field.set_metadata(metadata);
     Ok(field)
 }
@@ -77,30 +87,33 @@ struct DecimalCoefficient {
 
 impl std::fmt::Display for DecimalCoefficient {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut coefficient = arrow_buffer::i256::from_be_bytes(self.coefficient);
+        let coefficient = arrow_buffer::i256::from_be_bytes(self.coefficient);
         let negative = coefficient < arrow_buffer::i256::ZERO;
         let mut digits = [0u8; 77];
-        let mut start = digits.len();
-        let divisor = arrow_buffer::i256::from(1_000_000_000_000_000_000i64);
-        loop {
-            let quotient = coefficient / divisor;
-            let mut chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
-            let end = start;
-            loop {
-                start = start.checked_sub(1).ok_or(std::fmt::Error)?;
-                *digits.get_mut(start).ok_or(std::fmt::Error)? = b'0' + (chunk % 10) as u8;
-                chunk /= 10;
-                if chunk == 0 && (quotient == arrow_buffer::i256::ZERO || end - start == 18) {
-                    break;
-                }
-            }
-            if quotient == arrow_buffer::i256::ZERO {
-                break;
-            }
-            coefficient = quotient;
-        }
+        let start = spell_digits(coefficient, &mut digits).ok_or(std::fmt::Error)?;
         let digits = digits.get(start..).and_then(|digits| std::str::from_utf8(digits).ok()).ok_or(std::fmt::Error)?;
         crate::decimal_text::write_decimal_digits(out, digits, negative, self.scale)
+    }
+}
+
+/// Writes the digits of a coefficient at the end of `digits`, 18 at a time, and answers where they begin.
+fn spell_digits(mut coefficient: arrow_buffer::i256, digits: &mut [u8; 77]) -> Option<usize> {
+    let divisor = arrow_buffer::i256::from(1_000_000_000_000_000_000i64);
+    let mut start = digits.len();
+    loop {
+        let quotient = coefficient / divisor;
+        let last = quotient == arrow_buffer::i256::ZERO;
+        let mut chunk = (coefficient - quotient * divisor).as_i128().unsigned_abs();
+        let end = start;
+        loop {
+            start = step::place_before(start)?;
+            let (digit, rest) = step::split_digit(chunk);
+            *digits.get_mut(start)? = digit;
+            chunk = rest;
+            if step::ends_chunk(chunk, last, end - start) { break; }
+        }
+        if last { return Some(start); }
+        coefficient = quotient;
     }
 }
 
@@ -118,6 +131,15 @@ mod tests {
                 Some(scale) => assert_eq!(decimal_scale(&field).unwrap(), Some(scale)),
                 None => assert_eq!(decimal_scale(&field).unwrap_err().code.name, "rtdb/decimal-metadata"),
             }
+        }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_coefficient_keeps_the_zeros_inside_its_chunks() {
+        for value in [0, 7, -10, 1_000_000_000_000_000_000, -1_000_000_000_000_000_007, i128::MAX, i128::MIN] {
+            let coefficient = arrow_buffer::i256::from_i128(value).to_be_bytes();
+            assert_eq!(decimal_coefficient_display(coefficient, 0).to_string(), value.to_string());
         }
     }
 }

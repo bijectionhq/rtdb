@@ -1,3 +1,7 @@
+#[path = "lineage_mask_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod lineage_mask_step;
+
 use prost::Message;
 use rtdb_value::{
     coord::{DatabaseId, Version},
@@ -42,26 +46,22 @@ impl Schema for LineageMask {
     const ID: SchemaId = LINEAGE_MASK_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.erases.is_empty() {
+        if !lineage_mask_step::names_ancestor(self.erases.len()) {
             return Err(invalid("A lineage mask names at least one ancestor erase"));
         }
         for ((issuer_slot, _, _), marks) in &self.subjects {
-            let (_, through) = self.erases.get(*issuer_slot as usize)
-                .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
-            if !marks.within_prefix(through.0) {
-                return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
-            }
+            check_subject(&self.erases, *issuer_slot, marks)?;
         }
+        let (rows_count, subjects_count) = lineage_mask_step::list_counts(self.rows.len(), self.subjects.len());
         Ok(proto::LineageMask {
-            erases: self.erases.iter().map(|(database_id, position)| proto::LineageMaskEntry {
-                database_id: Some(database_id.0.to_vec()),
-                position: Some(position.0),
-                reflected_at: None,
+            erases: self.erases.iter().map(|(database_id, version)| {
+                let (position, reflected_at) = lineage_mask_step::entry_fields(version.0);
+                proto::LineageMaskEntry { database_id: Some(database_id.0.to_vec()), position, reflected_at }
             }).collect(),
             rows: self.rows.iter().map(masked_row_to_proto).collect(),
             subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),
-            rows_count: Some(self.rows.len() as u64),
-            subjects_count: Some(self.subjects.len() as u64),
+            rows_count,
+            subjects_count,
         }.encode_to_vec())
     }
 
@@ -74,30 +74,38 @@ impl TryFrom<proto::LineageMask> for LineageMask {
     type Error = Anomaly;
 
     fn try_from(mask: proto::LineageMask) -> Result<Self> {
-        if mask.erases.is_empty() {
+        if !lineage_mask_step::names_ancestor(mask.erases.len()) {
             return Err(invalid("A lineage mask names at least one ancestor erase"));
         }
-        let erases = mask.erases.into_iter().map(|entry| {
-            if entry.reflected_at.is_some() { return Err(invalid("A lineage mask record takes its version from its frame")); }
-            let database_id = entry.database_id.and_then(|bytes| bytes.try_into().ok())
-                .map(DatabaseId)
-                .ok_or_else(|| invalid("A lineage mask names its ancestor by 16 bytes"))?;
-            let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
-            Ok((database_id, Version(position)))
-        }).collect::<Result<Vec<_>>>()?;
+        let erases = mask.erases.into_iter().map(erase_entry).collect::<Result<Vec<_>>>()?;
         let rows = listed(mask.rows_count, mask.rows, "rows")?.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
         let mut subjects = MaskedTextSubjects::new();
         for subject in listed(mask.subjects_count, mask.subjects, "subjects")? {
             let (address, marks) = masked_subject_of_proto(subject)?;
-            let (_, through) = erases.get(address.0 as usize)
-                .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
-            if !marks.within_prefix(through.0) {
-                return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
-            }
+            check_subject(&erases, address.0, &marks)?;
             MASK.once(subjects.insert(address, marks).is_none(), "a row's erase marks for one issuer")?;
         }
         Ok(Self { erases, rows, subjects })
     }
+}
+
+fn check_subject(erases: &[(DatabaseId, Version)], slot: u32, marks: &InheritedEraseMarks) -> Result<()> {
+    let (_, through) = lineage_mask_step::issuer_index(slot, erases.len()).and_then(|index| erases.get(index))
+        .ok_or_else(|| invalid("A lineage mask subject names an unknown issuer slot"))?;
+    if !marks.within_prefix(through.0) {
+        return Err(invalid("A lineage mask subject lies beyond its issuer prefix"));
+    }
+    Ok(())
+}
+
+fn erase_entry(entry: proto::LineageMaskEntry) -> Result<(DatabaseId, Version)> {
+    if !lineage_mask_step::uses_frame(entry.reflected_at) {
+        return Err(invalid("A lineage mask record takes its version from its frame"));
+    }
+    let database_id = entry.database_id.as_deref().and_then(lineage_mask_step::identifier)
+        .map(DatabaseId).ok_or_else(|| invalid("A lineage mask names its ancestor by 16 bytes"))?;
+    let position = entry.position.ok_or_else(|| invalid("A lineage mask entry requires its position"))?;
+    Ok((database_id, Version(position)))
 }
 
 fn masked_row_to_proto(row: &MaskedRow) -> proto::MaskedRowEntry {
@@ -146,9 +154,9 @@ fn masked_subject_of_proto(
         Told::Torn => return Err(missing()),
     };
     let exact = MASK.set(exact.into_iter().map(|mark| fields::exact_mark(mark).map(erase_mark).ok_or_else(missing)), "an exact erase mark of a row")?;
-    if through.is_none() && exact.is_empty() { return Err(missing()); }
+    if !lineage_mask_step::has_marks(through.is_some(), exact.len()) { return Err(missing()); }
     let table = rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?);
-    let row: [u8; 16] = row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+    let row = row.as_deref().and_then(lineage_mask_step::identifier).ok_or_else(missing)?;
     let issuer_slot = issuer_slot.ok_or_else(missing)?;
     Ok(((issuer_slot, table, rtdb_value::id::Iid(row)), InheritedEraseMarks { through, exact }))
 }

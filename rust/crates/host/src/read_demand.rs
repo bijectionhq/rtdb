@@ -11,6 +11,10 @@
 //! so the metric store sums the pool's nodes' points into the pool's demand. Nodes always run, so the series exists
 //! while the pool has no follower, and the follower service scales from zero on it (`rtdb-pool`).
 
+#[path = "read_demand_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_demand_step;
+
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -58,18 +62,45 @@ struct ReadMinute {
     ticket: u64,
 }
 
+impl ReadMinute {
+    fn starting(minute: u64) -> Self { Self { minute, count: 0, previous: 0, ticket: 0 } }
+
+    /// Counts one read in `minute`, and says its ticket.
+    fn record(&mut self, minute: u64) -> u64 {
+        let (minute, previous, count) = read_demand_step::roll((self.minute, self.previous, self.count), minute);
+        let ticket = self.ticket;
+        *self = Self {
+            minute, previous, count: read_demand_step::counted(count), ticket: read_demand_step::next_ticket(ticket),
+        };
+        ticket
+    }
+
+    /// The followers that the busier one of its two minutes asks for.
+    fn width(&self, reads_per_minute: u64) -> NonZeroU32 {
+        let reads = read_demand_step::busier(self.count, self.previous);
+        NonZeroU32::new(read_demand_step::follower_width(reads, reads_per_minute)).unwrap_or(NonZeroU32::MIN)
+    }
+}
+
+/// Forgets the database whose last certified read is the oldest.
+fn forget_oldest(databases: &mut BTreeMap<DatabaseId, ReadMinute>) {
+    if let Some(oldest) = databases.iter().min_by_key(|(_, reads)| reads.minute).map(|(&id, _)| id) {
+        databases.remove(&oldest);
+    }
+}
+
 impl PoolReadDemand {
     pub(crate) fn new(started: Tick, target: NonZeroU32, tracked_databases: usize) -> Self {
         Self {
-            total: AtomicU64::default(), started, reads_per_minute: u64::from(target.get()) * 60,
-            tracked_databases: tracked_databases.max(1), certified: Mutex::default(),
+            total: AtomicU64::default(), started, reads_per_minute: read_demand_step::minute_target(target.get()),
+            tracked_databases: read_demand_step::tracked(tracked_databases), certified: Mutex::default(),
             placement: Mutex::default(),
         }
     }
 
     /// Counts `read` if a client sent it to this node, and says where it may be served.
     pub(crate) fn place(&self, origin: &RequestOrigin, database: DatabaseId, now: Tick) -> ReadPlace {
-        if origin.relayed {
+        if !read_demand_step::counts_here(origin.relayed) {
             return ReadPlace::Here;
         }
         self.count(database, now);
@@ -80,25 +111,14 @@ impl PoolReadDemand {
     /// The current and previous minute keep the width stable across the reporting boundary.
     pub(crate) fn place_certified(&self, database: DatabaseId, now: Tick) -> FollowerFanout {
         self.count(database, now);
-        let minute = now.saturating_duration_since(self.started).as_secs() / 60;
+        let minute = read_demand_step::minute_of(now.saturating_duration_since(self.started).as_secs());
         let mut databases = self.certified.lock().unwrap_or_else(PoisonError::into_inner);
-        if databases.len() == self.tracked_databases && !databases.contains_key(&database) {
-            if let Some(oldest) = databases.iter().min_by_key(|(_, reads)| reads.minute).map(|(&id, _)| id) {
-                databases.remove(&oldest);
-            }
+        if read_demand_step::needs_room(databases.len(), self.tracked_databases, databases.contains_key(&database)) {
+            forget_oldest(&mut databases);
         }
-        let reads = databases.entry(database).or_insert(ReadMinute { minute, count: 0, previous: 0, ticket: 0 });
-        if minute > reads.minute {
-            reads.previous = if minute - reads.minute == 1 { reads.count } else { 0 };
-            reads.count = 0;
-            reads.minute = minute;
-        }
-        reads.count = reads.count.saturating_add(1);
-        let ticket = reads.ticket;
-        reads.ticket = ticket.wrapping_add(1);
-        let width = reads.count.max(reads.previous).div_ceil(self.reads_per_minute);
-        let width = NonZeroU32::new(u32::try_from(width).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN);
-        FollowerFanout { width, ticket }
+        let reads = databases.entry(database).or_insert(ReadMinute::starting(minute));
+        let ticket = reads.record(minute);
+        FollowerFanout { width: reads.width(self.reads_per_minute), ticket }
     }
 
     fn count(&self, database: DatabaseId, now: Tick) {

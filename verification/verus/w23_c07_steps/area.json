@@ -1,0 +1,41 @@
+{
+  "summary": "Pure decisions for the claims of a draining node and for the halves, places and stated size of an IID filter.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/due_runner/claims.rs",
+    "rust/crates/format/src/trie/bloom.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::claims_step::may_claim": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+    "proof::bloom_step::split": "rust/crates/format/src/trie/bloom/bloom_step.rs",
+    "proof::bloom_step::places": "rust/crates/format/src/trie/bloom/bloom_step.rs",
+    "proof::bloom_step::stated_bits": "rust/crates/format/src/trie/bloom/bloom_step.rs",
+    "proof::laws::halves_tell_every_number_apart": "verification/verus/w23_c07_steps/laws.rs",
+    "proof::laws::any_two_halves_are_of_a_number": "verification/verus/w23_c07_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c07_claims_may_claim": {
+      "defect": "Lets a node that drains claim another due item.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+          "find": "    !closed\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
+          "function": "may_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

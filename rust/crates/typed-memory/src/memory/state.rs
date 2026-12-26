@@ -2,6 +2,10 @@
 
 use super::*;
 
+#[path = "state_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod state_step;
+
 /// Only checked ledger mutations reach the irreversible purge phase.
 pub(super) struct LedgerChange<'a> {
     table: &'a TableName,
@@ -10,35 +14,40 @@ pub(super) struct LedgerChange<'a> {
     valid: ValidTime,
 }
 
+fn inherited_table(name: &TableName, table: &Table, filter: &ForkFilter) -> Table {
+    let table_ref = name.table_ref();
+    let mut next = table.clone();
+    let mut rows = RowMap::default();
+    let mut place_directory = imbl::OrdMap::new();
+    let mut version_keys = imbl::OrdMap::new();
+    for (key, events) in table.rows.iter() {
+        if filter.contains(&table_ref, key) {
+            if let Some((place, _)) = rtdb_value::place::split_key(key) {
+                place_directory.entry(rtdb_typed::seek::places_key(place))
+                    .or_insert_with(|| place.to_vec());
+            }
+            for (index, event) in events.iter().enumerate() {
+                version_keys.insert(event.version, (key.clone(), index));
+            }
+            rows.insert(key.clone(), events.clone());
+        }
+    }
+    next.rows = rows;
+    next.place_directory = place_directory;
+    next.version_keys = version_keys;
+    next.unit_keys = table.unit_keys.iter()
+        .filter(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))
+        .cloned()
+        .collect();
+    next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
+    next
+}
+
 impl State {
     pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
         let mut tables = imbl::OrdMap::new();
         for (name, table) in self.tables.iter() {
-            let table_ref = name.table_ref();
-            let mut next = table.as_ref().clone();
-            let mut rows = RowMap::default();
-            let mut place_directory = imbl::OrdMap::new();
-            let mut version_keys = imbl::OrdMap::new();
-            for (key, events) in table.rows.iter() {
-                if filter.contains(&table_ref, key) {
-                    if let Some((place, _)) = rtdb_value::place::split_key(key) {
-                        place_directory.entry(rtdb_typed::seek::places_key(place))
-                            .or_insert_with(|| place.to_vec());
-                    }
-                    for (index, event) in events.iter().enumerate() {
-                        version_keys.insert(event.version, (key.clone(), index));
-                    }
-                    rows.insert(key.clone(), events.clone());
-                }
-            }
-            next.rows = rows;
-            next.place_directory = place_directory;
-            next.version_keys = version_keys;
-            next.unit_keys = table.unit_keys.iter()
-                .filter(|entry| rtdb_typed::seek::unit_row(entry).is_some_and(|key| filter.contains(&table_ref, &key)))
-                .cloned()
-                .collect();
-            next.stats = stats::TableStats::rebuild(&next, &BTreeSet::new());
+            let next = inherited_table(name, table, filter);
             tables.insert(name.clone(), Arc::new(next));
         }
         self.tables = tables;
@@ -48,17 +57,25 @@ impl State {
         let versions: BTreeSet<_> = self.events().map(|event| event.version).collect();
         self.sections = self.sections.iter().filter_map(|(key, section)| {
             let kept = section.retaining(|entry| versions.contains(&entry.version));
-            (!kept.is_empty()).then(|| (key.clone(), kept))
+            let empty = kept.is_empty();
+            state_step::keep_bucket(key, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
-        self.deadlines.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
-            || filter.contains(&row.table, &row.row_key));
+        self.deadlines.retain(|row, _| {
+            let reaction = rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some();
+            state_step::deadline_stays(reaction, !reaction && filter.contains(&row.table, &row.row_key))
+        });
+        self.inherit_expiries(filter);
+        Arc::make_mut(&mut self.carries).inherit(filter)
+    }
+
+    fn inherit_expiries(&mut self, filter: &ForkFilter) {
         self.expiries = self.expiries.iter().filter(|(_, table, key)| filter.contains(&table.table_ref(), key)).cloned().collect();
         self.expiries_by_table = self.expiries_by_table.iter().filter_map(|(table, entries)| {
             let table_ref = table.table_ref();
             let kept: imbl::OrdSet<_> = entries.iter().filter(|(_, key)| filter.contains(&table_ref, key)).cloned().collect();
-            (!kept.is_empty()).then(|| (table.clone(), kept))
+            let empty = kept.is_empty();
+            state_step::keep_bucket(table, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
-        Arc::make_mut(&mut self.carries).inherit(filter)
     }
 
     /// Takes from `head` each table that survives a restore ([`survives_restore`]), as the restore finds it: the held copies,
@@ -69,8 +86,8 @@ impl State {
         for (name, table) in head.tables.iter().filter(|(name, _)| survives_restore(&name.table_ref())) {
             self.tables.insert(name.clone(), Arc::clone(table));
         }
-        self.sections = self.sections.iter().filter(|(key, _)| !survives_restore(&key.table))
-            .chain(head.sections.iter().filter(|(key, _)| survives_restore(&key.table)))
+        self.sections = self.sections.iter().filter(|(key, _)| state_step::keep_section(survives_restore(&key.table), false))
+            .chain(head.sections.iter().filter(|(key, _)| state_step::keep_section(survives_restore(&key.table), true)))
             .map(|(key, section)| (key.clone(), section.clone())).collect();
     }
 
@@ -89,35 +106,47 @@ impl State {
         let mut placed = BTreeSet::<&TableName>::new();
         for write in writes {
             if let Write::Define { def, .. } = write {
-                let held = self.tables.get(&def.table).map(|table| table.def.def.place_by.is_some())
-                    .or_else(|| self.dropped.get(&def.table).map(|dropped| dropped.placed));
-                let places = def.place_by.is_some();
-                if !memory_step::placement_admitted(placed.contains(&def.table), held, places) {
-                    return Err(def.table.clone());
-                }
-                if places { placed.insert(&def.table); }
+                self.admit_placement(&def.table, def.place_by.is_some(), &mut placed)?;
             }
             match write {
                 Write::Drop(table) => { dropped.insert(table); }
                 Write::Put { table, .. } => { put.insert(table); }
                 Write::Define { def, visibility: Some(visibility), .. } => {
-                    let stored = self.tables.get(&def.table);
-                    let declared = stored.map_or_else(
-                        || self.dropped.get(&def.table).and_then(|dropped| dropped.visibility.as_ref()), |table| table.visibility.as_ref(),
-                    );
-                    let admitted = match memory_step::visibility_admission(
-                        declared.map(|held| held == visibility), put.contains(&def.table), dropped.contains(&def.table),
-                    ) {
-                        memory_step::VisibilityAdmission::Admit => true,
-                        memory_step::VisibilityAdmission::Refuse => false,
-                        memory_step::VisibilityAdmission::RequireEmpty => stored.is_none_or(|table| !table.holds_rows(erased)),
-                    };
-                    if !admitted { return Err(def.table.clone()); }
+                    self.admit_visibility(
+                        &def.table, visibility, put.contains(&def.table), dropped.contains(&def.table), erased,
+                    )?;
                 }
                 Write::Define { visibility: None, .. } | Write::Delete { .. } | Write::Erase { .. } | Write::EndExpiries { .. }
                 | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
             }
         }
+        Ok(())
+    }
+
+    fn admit_placement<'a>(&self, name: &'a TableName, places: bool, placed: &mut BTreeSet<&'a TableName>) -> Result<(), TableName> {
+        let live = self.tables.get(name).map(|table| table.def.def.place_by.is_some());
+        let held = state_step::placement(live, self.dropped.get(name).map(|table| table.placed));
+        if !memory_step::placement_admitted(placed.contains(name), held, places) {
+            return Err(name.clone());
+        }
+        if places { placed.insert(name); }
+        Ok(())
+    }
+
+    fn admit_visibility(
+        &self, name: &TableName, visibility: &Visibility, put: bool, dropped: bool, erased: &BTreeSet<UnitDigest>,
+    ) -> Result<(), TableName> {
+        let stored = self.tables.get(name);
+        let declared = state_step::declaration(
+            stored.map(|table| table.visibility.as_ref()),
+            self.dropped.get(name).and_then(|table| table.visibility.as_ref()),
+        );
+        let admitted = match memory_step::visibility_admission(declared.map(|held| held == visibility), put, dropped) {
+            memory_step::VisibilityAdmission::Admit => true,
+            memory_step::VisibilityAdmission::Refuse => false,
+            memory_step::VisibilityAdmission::RequireEmpty => state_step::allows_first_visibility(stored.map(|table| table.holds_rows(erased))),
+        };
+        if !admitted { return Err(name.clone()); }
         Ok(())
     }
 
@@ -130,7 +159,7 @@ impl State {
         for &expires in expiries {
             entries.remove(&(expires, key.to_vec()));
         }
-        if entries.is_empty() {
+        if state_step::expiry_bucket_ends(entries.len()) {
             self.expiries_by_table.remove(table);
         }
     }
@@ -380,8 +409,8 @@ impl State {
         let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, version: at, ordinal: ordinal as u64 };
         let changed = changes.entry(table.clone()).or_default();
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
-        let (before, masks_image) = storage.rows.get(&key)
-            .map(|history| storage.feed_before(history, valid, erased)).unwrap_or_default();
+        let prior = storage.rows.get(&key).map(|history| storage.feed_before(history, valid, erased));
+        let (before, masks_image) = state_step::before_image(prior, Vec::new());
         let (action, units) = match &operation {
             EventOperation::Put(row) => (ChangeAction::Put(row.clone()), BTreeSet::new()),
             EventOperation::Delete(units) => (ChangeAction::Delete, units.iter().map(|unit| UnitDigest::of(unit)).collect()),

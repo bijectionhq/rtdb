@@ -24,6 +24,11 @@ use crate::{
 mod stamp;
 use stamp::{AtBirth, Refused, at_birth, enters};
 
+#[path = "custody_edep_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod custody_edep_step;
+use custody_edep_step as step;
+
 /// The admitted dependency carried alongside an authenticated owner record.
 /// Decode only after authenticating the owner entry containing this section.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,7 +39,7 @@ impl Schema for CustodyEdep {
     const ID: SchemaId = CUSTODY_EDEP_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::CustodyEdep { dependency: Some(self.0) }.encode_to_vec())
+        Ok(proto::CustodyEdep { dependency: step::wire_stamp(self.0) }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -80,9 +85,9 @@ impl EdepHeadRestore {
 
     pub fn read(entry: &rtdb_history::Entry) -> Result<Option<(Self, u64)>> {
         let Some(marker) = entry.decode_section::<Self>()? else { return Ok(None) };
-        let dependency = entry.decode_section::<CustodyEdep>()?
-            .ok_or_else(|| invalid("A stamped head restore requires its custody dependency"))?;
-        Ok(Some((marker, dependency.0)))
+        let stamp = entry.decode_section::<CustodyEdep>()?.map(|dependency| dependency.0);
+        step::restore_pair(marker, stamp).map(Some)
+            .ok_or_else(|| invalid("A stamped head restore requires its custody dependency"))
     }
 }
 
@@ -135,9 +140,9 @@ impl Schema for CustodyEdepHistory {
     fn encode(&self) -> Result<Vec<u8>> {
         let increases = self.0.entries()
             .iter()
-            .map(|(version, stamp)| proto::custody_edep_history::Increase {
-                at_version: Some(version.0),
-                dependency: Some(*stamp),
+            .map(|(version, stamp)| {
+                let (at_version, dependency) = step::wire_increase(version.0, *stamp);
+                proto::custody_edep_history::Increase { at_version, dependency }
             })
             .collect();
         Ok(proto::CustodyEdepHistory { increases }.encode_to_vec())
@@ -145,16 +150,17 @@ impl Schema for CustodyEdepHistory {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::CustodyEdepHistory::decode(bytes).map_err(malformed)?;
-        let mut increases = ValueLine::new();
+        let mut increases = ValueLine::<u64>::new();
         for increase in wire.increases {
             let version = Version(SNAPSHOT.required(increase.at_version, "the version of a custody dependency")?);
             let stamp = increase.dependency
                 .ok_or_else(|| invalid("A custody dependency increase requires a value"))?;
-            if !(matches!(enters(&increases, version, stamp), Ok(true)) && increases.enter(version, stamp)) {
+            let previous = increases.entries().last().map(|(at, value)| (at.0, *value));
+            if !step::strict_increase(previous, version.0, stamp) || !increases.enter(version, stamp) {
                 return Err(invalid("An erasure dependency snapshot requires strict increases"));
             }
         }
-        if increases.is_empty() {
+        if !step::has_observation(increases.entries().len()) {
             return Err(invalid("A custody dependency history requires a first observation"));
         }
         Ok(Self(Arc::new(increases)))
@@ -218,10 +224,9 @@ impl DbHead {
             SchemaAdmitted::from_single(EdepHeadRestore::NAME, EdepHeadRestore::ID),
             &crate::catalog::roots::base_inventory(),
         )?;
-        if birth {
-            advanced.with_edep_at_birth(at, stamp)
-        } else {
-            advanced.with_edep_at(at, Some(stamp))
+        match step::restore_stamp(birth, stamp) {
+            step::RestoreStamp::Birth(value) => advanced.with_edep_at_birth(at, value),
+            step::RestoreStamp::Join(value) => advanced.with_edep_at(at, Some(value)),
         }
     }
 

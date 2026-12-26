@@ -9,6 +9,11 @@ use rtdb_blob::key::ObjectKey;
 use crate::passthrough::Passthrough;
 use {rtdb_value::{error::{Anomaly, Result}}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 
+#[path = "token_keys_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod token_keys_step;
+use token_keys_step::{self as step, Start};
+
 pub struct StoredTokenKeys {
     store: Arc<UnitStore>,
     database: String,
@@ -48,37 +53,29 @@ impl StoredTokenKeys {
     }
 
     pub async fn install(&self, keys: &DatabaseKeys, number: u64) -> Result<TokenKey> {
-        if let Some(key) = self.get(number).await? {
-            return Ok(key);
-        }
-        if keys.domain() != self.domain {
-            return Err(invalid_metadata());
+        match step::start(self.get(number).await?, keys.domain() == self.domain) {
+            Start::Held(key) => return Ok(key),
+            Start::Foreign => return Err(invalid_metadata()),
+            Start::Create => {}
         }
         keys.create(number).await?;
         let proposed = TokenKey::wrapped(keys.service().as_ref(), keys.name(number)).await?;
         let written = self.write(number)?.write(self.store.as_ref(), proposed.encode().into()).await;
-        if let Some(installed) = self.get(number).await? {
-            return Ok(installed);
-        }
-        written?;
-        Err(unavailable())
+        step::settled(self.get(number).await?, written).map_err(|error| error.map_or_else(unavailable, Anomaly::from))
     }
 }
 
 #[async_trait]
 impl WrappedTokenKeys for StoredTokenKeys {
     async fn current(&self) -> Result<TokenKey> {
-        let mut number = self.hint.load(Ordering::Relaxed);
-        let mut key = self.get(number).await?.ok_or_else(unavailable)?;
-        while let Some(next) = number.checked_add(1) {
-            let Some(found) = self.get(next).await? else {
-                break;
-            };
-            number = next;
-            key = found;
+        let first = self.hint.load(Ordering::Relaxed);
+        let mut walk = step::begun(first, self.get(first).await?).ok_or_else(unavailable)?;
+        while let Some(next) = step::next_number(&walk) {
+            let found = self.get(next).await?;
+            walk = step::walked(walk, next, found);
         }
-        self.hint.fetch_max(number, Ordering::Relaxed);
-        Ok(key)
+        if step::went_on(first, walk.number) { self.hint.fetch_max(walk.number, Ordering::Relaxed); }
+        Ok(walk.key)
     }
 
     async fn get(&self, number: u64) -> Result<Option<TokenKey>> {

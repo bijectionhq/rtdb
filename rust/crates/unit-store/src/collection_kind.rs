@@ -4,6 +4,10 @@
 //! records. The directory a record is written to, the listing it is read from and the sweep of a disposal all come from that
 //! one line, and a kind without a disposition does not compile.
 
+#[path = "collection_kind_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_kind_step;
+
 use rtdb_blob::{error::{Error, Result}, key::ObjectKey};
 use rtdb_value::ordered_hex::parse_simple_uuid;
 use uuid::Uuid;
@@ -97,12 +101,19 @@ impl CollectionKind {
 
     /// The kind and the database that `key` names, and the name of the record in the directory of that database.
     pub fn read(key: &ObjectKey) -> Option<(Self, Uuid, Option<&str>)> {
-        let (kind, rest) = key.as_str().strip_prefix(ROOT)?.strip_prefix('/')?.split_once('/')?;
-        let (database, name) = match rest.split_once('/') {
-            Some((database, name)) => (database, Some(name)),
-            None => (rest, None),
+        use collection_kind_step::{boundary, database_start, kind_start, record, record_offset};
+
+        let tail = key.as_str().strip_prefix(ROOT)?;
+        let path = tail.get(kind_start(tail.as_bytes())? ..)?;
+        let end = boundary(path.as_bytes());
+        let kind = Self::named(path.get(..end)?);
+        let rest = path.get(database_start(end, path.len())? ..)?;
+        let end = boundary(rest.as_bytes());
+        let name = match record_offset(end, rest.len())? {
+            Some(start) => Some(rest.get(start..)?),
+            None => None,
         };
-        Some((Self::named(kind)?, parse_simple_uuid(database)?, name))
+        record(kind, parse_simple_uuid(rest.get(..end)?), name)
     }
 }
 

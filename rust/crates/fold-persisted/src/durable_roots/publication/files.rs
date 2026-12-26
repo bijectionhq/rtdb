@@ -8,6 +8,10 @@
 //! The manifest that an offload or a succession installs in a table's archive is one of these names. It is the one
 //! object whose content the record states, so it is also read back and compared.
 
+#[path = "files_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod files_step;
+
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -40,11 +44,9 @@ pub struct InStore {
     names: Vec<Name>,
 }
 
-#[allow(clippy::indexing_slicing, reason = "The four words tile the 32 bytes of a space.")]
 fn key_of(name: ObjectName) -> Name {
-    let space = name.space.bytes();
-    let word = |at: usize| u64::from_be_bytes(std::array::from_fn(|byte| space[at + byte]));
-    Name { a: word(0), b: word(8), c: word(16), d: word(24), seq: name.seq }
+    let (a, b, c, d) = files_step::space_words(&name.space.bytes());
+    Name { a, b, c, d, seq: name.seq }
 }
 
 impl InStore {
@@ -73,7 +75,9 @@ impl InStore {
         &mut self, store: &UnitStore, name: PhysicalObjectName, set: &UnitSet,
     ) -> Result<Option<publication::PhysicalObject>> {
         let object = put_unit_set(store, name, set).await?;
-        if object.is_some() { self.names.push(key_of(name.history_name())); }
+        if let Some(confirmed) = files_step::confirmed_name(object.is_some(), name) {
+            self.names.push(key_of(confirmed.history_name()));
+        }
         Ok(object)
     }
 

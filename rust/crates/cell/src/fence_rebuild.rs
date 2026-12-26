@@ -1,5 +1,9 @@
 //! Rebuilds fence registers after an operator declares their loss, and freezes the lineage's member census.
 
+#[path = "fence_rebuild_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod fence_rebuild_step;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use logkeeper_contract::Lsn;
@@ -21,12 +25,7 @@ pub struct FenceHome {
     pub presence: FenceHomePresence,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FenceHomePresence {
-    Live,
-    Absent,
-    Unknown,
-}
+pub use fence_rebuild_step::FenceHomePresence;
 
 pub struct FenceLedgerListing {
     pub database: DatabaseId,
@@ -134,7 +133,9 @@ impl FenceRebuilder<'_> {
                 FenceHomePresence::Absent => self.pools.fence_absent(home).await?,
                 FenceHomePresence::Unknown => return Err(registers_unavailable()),
             };
-            drained.entry(home.database).and_modify(|previous| *previous = (*previous).max(through)).or_insert(through);
+            drained.entry(home.database).and_modify(|previous| {
+                previous.0 = fence_rebuild_step::drained_through(previous.0, through.0);
+            }).or_insert(through);
         }
         let scanned = self.known_ledgers(namespace, &drained).await?;
         let recovered = recover_lineage(namespace, &drained, &scanned)?;
@@ -176,10 +177,8 @@ impl FenceRebuilder<'_> {
 
     async fn resume_live(&self, homes: &[FenceHome], namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
         for home in homes {
-            match home.presence {
-                FenceHomePresence::Live => self.pools.resume(home, namespace, rebuild).await?,
-                FenceHomePresence::Absent => {}
-                FenceHomePresence::Unknown => return Err(registers_unavailable()),
+            if fence_rebuild_step::resume(home.presence).ok_or_else(registers_unavailable)? {
+                self.pools.resume(home, namespace, rebuild).await?;
             }
         }
         Ok(())
@@ -199,16 +198,24 @@ fn census_of(
     for enrollment in enrollments {
         ledgers.entry(enrollment.database).or_default().insert(enrollment.ledger);
     }
-    for (database, standing) in standings {
-        if matches!(standing, MemberStanding::Damaged { .. }) { ledgers.entry(*database).or_default(); }
+    let mut directory = Vec::new();
+    let mut members = Vec::with_capacity(ledgers.len());
+    let mut enrolled = ledgers.into_iter().peekable();
+    let mut heads = standings.iter().peekable();
+    // DatabaseId orders its bytes lexicographically. Big-endian keys preserve that order.
+    while let Some((id, take_ledgers, take_head)) = fence_rebuild_step::advance(
+        enrolled.peek().map(|(db, _)| u128::from_be_bytes(db.0)),
+        heads.peek().map(|(db, _)| u128::from_be_bytes(db.0)),
+    ) {
+        let database = DatabaseId(id.to_be_bytes());
+        let observed = heads.next_if(|_| take_head).map(|(_, head)| head);
+        let damaged = matches!(observed, Some(MemberStanding::Damaged { .. }));
+        let Some(standing) = fence_rebuild_step::member_standing(take_ledgers, damaged, observed, &MemberStanding::Unborn)
+            else { continue };
+        let ledgers = enrolled.next_if(|_| take_ledgers).map_or_else(BTreeSet::new, |(_, set)| set);
+        directory.extend(ledgers.iter().map(|ledger| FenceEnrollment { ledger: *ledger, database }));
+        members.push(CensusMember::pending(database, standing.clone(), ledgers));
     }
-    let directory = ledgers.iter()
-        .flat_map(|(database, ledgers)| ledgers.iter().map(|ledger| FenceEnrollment { ledger: *ledger, database: *database }))
-        .collect();
-    let members = ledgers.into_iter().map(|(database, ledgers)| {
-        let standing = standings.get(&database).cloned().unwrap_or(MemberStanding::Unborn);
-        CensusMember::pending(database, standing, ledgers)
-    }).collect();
     TakenCensus { members, directory }
 }
 
@@ -230,6 +237,10 @@ fn recover_lineage(
         }
     }
     let Some(authority) = authority else { return Ok(None) };
+    recovered_stamp(&authority).map(Some)
+}
+
+fn recovered_stamp(authority: &FenceAuthority) -> Result<LineageStamp> {
     let stamped = authority.highest_stamp().filter(|stamp| stamp.issuer() == authority.floor())
         .ok_or_else(registers_unavailable)?;
     let issuer = stamped.issuer();
@@ -238,7 +249,7 @@ fn recover_lineage(
         FenceIssuer { store_epoch, ..issuer },
         stamped.sealed_ids().clone(),
         stamped.sealed_below(),
-    ).map(Some).ok_or_else(invalid_record)
+    ).ok_or_else(invalid_record)
 }
 
 #[cfg(test)]

@@ -1,5 +1,10 @@
 //! Typed Arrow operands and funded output for monomorphic kernels.
 
+#[path = "arrow_kernel_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod arrow_kernel_step;
+use arrow_kernel_step as step;
+
 use std::{panic::RefUnwindSafe, sync::Arc};
 
 use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
@@ -22,10 +27,10 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
     ) -> Option<Self> {
         match operand {
             Operand::Null => Some(Self::Constant(None)),
-            Operand::Constant(value) => match kernel_step::constant_cell(value, value.is_null(), matches!(value, Value::Undefined)) {
-                None => Some(Self::Constant(None)),
-                Some(cell) => constant(cell).map(|value| Self::Constant(Some(value))),
-            },
+            Operand::Constant(value) => {
+                let cell = kernel_step::constant_cell(value, value.is_null(), matches!(value, Value::Undefined));
+                step::constant_result(cell.map(constant)).map(Self::Constant)
+            }
             Operand::Column { array, field, .. } => match kernel_step::column_read(
                 array.data_type() == &DataType::Null, field.metadata().is_empty(),
             ) {
@@ -42,7 +47,7 @@ impl<'a, A: Array + 'static, V> ArrowInput<'a, A, V> {
     {
         match *self {
             Self::Constant(value) => value,
-            Self::Array(array) => (!array.is_null(row)).then(|| read(array, row)),
+            Self::Array(array) => step::array_row(row, array.is_null(row)).map(|at| read(array, at)),
         }
     }
 }
@@ -77,9 +82,11 @@ where
 {
     filled_column(len, ctx, |credit| {
         let mut builder = FundedPrimitiveBuilder::<T>::new(credit);
-        for row in 0..len {
+        let mut next = 0;
+        while let Some((row, after)) = step::take_row(next, len) {
             check_row(row, ctx)?;
             builder.append_option(cell(row)?)?;
+            next = after;
         }
         builder.finish()
     })
@@ -131,9 +138,9 @@ impl<'a> SignedInput<'a> {
 
     pub(crate) fn get(&self, row: usize) -> Option<i64> {
         match self {
-            Self::I8(input) => input.get(row, PrimitiveArray::value).map(i64::from),
-            Self::I16(input) => input.get(row, PrimitiveArray::value).map(i64::from),
-            Self::I32(input) => input.get(row, PrimitiveArray::value).map(i64::from),
+            Self::I8(input) => step::widen_i8(input.get(row, PrimitiveArray::value)),
+            Self::I16(input) => step::widen_i16(input.get(row, PrimitiveArray::value)),
+            Self::I32(input) => step::widen_i32(input.get(row, PrimitiveArray::value)),
             Self::I64(input) => input.get(row, PrimitiveArray::value),
         }
     }
@@ -147,16 +154,18 @@ pub(crate) enum NumericInput<'a> {
 
 impl<'a> NumericInput<'a> {
     pub(crate) fn new(input: Operand<'a>) -> Option<Self> {
-        if let Some(input) = SignedInput::new(input) {
-            return Some(Self::Integer(input));
-        }
+        let input = match step::prefer_input(SignedInput::new(input), input) {
+            Ok(found) => return Some(Self::Integer(found)),
+            Err(operand) => operand,
+        };
         let f32_input = primitive::<Float32Type>(input, |v| match v {
             Value::F32(v) => Some(*v),
             _ => None,
         });
-        if let Some(input) = f32_input {
-            return Some(Self::F32(input));
-        }
+        let input = match step::prefer_input(f32_input, input) {
+            Ok(found) => return Some(Self::F32(found)),
+            Err(operand) => operand,
+        };
         primitive::<Float64Type>(input, |v| match v {
             Value::F64(v) => Some(*v),
             _ => None,

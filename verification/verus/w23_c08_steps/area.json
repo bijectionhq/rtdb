@@ -1,0 +1,496 @@
+{
+  "summary": "Pure decisions for decimal annotations and digits, text statistics updates and peer cache requests.",
+  "caller_sources": [
+    "rust/crates/value/src/decimal_arrow.rs",
+    "rust/crates/fold-persisted/src/sections/text_writes.rs",
+    "rust/crates/read-tiers/src/peer_cache.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decimal_arrow_step::is_stray": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::fits_precision": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::fits_scale": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::is_canonical": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::settles": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::carries": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::place_before": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::split_digit": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::decimal_arrow_step::ends_chunk": "rust/crates/value/src/decimal_arrow_step.rs",
+    "proof::text_writes_step::admits_cut": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::has_evidence": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::has_entries": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::follows_seed": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::covers_place": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::wire_cut": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::stated_cut": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::accepts_revision": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::text_writes_step::accepts_sql": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+    "proof::peer_cache_step::byte_permits": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::object_limit": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::object_bytes": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::range_length": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::permits": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::takes_answer": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::owed_bytes": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::peer_cache_step::is_other": "rust/crates/read-tiers/src/peer_cache_step.rs",
+    "proof::laws::an_annotation_is_read_where_it_is_written": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::a_canonical_text_has_one_reading": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::a_split_chunk_is_whole": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::an_inner_chunk_keeps_its_zeros": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::a_written_cut_is_read": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::only_no_bytes_stand_for_no_updates": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::an_admitted_range_is_bounded": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::an_unknown_length_asks_for_the_limit": "verification/verus/w23_c08_steps/laws.rs",
+    "proof::laws::a_taken_answer_is_reserved_once": "verification/verus/w23_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w23_c08_decimal_arrow_is_stray": {
+      "defect": "Lets a scale stand on a field that stores no decimal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "    !storage && (precision || scale)\n}",
+          "replace": "    !storage && precision\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "is_stray",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_fits_precision": {
+      "defect": "Takes a negative precision for one that the carrier holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "    0 <= value && value <= 255\n",
+          "replace": "    value <= 255\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "fits_precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_fits_scale": {
+      "defect": "Takes a scale above the carrier's range for one that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "    -128 <= value && value <= 127\n",
+          "replace": "    -128 <= value && value <= 128\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "fits_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_is_canonical": {
+      "defect": "Admits a leading zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "text[at] >= 49 && text[at] <= 57\n",
+          "replace": "text[at] >= 48 && text[at] <= 57\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "is_canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_settles": {
+      "defect": "Admits an annotation beside a carrier that holds another value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "    !narrow && stored == 1 && canonical\n}\n\n/// Whether a field stores",
+          "replace": "    !narrow && canonical\n}\n\n/// Whether a field stores"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_carries": {
+      "defect": "Leaves the width out of the comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "p == precision && s == scale && width == bit_width",
+          "replace": "p == precision && s == scale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_place_before": {
+      "defect": "Writes one digit over another.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "{ None } else { Some(at - 1) }",
+          "replace": "{ None } else { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "place_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_split_digit": {
+      "defect": "Writes a digit by its value and not in ASCII.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "(48 + (chunk % 10) as u8, chunk / 10)",
+          "replace": "((chunk % 10) as u8, chunk / 10)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "split_digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_decimal_arrow_ends_chunk": {
+      "defect": "Drops the zeros in front of an inner chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "find": "written: usize) -> bool {\n    chunk == 0 && (last || written == 18)\n",
+          "replace": "written: usize) -> bool {\n    chunk == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/decimal_arrow_step.rs",
+          "function": "ends_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_admits_cut": {
+      "defect": "Admits updates before the first commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "    position > 0 && clock < i64::MAX\n",
+          "replace": "    clock < i64::MAX\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "admits_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_has_evidence": {
+      "defect": "Refuses a section that has SQL updates alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "    projections > 0 || sql > 0\n",
+          "replace": "    projections > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "has_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_has_entries": {
+      "defect": "Admits a map that names nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "    count > 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "has_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_follows_seed": {
+      "defect": "Admits a seed that the commit does not go on from.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "Some(goes_on) => goes_on, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "follows_seed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_covers_place": {
+      "defect": "Covers every place of a section that is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "Some(holds) => holds, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "covers_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_wire_cut": {
+      "defect": "Leaves the time out of the frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "    (Some(version), Some(clock))\n}",
+          "replace": "    (Some(version), None)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "wire_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_stated_cut": {
+      "defect": "Reads every time as the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "(Some(version), Some(clock)) => Some((version, clock)),",
+          "replace": "(Some(version), Some(_)) => Some((version, 0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "stated_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_accepts_revision": {
+      "defect": "Accepts a frame that states no revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "Some(stated) => stated == revision, None => false",
+          "replace": "Some(stated) => stated == revision, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "accepts_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_text_writes_accepts_sql": {
+      "defect": "Accepts the bytes of an empty map.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "find": "    (bytes == 0) == (entries == 0)\n",
+          "replace": "    bytes == 0 || entries == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/text_writes_step.rs",
+          "function": "accepts_sql",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_byte_permits": {
+      "defect": "Asks for more permits than a semaphore holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "if configured <= ceiling { configured } else { ceiling }\n}\n\n/// The largest",
+          "replace": "configured\n}\n\n/// The largest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "byte_permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_object_limit": {
+      "defect": "Asks for objects above the largest range.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "if range < configured { range } else { configured }",
+          "replace": "configured"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "object_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_object_bytes": {
+      "defect": "Asks for an object above the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "if length <= limit { Some(length) } else { None }",
+          "replace": "Some(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "object_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_range_length": {
+      "defect": "Refuses the largest range.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "if length <= maximum as u64 { Some(length as usize) } else { None }",
+          "replace": "if length < maximum as u64 { Some(length as usize) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "range_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_permits": {
+      "defect": "Takes no permit for the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "{ Some(bytes as u32) } else { None }",
+          "replace": "{ Some(0) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "permits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_takes_answer": {
+      "defect": "Takes an answer that is shorter than was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "Some(length) => received == length, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "takes_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_owed_bytes": {
+      "defect": "Keeps an answer of unknown length without a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "Some(_) => None, None => Some(received)",
+          "replace": "Some(_) => None, None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "owed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w23_c08_peer_cache_is_other": {
+      "defect": "Lets a node ask itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "find": "    node != this\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
+          "function": "is_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

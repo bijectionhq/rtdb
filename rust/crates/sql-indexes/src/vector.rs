@@ -1,4 +1,7 @@
 mod read;
+#[path = "vector_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vector_step;
 
 pub use read::RouterRecords;
 use read::VectorReader;
@@ -12,11 +15,55 @@ use rtdb_format::{
     derived::{IndexDeclaration, IndexSpec, KindId},
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
 use rtdb_query_scan::side_index::SideIndexPlugin;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
 pub struct VectorSpecCodec;
+
+/// The options that a definition has named so far.
+struct Chosen {
+    dimensions: Option<u32>,
+    method: Method,
+    recall: f64,
+}
+
+impl Chosen {
+    fn choose(&mut self, option: &str, value: &Value) -> Result<()> {
+        match option {
+            "dimensions" => self.dimensions = Some(dimensions_of(value)?),
+            "method" => self.method = method_of(value)?,
+            "recall" => self.recall = recall_of(value)?,
+            unknown => {
+                return Err(Anomaly::from_code(crate::errors::vector::UNKNOWN_OPTION, format!("Unknown vector index option: {unknown}")));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn definition(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::vector::DEFINITION, message)
+}
+
+fn dimensions_of(value: &Value) -> Result<u32> {
+    numeric::integer(value)
+        .and_then(vector_step::dimension_count)
+        .ok_or_else(|| definition("Vector dimensions must be between 1 and 4096"))
+}
+
+fn method_of(value: &Value) -> Result<Method> {
+    let Value::Utf8(name) = value else {
+        return Err(definition("Vector method option must be a string"));
+    };
+    Method::parse(name)
+}
+
+fn recall_of(value: &Value) -> Result<f64> {
+    numeric::number(value)
+        .filter(|recall| vector_step::recall_fits(recall.to_bits()))
+        .ok_or_else(|| Anomaly::from_code(crate::errors::vector::RECALL, "Recall must lie in (0, 1]"))
+}
 
 impl IndexSpec for VectorSpecCodec {
     fn kind(&self) -> KindId { VECTOR_KIND }
@@ -30,40 +77,17 @@ impl IndexSpec for VectorSpecCodec {
         options: &BTreeMap<String, Value>,
     ) -> Result<Vec<u8>> {
         IndexDeclaration::validate_name(name)?;
-        if !matches!(columns, [column] if !column.is_empty() && !SystemColumn::is_reserved_name(column)) {
+        let first = columns.first().map_or("", String::as_str);
+        if !vector_step::vector_column(columns.len(), first.is_empty(), SystemColumn::is_reserved_name(first)) {
             return Err(Anomaly::from_code(crate::errors::vector::INVALID_COLUMNS, "A vector index requires exactly one stored vector column"));
         }
         VectorSpec::validate_partition_columns(partition_columns)?;
-        let mut dimensions: Option<u32> = None;
-        let mut method = Method::Ivf;
-        let mut recall: f64 = 1.0;
+        let mut chosen = Chosen { dimensions: None, method: Method::Ivf, recall: 1.0 };
         for (key, value) in options {
-            match key.as_str() {
-                "dimensions" => {
-                    let dim = numeric::integer(value)
-                        .and_then(|v| u32::try_from(v).ok())
-                        .filter(|&v| (1..=4096).contains(&v))
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector dimensions must be between 1 and 4096"))?;
-                    dimensions = Some(dim);
-                }
-                "method" => {
-                    let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector method option must be a string"));
-                    };
-                    method = Method::parse(name)?;
-                }
-                "recall" => {
-                    let r = numeric::number(value)
-                        .filter(|r| r.is_finite() && *r > 0.0 && *r <= 1.0)
-                        .ok_or_else(|| Anomaly::from_code(crate::errors::vector::RECALL, "Recall must lie in (0, 1]"))?;
-                    recall = r;
-                }
-                unknown => {
-                    return Err(Anomaly::from_code(crate::errors::vector::UNKNOWN_OPTION, format!("Unknown vector index option: {unknown}")));
-                }
-            }
+            chosen.choose(key, value)?;
         }
-        let dimensions = dimensions.ok_or_else(|| Anomaly::from_code(crate::errors::vector::DEFINITION, "Vector index requires dimensions"))?;
+        let Chosen { dimensions, method, recall } = chosen;
+        let dimensions = dimensions.ok_or_else(|| definition("Vector index requires dimensions"))?;
         VectorSpec { dimensions, method, recall }.encode()
     }
 
@@ -83,32 +107,26 @@ impl ClaimProvider for VectorClaimProvider {
     fn kind(&self) -> KindId { VECTOR_KIND }
 
     fn propose(&self, context: &ClaimContext<'_>) -> Vec<AccessClaim> {
-        let mut claims = Vec::new();
-        let Some([first, ..]) = context.order_by else { return claims; };
-        if first.descending {
-            return claims;
-        }
-        let Expr::Call { dispatch, args, .. } = &first.expr else { return claims; };
-        if dispatch.scalar_id() != ScalarId::CosineDistance {
-            return claims;
-        }
-        let [Expr::Column { id, .. }, probe] = args.as_slice() else { return claims; };
-        let Some(col_name) = context.column_name(*id) else { return claims; };
-        if !matches!(probe, Expr::Literal(_) | Expr::Parameter { .. }) {
-            return claims;
-        }
-        for declaration in declarations(context, VECTOR_KIND) {
-            if declaration.columns.first().map(String::as_str) != Some(col_name) {
-                continue;
-            }
-            if VectorSpec::decode(&declaration.spec).is_err() {
-                continue;
-            }
-            let limit = context.top_k.filter(|&k| (1..=128).contains(&k)).map_or(0, |k| k as u8);
-            claims.push(claim(declaration, ordered_shape(first), 15, vec![limit]));
-        }
-        claims
+        let Some((first, column)) = nearest_first(context) else { return Vec::new(); };
+        let bound = vector_step::row_bound(context.top_k);
+        declarations(context, VECTOR_KIND)
+            .filter(|declaration| declaration.columns.first().map(String::as_str) == Some(column))
+            .filter(|declaration| VectorSpec::decode(&declaration.spec).is_ok())
+            .map(|declaration| claim(declaration, ordered_shape(first), 15, vec![bound]))
+            .collect()
     }
+}
+
+/// The first order of the scan and the column that it measures, if the order reads the nearest rows to a fixed vector first.
+fn nearest_first<'a>(context: &ClaimContext<'a>) -> Option<(&'a SortExpr, &'a str)> {
+    let first = context.order_by?.first()?;
+    let Expr::Call { dispatch, args, .. } = &first.expr else { return None; };
+    if !vector_step::reads_nearest(first.descending, dispatch.scalar_id() == ScalarId::CosineDistance) {
+        return None;
+    }
+    let [Expr::Column { id, .. }, probe] = args.as_slice() else { return None; };
+    let fixed = vector_step::probe_is_fixed(matches!(probe, Expr::Literal(_)), matches!(probe, Expr::Parameter { .. }));
+    context.column_name(*id).filter(|_| fixed).map(|column| (first, column))
 }
 
 pub fn vector_plugin(routers: Arc<dyn RouterRecords>) -> SideIndexPlugin {
@@ -124,12 +142,7 @@ pub fn vector_plugin(routers: Arc<dyn RouterRecords>) -> SideIndexPlugin {
 pub fn scalar_defs() -> Vec<rtdb_lang::FunctionDef> {
     rtdb_lang::functions::search::defs()
         .into_iter()
-        .filter(|def| {
-            matches!(
-                def.id,
-                rtdb_lang::ScalarId::CosineDistance | rtdb_lang::ScalarId::CosineDistanceF32
-            )
-        })
+        .filter(|def| vector_step::registers(def.id == ScalarId::CosineDistance, def.id == ScalarId::CosineDistanceF32))
         .collect()
 }
 

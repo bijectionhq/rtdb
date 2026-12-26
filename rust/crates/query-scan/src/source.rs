@@ -1,3 +1,7 @@
+#[path = "source_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod source_step;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesOrdered};
@@ -66,19 +70,23 @@ pub async fn visit_buffered_pages<'a, T: 'a>(
             let read = read(page);
             reads.push_back(async move { (page, read.await) });
         }
-        if reads.is_empty() { return Ok(true); }
+        if source_step::batch_done(reads.len()) { return Ok(true); }
         while let Some((page, result)) = reads.next().await {
             match result.and_then(|value| visit(page, value)) {
                 Ok(true) => (),
                 Ok(false) => return Ok(false),
                 Err(error) => {
-                    if error.is_memory_exhausted() {
-                        while reads.next().await.is_some() {}
-                    }
+                    finish_reads(&mut reads, error.is_memory_exhausted()).await;
                     return Err(error);
                 }
             }
         }
+    }
+}
+
+async fn finish_reads<F: std::future::Future>(reads: &mut FuturesOrdered<F>, exhausted: bool) {
+    if source_step::drain_reads(exhausted, reads.len()) {
+        while reads.next().await.is_some() {}
     }
 }
 
@@ -103,14 +111,14 @@ impl PointPages {
 
     pub fn keep(&self, key: (TrieKey, u32), batch: &EventBatch, charge: Arc<MemoryReservation>) {
         let mut pages = self.pages.lock();
-        let bytes = pages.values().fold(charge.bytes(), |bytes, page| bytes.saturating_add(page.charge.bytes()));
-        if bytes <= charge.budget().limit_bytes() / 8 {
+        let bytes = pages.values().fold(charge.bytes(), |bytes, page| source_step::total_bytes(bytes, page.charge.bytes()));
+        if source_step::fits_cache(bytes, charge.budget().limit_bytes()) {
             pages.insert(key, PointPage { batch: batch.clone(), charge });
         }
     }
 
     pub fn keep_selected(&self, inputs: &BTreeMap<TrieKey, BTreeSet<u32>>) {
-        self.pages.lock().retain(|(trie, page), _| inputs.get(trie).is_some_and(|pages| pages.contains(page)));
+        self.pages.lock().retain(|(trie, page), _| source_step::selected(inputs.get(trie).map(|pages| pages.contains(page))));
     }
 
     pub fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
@@ -124,12 +132,13 @@ impl PointPages {
 
 
 pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()> {
+    let (lower, upper) = (u128::from_be_bytes(lower.0), u128::from_be_bytes(upper.0));
     let mut previous = None;
     for index in 0..batch.len() {
         let header = batch.header(index)?;
-        if header.iid < lower || header.iid > upper { return Err(invalid(crate::errors::PAGE_PATH, "Data page contains an IID outside its metadata path")); }
+        if !source_step::on_path(u128::from_be_bytes(header.iid.0), lower, upper) { return Err(invalid(crate::errors::PAGE_PATH, "Data page contains an IID outside its metadata path")); }
         let rank = header.rank((0, 0, 0));
-        if previous.is_some_and(|previous| precedes(rank, previous)) {
+        if !source_step::in_order(previous.map(|previous| precedes(rank, previous))) {
             return Err(invalid(crate::errors::PAGE_ORDER, "Data page is not in IID and descending system-position order"));
         }
         previous = Some(rank);

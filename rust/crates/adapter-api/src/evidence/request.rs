@@ -14,6 +14,10 @@ use rtdb_value::{error::Result, hash::Digest, retry_identity::RetryIdentity};
 
 use crate::data::v1 as proto;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod request_step;
+use request_step::WriteKind;
+
 const SUBMIT: &[u8] = b"rtdb/request/submit/v1\0";
 const PUBLISH: &[u8] = b"rtdb/request/publish/v1\0";
 const _: () = assert!(rtdb_value::framing::apart(SUBMIT, PUBLISH));
@@ -29,13 +33,13 @@ pub struct DecisionRequest {
 
 impl DecisionRequest {
     pub fn submit(request: &proto::SubmitRequest) -> Result<Self> {
-        let key = crate::typed::retry_key_from_wire(request.retry_identity.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
+        let key = signed_key(request.retry_identity.as_ref())?;
         Ok(Self::detached(submit_digest(request), key, request.require_keeper_quorum))
     }
 
     pub fn publish(request: &proto::PublishRequest) -> Result<Self> {
-        let key = request.target.as_ref().and_then(|target| target.publication_identity.as_ref());
-        let key = crate::typed::retry_key_from_wire(key).map_err(|_| Invalid::Malformed.anomaly())?;
+        let identity = request.target.as_ref().map(|target| target.publication_identity.as_ref());
+        let key = signed_key(request_step::target_identity(identity))?;
         Ok(Self::detached(publish_digest(request), key, request.require_keeper_quorum))
     }
 
@@ -48,9 +52,13 @@ impl DecisionRequest {
     pub fn key(&self) -> &RetryIdentity { &self.key }
 }
 
+fn signed_key(wire: Option<&proto::RetryKey>) -> Result<RetryIdentity> {
+    request_step::whole_key(crate::typed::retry_key_from_wire(wire)).ok_or_else(|| Invalid::Malformed.anomaly())
+}
+
 /// The digest of a Submit request, without its attempt fields.
 pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
-    of(SUBMIT, &proto::SubmitRequest {
+    of(WriteKind::Submit, &proto::SubmitRequest {
         database_id: request.database_id.clone(),
         guards: request.guards.clone(),
         mutations: request.mutations.clone(),
@@ -69,18 +77,18 @@ pub fn submit_digest(request: &proto::SubmitRequest) -> Digest {
         database: Default::default(),
         bound: Default::default(),
         basis_generation: Default::default(),
-        report_work: Default::default(),
+        report_work: request_step::unsigned_flag(),
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
-        generation_lease: Default::default(),
-        require_keeper_quorum: false,
+        generation_lease: request_step::unsigned_lease().into(),
+        require_keeper_quorum: request_step::unsigned_flag(),
         expect_epochs: Default::default(),
     })
 }
 
 /// The digest of a Publish request, without its attempt fields. The manifest binds every staged part.
 pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
-    of(PUBLISH, &proto::PublishRequest {
+    of(WriteKind::Publish, &proto::PublishRequest {
         target: request.target.as_ref().map(|target| proto::PublicationTarget {
             database_id: target.database_id.clone(),
             incarnation: target.incarnation.clone(),
@@ -97,12 +105,13 @@ pub fn publish_digest(request: &proto::PublishRequest) -> Digest {
         client_admission_tag: request.client_admission_tag.clone(),
         dedicated_turn: Default::default(),
         reserve_dedicated_turn_before_micros: Default::default(),
-        generation_lease: Default::default(),
-        require_keeper_quorum: false,
+        generation_lease: request_step::unsigned_lease().into(),
+        require_keeper_quorum: request_step::unsigned_flag(),
     })
 }
 
-fn of(domain: &[u8], request: &impl Message) -> Digest {
+fn of(kind: WriteKind, request: &impl Message) -> Digest {
+    let domain = request_step::domain(kind, SUBMIT, PUBLISH);
     rtdb_value::domain_hash::of(domain, &request.encode_to_vec())
 }
 
