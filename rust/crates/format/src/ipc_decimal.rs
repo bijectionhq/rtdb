@@ -7,7 +7,11 @@ use rtdb_value::decimal_arrow::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "ipc_decimal_step.rs"]
+mod step;
 
 pub(crate) struct DecimalSchema { native: SchemaRef, pub wire: SchemaRef, decimals: Vec<DecimalParameters> }
 impl DecimalSchema {
@@ -39,8 +43,12 @@ impl DecimalSchema {
 
 fn visit<'a>(schema: arrow_ipc::Schema<'a>, mut field: impl FnMut(arrow_ipc::Field<'a>) -> Result<()>) -> Result<()> {
     fn descend<'a>(value: arrow_ipc::Field<'a>, field: &mut impl FnMut(arrow_ipc::Field<'a>) -> Result<()>, depth: usize) -> Result<()> {
-        if depth > 64 { return Err(invalid("Arrow field nesting exceeds the decoder limit")); }
-        if let Some(children) = value.children() { for child in children { descend(child, field, depth + 1)?; } }
+        if let Some(children) = value.children() {
+            for child in children {
+                let next = step::child_depth(depth).ok_or_else(|| invalid("Arrow field nesting exceeds the decoder limit"))?;
+                descend(child, field, next)?;
+            }
+        }
         field(value)
     }
     if let Some(fields) = schema.fields() { for value in fields { descend(value, &mut field, 0)?; } }
@@ -57,7 +65,7 @@ pub fn validate(schema: arrow_ipc::Schema<'_>) -> Result<()> {
         }
         if field.type_type() == arrow_ipc::Type::Decimal {
             let decimal = field.type_as_decimal().ok_or_else(|| invalid("Arrow decimal field has no metadata"))?;
-            if !matches!(decimal.bitWidth(), 32 | 64 | 128 | 256) {
+            if !step::supported_width(decimal.bitWidth()) {
                 return Err(invalid("Arrow decimal bit width is unsupported"));
             }
             if schema.endianness() == arrow_ipc::Endianness::Big { return Err(invalid("Big-endian decimal IPC is unsupported")); }
@@ -133,7 +141,9 @@ fn patch_error(error: patch::Fault) -> Anomaly {
         patch::Fault::Outside => "Decimal parameter exceeds metadata",
     })
 }
-fn reserved(key: &str) -> bool { matches!(key, INTERNAL_DECIMAL_PRECISION_KEY | INTERNAL_DECIMAL_SCALE_KEY) }
+fn reserved(key: &str) -> bool {
+    step::reserved_key(key, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY)
+}
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message.to_string()) }
 /// A schema that states no type we know has the code of any other Arrow message that cannot be read.
 fn invalid_schema(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_ARROW, error.to_string()) }

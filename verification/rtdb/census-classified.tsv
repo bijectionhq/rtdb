@@ -13603,9 +13603,12 @@ rust/crates/format/src/ipc/write.rs	write_uncompressed_buffer	shell	thin Arrow I
 rust/crates/format/src/ipc/write.rs	write_uncompressed_stream_from_buffers	shell	thin Arrow IPC writer wrapper delegating pure limit, padding, reservation, and schema-prefix state decisions to write_step/message_frame/message_place
 rust/crates/format/src/ipc_decimal.rs	append	shell	reads the FlatBuffer slot for each planned replacement and records the offset checked by patch::position
 rust/crates/format/src/ipc_decimal.rs	apply	shell	copies each little-endian word into the four-byte range checked by patch::end
+rust/crates/format/src/ipc_decimal.rs	descend	shell	Walks Arrow children at the depth allowed by child_depth and propagates visitor failures.
 rust/crates/format/src/ipc_decimal.rs	invalid	shell	formats the decimal metadata anomaly
 rust/crates/format/src/ipc_decimal.rs	invalid_schema	shell	converts an Arrow schema error into the invalid Arrow anomaly
 rust/crates/format/src/ipc_decimal.rs	patch_error	shell	translates each patch::Fault into its decimal metadata diagnostic
+rust/crates/format/src/ipc_decimal.rs	patch_message	shell	Opens the Arrow schema and passes the computed decimal patches to apply.
+rust/crates/format/src/ipc_decimal.rs	visit	shell	Traverses the Arrow schema in postorder and forwards each field to the visitor.
 rust/crates/format/src/metadata.rs	adopt_node_children	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	align_statistics	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	any_field	shell	metadata_step decides

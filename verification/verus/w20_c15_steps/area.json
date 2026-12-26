@@ -18,11 +18,12 @@
   "required_functions": {
     "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::ipc_decimal_step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::patch_precision": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::patch_scale": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::carrier_matches": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::slot_position": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::parameter_end": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
+    "proof::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs",
+    "proof::decimal_patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::end": "rust/crates/format/src/ipc_decimal/patch.rs",
     "proof::ipc_decimal_step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
     "proof::join_statistics_step::recorded": "rust/crates/query/src/join_statistics_step.rs",
     "proof::join_statistics_step::needs_sketch": "rust/crates/query/src/join_statistics_step.rs",
@@ -76,6 +77,46 @@
     "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs"
   },
   "controls": {
+    "w20_c15_decimal_nesting": {
+      "defect": "A field at the deepest legal level can have another child.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if depth < 64 {", "replace": "if depth <= 64 {"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "child_depth", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_width": {
+      "defect": "A wide or negative field can alias a supported width.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "matches!(width, 32 |", "replace": "matches!(width as u16, 32 |"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "supported_width", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_annotation": {
+      "defect": "A reserved scale annotation is admitted as external metadata.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "key == precision || key == scale", "replace": "key == precision"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "reserved_key", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_precision": {
+      "defect": "An out-of-range precision is left in the native type.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if precision == p { None } else { Some(precision) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_scale": {
+      "defect": "An out-of-range scale is left in the native type.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_carrier": {
+      "defect": "A precision and scale pair can be restored to the wrong physical width.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_slot": {
+      "defect": "A missing parameter slot is treated as the table base.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "w20_c15_decimal_end": {
+      "defect": "Only three of the four bytes of a parameter have to be present.",
+      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+    },
     "w20_c15_join_statistics_recorded": {
       "defect": "Drops a recording with only distinct estimates.",
       "mutate": [

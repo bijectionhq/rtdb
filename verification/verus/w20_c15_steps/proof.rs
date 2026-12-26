@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/decimal_storage.rs"]
+pub mod decimal_storage;
+#[path = "../../../rust/crates/format/src/ipc_decimal/patch.rs"]
+mod decimal_patch;
+#[path = "../../../rust/crates/format/src/ipc_decimal_step.rs"]
+mod ipc_decimal_step;
 #[path = "../../../rust/crates/query/src/join_statistics_step.rs"]
 mod join_statistics_step;
 #[path = "../../../rust/crates/host/src/metrics/meter_step.rs"]

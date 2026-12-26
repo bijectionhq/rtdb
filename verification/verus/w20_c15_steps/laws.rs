@@ -1,16 +1,24 @@
 //! Composition laws for the production decisions.
 
+use crate::{authentication_step as auth, count_contributors_step as count, decimal_patch, join_statistics_step as join, meter_step as meter};
 use vstd::prelude::*;
 
 verus! {
 
 /// A four-byte replacement at the slot ends exactly four bytes beyond the encoded displacement.
-proof fn slot_and_parameter_compose(base: usize, delta: u16)
+fn slot_and_parameter_compose(base: usize, delta: u16) -> (end: usize)
     requires delta > 0, base + delta + 4 <= usize::MAX,
-    ensures
-        decimal::offset_at(base, delta as usize) matches Some(slot)
-            && decimal::offset_at(slot, 4) == Some((base + delta + 4) as usize),
+    ensures end == base + delta + 4,
 {
+    let slot = match decimal_patch::position(base, delta) {
+        Ok(pos) => pos,
+        Err(_) => { assert(false); return 0; },
+    };
+    assert(slot == base + delta);
+    match decimal_patch::end(slot, usize::MAX) {
+        Ok(stop) => stop,
+        Err(_) => { assert(false); 0 },
+    }
 }
 
 /// Empty partitions cannot undo evidence for a table, even when it has zero rows.

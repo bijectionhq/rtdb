@@ -29092,6 +29092,13 @@
         "rtdb_format::ipc::write_step::stream_writer_mode": "rust/crates/format/src/ipc/write_step.rs",
         "rtdb_format::ipc::write_step::uncompressed_span_remaining": "rust/crates/format/src/ipc/write_step.rs",
         "rtdb_format::ipc::write_step::uncompressed_spans_complete": "rust/crates/format/src/ipc/write_step.rs",
+        "rtdb_format::ipc_decimal::patch::end": "rust/crates/format/src/ipc_decimal/patch.rs",
+        "rtdb_format::ipc_decimal::patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
+        "rtdb_format::ipc_decimal::patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
+        "rtdb_format::ipc_decimal::patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
+        "rtdb_format::ipc_decimal::step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
+        "rtdb_format::ipc_decimal::step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
+        "rtdb_format::ipc_decimal::step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
         "rtdb_format::key_bound::ByteBounds::into_parts": "rust/crates/format/src/key_bound.rs",
         "rtdb_format::key_bound::ByteBounds::parts": "rust/crates/format/src/key_bound.rs",
         "rtdb_format::key_bound::ByteBounds::with": "rust/crates/format/src/key_bound.rs",
@@ -30049,6 +30056,48 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "\n    remaining == 0 &&",
           "replace": "\n    remaining <= 1 &&"
+        },
+        "decimal_annotation_scale_admitted": {
+          "function": "rtdb_format::ipc_decimal::step::reserved_key",
+          "file": "rust/crates/format/src/ipc_decimal_step.rs",
+          "find": "key == precision || key == scale",
+          "replace": "key == precision"
+        },
+        "decimal_carrier_width_ignored": {
+          "function": "rtdb_format::ipc_decimal::patch::wire",
+          "file": "rust/crates/format/src/ipc_decimal/patch.rs",
+          "find": " || stored.2 != width as i32",
+          "replace": ""
+        },
+        "decimal_child_too_deep": {
+          "function": "rtdb_format::ipc_decimal::step::child_depth",
+          "file": "rust/crates/format/src/ipc_decimal_step.rs",
+          "find": "if depth < 64 {",
+          "replace": "if depth <= 64 {"
+        },
+        "decimal_missing_parameter_slot": {
+          "function": "rtdb_format::ipc_decimal::patch::position",
+          "file": "rust/crates/format/src/ipc_decimal/patch.rs",
+          "find": "if offset == 0 { return Err(Fault::Missing); }",
+          "replace": "if offset == 0 { return Ok(base); }"
+        },
+        "decimal_truncated_parameter": {
+          "function": "rtdb_format::ipc_decimal::patch::end",
+          "file": "rust/crates/format/src/ipc_decimal/patch.rs",
+          "find": "start.checked_add(4)",
+          "replace": "start.checked_add(3)"
+        },
+        "decimal_unpatched_scale": {
+          "function": "rtdb_format::ipc_decimal::patch::native",
+          "file": "rust/crates/format/src/ipc_decimal/patch.rs",
+          "find": "if scale == s { None } else { Some(scale) }",
+          "replace": "None"
+        },
+        "decimal_width_narrowed": {
+          "function": "rtdb_format::ipc_decimal::step::supported_width",
+          "file": "rust/crates/format/src/ipc_decimal_step.rs",
+          "find": "matches!(width, 32 |",
+          "replace": "matches!(width as u16, 32 |"
         },
         "family_padding_ignored": {
           "function": "rtdb_format::ordered_index_key::family::Family::of_code",
