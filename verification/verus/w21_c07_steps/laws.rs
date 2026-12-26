@@ -2,10 +2,29 @@
 
 use crate::{address::Tenure, counter_identity::{Problem, read_identity, write_identity}, fence::{FenceActor, actors_are_ordered}};
 use crate::{address::{self, Address}, flat_keys_step, logical::ScalarType, order_step, sort_step, trust_step};
+use crate::counter_admission::{Terms, counter_add, counter_key, settlement, wait_allowed};
 use std::cmp::Ordering;
 use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor}, prelude::*, std_specs::cmp::OrdSpec};
 
 verus! {
+
+fn adds_and_settlements_share_the_key(
+    end: i64, scope: usize, cap: usize, amount: u64, close: i64, epoch: u64, revision: u64,
+) {
+    let key = counter_key(end, scope, cap);
+    let add = counter_add(amount, end, scope, cap, close);
+    let retire = settlement(epoch, key, revision, Terms::Retire, cap);
+    assert(add && epoch > 0 && revision > 0 ==> retire);
+    assert(add ==> end > 0 && close > end);
+}
+
+fn retry_wait_is_decision_only(delay: u64, attempt: u32, limit: u64) {
+    let terms = Terms::Retry(delay, attempt);
+    let replay = settlement(1, true, 1, terms, 0);
+    let fresh = wait_allowed(terms, limit);
+    assert((replay && fresh) == (0 < delay <= limit && attempt > 0));
+    assert(attempt > 0 && delay > limit ==> replay && !fresh);
+}
 
 /// M59: all tenure and actor fields survive writing and reading, including owner zero.
 fn counter_identity_round_trip(
@@ -24,6 +43,16 @@ fn counter_identity_round_trip(
         }
     }
     out
+}
+
+/// A valid add on a live tenure passes the same key check when its identity is read back.
+fn admitted_counter_round_trip(
+    tenure: Tenure, actor: FenceActor, end: i64, scope: usize, cap: usize, amount: u64, close: i64,
+) {
+    let add = counter_add(amount, end, scope, cap, close);
+    let key = counter_key(end, scope, cap);
+    let read = counter_identity_round_trip(tenure, actor, key);
+    assert(add && tenure.epoch > 0 ==> read == Ok((tenure, actor)));
 }
 
 /// Even one fallible scalar rules out discarding the tail of a partially sorted block.

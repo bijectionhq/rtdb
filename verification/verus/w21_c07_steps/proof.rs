@@ -38,6 +38,8 @@ mod actor;
 pub mod fence { pub use crate::actor::{FenceActor, actors_are_ordered}; }
 #[path = "../../../rust/crates/typed/src/owner_counter/address.rs"]
 pub mod address;
+#[path = "../../../rust/crates/typed/src/owner_counter/admission.rs"]
+mod counter_admission;
 pub mod owner_counter { pub use crate::address::Tenure; }
 #[path = "../../../rust/crates/adapter-api/src/typed/owner_counter/identity.rs"]
 mod counter_identity;

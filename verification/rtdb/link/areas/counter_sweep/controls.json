@@ -1,5 +1,33 @@
 [
   {
+    "name": "zero_window_is_valid",
+    "file": "rust/crates/typed/src/owner_counter/admission.rs",
+    "find": "out == (0 < end &&",
+    "replace": "out == (0 <= end &&",
+    "theorem": "link_counter_key"
+  },
+  {
+    "name": "close_at_window_end",
+    "file": "rust/crates/typed/src/owner_counter/admission.rs",
+    "find": "width <= cap && end < close",
+    "replace": "width <= cap && end <= close",
+    "theorem": "link_counter_add"
+  },
+  {
+    "name": "retry_has_no_attempt",
+    "file": "rust/crates/typed/src/owner_counter/admission.rs",
+    "find": "0 < delay && 0 < attempt",
+    "replace": "0 < delay",
+    "theorem": "link_settlement"
+  },
+  {
+    "name": "exclude_last_permitted_wait",
+    "file": "rust/crates/typed/src/owner_counter/admission.rs",
+    "find": "delay <= limit,\n        Terms::Retire => true",
+    "replace": "delay < limit,\n        Terms::Retire => true",
+    "theorem": "link_wait_allowed"
+  },
+  {
     "name": "a_different_owner_serves_the_sweep",
     "file": "rust/crates/database/src/serving/cut_step.rs",
     "find": "    owner == home\n}",

@@ -87784,6 +87784,10 @@
         "rtdb_typed::owner_counter::address::Tenure::opened_all": "rust/crates/typed/src/owner_counter/address.rs",
         "rtdb_typed::owner_counter::address::Tenure::partial_cmp": "rust/crates/typed/src/owner_counter/address.rs",
         "rtdb_typed::owner_counter::address::address_step::end_agrees": "rust/crates/typed/src/owner_counter/address_step.rs",
+        "rtdb_typed::owner_counter::admission::counter_add": "rust/crates/typed/src/owner_counter/admission.rs",
+        "rtdb_typed::owner_counter::admission::counter_key": "rust/crates/typed/src/owner_counter/admission.rs",
+        "rtdb_typed::owner_counter::admission::settlement": "rust/crates/typed/src/owner_counter/admission.rs",
+        "rtdb_typed::owner_counter::admission::wait_allowed": "rust/crates/typed/src/owner_counter/admission.rs",
         "rtdb_typed::place_census::admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
@@ -94087,6 +94091,30 @@
           "file": "rust/crates/typed/src/query/tuple_predicate/predicate_step.rs",
           "find": "    terms <= most\n",
           "replace": "    terms < most\n"
+        },
+        "owner_counter_empty_scope": {
+          "function": "rtdb_typed::owner_counter::admission::counter_key",
+          "file": "rust/crates/typed/src/owner_counter/admission.rs",
+          "find": "end > 0 && width != 0 && width <= cap",
+          "replace": "end > 0 && width <= cap"
+        },
+        "owner_counter_early_close": {
+          "function": "rtdb_typed::owner_counter::admission::counter_add",
+          "file": "rust/crates/typed/src/owner_counter/admission.rs",
+          "find": "counter_key(end, width, cap) && close > end",
+          "replace": "counter_key(end, width, cap) && close >= end"
+        },
+        "owner_counter_empty_cause": {
+          "function": "rtdb_typed::owner_counter::admission::settlement",
+          "file": "rust/crates/typed/src/owner_counter/admission.rs",
+          "find": "Terms::Park(width) => width != 0 && width <= cap",
+          "replace": "Terms::Park(width) => width <= cap"
+        },
+        "owner_counter_last_delay": {
+          "function": "rtdb_typed::owner_counter::admission::wait_allowed",
+          "file": "rust/crates/typed/src/owner_counter/admission.rs",
+          "find": "delay <= limit,\n        Terms::Retire |",
+          "replace": "delay < limit,\n        Terms::Retire |"
         },
         "w21_c07_address_end_agrees": {
           "function": "rtdb_typed::owner_counter::address::address_step::end_agrees",
