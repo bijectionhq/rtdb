@@ -392,6 +392,14 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	member_wake	shell	wakes_whole
 rust/crates/adapter-api/src/typed/changes/keyed.rs	reaction_firing	shell	compares the purpose; ReactionFiring::new decides
 rust/crates/adapter-api/src/typed/changes/keyed.rs	reaction_lane_lookup_to_wire	shell	passes the lane and the key on
 rust/crates/adapter-api/src/typed/changes/keyed.rs	short_receipt	shell	gives the refusal
+rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
+rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
+rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
+rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
+rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
+rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
+rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	packs all, expiry or column names into the corresponding projection oneof
+rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/fences.rs	claim_to_wire	shell	copies the claim to the wire
 rust/crates/adapter-api/src/typed/fences.rs	claims	shell	decodes each claim
 rust/crates/adapter-api/src/typed/fences.rs	confirm	shell	gathers the inputs and acts on the result; fences_step::confirms_end decides
@@ -1378,8 +1386,11 @@ rust/crates/adapter-server/src/dispatch.rs	take	shell	consumes the one-shot hand
 rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensions to DecodeMemory::of
 rust/crates/adapter-server/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
 rust/crates/adapter-server/src/ingress.rs	admit_route	shell	applies authorizing_pool and relay_requirement to the target metadata and passes the selected pool to the client certificate validator
+rust/crates/adapter-server/src/ingress.rs	connect	shell	opens the authenticated HTTP/2 channel with the ingress dialer and binds the relay member and close guard
+rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
+rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
@@ -1824,6 +1835,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	chang
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow
 rust/crates/adapter-server/src/verbs/directory.rs	taken_census	shell	head_stands, contents_stand and the checks of the cut decide
 rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
+rust/crates/analytical-client/src/refusal.rs	page_size_exceeded	shell	passes the limit kind of a LimitExceeded refusal to refusal_step::smaller_page
 rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
 rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
@@ -17566,20 +17578,32 @@ rust/crates/net/src/lib.rs	valid_wall	shell	hands the sample to wall_usable
 rust/crates/net/src/listen.rs	accepted	shell	one atomic load
 rust/crates/net/src/listen.rs	alpn_mismatches	shell	one atomic load
 rust/crates/net/src/listen.rs	handshake_failures	shell	one atomic load
+rust/crates/net/src/listen.rs	now	shell	samples monotonic elapsed time and delegates the conversion to nanos
 rust/crates/net/src/listen.rs	refused_permits	shell	one atomic load
+rust/crates/net/src/listen.rs	silent	shell	loads the silent connection metric
+rust/crates/net/src/listen.rs	unread	shell	loads the unread connection metric
+rust/crates/net/src/memory.rs	accept	shell	receives the queued duplex stream and wraps it with its peer address
+rust/crates/net/src/memory.rs	drop	shell	removes the bound name under the switchboard lock
 rust/crates/net/src/tcp.rs	accept	shell	accepts a Tokio stream, requests TCP_NODELAY and wraps the peer address
 rust/crates/net/src/tcp.rs	bind	shell	applies the member family check and dispatches socket binding by address family
 rust/crates/net/src/tcp.rs	bind_ipv6	shell	configures an IPv6-only socket and hands the nonblocking listener to Tokio
 rust/crates/net/src/tcp.rs	bind_reuse_port	shell	checks member family and configures a nonblocking shared-port listener with socket2
 rust/crates/net/src/tcp.rs	dial	shell	checks the member address family and delegates the timed connect to Tokio
+rust/crates/net/src/tcp.rs	not_tcp	shell	formats the address in the typed address-kind refusal
 rust/crates/net/src/tcp.rs	resolve	shell	runs lookup_host under the supplied timeout and checks the family of each member address
 rust/crates/net/src/tls/mod.rs	choose	shell	calls the chooser that the caller gave
 rust/crates/net/src/tls/mod.rs	hello	shell	reads the client hello from rustls
 rust/crates/net/src/tls/mod.rs	server_handshake	shell	runs the given handshake and copies the chain, name and protocol that rustls reports
 rust/crates/net/src/tls/mod.rs	terminate	shell	one server handshake through tokio-rustls
+rust/crates/net/src/tls/mod.rs	tls_accept_failed	shell	wraps an I/O failure in the TLS accept anomaly
+rust/crates/net/src/tls/pem.rs	invalid	shell	constructs the typed invalid PEM anomaly
 rust/crates/net/src/tls/validation.rs	proved_key	shell	delegates certificate parsing and key digest calculation to rtdb_crypto
+rust/crates/net/src/tls/validation.rs	root_hint_subjects	shell	returns the empty list of X.509 root hints
 rust/crates/net/src/tls/validation.rs	supported_verify_schemes	shell	passes the call to rustls
+rust/crates/net/src/tls/validation.rs	verify	shell	parses the end entity with webpki and passes it to verify_path
+rust/crates/net/src/tls/validation.rs	verify_client	shell	delegates client certificate validation to verify with client-auth usage
 rust/crates/net/src/tls/validation.rs	verify_path	shell	passes the provider, roots, intermediates, time and usage to webpki
+rust/crates/net/src/tls/validation.rs	verify_server_cert	shell	returns the rustls verification marker only after the supplied path validator succeeds
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
 rust/crates/observe/src/catalog.rs	database_tag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
