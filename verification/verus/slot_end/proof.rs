@@ -7,6 +7,10 @@ pub mod coord;
 
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs"]
 mod slot_end;
+use slot_end::SlotEnd;
+
+#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"]
+mod displaced;
 
 mod laws;
 

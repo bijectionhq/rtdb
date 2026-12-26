@@ -7,7 +7,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::super::SlotEnd;
+use super::SlotEnd;
 use rtdb_value::coord::Version;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

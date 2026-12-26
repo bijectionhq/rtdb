@@ -22,7 +22,14 @@
     "proof::slot_end::SlotEnds::into_slots": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
     "proof::laws::the_first_mask_ends_the_sample": "verification/verus/slot_end/laws.rs",
     "proof::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::laws::a_rewrite_brings_no_displaced_sample_back": "verification/verus/slot_end/laws.rs"
+    "proof::laws::a_rewrite_brings_no_displaced_sample_back": "verification/verus/slot_end/laws.rs",
+    "proof::displaced::absorbs": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::answer": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::capped_point": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::capped_end": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
     "a_later_mask_moves_the_end": {
@@ -281,6 +288,74 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_excludes_its_own_edit": {
+      "defect": "Floor excludes its own edit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "at.0 <= floor.0",
+          "replace": "at.0 < floor.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "absorbs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_drops_its_limit": {
+      "defect": "Fork drops its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "_ => Some(limit + 1),",
+          "replace": "_ => Some(limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "capped_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_extends_a_point": {
+      "defect": "Fork extends a point.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "(at, if at < limit { at } else { limit })",
+          "replace": "(at, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "capped_point",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookup_includes_the_exclusive_end": {
+      "defect": "Lookup includes the exclusive end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "find": "else { end - 1 }",
+          "replace": "else { end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "function": "last_instant",
           "category": "postcondition not satisfied"
         }
       ]

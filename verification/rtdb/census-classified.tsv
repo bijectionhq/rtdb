@@ -11382,7 +11382,6 @@ rust/crates/fold-persisted/src/read/capture.rs	records_transaction	shell	gives b
 rust/crates/fold-persisted/src/read/capture.rs	require_pinned	shell	asks the held owner of the pin, and refuses a partial read that has no owner
 rust/crates/fold-persisted/src/read/capture.rs	row_iids	shell	2 functions of this name, each: gives back what `row_iids` of the snapshot answers, or the ids of the table at home where it refuses
 rust/crates/fold-persisted/src/read/capture.rs	statement_cap	shell	sets the cap on a read whose cut is later than the cap
-rust/crates/fold-persisted/src/read/capture.rs	system_limit	shell	passes the caps to tighter_limit and the basis
 rust/crates/fold-persisted/src/read/capture.rs	tables	shell	gives back what `snapshot`, `tables` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for	shell	builds the basis at the time that `latest_seen` answers, or at genesis without a cut
 rust/crates/fold-persisted/src/read/capture.rs	temporal_basis_for_read	shell	reads the times of a read and builds the basis that `times_from` and `capped_cut` name
