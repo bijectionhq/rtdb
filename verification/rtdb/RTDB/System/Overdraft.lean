@@ -34,6 +34,26 @@ theorem release_accounting {parent excess bytes paid left : Nat} {waited keep : 
   · have remaining : 0 < excess - bytes ↔ bytes < excess := by omega
     rw [keeping, retains, remaining]
 
+/-- Swapping two releases can move the refund from one holder to the other.
+It preserves the total refund, final balance and decision to retain the turn. -/
+theorem exchange_releases {excess a b paidA paidB paidAB paidBA midA midB leftAB leftBA : Nat}
+    {waited keepA keepB keepAB keepBA : Bool}
+    (firstA : released excess a waited paidA midA keepA)
+    (thenB : released midA b waited paidAB leftAB keepAB)
+    (firstB : released excess b waited paidB midB keepB)
+    (thenA : released midB a waited paidBA leftBA keepBA) :
+    leftAB = leftBA ∧ a - paidA + (b - paidAB) = b - paidB + (a - paidBA) ∧
+      (keepAB = true ↔ keepBA = true) := by
+  obtain ⟨rfl, rfl, _⟩ := firstA
+  obtain ⟨rfl, rfl, _⟩ := firstB
+  obtain ⟨rfl, rfl, keptAB⟩ := thenB
+  obtain ⟨rfl, rfl, keptBA⟩ := thenA
+  have same : excess - a - b = excess - b - a := by omega
+  refine ⟨same, ?_, ?_⟩
+  · unfold repayment
+    omega
+  · rw [keptAB, keptBA, same]
+
 /-- The first component is excess still held, the second is the refund to the parent. -/
 def refunds (excess : Nat) : List Nat → Nat × Nat
   | [] => (excess, 0)

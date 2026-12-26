@@ -27,6 +27,8 @@ theorem link_release_spec (excess bytes : Nat) (waited : Bool) (paid left : Nat)
 #print axioms link_repaid
 #print axioms link_keeps_turn
 #print axioms link_release_spec
+#print axioms Overdraft.exchange_releases
 #print axioms Overdraft.cancel_pending
+#print axioms Overdraft.cancel_overlapping
 
 end RTDB.Link.overdraft

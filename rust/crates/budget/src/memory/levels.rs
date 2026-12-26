@@ -979,13 +979,15 @@ impl<'a, C, T, E, L, B: Books<'a, C, T, E, L>> Account<Denied<'a, C, T, E, L>> f
 fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent() {
     use super::{Counters, MemoryBudget};
 
-    let cases: &[(&[usize], &[usize])] = &[
-        (&[4], &[5]),
-        (&[1, 0, 2, 1], &[5]),
-        (&[1, 0, 2, 1], &[5, 6]),
-        (&[4], &[6, 5]),
+    let cases: &[(&[usize], &[usize], &[usize])] = &[
+        (&[4], &[5], &[5]),
+        (&[1, 0, 2, 1], &[5], &[5]),
+        (&[1, 0, 2, 1], &[5, 6], &[6, 5]),
+        (&[1, 0, 2, 1], &[5, 6], &[5, 6]),
+        (&[4], &[6, 5], &[5, 6]),
+        (&[4], &[6, 5], &[6, 5]),
     ];
-    for &(drops, claims) in cases {
+    for &(drops, claims, cancellations) in cases {
         let node = MemoryBudget::new(8);
         let child = node.overdraft_within(10, Default::default());
         let mut books = Counters;
@@ -1006,7 +1008,7 @@ fn a_release_during_overdraft_admission_moves_part_of_the_rollback_to_the_parent
             assert_eq!((node.used_bytes(), child.used_bytes()), (8, left));
             assert!(node.overdraft().try_reserve(9).is_none());
         }
-        for &pending in claims.iter().rev() {
+        for &pending in cancellations {
             assert_eq!((node.used_bytes(), child.used_bytes()), (8, 6));
             assert!(node.overdraft().try_reserve(9).is_none());
             let observed = books.shown(&child);

@@ -173,6 +173,37 @@ fn overlapping_overdraft_claims<T>(
     (parent, balance, retained, earlier, later)
 }
 
+/// Two adjacent repayments can include either holder releases or cancellations.
+/// The sum need not fit in a machine word, so return each shortfall to the parent separately.
+fn repay_pair<T>(
+    funded: usize, beyond: usize, a: usize, b: usize, turn: Option<T>, waited: bool,
+) -> (out: (usize, usize, Option<T>))
+    requires a + b <= funded + beyond,
+    ensures
+        out.0 + out.1 + a + b == funded + beyond,
+        out.0 <= funded,
+        out.1 == if a + b < beyond { beyond - a - b } else { 0 },
+        out.2 == if waited || a + b < beyond { turn } else { None },
+{
+    let mut excess = beyond;
+    let mut permit = turn;
+    let first_paid = repay(&mut excess, a, &mut permit, waited);
+    let parent = funded - (a - first_paid);
+    let next_paid = repay(&mut excess, b, &mut permit, waited);
+    (parent - (b - next_paid), excess, permit)
+}
+
+/// Compare the permit itself as well as both balances after swapping the operations.
+fn adjacent_repayments_commute<T>(
+    funded: usize, beyond: usize, a: usize, b: usize, left: Option<T>, right: Option<T>, waited: bool,
+)
+    requires a + b <= funded + beyond, left == right,
+{
+    let ab = repay_pair(funded, beyond, a, b, left, waited);
+    let ba = repay_pair(funded, beyond, b, a, right, waited);
+    assert(ab == ba);
+}
+
 /// An overdraft holds `funded` bytes of its parent's room and `beyond` bytes more. A release of `bytes` leaves exactly the rest
 /// of both, and the parent gets back no byte that it did not give.
 fn the_parent_gets_back_what_it_gave(funded: usize, beyond: usize, bytes: usize) -> (out: (usize, usize))
