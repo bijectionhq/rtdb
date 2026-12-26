@@ -8658,6 +8658,7 @@
         "rtdb_cell::lifecycle::desk::genesis::genesis_step::same_name": "rust/crates/cell/src/lifecycle/desk/genesis_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::census_time": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::coverage": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::coverage_update": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::covered_version": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::initial": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
         "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::micros": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
@@ -12268,6 +12269,12 @@
           "find": "    if serving { (false, Some(begun)) } else { (true, None) }\n",
           "replace": "    if serving { (false, Some(begun)) } else { (false, None) }\n"
         },
+        "w21_c14_enrollment_invalid_cut": {
+          "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::coverage_update",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        CoverageRead::Missing | CoverageRead::Invalid(_) => Ok(None),",
+          "replace": "        CoverageRead::Missing => Ok(None),\n        CoverageRead::Invalid(error) => Err(error),"
+        },
         "w21_c14_enrollment_micros": {
           "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::micros",
           "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
@@ -12297,6 +12304,12 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
           "find": "    if serving { replaced } else { true }",
           "replace": "    !serving"
+        },
+        "w21_c14_enrollment_unavailable": {
+          "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::coverage_update",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        CoverageRead::Unavailable(failure) => Err(failure),",
+          "replace": "        CoverageRead::Unavailable(_) => Ok(None),"
         },
         "w21_c14_enrollment_write_answer": {
           "function": "rtdb_cell::lifecycle::region_recovery::enrollment::enrollment_step::write_answer",

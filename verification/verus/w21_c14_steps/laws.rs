@@ -63,6 +63,15 @@ proof fn a_delayed_reply_neither_revives_nor_backdates_the_cell(replaced: bool, 
 {
 }
 
+proof fn only_a_failed_read_leaves_previous_coverage_in_place<T, E>(read: enrollment_step::CoverageRead<T, E>, cut: T)
+    ensures
+        (enrollment_step::replacement(read) is Err) <==> (read is Unavailable),
+        (enrollment_step::replacement(read) == Ok(None)) <==> ((read is Missing) || (read is Invalid)),
+        (enrollment_step::replacement(read) == Ok(Some(cut)))
+            <==> (read == enrollment_step::CoverageRead::Verified(cut)),
+{
+}
+
 proof fn cut_fields_have_one_source(cut: Option<enrollment_step::Cut>)
     ensures
         (enrollment_step::version(cut) is Some) <==> (enrollment_step::census(cut) is Some),

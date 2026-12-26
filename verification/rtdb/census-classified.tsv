@@ -5357,7 +5357,7 @@ rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	answer	shell	sample
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	check	shell	reads the matching cell and translates the generation decision to a refusal
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	coverage	shell	asks the configured coverage about the database
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	enroll	shell	opens optional cut coverage and the writer generation
-rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe	shell	reads and verifies the latest certificate and stores its living cuts
+rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe	shell	reads the witness, verifies its latest certificate and applies the replacement selected by enrollment_step::coverage_update
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	observe_generation	shell	runs the spaced generation read and logs failures
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	of	shell	copies a single observation for enrollment_step::coverage and attaches the shipped limit
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	open	shell	loads the first witness observation into the monitor

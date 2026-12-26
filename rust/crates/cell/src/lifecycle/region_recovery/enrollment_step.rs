@@ -10,6 +10,14 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Answer { Allow, Fenced, Unreachable }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum CoverageRead<T, E> {
+    Unavailable(E),
+    Missing,
+    Invalid(E),
+    Verified(T),
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Cut {
@@ -61,6 +69,27 @@ pub(crate) open spec fn census(cut: Option<Cut>) -> Option<i64> {
 pub(crate) open spec fn erase(cut: Option<Cut>) -> Option<u64> {
     match cut { Some(item) => item.open_erase, None => None }
 }
+
+pub(crate) open spec fn replacement<T, E>(read: CoverageRead<T, E>) -> Result<Option<T>, E> {
+    match read {
+        CoverageRead::Verified(cut) => Ok(Some(cut)),
+        CoverageRead::Missing => Ok(None),
+        CoverageRead::Invalid(_) => Ok(None),
+        CoverageRead::Unavailable(error) => Err(error),
+    }
+}
+}
+
+/// An unanswered read preserves the previous cut. An answered read replaces it, possibly with no coverage.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == replacement(read),
+))]
+pub(crate) fn coverage_update<T, E>(read: CoverageRead<T, E>) -> Result<Option<T>, E> {
+    match read {
+        CoverageRead::Unavailable(failure) => Err(failure),
+        CoverageRead::Missing | CoverageRead::Invalid(_) => Ok(None),
+        CoverageRead::Verified(living) => Ok(Some(living)),
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

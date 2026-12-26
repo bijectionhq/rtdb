@@ -383,7 +383,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`reclaim_kernel_step`](areas/reclaim_kernel_step/Equivalences.lean) | `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code`, `link_unread_code`, `link_owed_code`, `link_writer_code`, `link_fence_code`, `link_suspend_code`, `link_dropped_code`, `link_later_code` |
 | [`record_charge`](areas/record_charge/Equivalences.lean) | `link_retained` |
 | [`record_replace`](areas/record_replace/Equivalences.lean) | `link_admitted` |
-| [`region_answer`](areas/region_answer/Equivalences.lean) | `link_refresh_serving_spec`, `link_replaced_after_spec`, `link_serves` |
+| [`region_answer`](areas/region_answer/Equivalences.lean) | `link_replaced_after_spec`, `link_refresh_serving_spec`, `link_serves` |
 | [`register_edit`](areas/register_edit/Equivalences.lean) | `link_cuts_kept` |
 | [`replay_start`](areas/replay_start/Equivalences.lean) | `link_replayed_from` |
 | [`replica_publication`](areas/replica_publication/Equivalences.lean) | `link_answers`, `link_shows`, `link_asks` |

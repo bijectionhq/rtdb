@@ -57,6 +57,7 @@
     "proof::enrollment_step::covered_version": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::census_time": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::open_erase": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+    "proof::enrollment_step::coverage_update": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::coverage": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::initial": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::evaluation_step::arity": "rust/crates/geometry/src/predicates/evaluation_step.rs",
@@ -76,6 +77,7 @@
     "proof::laws::an_older_round_cannot_reenter_grace": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::saturation_survives_the_fixed_charge": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::a_delayed_reply_neither_revives_nor_backdates_the_cell": "verification/verus/w21_c14_steps/laws.rs",
+    "proof::laws::only_a_failed_read_leaves_previous_coverage_in_place": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::cut_fields_have_one_source": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::an_unknown_or_overflowing_age_never_looks_fresh": "verification/verus/w21_c14_steps/laws.rs",
     "proof::laws::only_a_serving_generation_of_this_cell_writes": "verification/verus/w21_c14_steps/laws.rs",
@@ -727,6 +729,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
           "function": "open_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_invalid_cut": {
+      "defect": "Retains the previous coverage when the latest certificate does not verify.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        CoverageRead::Missing | CoverageRead::Invalid(_) => Ok(None),",
+          "replace": "        CoverageRead::Missing => Ok(None),\n        CoverageRead::Invalid(error) => Err(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "coverage_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c14_enrollment_unavailable": {
+      "defect": "Clears the previous coverage when the witness is unreachable.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "find": "        CoverageRead::Unavailable(failure) => Err(failure),",
+          "replace": "        CoverageRead::Unavailable(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
+          "function": "coverage_update",
           "category": "postcondition not satisfied"
         }
       ]

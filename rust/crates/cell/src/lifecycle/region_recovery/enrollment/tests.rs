@@ -120,6 +120,40 @@ impl CellCoverageRead for Cuts {
     }
 }
 
+struct SupersededCuts(Arc<Cuts>);
+
+#[async_trait]
+impl CellCoverageRead for SupersededCuts {
+    async fn latest(&self, cell: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> {
+        let mut latest = self.0.latest(cell).await?;
+        if let Some((_, view)) = &mut latest {
+            view.latest = None;
+        }
+        Ok(latest)
+    }
+}
+
+#[tokio::test]
+async fn an_absent_or_unverifiable_certificate_clears_the_previous_coverage() {
+    let cuts = Arc::new(Cuts(Mutex::new(Some(Some((12, 25, None))))));
+    let shipped = ShippedCuts { cuts: cuts.clone(), max_uncovered_commits: None };
+    let mut coverage = ObservedCoverage::open(shipped, CellId::new("cell").unwrap()).await.unwrap();
+    assert_eq!(coverage.of(DATABASE).covered, Some(12));
+
+    *cuts.0.lock() = Some(None);
+    coverage.observe().await.unwrap();
+    assert_eq!(coverage.of(DATABASE).covered, None);
+
+    *cuts.0.lock() = Some(Some((13, 25, None)));
+    coverage.observe().await.unwrap();
+    assert_eq!(coverage.of(DATABASE).covered, Some(13));
+
+    coverage.shipped.cuts = Arc::new(SupersededCuts(cuts));
+    coverage.observe().await.unwrap();
+    let seen = coverage.of(DATABASE);
+    assert_eq!((seen.covered, seen.census_us, seen.open_erase), (None, None, None));
+}
+
 #[tokio::test]
 async fn a_node_knows_what_its_newest_valid_cut_covers_and_keeps_it_while_the_witness_is_away() {
     let cuts = Arc::new(Cuts(Mutex::new(Some(None))));

@@ -149,18 +149,26 @@ impl ObservedCoverage {
     /// A cut that cannot be verified restores nothing, so it covers nothing. A database whose image expired is not covered
     /// either. `Err` when the witness gave no answer, which leaves the last observation in place.
     async fn observe(&self) -> Result<()> {
-        let covered = match self.shipped.cuts.latest(self.cell.as_str()).await? {
-            None => Covered::default(),
-            Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
+        let read = match self.shipped.cuts.latest(self.cell.as_str()).await {
+            Err(error) => step::CoverageRead::Unavailable(error),
+            Ok(None) => step::CoverageRead::Missing,
+            Ok(Some((certificate, view))) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
                 Ok(verified) => {
                     let living = verified.cut().living();
-                    Covered(living.map(|(cut, census)| (cut.bucket.database, CoveredDatabase { version: cut.covered_version, census, open_erase: cut.open_erase })).collect())
+                    let covered = living.map(|(cut, census)| (cut.bucket.database, CoveredDatabase {
+                        version: cut.covered_version, census, open_erase: cut.open_erase,
+                    })).collect();
+                    step::CoverageRead::Verified(Covered(covered))
                 }
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
-                    Covered::default()
+                    step::CoverageRead::Invalid(error)
                 }
             },
+        };
+        let covered = match step::coverage_update(read)? {
+            Some(covered) => covered,
+            None => Covered::default(),
         };
         *self.observed.lock() = covered;
         Ok(())

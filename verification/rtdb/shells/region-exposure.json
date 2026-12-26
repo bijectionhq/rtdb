@@ -23,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs"
       ],
       "require": {
-        "a cut that does not verify covers nothing": "match verify_latest_cell_cut\\(&certificate, self\\.cell\\.as_str\\(\\), &view\\) \\{\\s*Ok\\(verified\\) => \\{[\\s\\S]{0,500}?Err\\(error\\) => \\{[^}]*?Covered::default\\(\\)\\s*\\}"
+        "a cut that does not verify covers nothing": "let read = match self\\.shipped\\.cuts\\.latest\\(self\\.cell\\.as_str\\(\\)\\)\\.await \\{\\s*Err\\(error\\) => step::CoverageRead::Unavailable\\(error\\),\\s*Ok\\(None\\) => step::CoverageRead::Missing,\\s*Ok\\(Some\\(\\(certificate, view\\)\\)\\) => match verify_latest_cell_cut\\(&certificate, self\\.cell\\.as_str\\(\\), &view\\) \\{\\s*Ok\\(verified\\) => \\{\\s*let living = verified\\.cut\\(\\)\\.living\\(\\);\\s*let covered = living\\.map\\(\\|\\(cut, census\\)\\| \\(cut\\.bucket\\.database, CoveredDatabase \\{\\s*version: cut\\.covered_version, census, open_erase: cut\\.open_erase,\\s*\\}\\)\\)\\.collect\\(\\);\\s*step::CoverageRead::Verified\\(Covered\\(covered\\)\\)\\s*\\}\\s*Err\\(error\\) => \\{\\s*tracing::warn!\\([^;]*;\\s*step::CoverageRead::Invalid\\(error\\)\\s*\\}\\s*\\},\\s*\\};\\s*let covered = match step::coverage_update\\(read\\)\\? \\{\\s*Some\\(covered\\) => covered,\\s*None => Covered::default\\(\\),\\s*\\};\\s*\\*self\\.observed\\.lock\\(\\) = covered;"
       }
     },
     {
