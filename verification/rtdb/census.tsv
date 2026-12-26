@@ -5101,7 +5101,8 @@ rust/crates/writer/src/pipeline.rs	rust/crates/writer	kernel+test	86	0	0	14	0	0	
 rust/crates/writer/src/pipeline/adapter_submit.rs	rust/crates/writer	kernel	26	0	0	3	0	3	0	20	0	0	0	0	-
 rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs	rust/crates/writer	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w16_c01_steps
 rust/crates/writer/src/pipeline/admission.rs	rust/crates/writer	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
-rust/crates/writer/src/pipeline/backup.rs	rust/crates/writer	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
+rust/crates/writer/src/pipeline/backup.rs	rust/crates/writer	kernel	8	0	0	0	0	3	0	5	0	0	0	0	-
+rust/crates/writer/src/pipeline/backup_step.rs	rust/crates/writer	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w22_c04_steps
 rust/crates/writer/src/pipeline/bound_reclaim.rs	rust/crates/writer	kernel	10	0	0	0	0	8	0	2	0	0	0	0	-
 rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs	rust/crates/writer	kernel+test	11	2	4	0	0	0	0	0	4	1	6	0	bound_walk
 rust/crates/writer/src/pipeline/bound_seed.rs	rust/crates/writer	kernel	11	0	0	0	0	4	0	7	0	0	0	0	-
@@ -5112,7 +5113,8 @@ rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	rust/crates/writer	ke
 rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	rust/crates/writer	kernel	8	3	0	0	0	0	0	0	0	5	2	0	evidence_run
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	rust/crates/writer	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w9_we_steps
 rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	rust/crates/writer	kernel	4	2	0	0	0	0	0	0	0	2	2	0	holder_step
-rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	rust/crates/writer	kernel+test	16	0	0	3	0	9	0	2	2	0	0	0	-
+rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	rust/crates/writer	kernel+test	16	0	0	3	0	3	0	8	2	0	0	0	-
+rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c18_steps
 rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	rust/crates/writer	kernel	6	5	0	0	0	0	0	0	0	1	5	0	home_step
 rust/crates/writer/src/pipeline/cut_evidence/keep_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	keep_run
 rust/crates/writer/src/pipeline/cut_evidence/link_step.rs	rust/crates/writer	kernel	2	1	0	0	0	0	0	0	0	1	1	0	link_step

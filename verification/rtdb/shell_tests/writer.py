@@ -2268,6 +2268,49 @@ class WriterShellTests(ShellCase):
             "if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }",
             ("", "if !admits_hold(cut, time.0, 0, range.from.0) { return Err(basis_retired()); }"))
 
+    def test_home_page_needs_the_requested_scope_the_checked_search_and_the_verified_owner(self):
+        scope = "Home admits one table and window with the supplied owner hint and bounds idle evidence by applied"
+        exact = "the Exact search narrows only around an admitted frame or a fully read half"
+        timed = "the timed Home search propagates archive failures and aligned frame refusals"
+        owner = "Home returns only a verified page from a live version under the log verifier"
+        for law, original, replacement in (
+            (scope, "selection.windows.len(), selection.tables.len()", "selection.windows.len(), 1"),
+            (scope, "single_log_scope_owner(window, hint)?", "single_log_scope_owner(window, None)?"),
+            (scope, "step::applied_top(through.0, applied.0)", "through.0"),
+            (exact, "step::positions(1, end.0)", "step::positions(2, end.0)"),
+            (exact, "step::middle(low, high)", "step::middle(high, low)"),
+            (exact, "for at in middle..=high", "for at in middle..high"),
+            (exact, "self.source.frame(&self.log, Lsn(at)).await?", "self.source.frame(&self.log, Lsn(at)).await.ok().flatten()"),
+            (exact, "step::later(at, high)", "step::later(at, middle)"),
+            (exact, "step::earlier(low, middle)", "step::earlier(low, high)"),
+            (timed, "self.source.frame(&self.log, at).await?", "self.source.frame(&self.log, at).await.ok().flatten()"),
+            (timed, "admit_aligned_frame(&frame)? else", "admit_aligned_frame(&frame).ok().flatten() else"),
+            (owner, "home.check_not_undone(version.0)?;", ""),
+            (owner, "Some(self.log.verifier.as_ref())", "None"),
+        ):
+            self.check_rejected_replacements("owner-single-log", law, original, (replacement,))
+
+    def test_pins_carry_the_same_cursor_witness_and_refusal_into_the_checked_decisions(self):
+        bounds = "only a checked feed cursor exempts a pin from the upper time bound"
+        renewal = "a renewal keeps the first position only for the held time cursor and class"
+        late = "a late pin retries only under a newer witness and distinguishes expiry from an earlier fence"
+        refusal = "a refusal of an armed placement is definite only if the new head confirms the same key"
+        basis = "a basis names this database and an admitted batch before its time is read"
+        for law, original, replacement in (
+            (bounds, "range.through.0, after.is_some()", "range.through.0, true"),
+            (renewal, "(held.time.0, held.after)", "(held.time.0, after)"),
+            (renewal, "(time.0, after), held.class == class", "(time.0, after), true"),
+            (late, "let judged = meta.index().witnessed_lower();", "let judged = newest;"),
+            (late, "backup_step::is_expiry(before.0, expires.0)", "true"),
+            (refusal, "meta.arms_placements(transaction_key)", "false"),
+            (refusal, "self.database.require_prefix()?.transactions.head().meta.pin_request_refused(transaction_key, None)",
+             "meta.pin_request_refused(transaction_key, None)"),
+            (refusal, "backup_step::is_definite(refused)", "true"),
+            (basis, "basis.database_id() == self.database.database_id(), basis.position(), newest", "true, basis.position(), newest"),
+            (basis, "basis.position(), newest)", "basis.position(), u64::MAX)"),
+        ):
+            self.check_rejected_replacements("pin-floor", law, original, (replacement,))
+
     def test_a_pin_is_judged_under_the_witness_of_its_own_record(self):
         for law, original, mutants in (
             ("a pin is judged under the witness that its record will carry",
