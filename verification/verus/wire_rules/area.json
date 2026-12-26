@@ -6,7 +6,10 @@
     "rust/crates/wire/src/grpc/pool.rs",
     "rust/crates/wire/data.rs",
     "rust/crates/wire/limit.rs",
-    "rust/crates/wire/src/requirement.rs"
+    "rust/crates/wire/src/requirement.rs",
+    "rust/crates/adapter-server/src/protocol/database.rs",
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/adapter-server/src/protocol/fences.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -70,7 +73,11 @@
     "proof::fields_rule::charge_skipped": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::sibling_grouping": "verification/verus/wire_rules/laws.rs",
     "proof::admission_rule::revision_offset": "rust/crates/wire/src/admission_rule.rs",
-    "proof::laws::revision_frame_round_trip": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::revision_frame_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::identifier_round_trip": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::route_reencodes": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "development_rule_written_as_proved": {
@@ -961,6 +968,40 @@
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
           "function": "revision_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "identifier_omitted": {
+      "defect": "Drop the identifier when serializing a route or an operator actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "    id.as_slice()\n",
+          "replace": "    &[]\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "identifier_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "other_route_same_width": {
+      "defect": "Accept a different database of the same width.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "requested == identifier_bytes(bound)",
+          "replace": "requested.len() == identifier_bytes(bound).len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "identifies",
           "category": "postcondition not satisfied"
         }
       ]

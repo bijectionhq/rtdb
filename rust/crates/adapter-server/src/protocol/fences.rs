@@ -1,6 +1,7 @@
 use rtdb_adapter_api::{status::invalid_request_status, typed::fences};
 use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineageSwap};
 use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
+use rtdb_wire::admission_rule::{exact_bytes, identifier_bytes};
 use tonic::Status;
 
 use super::proto;
@@ -24,7 +25,7 @@ pub fn lineage_name(wire: &str) -> Result<FenceLineageName, Status> {
 /// The stable fence actor a forced swap names: the digest `rtdb_auth::Principal::fence_actor` derives, the same one the
 /// actor's own swaps use. Only the cell control listener accepts it.
 pub fn operator_actor(request: &operator::SwapFenceLineageRequest) -> Result<FenceActor, Status> {
-    request.fence_actor.as_slice().try_into().ok().map(FenceActor::new)
+    exact_bytes::<32>(&request.fence_actor).map(FenceActor::new)
         .ok_or_else(|| invalid_request_status("A forced lineage swap requires the 32-byte stable actor digest"))
 }
 
@@ -35,7 +36,7 @@ pub fn operator_namespace(request: &operator::SwapFenceLineageRequest) -> Result
 
 /// The 32-byte wire form of a stable fence actor digest.
 pub fn actor_to_wire(actor: FenceActor) -> bytes::Bytes {
-    bytes::Bytes::copy_from_slice(&actor.digest())
+    bytes::Bytes::copy_from_slice(identifier_bytes(&actor.digest()))
 }
 
 /// A swap's reply: its outcome, the lineage namespace, and the stable fence actor that owns that lineage.
@@ -100,6 +101,8 @@ mod tests {
         };
         let actor = operator_actor(&request).unwrap();
         assert_eq!(actor, FenceActor::new([9; 32]));
+        assert_eq!(actor_to_wire(actor).as_ref(), request.fence_actor.as_slice());
+        assert!(operator_actor(&operator::SwapFenceLineageRequest { fence_actor: vec![9; 33], ..Default::default() }).is_err());
         assert_eq!(operator_namespace(&request).unwrap(),
             FenceNamespace::of_lineage(actor, &FenceLineageName::new("installation-a").unwrap()));
         assert!(operator_actor(&operator::SwapFenceLineageRequest { fence_actor: vec![9; 31], ..request }).is_err());

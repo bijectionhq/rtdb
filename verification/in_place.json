@@ -105496,6 +105496,8 @@
         "rtdb_wire::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",

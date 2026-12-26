@@ -1148,7 +1148,8 @@ fn measured(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 }
 
 pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
-    DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
+    rtdb_wire::admission_rule::exact_bytes::<16>(bytes).map(DatabaseId)
+        .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
 }
 
 /// Whether the query, a component of its fusion or the right side of its spatial or nearest join reads over staged edits.

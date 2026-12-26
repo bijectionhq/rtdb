@@ -5,6 +5,7 @@ use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number,
 use crate::admission_rule::{delivery_limit, row_delivery, DeliveryLimit, LimitClass, RowDelivery};
 use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
 use crate::admission_rule::{PositionForm, position_form, read_position};
+use crate::admission_rule::{exact_bytes, identifier_bytes, identifies};
 use crate::admission_rule::{AuthorityForm, authority_form, read_authority};
 use crate::fields_rule::{charge_bytes, charge_each, count_step, descend_depth, field_kind_of, memory_of, WireFieldKind};
 use crate::fields_rule::{admission_input, nested_frame, FrameFault};
@@ -12,6 +13,32 @@ use crate::pool_rule::{check_sole_header, SoleHeaderFault};
 use vstd::prelude::*;
 
 verus! {
+
+/// M59. A written database or fence actor reopens as exactly that identity.
+fn identifier_round_trip<const N: usize>(id: &[u8; N]) {
+    let wire = identifier_bytes(id);
+    let admitted = identifies(wire, id);
+    assert(admitted);
+    let read = exact_bytes::<N>(wire);
+    assert(read is Some);
+    if let Some(value) = read {
+        assert(value =~= *id);
+    }
+}
+
+/// M59. Admission is equivalent to decoding the bound value, including at the width boundary.
+fn route_reencodes<const N: usize>(wire: &[u8], bound: &[u8; N]) {
+    let admitted = identifies(wire, bound);
+    match exact_bytes::<N>(wire) {
+        Some(value) => {
+            let again = identifier_bytes(&value);
+            assert(again@ == wire@);
+            if admitted { assert(value =~= *bound); }
+            assert(admitted <==> value == *bound);
+        },
+        None => assert(!admitted && wire@.len() != N),
+    }
+}
 
 /// Both inverses concern the shipped codec. Unknown numbers cannot be normalized.
 fn proof_round_trip(level: ActorProof, number: i32) {

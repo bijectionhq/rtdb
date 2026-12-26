@@ -5917,7 +5917,7 @@ class ControlPlaneShellTests(ShellCase):
              "Ok(FenceNamespace::of_lineage(operator_actor(request)?, &lineage_name(&request.lineage)?))",
              "Ok(FenceNamespace(operator_actor(request)?.digest()))"),
             ("an operator override names one actor's one lineage (R84 Section 3.1)",
-             "request.fence_actor.as_slice().try_into()", "forged_actor()"),
+             "exact_bytes::<32>(&request.fence_actor)", "forged_actor()"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 

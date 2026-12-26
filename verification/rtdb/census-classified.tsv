@@ -1839,6 +1839,9 @@ rust/crates/adapter-server/src/protocol/change_feed.rs	lapsed	shell	wraps each e
 rust/crates/adapter-server/src/protocol/change_feed.rs	pin_asked	shell	projects only the open cursor_pin_id into requested_pin for the relay claim
 rust/crates/adapter-server/src/protocol/change_feed.rs	require_feed_visibility	shell	projects the reader scope into raw_feed and reports the row visibility feature on refusal
 rust/crates/adapter-server/src/protocol/charge.rs	charge	shell	passes request_charge to the memory budget and renders a pre-admission reservation failure
+rust/crates/adapter-server/src/protocol/database.rs	admit	shell	Delegates complete route equality to identifies and renders a mismatch as rebound to the bound database
+rust/crates/adapter-server/src/protocol/database.rs	gone	shell	Constructs the unscoped Gone message with the supplied cause and no rescope
+rust/crates/adapter-server/src/protocol/database.rs	rebound	shell	Wraps the bound database wire image in a Rebound rescope without a certificate or prefix
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode_attach_audience	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
@@ -1868,7 +1871,7 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	charge_walked	shell	thin 
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_bytes	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_frame_budget	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	check_read_redemption	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
-rust/crates/adapter-server/src/protocol/decode/data.rs	database	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
+rust/crates/adapter-server/src/protocol/decode/data.rs	database	shell	Wraps the 16 bytes admitted by exact_bytes as DatabaseId or reports an invalid request
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode_checked_request	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
 rust/crates/adapter-server/src/protocol/decode/data.rs	decode_pin_feed_order	shell	thin request-decode wrapper delegating pure framing and budget checks to data_step
@@ -1906,8 +1909,11 @@ rust/crates/adapter-server/src/protocol/decode/data.rs	without_held	shell	thin r
 rust/crates/adapter-server/src/protocol/epochs.rs	epochs_to_wire	shell	passes the call on with its own arguments; open callees: observed_epochs_to_wire (adapter-api/src/typed/epochs.rs)
 rust/crates/adapter-server/src/protocol/epochs.rs	expectation	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/epochs.rs	mismatch_reason	shell	puts each value in the field that names it
+rust/crates/adapter-server/src/protocol/fences.rs	lineage_name	shell	Maps a rejected FenceLineageName constructor result to an invalid request
+rust/crates/adapter-server/src/protocol/fences.rs	operator_actor	shell	Decodes the operator field through exact_bytes at the actor width and maps absence to an invalid request
 rust/crates/adapter-server/src/protocol/fences.rs	operator_namespace	shell	passes the call on with its own arguments; open callees: of_lineage (typed/src/fence.rs), operator_actor (this file), lineage_name (this file)
 rust/crates/adapter-server/src/protocol/fences.rs	proposal	shell	puts each value in the field that names it; open callees: ledger_ids (adapter-api/src/typed/fences.rs)
+rust/crates/adapter-server/src/protocol/fences.rs	reply	shell	Transcribes Swapped with its issuer generation and stamp or Current with its issuer, carrying the supplied actor and namespace in both replies
 rust/crates/adapter-server/src/protocol/fields.rs	admit_page_limit	shell	request_limit::admitted_limit decides
 rust/crates/adapter-server/src/protocol/fields.rs	anchored	shell	fields_step::anchored and certificate_alone decide
 rust/crates/adapter-server/src/protocol/fields.rs	birth_provenance	shell	verify_birth_cut decides
