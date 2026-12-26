@@ -15,7 +15,10 @@
     "proof::series_runs::MintRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
     "proof::series_runs::end_series": "rust/crates/keys/src/database_keys/series_runs.rs",
     "proof::series_runs::SeriesEndRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
-    "proof::laws::a_destroyed_series_leaves_no_key": "verification/verus/series_runs/laws.rs"
+    "proof::laws::a_destroyed_series_leaves_no_key": "verification/verus/series_runs/laws.rs",
+    "proof::series_runs::dispatch": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "proof::laws::a_retirement_starts_with_the_first_slot_or_no_call": "verification/verus/series_runs/laws.rs",
+    "proof::laws::a_mint_has_no_destroy_call": "verification/verus/series_runs/laws.rs"
   },
   "controls": {
     "the_number_before_is_not_read": {
@@ -150,6 +153,74 @@
         {
           "file": "rust/crates/keys/src/database_keys/series_runs.rs",
           "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "series_probes_second_slot": {
+      "defect": "A mint checks generation two instead of the retirement fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "(Ask::Still, _) => Call::Read(1),",
+          "replace": "(Ask::Still, _) => Call::Read(2),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "series_retires_first_again": {
+      "defect": "A retirement silently ends the first slot in place of another requested slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Call::Destroy(generation, grant),",
+          "replace": "Call::Destroy(1, grant),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retirement_can_create": {
+      "defect": "The retirement capability can also create a generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "(Ask::Make(_), Some(_)) | (Ask::End(_), None) => Call::Stray,",
+          "replace": "(Ask::Make(g), Some(_)) => Call::Create(g),\n        (Ask::End(_), None) => Call::Stray,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_service_retires_series": {
+      "defect": "The right space in a foreign key service authorizes a destruction.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "if !own_service || !own_series {",
+          "replace": "if !own_series {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "end_series",
           "category": "postcondition not satisfied"
         }
       ]

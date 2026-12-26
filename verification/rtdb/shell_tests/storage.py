@@ -4,6 +4,29 @@ from shell_tests.base import ShellCase
 
 
 class StorageShellTests(ShellCase):
+    def test_generation_series_dispatch(self):
+        for law, original, mutant in (
+            ("a mint drives its own generation without a retirement handle and keeps service failures",
+             "series_runs::mint(generation)", "series_runs::mint(1)"),
+            ("a mint drives its own generation without a retirement handle and keeps service failures",
+             "MintRefusal::Failed(error) => error,", "MintRefusal::Failed(_) => unordered(),"),
+            ("the dispatched operation uses the selected slot with its original service or retirement capability",
+             "dispatch(ask, retirement)", "dispatch(ask, None)"),
+            ("the dispatched operation uses the selected slot with its original service or retirement capability",
+             "Told::Stands(self.state(generation).await?)", "Told::Stands(self.state(1).await?)"),
+            ("the dispatched operation uses the selected slot with its original service or retirement capability",
+             "retirement.destroy_generation(self.name(generation))", "retirement.destroy_generation(self.name(1))"),
+            ("the dispatched operation uses the selected slot with its original service or retirement capability",
+             "Call::Stray => return Err(unordered()),", "Call::Stray => Told::Done,"),
+            ("the destruction walk checks the grant space and service before issuing any retirement call",
+             "retirement, grant.space()", "retirement, self.domain"),
+            ("the destruction walk checks the grant space and service before issuing any retirement call",
+             "retirement.belongs_to(self.service.as_ref())", "true"),
+            ("the destruction walk checks the grant space and service before issuing any retirement call",
+             "self.answer(Some(retirement), ask)", "self.answer(None, ask)"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_settled_cut_floor(self):
         for law, original, mutant in (
             ("live cut bounds use the certified times and the independent version floor",

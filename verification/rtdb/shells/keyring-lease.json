@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/keys/src/database_keys.rs"
+      ],
+      "require": {
+        "a mint drives its own generation without a retirement handle and keeps service failures": "let Ok\\(end\\) = drive\\(series_runs::mint\\(generation\\), \\|ask\\| async move \\{\\s*Ok::<_, Infallible>\\(self\\.answer\\(None, ask\\)\\.await\\.unwrap_or_else\\(Told::Failed\\)\\)\\s*\\}\\)\\.await;\\s*end\\.map_err\\(\\|refusal\\| match refusal \\{\\s*MintRefusal::Failed\\(error\\) => error,",
+        "the dispatched operation uses the selected slot with its original service or retirement capability": "Ok\\(match dispatch\\(ask, retirement\\) \\{\\s*Call::Read\\(generation\\) => Told::Stands\\(self\\.state\\(generation\\)\\.await\\?\\),\\s*Call::Create\\(generation\\) => \\{\\s*self\\.service\\.create\\(self\\.name\\(generation\\)\\)\\.await\\?;\\s*Told::Done\\s*\\}\\s*Call::Destroy\\(generation, retirement\\) => \\{\\s*if rtdb_effects::buggify!\\(\"keys::delay_generation_retirement\"\\) \\{\\s*rtdb_effects::yield_now\\(\\)\\.await;\\s*\\}\\s*retirement\\.destroy_generation\\(self\\.name\\(generation\\)\\)\\.await\\?;\\s*Told::Done\\s*\\}\\s*Call::Stray => return Err\\(unordered\\(\\)\\),",
+        "the destruction walk checks the grant space and service before issuing any retirement call": "self\\.destroy_series_in\\(retirement, grant\\.space\\(\\)\\)\\.await\\s*\\}\\s*async fn destroy_series_in\\(&self, retirement: &KeyRetirement, space: SpaceId\\) -> Result<\\(\\)> \\{\\s*let first = series_runs::end_series\\(retirement\\.belongs_to\\(self\\.service\\.as_ref\\(\\)\\), space == self\\.domain\\);\\s*let Ok\\(end\\) = drive\\(first, \\|ask\\| async move \\{\\s*Ok::<_, Infallible>\\(self\\.answer\\(Some\\(retirement\\), ask\\)\\.await\\.unwrap_or_else\\(Told::Failed\\)\\)\\s*\\}\\)\\.await;\\s*end\\.map\\(drop\\)\\.map_err\\(\\|refusal\\| match refusal \\{\\s*EndRefusal::Failed\\(error\\) => error,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell-records/src/records/pool_kek.rs"
       ],
       "require": {

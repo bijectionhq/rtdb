@@ -53976,6 +53976,7 @@
         "rtdb_keys::bucket::stored_key::live": "rust/crates/keys/src/bucket/stored_key.rs",
         "rtdb_keys::bucket::stored_key::read": "rust/crates/keys/src/bucket/stored_key.rs",
         "rtdb_keys::bucket::stored_key::tombstone": "rust/crates/keys/src/bucket/stored_key.rs",
+        "rtdb_keys::database_keys::series_runs::dispatch": "rust/crates/keys/src/database_keys/series_runs.rs",
         "rtdb_keys::database_keys::series_runs::MintRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
         "rtdb_keys::database_keys::series_runs::SeriesEndRun::step": "rust/crates/keys/src/database_keys/series_runs.rs",
         "rtdb_keys::database_keys::series_runs::end_series": "rust/crates/keys/src/database_keys/series_runs.rs",
@@ -54275,6 +54276,30 @@
         "rtdb_keys::service::service_step::same_service": "rust/crates/keys/src/service_step.rs"
       },
       "controls": {
+        "series_probes_second_slot": {
+          "function": "rtdb_keys::database_keys::series_runs::dispatch",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "(Ask::Still, _) => Call::Read(1),",
+          "replace": "(Ask::Still, _) => Call::Read(2),"
+        },
+        "series_retires_first_again": {
+          "function": "rtdb_keys::database_keys::series_runs::dispatch",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "Call::Destroy(generation, grant),",
+          "replace": "Call::Destroy(1, grant),"
+        },
+        "retirement_can_create": {
+          "function": "rtdb_keys::database_keys::series_runs::dispatch",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "(Ask::Make(_), Some(_)) | (Ask::End(_), None) => Call::Stray,",
+          "replace": "(Ask::Make(g), Some(_)) => Call::Create(g),\n        (Ask::End(_), None) => Call::Stray,"
+        },
+        "wrong_service_retires_series": {
+          "function": "rtdb_keys::database_keys::series_runs::end_series",
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "if !own_service || !own_series {",
+          "replace": "if !own_series {"
+        },
         "a_bucket_is_used_at_its_expiry": {
           "function": "rtdb_keys::family_head::recovery::bucket_step::admission",
           "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",

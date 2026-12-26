@@ -25,6 +25,48 @@ pub enum Ask {
     End(u64),
 }
 
+/// Only a destruction call carries the retirement capability.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Call<R> {
+    Read(u64),
+    Create(u64),
+    Destroy(u64, R),
+    Stray,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: series_runs = RTDB.Erase.Keys.permitsChange
+pub open spec fn permits_change(ending: bool, retiring: bool) -> bool {
+    ending == retiring
+}
+
+// lean-link: series_runs = RTDB.Erase.Keys.ownsSeries
+pub open spec fn owns_series(service: bool, series: bool) -> bool {
+    service && series
+}
+}
+
+/// A post-mint probe always checks the first slot, even when the new generation is the last one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    ask matches Ask::Look(g) ==> out == Call::Read(g),
+    ask is Still ==> out == Call::Read(1),
+    out is Create <==> ask is Make && permits_change(false, retirement is Some),
+    out is Destroy <==> ask is End && permits_change(true, retirement is Some),
+    out matches Call::Create(g) ==> ask == Ask::Make(g),
+    out matches Call::Destroy(g, grant) ==> ask == Ask::End(g) && retirement == Some(grant),
+    out is Stray <==> (ask is Make && retirement is Some) || (ask is End && retirement is None),
+))]
+pub fn dispatch<R>(ask: Ask, retirement: Option<R>) -> Call<R> {
+    match (ask, retirement) {
+        (Ask::Look(generation), _) => Call::Read(generation),
+        (Ask::Still, _) => Call::Read(1),
+        (Ask::Make(generation), None) => Call::Create(generation),
+        (Ask::End(generation), Some(grant)) => Call::Destroy(generation, grant),
+        (Ask::Make(_), Some(_)) | (Ask::End(_), None) => Call::Stray,
+    }
+}
+
 pub enum Told<E> {
     Stands(RegionalKey),
     Done,
@@ -257,7 +299,11 @@ impl<E> Law<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {
 /// `own_service` says that the capability to destroy belongs to the service that holds the series, and `own_series` that the
 /// grant condemns this very series.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures leads::<Ask, Told<E>, SeriesEnd<E>, SeriesEndRun>(out, own_service && own_series),
+    ensures
+        leads::<Ask, Told<E>, SeriesEnd<E>, SeriesEndRun>(out, own_service && own_series),
+        out is Ask <==> owns_series(own_service, own_series),
+        out matches Next::Ask(request, _) ==> request == Ask::Look(1),
+        out matches Next::Done(end) ==> end == Err(EndRefusal::Grant),
 ))]
 pub fn end_series<E>(own_service: bool, own_series: bool) -> SeriesStep<E> {
     if !own_service || !own_series { return Next::Done(Err(EndRefusal::Grant)); }

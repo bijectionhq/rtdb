@@ -106,6 +106,21 @@ theorem reported_destruction_is_final {serving : KeyState} {recovery : Option Ke
 absent. `DatabaseKeys::create` makes generation `g` after reading its predecessor present, and returns only where
 generation 1 is live afterwards. -/
 
+/-- A mint carries no retirement capability. A destructive call must carry one. -/
+def permitsChange (ending retiring : Bool) : Prop :=
+  (ending = false ∧ retiring = false) ∨ (ending = true ∧ retiring = true)
+
+def ownsSeries (service series : Bool) : Prop :=
+  service = true ∧ series = true
+
+theorem a_series_call_cannot_both_create_and_destroy (retiring : Bool) :
+    ¬ (permitsChange false retiring ∧ permitsChange true retiring) := by
+  cases retiring <;> simp [permitsChange]
+
+theorem a_retirement_must_own_both_coordinates (service series : Bool)
+    (foreign : service = false ∨ series = false) : ¬ ownsSeries service series := by
+  rcases foreign with h | h <;> simp [ownsSeries, h]
+
 /-- The slots of one series over time, numbered from 1. -/
 structure Series where
   slot : Nat → Nat → KeyState

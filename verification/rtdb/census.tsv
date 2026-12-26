@@ -2747,8 +2747,8 @@ rust/crates/keys/src/bucket/stored_key.rs	rust/crates/keys	kernel	4	3	0	0	0	0	0	
 rust/crates/keys/src/claims.rs	rust/crates/keys	kernel+test	7	0	0	3	0	1	0	1	1	1	0	0	-
 rust/crates/keys/src/compartment.rs	rust/crates/keys	kernel+test	9	0	0	0	0	2	0	0	7	0	0	0	-
 rust/crates/keys/src/contract.rs	rust/crates/keys	test	5	0	0	0	0	0	0	0	5	0	0	0	-
-rust/crates/keys/src/database_keys.rs	rust/crates/keys	kernel+test	17	0	0	5	0	3	0	3	6	0	0	0	-
-rust/crates/keys/src/database_keys/series_runs.rs	rust/crates/keys	kernel	10	4	0	0	0	0	0	0	0	6	2	0	series_runs
+rust/crates/keys/src/database_keys.rs	rust/crates/keys	kernel+test	18	0	0	5	0	0	0	6	7	0	0	0	-
+rust/crates/keys/src/database_keys/series_runs.rs	rust/crates/keys	kernel	12	3	2	0	0	0	0	0	0	7	3	0	series_runs
 rust/crates/keys/src/database_secret.rs	rust/crates/keys	kernel+test	26	0	0	2	0	1	1	13	8	1	0	0	-
 rust/crates/keys/src/database_secret/secret_run.rs	rust/crates/keys	kernel	5	2	0	0	0	0	0	0	0	3	1	0	secret_run
 rust/crates/keys/src/database_secret_step.rs	rust/crates/keys	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c11_steps

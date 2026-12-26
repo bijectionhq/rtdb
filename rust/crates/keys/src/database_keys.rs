@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_runs;
-use series_runs::{Ask, EndRefusal, MintRefusal, Told};
+use series_runs::{Ask, Call, EndRefusal, MintRefusal, Told, dispatch};
 
 /// One database's dense generation series in its domain's key service (Pass L §3.4, X13-g'').
 ///
@@ -69,21 +69,20 @@ impl DatabaseKeys {
 
     /// The calls of [`series_runs`]. Only the end of the series brings a `retirement`.
     async fn answer(&self, retirement: Option<&KeyRetirement>, ask: Ask) -> Result<Told<Anomaly>> {
-        Ok(match (ask, retirement) {
-            (Ask::Look(generation), _) => Told::Stands(self.state(generation).await?),
-            (Ask::Still, _) => Told::Stands(self.state(1).await?),
-            (Ask::Make(generation), None) => {
+        Ok(match dispatch(ask, retirement) {
+            Call::Read(generation) => Told::Stands(self.state(generation).await?),
+            Call::Create(generation) => {
                 self.service.create(self.name(generation)).await?;
                 Told::Done
             }
-            (Ask::End(generation), Some(retirement)) => {
+            Call::Destroy(generation, retirement) => {
                 if rtdb_effects::buggify!("keys::delay_generation_retirement") {
                     rtdb_effects::yield_now().await;
                 }
                 retirement.destroy_generation(self.name(generation)).await?;
                 Told::Done
             }
-            (Ask::Make(_), Some(_)) | (Ask::End(_), None) => return Err(unordered()),
+            Call::Stray => return Err(unordered()),
         })
     }
 
@@ -235,6 +234,16 @@ mod tests {
 
         // Idempotent second call succeeds.
         keys_a.destroy_series_in(&retirement, SpaceId::catalog(db21.into())).await.unwrap();
+    }
+
+    #[test]
+    fn generation_calls_preserve_the_slot_and_never_exchange_authorities() {
+        assert!(matches!(dispatch(Ask::Still, None::<u8>), Call::Read(1)));
+        assert!(matches!(dispatch(Ask::Look(8), Some(3)), Call::Read(8)));
+        assert!(matches!(dispatch(Ask::Make(8), None::<u8>), Call::Create(8)));
+        assert!(matches!(dispatch(Ask::End(8), Some(3)), Call::Destroy(8, 3)));
+        assert!(matches!(dispatch(Ask::Make(8), Some(3)), Call::Stray));
+        assert!(matches!(dispatch(Ask::End(8), None::<u8>), Call::Stray));
     }
 
     #[test]

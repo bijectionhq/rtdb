@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_wrong_authority_performs_a_change",
+    "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "find": "    ending == retiring\n",
+    "replace": "    ending != retiring\n",
+    "theorem": "link_permits_change"
+  },
+  {
+    "name": "one_coordinate_is_enough_to_destroy",
+    "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+    "find": "    service && series\n",
+    "replace": "    service || series\n",
+    "theorem": "link_owns_series"
+  }
+]

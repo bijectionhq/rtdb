@@ -9051,6 +9051,9 @@ rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the acc
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
 rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
 rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/keys/src/database_keys.rs	answer	shell	dispatch selects the service read, create or authorized destruction, preserving the generation and any failure
+rust/crates/keys/src/database_keys.rs	create	shell	drives mint without a retirement capability and maps its typed refusal, preserving the failed service call
+rust/crates/keys/src/database_keys.rs	destroy_series_in	shell	passes service identity and grant scope to end_series and drives the admitted plan with the same retirement handle
 rust/crates/keys/src/family_head/recovery/verified.rs	entry	shell	looks up the requested database in the sorted manifest and propagates the bucket judgment at that exact index
 rust/crates/keys/src/family_head/recovery/verified.rs	live_end	shell	passes the first two exact matches to opening, then asks check_live and the selected window for its exclusive end
 rust/crates/keys/src/family_head/recovery/verified.rs	living	shell	zips manifest rows with their bucket judgments in verification order and requests the census for each successful database
@@ -18311,7 +18314,7 @@ rust/crates/keys/src/bucket/memory.rs	pair	shell	constructs regional replicas wi
 rust/crates/keys/src/bucket/memory.rs	replace	shell	performs the replacement between the simulated contention and reply loss points
 rust/crates/keys/src/bucket/memory.rs	require_enabled	shell	maps a disabled key to the unavailable anomaly
 rust/crates/keys/src/claims.rs	invalid_claim	shell	constructs INVALID_CLAIM with fixed wording
-rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in; open callees: destroy_series_in (this file)
+rust/crates/keys/src/database_keys.rs	destroy_series	shell	passes the space of the grant to destroy_series_in for checking against this service and series
 rust/crates/keys/src/database_keys.rs	state	shell	passes the named generation to the service; open callees: state (keys/src/bucket.rs or keys/src/family_head/recovery/family_state.rs or keys/src/memory.rs)
 rust/crates/keys/src/database_keys.rs	unordered	shell	constructs KEY_OBJECT for a mismatched generation-series reply
 rust/crates/keys/src/database_secret.rs	derive	shell	derives page and name keys with the ordered purpose and database inputs
