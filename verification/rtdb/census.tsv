@@ -2370,8 +2370,8 @@ rust/crates/geometry/src/predicates/segment_distance_step.rs	rust/crates/geometr
 rust/crates/geometry/src/raster.rs	rust/crates/geometry	kernel+test	2	0	0	0	0	1	0	0	1	0	0	0	-
 rust/crates/geometry/src/space.rs	rust/crates/geometry	kernel	32	0	0	1	0	0	0	26	0	5	0	0	-
 rust/crates/geometry/src/space/space_step.rs	rust/crates/geometry	kernel	14	9	1	0	0	0	0	0	0	4	10	0	w17_c10_steps
-rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel	6	0	0	1	0	3	0	2	0	0	0	0	-
-rust/crates/geometry/src/spatial_index/sought.rs	rust/crates/geometry	kernel	3	3	0	0	0	0	0	0	0	0	3	0	spatial_candidates
+rust/crates/geometry/src/spatial_index.rs	rust/crates/geometry	kernel+test	7	0	0	1	0	2	0	3	1	0	0	0	-
+rust/crates/geometry/src/spatial_index/sought.rs	rust/crates/geometry	kernel	6	6	0	0	0	0	0	0	0	0	6	0	spatial_candidates
 rust/crates/geometry/src/spatial_key.rs	rust/crates/geometry	kernel+test	11	9	0	0	0	0	0	0	2	0	9	0	spatial_candidates;spatial_key
 rust/crates/geometry/src/spatial_read.rs	rust/crates/geometry	kernel+test	12	0	0	1	0	5	0	3	3	0	0	0	-
 rust/crates/geometry/src/spatial_read/selection.rs	rust/crates/geometry	kernel	6	5	0	0	0	0	0	0	0	1	5	0	cover_reach;w22_c05_steps;w23_c05_steps

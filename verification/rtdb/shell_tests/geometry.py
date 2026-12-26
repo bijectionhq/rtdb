@@ -192,6 +192,17 @@ class GeometryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
 
+    def test_shape_storage_is_bound_to_the_cover_of_the_original_shape(self):
+        law = "shape storage reserves before covering and passes the complete zero reach cover to the key writer"
+        for original, mutant in (
+            ("sought::empty_shape_keys(geometry.is_empty())", "sought::empty_shape_keys(true)"),
+            ("sought::shape_bytes(geometry.retained_bytes())", "sought::shape_bytes(0)"),
+            ("geometry.clone(), Preparation::Topology, work", "geometry.clone(), Preparation::Metric, work"),
+            ("reach_m: 0.0,", "reach_m: 1.0,"),
+            ("sought::stored_keys(&cover)", "sought::stored_keys(&[])"),
+        ):
+            self.check_rejected_replacements("geometry-spatial", law, original, (mutant,))
+
     def test_spatial_adapters_keep_their_arguments_and_verdicts(self):
         for law, original, mutant in (
             ("query coverage receives the capped reach and the query cell budget",

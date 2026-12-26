@@ -2,7 +2,7 @@ use crate::cell_cover::{CellRelation, CoverOps, cover_ops, refine};
 use crate::float::ieee;
 use crate::cells::{CellId, all_cells, covered, is_leaf, over};
 use crate::spatial_key::{KeyRange, place, sought};
-use crate::spatial_sought::{class_of, class_sought, cover_for, sought_ranges};
+use crate::spatial_sought::{class_of, class_sought, cover_for, sought_ranges, stored_keys, shape_bytes, MAX_SHAPE_CELLS};
 use vstd::prelude::*;
 
 verus! {
@@ -60,7 +60,7 @@ fn an_accepted_shape_is_sought<
 >(
     state: T, ops: CoverOps<Relate, Chosen>, wants: Ghost<spec_fn(u64) -> bool>,
     exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], leaf: Ghost<u64>,
-) -> (out: Result<(Vec<CellId>, Vec<KeyRange>), E>)
+) -> (out: Result<(Vec<CellId>, Vec<KeyRange>, Option<Vec<i64>>), E>)
     requires
         ieee(), all_cells(exact@), reaches@.len() == wider@.len(), reaches@.len() < 9,
         forall|c: int| 0 <= c < reaches@.len() ==> match #[trigger] wider@[c] {
@@ -68,16 +68,31 @@ fn an_accepted_shape_is_sought<
             None => reaches@[c].ieee_le(exact_reach),
         },
         cover_ops(ops, wants@), is_leaf(leaf@), wants@(leaf@), covered(exact@, leaf@),
-    ensures out matches Ok((stored, ranges)) ==> exists|i: int| 0 <= i < stored@.len() && sought(ranges@, place(9, (#[trigger] stored@[i]).id())),
+    ensures out matches Ok((stored, ranges, keys)) ==> {
+        &&& exists|i: int| 0 <= i < stored@.len() && sought(ranges@, place(9, (#[trigger] stored@[i]).id()))
+        &&& keys is Some
+        &&& keys matches Some(written) ==> {
+            &&& written@.len() == stored@.len() <= 32
+            &&& exists|i: int| 0 <= i < written@.len() && sought(ranges@, (#[trigger] written@[i]) as int)
+        }
+    },
 {
-    let stored = match refine(state, 32, ops) { Ok(stored) => stored, Err(error) => return Err(error) };
+    let stored = match refine(state, MAX_SHAPE_CELLS, ops) { Ok(stored) => stored, Err(error) => return Err(error) };
     let ranges = sought_ranges(exact, reaches, exact_reach, wider, false, 9, 0);
-    let out = Ok((stored, ranges));
+    let keys = stored_keys(&stored);
+    let reserved = shape_bytes(0);
+    let out = Ok((stored, ranges, keys));
     proof {
-        if let Ok((s, r)) = &out {
+        if let Ok((s, r, k)) = &out {
             assert(covered(s@, leaf@) && all_cells(s@));
             let i = choose|i: int| 0 <= i < s@.len() && over((#[trigger] s@[i]).id(), leaf@);
             assert(sought(r@, place(9, s@[i].id())));
+            assert((*k) is Some);
+            if let Some(written) = k {
+                assert(written@.len() * 8 <= reserved);
+                assert(written@[i] == place(9, s@[i].id()));
+                assert(sought(r@, written@[i] as int));
+            }
         }
     }
     out

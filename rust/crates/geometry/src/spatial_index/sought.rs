@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{cells::CellId, float::at_most, spatial_key::{KeyRange, append_cover_ranges, descendants}};
+use crate::{cells::CellId, float::at_most, spatial_key::{KeyRange, append_cover_ranges, descendants, empty_key, key}};
 
 #[cfg(verus_keep_ghost)]
 use crate::{float::ieee, cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
@@ -42,6 +42,59 @@ proof fn class_stays_sought(before: Seq<KeyRange>, after: Seq<KeyRange>, class: 
     }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const MAX_SHAPE_CELLS: usize = 32;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub(crate) const SHAPE_CLASS: u8 = 9;
+
+/// Only an empty shape is indexed without preparing a cover.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == empty,
+        out matches Some(keys) ==> keys@.len() == 1 && keys@[0] == place(10, 0),
+))]
+pub(crate) fn empty_shape_keys(empty: bool) -> Option<Vec<i64>> {
+    if !empty { return None; }
+    let mut keys = Vec::with_capacity(1);
+    keys.push(empty_key());
+    Some(keys)
+}
+
+/// Reserve the cloned shape and one signed 64-bit key for each possible cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if retained + 32 * 8 > usize::MAX { usize::MAX as int } else { retained + 32 * 8 },
+))]
+pub(crate) fn shape_bytes(retained: usize) -> usize {
+    retained.saturating_add(MAX_SHAPE_CELLS * 8)
+}
+
+/// A nonempty shape needs a cover. Write every cell in cover order, including repeated cells.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires all_cells(cover@),
+    ensures
+        (out is Some) == (cover@.len() > 0),
+        out matches Some(keys) ==> {
+            &&& keys@.len() == cover@.len()
+            &&& forall|i: int| 0 <= i < cover@.len() ==> #[trigger] keys@[i] == place(9, cover@[i].id())
+        },
+))]
+pub(crate) fn stored_keys(cover: &[CellId]) -> Option<Vec<i64>> {
+    if cover.is_empty() { return None; }
+    let mut keys = Vec::with_capacity(cover.len());
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            all_cells(cover@), 0 < cover@.len(), at <= cover@.len(), keys@.len() == at,
+            forall|i: int| 0 <= i < at ==> #[trigger] keys@[i] == place(9, cover@[i].id()),
+        decreases cover@.len() - at,
+    ))]
+    while at < cover.len() {
+        keys.push(key(SHAPE_CLASS, cover[at]));
+        at += 1;
+    }
+    Some(keys)
 }
 
 /// The class of a known accuracy: the first one whose bound it doesn't exceed, and the last one past every bound.

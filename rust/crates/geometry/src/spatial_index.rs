@@ -33,10 +33,10 @@ use crate::spatial_key::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sought;
-use sought::{class_of, sought_ranges};
+use sought::{class_of, sought_ranges, SHAPE_CLASS};
+pub use sought::MAX_SHAPE_CELLS;
 
 pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v4";
-pub const MAX_SHAPE_CELLS: usize = 32;
 pub const MAX_QUERY_CELLS: usize = 128;
 
 // Four category bits and 58 cell bits fit a nonnegative signed int64.
@@ -51,7 +51,6 @@ pub const ACCURACY_BOUNDS: [f64; 8] = [
     MAX_POINT_DISTANCE_METRES,
 ];
 pub const UNKNOWN_CLASS: u8 = 8;
-const SHAPE_CLASS: u8 = 9;
 
 /// Why a reported accuracy cannot be keyed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,12 +80,11 @@ pub fn shape_keys(
     geometry: &Geometry,
     work: &mut GeometryWork,
 ) -> Result<Vec<i64>, GeometryRefusal> {
-    if geometry.is_empty() {
-        return Ok(vec![empty_key()]);
+    if let Some(keys) = sought::empty_shape_keys(geometry.is_empty()) {
+        return Ok(keys);
     }
     work.scoped(|work| {
-        let keys = MAX_SHAPE_CELLS * std::mem::size_of::<i64>();
-        work.allocate(geometry.retained_bytes().saturating_add(keys))?;
+        work.allocate(sought::shape_bytes(geometry.retained_bytes()))?;
         let prepared = PreparedGeometry::new(geometry.clone(), Preparation::Topology, work)?;
         let cover = cells::cover(
             &Near {
@@ -96,12 +94,8 @@ pub fn shape_keys(
             MAX_SHAPE_CELLS,
             work,
         )?;
-        if cover.is_empty() {
-            return Err(geometry::invalid(
-                "A nonempty geometry must have an index covering",
-            ));
-        }
-        Ok(cover.into_iter().map(|cell| key(SHAPE_CLASS, cell)).collect())
+        sought::stored_keys(&cover)
+            .ok_or_else(|| geometry::invalid("A nonempty geometry must have an index covering"))
     })
 }
 
@@ -162,4 +156,21 @@ pub fn candidate_ranges(
 pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
     ranges.sort_unstable_by_key(|range| range.start);
     joined(&ranges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_real_empty_shape_gets_the_empty_key_and_every_cover_position_is_kept() {
+        assert_eq!(sought::empty_shape_keys(true), Some(vec![empty_key()]));
+        assert_eq!(sought::empty_shape_keys(false), None);
+        assert_eq!(sought::stored_keys(&[]), None);
+        let a = cells::leaf_of([0.0, 0.0]);
+        let b = cells::leaf_of([90.0, 45.0]);
+        assert_eq!(sought::stored_keys(&[a, b, a]), Some(vec![key(9, a), key(9, b), key(9, a)]));
+        assert_eq!(sought::shape_bytes(1), 1 + MAX_SHAPE_CELLS * std::mem::size_of::<i64>());
+        assert_eq!(sought::shape_bytes(usize::MAX - 1), usize::MAX);
+    }
 }

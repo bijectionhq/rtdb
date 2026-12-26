@@ -14,6 +14,9 @@
   ],
   "required_functions": {
     "proof::spatial_sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
     "proof::spatial_sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
@@ -21,6 +24,31 @@
     "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
   },
   "controls": {
+    "nonempty_shape_gets_the_empty_key": {
+      "defect": "Preparation is skipped for nonempty shapes.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if !empty { return None; }","replace":"if empty { return None; }"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"empty_shape_keys","category":"postcondition not satisfied"}]
+    },
+    "shape_reserves_only_half_a_key_per_cell": {
+      "defect": "The reserved key array holds only half the cover.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"retained.saturating_add(MAX_SHAPE_CELLS * 8)","replace":"retained.saturating_add(MAX_SHAPE_CELLS * 4)"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"shape_bytes","category":"postcondition not satisfied"}]
+    },
+    "every_cell_uses_the_first_key": {
+      "defect": "A multi-cell shape is indexed only at its first cell.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"keys.push(key(SHAPE_CLASS, cover[at]));","replace":"keys.push(key(SHAPE_CLASS, cover[0]));"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"invariant not satisfied at end of loop body"}]
+    },
+    "a_missing_cover_has_a_successful_empty_key_list": {
+      "defect": "A nonempty shape without a cover vanishes from the index.",
+      "mutate": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","find":"if cover.is_empty() { return None; }","replace":"if cover.is_empty() { return Some(Vec::new()); }"}],
+      "expect": [{"file":"rust/crates/geometry/src/spatial_index/sought.rs","function":"stored_keys","category":"postcondition not satisfied"}]
+    },
+    "the_query_cover_replaces_the_stored_cover": {
+      "defect": "The candidate witness is a key of the query instead of a key of the shape.",
+      "mutate": [{"file":"verification/verus/spatial_candidates/laws.rs","find":"let keys = stored_keys(&stored);","replace":"let keys = stored_keys(exact);"}],
+      "expect": [{"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_shape_is_sought","category":"assertion failed"}]
+    },
     "an_accuracy_past_every_bound_is_an_exact_one": {
       "defect": "A position with an accuracy past every bound is keyed under the first class.",
       "mutate": [

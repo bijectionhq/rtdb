@@ -47619,6 +47619,9 @@
         "rtdb_geometry::spatial_index::sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::empty_shape_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::shape_bytes": "rust/crates/geometry/src/spatial_index/sought.rs",
+        "rtdb_geometry::spatial_index::sought::stored_keys": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_index::sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
         "rtdb_geometry::spatial_key::append_cell_ranges": "rust/crates/geometry/src/spatial_key.rs",
         "rtdb_geometry::spatial_key::append_cover_ranges": "rust/crates/geometry/src/spatial_key.rs",
@@ -47869,6 +47872,24 @@
         "rtdb_geometry::wkb::wkb_step::wire_code": "rust/crates/geometry/src/wkb_step.rs"
       },
       "controls": {
+        "only_an_empty_cover_is_keyed": {
+          "function": "rtdb_geometry::spatial_index::sought::stored_keys",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "if cover.is_empty() { return None; }",
+          "replace": "if !cover.is_empty() { return None; }"
+        },
+        "shape_storage_drops_the_clone": {
+          "function": "rtdb_geometry::spatial_index::sought::shape_bytes",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "retained.saturating_add(MAX_SHAPE_CELLS * 8)",
+          "replace": "MAX_SHAPE_CELLS * 8"
+        },
+        "an_empty_shape_receives_an_ordinary_key": {
+          "function": "rtdb_geometry::spatial_index::sought::empty_shape_keys",
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "keys.push(empty_key());",
+          "replace": "keys.push(0);"
+        },
         "a_common_vertex_is_a_crossing": {
           "function": "rtdb_geometry::arcs::signs::crossing",
           "file": "rust/crates/geometry/src/arcs/signs.rs",
