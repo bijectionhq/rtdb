@@ -1,5 +1,8 @@
 //! Adapter retry evidence at the prefetched cut.
 
+#[path = "receipt_admission_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod receipt_admission_step;
 #[path = "receipt_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_step;
@@ -64,15 +67,48 @@ pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdent
 pub(super) fn check_seat(cut: Cut, principal: &[u8; 32], submit: &adapter::Submit, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
     use receipt_step::Seat;
     let log = LogId::of(cut.basis.database);
-    let same_history = submit.database_id == log.bytes();
-    let same_key = same_history && rtdb_typed::submit::receipt_key(principal, &submit.retry_key) == *key;
+    let same_history = !receipt_admission_step::wrong_log(submit.database_id, log.bytes());
+    let same_key = same_history && {
+        let expected = rtdb_typed::submit::receipt_key(principal, &submit.retry_key);
+        receipt_admission_step::matches_slot(
+            matches!(&expected, RetryIdentity::Bounded(_)), expected.as_bytes(),
+            matches!(key, RetryIdentity::Bounded(_)), key.as_bytes(),
+        )
+    };
     match receipt_step::seat(same_history, same_key) {
-        Seat::ForeignHistory => Err(Refusal::HistoryRegressed {
-            head: Head { cut: LogCut { log, through: cut.basis.version() }, time: Some(cut.system_time) },
-        }),
+        Seat::ForeignHistory => {
+            let (log, through, time) = receipt_admission_step::regressed_head(log, cut.basis.version(), cut.system_time);
+            Err(Refusal::HistoryRegressed { head: Head { cut: LogCut { log, through }, time } })
+        }
         Seat::WrongKey => Err(Refusal::EvidenceUnavailable),
         Seat::Matched => Ok(()),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn retry_seats_compare_the_lifetime_every_byte_and_the_whole_log() {
+    use receipt_admission_step::{matches_slot, regressed_head, wrong_log};
+    let word = [7u8; 64];
+    for bounded in [false, true] {
+        assert!(matches_slot(bounded, &word, bounded, &word));
+        assert!(!matches_slot(bounded, &word, !bounded, &word));
+        assert!(!matches_slot(bounded, &word[..63], bounded, &word));
+        assert!(!matches_slot(bounded, &word, bounded, &word[..63]));
+        for i in 0..word.len() {
+            let mut other = word;
+            other[i] ^= 1;
+            assert!(!matches_slot(bounded, &word, bounded, &other));
+        }
+    }
+    let log = [4u8; 32];
+    assert!(!wrong_log(log, log));
+    for i in 0..log.len() {
+        let mut other = log;
+        other[i] ^= 1;
+        assert!(wrong_log(other, log));
+    }
+    assert_eq!(regressed_head(log, u64::MAX, -1), (log, u64::MAX, Some(-1)));
 }
 
 #[cfg(test)]

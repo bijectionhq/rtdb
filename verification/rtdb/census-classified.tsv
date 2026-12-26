@@ -29305,7 +29305,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	unread_cells	shell	th
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	versions	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	visible	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	witness_conflict	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_seat	shell	supplies the observed log identity and principal-bound key to receipt_step::seat and projects each typed refusal
+rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_seat	shell	Checks the observed log before deriving the principal-bound key, passes both lifetime classes and complete words to matches_slot, and projects the typed refusal with the observed head
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shell	passes the principal and submission to check_seat
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	into_answer	shell	projects the recorded retirement anomaly through Receipt::project_answer as bound by authz-firing-gate
 rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	retained	shell	supplies adapter and retirement evidence to comparable and requires check_adapter_receipt before exposing the stored fingerprint

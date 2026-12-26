@@ -79,6 +79,142 @@
     "proof::laws::overflow_and_underflow_preserve_the_same_sign": "verification/verus/w24_c17_steps/laws.rs"
   },
   "controls": {
+    "w24_c17_receipt_same_width": {
+      "defect": "Accepts a proper prefix as a complete ledger word.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left <= right\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "same_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_differs_at": {
+      "defect": "Ignores differences in one direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    submitted != recorded\n",
+          "replace": "    submitted < recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "differs_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_equal_contents": {
+      "defect": "Allows a mismatching byte to finish comparison successfully.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "if differs_at(word[i], held[i]) { return false; }",
+          "replace": "if differs_at(word[i], held[i]) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "equal_contents",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_same_word": {
+      "defect": "Accepts a different length without comparing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    same_width(word.len(), held.len()) && equal_contents(word, held)\n",
+          "replace": "    !same_width(word.len(), held.len()) || equal_contents(word, held)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "same_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_wrong_log": {
+      "defect": "Treats the submitted history as foreign only when it matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    !same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "wrong_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_same_class": {
+      "defect": "Lets a bounded key match a perpetual one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    bounded == held_bounded\n",
+          "replace": "    bounded || !held_bounded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "same_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_matches_slot": {
+      "defect": "Compares bytes without the lifetime class.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    same_class(bounded, held_bounded) && same_word(word, held)\n",
+          "replace": "    same_word(word, held)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "matches_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c17_receipt_regressed_head": {
+      "defect": "Omits the assigned time from a foreign history refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    (log, through, Some(time))\n",
+          "replace": "    (log, through, None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "function": "regressed_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w24_c17_ending_data_prefix": {
       "defect": "Changes the first byte of the data path prefix.",
       "mutate": [

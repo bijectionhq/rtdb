@@ -82585,6 +82585,14 @@
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_ends": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::sought_until": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
         "rtdb_tx::transact::adapter_resolve::predecessor_step::unless_it_waits": "rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::differs_at": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::equal_contents": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::matches_slot": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::regressed_head": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_class": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_width": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_word": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+        "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::wrong_log": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
         "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::comparable": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
         "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_step::seat": "rust/crates/tx/src/transact/adapter_resolve/receipt_step.rs",
         "rtdb_tx::transact::adapter_resolve::replay::change_step::deadline_grounded": "rust/crates/tx/src/transact/adapter_resolve/replay/change_step.rs",
@@ -86530,6 +86538,54 @@
           "file": "rust/crates/tx/src/transact/decide/resolve_step.rs",
           "find": "    matches!(lex::compare(left, right), Ordering::Equal)\n",
           "replace": "    matches!(lex::compare(left, right), Ordering::Less)\n"
+        },
+        "w24_c17_receipt_differs_at": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::differs_at",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    submitted != recorded\n",
+          "replace": "    submitted < recorded\n"
+        },
+        "w24_c17_receipt_equal_contents": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::equal_contents",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "if differs_at(word[i], held[i]) { return false; }",
+          "replace": "if differs_at(word[i], held[i]) { return true; }"
+        },
+        "w24_c17_receipt_matches_slot": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::matches_slot",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    same_class(bounded, held_bounded) && same_word(word, held)\n",
+          "replace": "    same_word(word, held)\n"
+        },
+        "w24_c17_receipt_regressed_head": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::regressed_head",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    (log, through, Some(time))\n",
+          "replace": "    (log, through, None)\n"
+        },
+        "w24_c17_receipt_same_class": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_class",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    bounded == held_bounded\n",
+          "replace": "    bounded || !held_bounded\n"
+        },
+        "w24_c17_receipt_same_width": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_width",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    left == right\n",
+          "replace": "    left <= right\n"
+        },
+        "w24_c17_receipt_same_word": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::same_word",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    same_width(word.len(), held.len()) && equal_contents(word, held)\n",
+          "replace": "    !same_width(word.len(), held.len()) || equal_contents(word, held)\n"
+        },
+        "w24_c17_receipt_wrong_log": {
+          "function": "rtdb_tx::transact::adapter_resolve::receipt_admission::receipt_admission_step::wrong_log",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs",
+          "find": "    !same\n",
+          "replace": "    same\n"
         },
         "w24_c17_system_tables_install": {
           "function": "rtdb_tx::transact::system_tables::system_tables_step::install",

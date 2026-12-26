@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/receipt_admission_step.rs"]
+mod receipt_admission_step;
 #[path = "../../../rust/crates/unit-store/src/publication/ending_step.rs"]
 mod ending_step;
 #[path = "../../../rust/crates/erasure/src/passes/collection/history_floor_step.rs"]
