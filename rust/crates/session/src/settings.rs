@@ -59,7 +59,7 @@ impl SessionSettings {
             timezone: rtdb_lang::normalize_timezone(timezone)?,
             search_path: vec!["public".into()],
             default_access: None,
-            statement_timeout: statement_timeout.filter(|timeout| !timeout.is_zero()),
+            statement_timeout: statement_timeout.filter(|limit| settings_step::timeout_enabled(limit.as_secs(), limit.subsec_nanos())),
             clock: SessionClock::Live,
             application_name: None,
             user_gucs: BTreeMap::new(),
@@ -86,7 +86,7 @@ impl SessionSettings {
     pub fn with_clock(mut self, clock: SessionClock) -> Self { self.clock = clock; self }
     pub fn with_application_name(mut self, name: Option<String>) -> Self { self.application_name = name; self }
     pub fn with_statement_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.statement_timeout = timeout.filter(|timeout| !timeout.is_zero());
+        self.statement_timeout = timeout.filter(|limit| settings_step::timeout_enabled(limit.as_secs(), limit.subsec_nanos()));
         self
     }
 
@@ -525,6 +525,24 @@ mod tests {
         let max = u64::MAX;
         assert_eq!(parse_statement_timeout(&format!("{max}us")).unwrap(), Some(Duration::from_micros(max)));
         assert_eq!(parse_statement_timeout(&format!("{max}ms")).unwrap_err().code, INVALID_SETTING);
+    }
+
+    #[test]
+    fn opening_replacing_and_decoding_agree_on_exactly_zero() {
+        for (seconds, nanos) in [(0, 0), (0, 1), (1, 0), (1, 999_999_999)] {
+            let duration = Duration::new(seconds, nanos);
+            let expected = (duration != Duration::ZERO).then_some(duration);
+            let opened = SessionSettings::new("app", "UTC", Some(duration)).unwrap();
+            let wire = rtdb_wire::session::v1::Settings {
+                statement_timeout: Some(prost_types::Duration {
+                    seconds: i64::try_from(seconds).unwrap(), nanos: i32::try_from(nanos).unwrap(),
+                }),
+                ..Default::default()
+            };
+            assert_eq!(opened.statement_timeout(), expected);
+            assert_eq!(initial().with_statement_timeout(Some(duration)).statement_timeout(), expected);
+            assert_eq!(initial().applying_wire(wire, None).unwrap().statement_timeout(), expected);
+        }
     }
 
     #[test]

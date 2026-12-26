@@ -44,6 +44,37 @@ theorem a_tagged_write_must_carry_its_permit (recorded : Bool) :
     ¬ missingPermit recorded true ↔ recorded = true := by
   cases recorded <;> simp [missingPermit]
 
+def durationAllowed (seconds nanos : Int) : Prop :=
+  0 ≤ seconds ∧ 0 ≤ nanos ∧ nanos ≤ 999999999
+
+def timeoutEnabled (seconds nanos : Nat) : Prop :=
+  0 < seconds * 1000000000 + nanos
+
+def sqlTimeout : Nat → Option Nat
+  | 0 => none
+  | n + 1 => some (n + 1)
+
+theorem a_wire_duration_needs_no_carry (seconds nanos : Int)
+    (allowed : durationAllowed seconds nanos) :
+    0 ≤ seconds * 1000000000 ∧ seconds * 1000000000 ≤ seconds * 1000000000 + nanos ∧
+    seconds * 1000000000 + nanos < (seconds + 1) * 1000000000 := by
+  unfold durationAllowed at allowed
+  omega
+
+theorem only_zero_disables_a_timeout (seconds nanos : Nat) :
+    ¬ timeoutEnabled seconds nanos ↔ seconds = 0 ∧ nanos = 0 := by
+  unfold timeoutEnabled
+  omega
+
+theorem a_whole_microsecond_limit_survives_conversion (seconds micros : Nat) :
+    sqlTimeout (seconds * 1000000 + micros) ≠ none ↔ timeoutEnabled seconds (micros * 1000) := by
+  unfold timeoutEnabled
+  cases h : seconds * 1000000 + micros <;> simp [sqlTimeout] <;> omega
+
+#print axioms a_wire_duration_needs_no_carry
+#print axioms only_zero_disables_a_timeout
+#print axioms a_whole_microsecond_limit_survives_conversion
+
 def settingValue : Bool → Bool → Option Bool
   | true, _ => some true
   | false, true => some false

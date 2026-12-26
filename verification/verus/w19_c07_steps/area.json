@@ -41,6 +41,7 @@
     "proof::settings_step::enabled_micros": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::whole_micros": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::shown_timeout": "rust/crates/session/src/settings/settings_step.rs",
+    "proof::settings_step::timeout_enabled": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::wire_duration": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::path_given": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::name_span": "rust/crates/session/src/settings/settings_step.rs",
@@ -426,6 +427,11 @@
       "defect": "An exact number of days is given the hour suffix.",
       "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "return (n, Unit::Days);", "replace": "return (n, Unit::Hours);"}],
       "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "shown_timeout", "category": "postcondition not satisfied"}]
+    },
+    "settings_forgets_integral_seconds": {
+      "defect": "A timeout with no fractional second is disabled even if it lasts a full second.",
+      "mutate": [{"file": "rust/crates/session/src/settings/settings_step.rs", "find": "seconds > 0 || nanos > 0", "replace": "nanos > 0"}],
+      "expect": [{"file": "rust/crates/session/src/settings/settings_step.rs", "function": "timeout_enabled", "category": "postcondition not satisfied"}]
     },
     "settings_wire_invalid_disables": {
       "defect": "Invalid wire input disables the previous deadline.",

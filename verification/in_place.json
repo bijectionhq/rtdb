@@ -83332,6 +83332,7 @@
         "rtdb_session::settings::settings_step::name_span": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::settings_step::path_given": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::settings_step::shown_timeout": "rust/crates/session/src/settings/settings_step.rs",
+        "rtdb_session::settings::settings_step::timeout_enabled": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::settings_step::timeout_micros": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::settings_step::whole_micros": "rust/crates/session/src/settings/settings_step.rs",
         "rtdb_session::settings::settings_step::wire_duration": "rust/crates/session/src/settings/settings_step.rs",
@@ -84124,6 +84125,12 @@
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "if len >= 2 && first && last",
           "replace": "if len >= 2 && first"
+        },
+        "settings_forgets_subsecond_limits": {
+          "function": "rtdb_session::settings::settings_step::timeout_enabled",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "seconds > 0 || nanos > 0",
+          "replace": "seconds > 0"
         },
         "settings_wire_invalid_disables": {
           "function": "rtdb_session::settings::settings_step::wire_duration",

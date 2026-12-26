@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_wire_deadline_can_carry_a_whole_second",
+    "file": "rust/crates/session/src/settings/settings_step.rs",
+    "find": "nanos >= 0 && nanos < 1000000000",
+    "replace": "nanos >= 0 && nanos <= 1000000000",
+    "theorem": "link_duration_allowed"
+  },
+  {
+    "name": "a_deadline_requires_both_parts",
+    "file": "rust/crates/session/src/settings/settings_step.rs",
+    "find": "seconds != 0 || nanos != 0",
+    "replace": "seconds != 0 && nanos != 0",
+    "theorem": "link_timeout_enabled_spec"
+  },
+  {
+    "name": "one_microsecond_means_no_limit",
+    "file": "rust/crates/session/src/settings/settings_step.rs",
+    "find": "if micros > 0 { Some(micros) }",
+    "replace": "if micros > 1 { Some(micros) }",
+    "theorem": "link_enabled_micros_spec"
+  },
+  {
     "name": "idle_commit_requires_a_writer",
     "file": "rust/crates/session/src/session/commit_result.rs",
     "find": "decided != Some(false)",

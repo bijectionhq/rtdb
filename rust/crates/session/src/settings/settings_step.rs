@@ -17,6 +17,21 @@ pub(super) enum Path { Unchanged, Unnamed, Replace }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: session_admission = RTDB.Query.ExplicitSession.timeoutEnabled
+pub(super) open spec fn timeout_enabled_spec(seconds: u64, nanos: u32) -> bool {
+    seconds != 0 || nanos != 0
+}
+
+// lean-link: session_admission = RTDB.Query.ExplicitSession.sqlTimeout
+pub(super) open spec fn enabled_micros_spec(micros: u64) -> Option<u64> {
+    if micros > 0 { Some(micros) } else { None }
+}
+
+// lean-link: session_admission = RTDB.Query.ExplicitSession.durationAllowed
+pub(super) open spec fn duration_allowed(seconds: int, nanos: int) -> bool {
+    seconds >= 0 && nanos >= 0 && nanos < 1000000000
+}
+
 pub(super) open spec fn scale(unit: Unit) -> int {
     match unit {
         Unit::Micros => 1,
@@ -63,6 +78,7 @@ pub(super) fn timeout_micros(number: u64, unit: Unit) -> Option<u64> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == enabled_micros_spec(micros),
     out is None <==> micros == 0,
     micros > 0 ==> out == Some(micros),
 ))]
@@ -93,7 +109,17 @@ pub(super) fn shown_timeout(micros: u128) -> (u128, Unit) {
     (micros, Unit::Micros)
 }
 
+/// Only an exactly zero duration disables the timer, including when a session opens.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == timeout_enabled_spec(seconds, nanos),
+    !out <==> seconds == 0 && nanos == 0,
+))]
+pub(super) fn timeout_enabled(seconds: u64, nanos: u32) -> bool {
+    seconds > 0 || nanos > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Invalid <==> !duration_allowed(seconds as int, nanos as int),
     out is Invalid <==> seconds < 0 || nanos < 0 || nanos >= 1_000_000_000,
     out is Disabled <==> seconds == 0 && nanos == 0,
     out is Enabled ==> out == (WireDuration::Enabled { seconds: seconds as u64, nanos: nanos as u32 }),
@@ -101,8 +127,10 @@ pub(super) fn shown_timeout(micros: u128) -> (u128, Unit) {
 pub(super) fn wire_duration(seconds: i64, nanos: i32) -> WireDuration {
     match timeout_step::wire_timeout(seconds, nanos) {
         None => WireDuration::Invalid,
-        Some((0, 0)) => WireDuration::Disabled,
-        Some((seconds, nanos)) => WireDuration::Enabled { seconds, nanos },
+        Some((seconds, nanos)) => {
+            if timeout_enabled(seconds, nanos) { WireDuration::Enabled { seconds, nanos } }
+            else { WireDuration::Disabled }
+        }
     }
 }
 

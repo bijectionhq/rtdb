@@ -28,6 +28,24 @@ theorem link_is_unrecorded (recorded tagged : Bool) :
     is_unrecorded recorded tagged ↔ ExplicitSession.missingPermit recorded tagged := by
   cases recorded <;> cases tagged <;> simp [is_unrecorded, vouched, ExplicitSession.missingPermit]
 
+theorem link_duration_allowed (seconds nanos : Int) :
+    duration_allowed seconds nanos ↔ ExplicitSession.durationAllowed seconds nanos := by
+  unfold duration_allowed ExplicitSession.durationAllowed
+  omega
+
+theorem link_timeout_enabled_spec (seconds nanos : Nat) :
+    timeout_enabled_spec seconds nanos ↔ ExplicitSession.timeoutEnabled seconds nanos := by
+  unfold timeout_enabled_spec ExplicitSession.timeoutEnabled
+  omega
+
+theorem link_enabled_micros_spec (micros : Nat) :
+    enabled_micros_spec micros = ExplicitSession.sqlTimeout micros := by
+  cases micros <;> simp [enabled_micros_spec, ExplicitSession.sqlTimeout]
+
+#print axioms link_duration_allowed
+#print axioms link_timeout_enabled_spec
+#print axioms link_enabled_micros_spec
+
 theorem link_truth_spec (yes no : Bool) :
     truth_spec yes no = ExplicitSession.settingValue yes no := by
   cases yes <;> cases no <;> simp [truth_spec, ExplicitSession.settingValue]
