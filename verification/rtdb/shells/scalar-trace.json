@@ -1,6 +1,29 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/query-operators/src/batches.rs"],
+      "require": {
+        "LIMIT debits actual skips and applies the slice to the same input page": "(?s)let skipped = input\\.skip_complete_pages\\(self\\.slice\\.offset\\(\\)\\)\\?;\\s*if !self\\.slice\\.pass\\(skipped\\).*?let \\(start, count\\) = self\\.slice\\.take\\(batch\\.len\\);.*?return batch\\.slice\\(start, count, self\\.context\\.memory\\(\\)\\)",
+        "UNION ALL drains nonempty left pages before polling the right cursor": "(?s)while let Some\\(batch\\) = left\\.next_batch\\(\\)\\.await\\? \\{\\s*if batches_step::nonempty\\(batch\\.len\\) \\{ return Ok\\(Some\\(batch\\)\\); \\}\\s*\\}\\s*\\}\\s*self\\.left = None;\\s*while let Some\\(batch\\) = self\\.right\\.next_batch\\(\\)\\.await\\? \\{\\s*if batches_step::nonempty\\(batch\\.len\\)",
+        "DISTINCT preserves the failed input page and seeds before replaying unseen pages": "(?s)batches_step::stream_distinct\\(forced, \\|\\| \\{\\s*self\\.select\\(&mut seen, &batch\\)\\.map_err\\(\\|error\\| \\(error\\.is_memory_exhausted\\(\\), error\\)\\).*?self\\.partition\\(seen, batch, input\\)\\.await\\?.*?Some\\(\\[mut seeds, unseen\\]\\) = partitions\\.next.*?while let Some\\(seed\\) = seeds\\.next_batch\\(\\)\\.await\\? \\{\\s*seen\\.build\\(seed, self\\.shape, self\\.context\\.as_ref\\(\\)\\)\\?;\\s*\\}\\s*\\(unseen, seen\\)",
+        "both set probes consume precisely as selected and preserve their run on output": "(?s)batches_step::set_selection\\(self\\.all, \\(&mut \\*run, bits\\),.*?built\\.matches\\(&batch, row, shape, consume, context\\)\\?.*?run\\.seen\\.distinct\\(&batch, shape, bits, context.*?run\\.built\\.matches_key\\(hash, key, consume, context\\)\\?.*?let \\(next, page\\) = batches_step::set_progress\\(run, remaining, page\\);\\s*if page\\.is_some\\(\\) \\{\\s*self\\.state = next;",
+        "UNNEST skips only completed empty expansions and retains the selected child slice": "(?s)batches_step::expansion\\(output\\.map\\(\\|page\\| \\(page\\.len, page\\)\\)\\) .*?Expansion::Skip => continue,.*?Expansion::Evaluate => \\{\\}.*?self\\.expand_expression\\(&batch\\).*?batches_step::child_span\\(\\(field, array, backing\\), rows\\.start, rows\\.end\\).*?batch_from_packed_list\\(array\\.slice\\(start, len\\).*?Some\\(Arc::clone\\(backing\\)\\).*?unnest_run\\(child, self\\.outer, children\\.len\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/query-operators/src/runtime_schema.rs"],
+      "require": {
+        "dependent bindings see the original input and correlated depth addresses the innermost scope first": "(?s)bound\\.insert\\(\\*index, type_of\\(expr, input\\)\\?\\);.*?schema_step::dependent_scopes\\(emitter\\.outer\\.to_vec\\(\\), input\\.clone\\(\\)\\).*?parameters: &bound, outer: &scopes.*?Op::Mark .*?dependent\\(&input, arguments\\)\\?.*?Op::Apply .*?dependent\\(&input, arguments\\)\\?.*?schema_step::outer_scope\\(emitter\\.outer, \\*depth\\)\\s*\\.and_then\\(\\|schema\\| schema\\.get\\(\\*id\\)\\)",
+        "runtime binary plan reuse requires both original operand types": "let planned = schema_step::binary_plan\\(expr, left_type == left\\.data_type\\(\\), \\|\\| right_type == right\\.data_type\\(\\)\\);\\s*binary_type\\(\\*op, planned, left_type, right_type\\)\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/plan/src/side_index.rs"],
+      "require": {
+        "projection order resolves by the first output identity and preserves both ordering flags": "(?s)expr: substitute_named\\(&sort\\.expr, expressions\\),\\s*descending: sort\\.descending,\\s*nulls_first: sort\\.nulls_first,.*?walks::find\\(expressions\\.iter\\(\\), \\|named\\| \\{\\s*order_source\\(id\\.0, named\\.field\\.id\\.0, &named\\.expr\\)\\s*\\}\\)\\.unwrap_or\\(expr\\)\\.clone\\(\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/sql/src/expression.rs"],
       "require": {
         "the comparison and its mark polarity reach both quantified inputs": "(?s)let test = step::quantified_test\\(op, negated_operator\\(op\\)\\?, \\*all\\);.*?self\\.quantified_subquery\\(left, query, test\\.0, test\\.1, input, replacements\\)\\?.*?self\\.quantified_array\\(left, right, test, input, replacements\\)\\?",

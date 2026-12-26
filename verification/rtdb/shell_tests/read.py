@@ -2180,6 +2180,53 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
 
+    def test_query_cursor_and_runtime_schema_decisions_reach_their_callers(self):
+        for law, original, mutant in (
+            ("LIMIT debits actual skips and applies the slice to the same input page",
+             "self.slice.pass(skipped)",
+             "self.slice.pass(0)"),
+            ("LIMIT debits actual skips and applies the slice to the same input page",
+             "batch.slice(start, count, self.context.memory())",
+             "batch.slice(0, count, self.context.memory())"),
+            ("UNION ALL drains nonempty left pages before polling the right cursor",
+             "left.next_batch().await? {",
+             "self.right.next_batch().await? {"),
+            ("DISTINCT preserves the failed input page and seeds before replaying unseen pages",
+             "error.is_memory_exhausted(), error",
+             "true, error"),
+            ("DISTINCT preserves the failed input page and seeds before replaying unseen pages",
+             "Some([mut seeds, unseen])",
+             "Some([unseen, mut seeds])"),
+            ("both set probes consume precisely as selected and preserve their run on output",
+             "built.matches(&batch, row, shape, consume, context)",
+             "built.matches(&batch, row, shape, false, context)"),
+            ("both set probes consume precisely as selected and preserve their run on output",
+             "run.built.matches_key(hash, key, consume, context)",
+             "run.built.matches_key(hash, key, true, context)"),
+            ("both set probes consume precisely as selected and preserve their run on output",
+             "batches_step::set_progress(run, remaining, page)",
+             "batches_step::set_progress(run, None, page)"),
+            ("UNNEST skips only completed empty expansions and retains the selected child slice",
+             "Expansion::Skip => continue,",
+             "Expansion::Skip => {},"),
+            ("UNNEST skips only completed empty expansions and retains the selected child slice",
+             "array.slice(start, len)",
+             "array.slice(0, len)"),
+            ("dependent bindings see the original input and correlated depth addresses the innermost scope first",
+             "schema_step::outer_scope(emitter.outer, *depth)",
+             "schema_step::outer_scope(emitter.outer, 0)"),
+            ("runtime binary plan reuse requires both original operand types",
+             "left_type == left.data_type(), || right_type == right.data_type()",
+             "left_type == left.data_type(), || true"),
+            ("projection order resolves by the first output identity and preserves both ordering flags",
+             "walks::find(expressions.iter(), |named|",
+             "walks::find(expressions.iter().rev(), |named|"),
+            ("projection order resolves by the first output identity and preserves both ordering flags",
+             "nulls_first: sort.nulls_first,",
+             "nulls_first: !sort.nulls_first,"),
+        ):
+            self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
+
     def test_scalar_trace_characterization_preserves_its_observations(self):
         for law, original, mutant in (
             ("the result matrix distinguishes a null-only equality from nullable Boolean OR",
