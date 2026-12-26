@@ -9,6 +9,7 @@
     "rust/crates/log/src/served.rs",
     "rust/crates/log/src/ended_node.rs",
     "rust/crates/host/src/metrics/mod.rs",
+    "rust/crates/text/src/letters.rs",
     "rust/crates/text/src/lib.rs",
     "rust/crates/text/src/spec.rs"
   ],
@@ -83,7 +84,8 @@
     "proof::text_step::counted": "rust/crates/text/src/text_step.rs",
     "proof::text_step::none_counted": "rust/crates/text/src/text_step.rs",
     "proof::text_step::history_flag": "rust/crates/text/src/text_step.rs",
-    "proof::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs"
+    "proof::text_step::analyzer_extent": "rust/crates/text/src/text_step.rs",
+    "proof::text_step::in_ranges": "rust/crates/text/src/text_step.rs"
   },
   "controls": {
     "w14_c06_recovery_same_version": {
@@ -1153,6 +1155,40 @@
         {
           "file": "rust/crates/text/src/text_step.rs",
           "function": "history_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unicode_range_loses_its_upper_endpoint": {
+      "defect": "The last code point of a Unicode interval is excluded, even for a singleton interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "return true;\n        }\n    }\n    false",
+          "replace": "return point != last;\n        }\n    }\n    false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "in_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unicode_gap_becomes_a_letter": {
+      "defect": "Exhaustion of the search window declares a hit without a containing interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "return true;\n        }\n    }\n    false",
+          "replace": "return true;\n        }\n    }\n    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/text_step.rs",
+          "function": "in_ranges",
           "category": "postcondition not satisfied"
         }
       ]

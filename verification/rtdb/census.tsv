@@ -3709,7 +3709,7 @@ rust/crates/text-epochs/src/epochs/samples.rs	rust/crates/text-epochs	kernel+tes
 rust/crates/text-epochs/src/epochs/sources.rs	rust/crates/text-epochs	kernel+test	29	0	0	1	0	3	0	22	2	1	0	0	-
 rust/crates/text-epochs/src/epochs_step.rs	rust/crates/text-epochs	kernel	24	21	0	0	0	0	0	0	0	3	21	0	protocol_parser_steps
 rust/crates/text-epochs/src/lib.rs	rust/crates/text-epochs	kernel+test	7	0	0	0	0	1	0	3	3	0	0	0	-
-rust/crates/text/src/letters.rs	rust/crates/text	kernel+test	11	0	0	0	0	7	0	0	4	0	0	0	-
+rust/crates/text/src/letters.rs	rust/crates/text	kernel+test	10	0	0	0	0	6	0	0	4	0	0	0	-
 rust/crates/text/src/lib.rs	rust/crates/text	kernel+test	42	0	0	3	0	0	0	26	11	2	0	0	-
 rust/crates/text/src/query.rs	rust/crates/text	kernel+test	29	0	0	4	0	1	0	18	6	0	0	0	-
 rust/crates/text/src/query/expr.rs	rust/crates/text	kernel	2	1	0	0	0	0	0	0	0	1	1	0	text_reach
@@ -3722,7 +3722,7 @@ rust/crates/text/src/score/mod.rs	rust/crates/text	kernel+test	12	0	0	1	0	6	0	0	
 rust/crates/text/src/score/stability.rs	rust/crates/text	kernel+test	15	0	0	2	0	9	0	0	4	0	0	0	-
 rust/crates/text/src/score/weights.rs	rust/crates/text	kernel+test	11	0	0	1	0	6	0	0	4	0	0	0	-
 rust/crates/text/src/spec.rs	rust/crates/text	kernel+test	6	0	0	0	0	4	0	0	2	0	0	0	-
-rust/crates/text/src/text_step.rs	rust/crates/text	kernel	11	10	0	0	0	0	0	0	0	1	10	0	w14_c06_steps
+rust/crates/text/src/text_step.rs	rust/crates/text	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w14_c06_steps
 rust/crates/trust/src/access.rs	rust/crates/trust	kernel+test	13	0	0	2	0	0	0	3	8	0	0	0	-
 rust/crates/trust/src/access/bits.rs	rust/crates/trust	kernel	16	15	0	0	0	0	0	0	0	1	15	0	leaf_rights
 rust/crates/trust/src/access_step.rs	rust/crates/trust	kernel+test	9	6	0	0	0	0	0	0	1	2	6	0	cell_call_access;leaf_rights;lifecycle_access

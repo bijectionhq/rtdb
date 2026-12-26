@@ -4,12 +4,11 @@
 //! its own release, so its answers change with the compiler. These do not.
 
 mod tables;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use crate::text_step::in_ranges;
 
 /// Whether `character` is alphabetic or numeric.
 pub(crate) fn is_alphanumeric(character: char) -> bool {
-    if character.is_ascii() { character.is_ascii_alphanumeric() } else { holds(tables::ALPHANUMERIC, u32::from(character)) }
+    if character.is_ascii() { character.is_ascii_alphanumeric() } else { in_ranges(tables::ALPHANUMERIC, u32::from(character)) }
 }
 
 /// The lowercase mapping of one character, whatever stands around it.
@@ -43,55 +42,15 @@ fn meets_cased(mut characters: impl Iterator<Item = char>) -> bool {
 }
 
 fn is_cased(character: char) -> bool {
-    if character.is_ascii() { character.is_ascii_alphabetic() } else { holds(tables::CASED, u32::from(character)) }
+    if character.is_ascii() { character.is_ascii_alphabetic() } else { in_ranges(tables::CASED, u32::from(character)) }
 }
 
 fn is_case_ignorable(character: char) -> bool {
     if character.is_ascii() {
         matches!(character, '\'' | '.' | ':' | '^' | '`')
     } else {
-        holds(tables::CASE_IGNORABLE, u32::from(character))
+        in_ranges(tables::CASE_IGNORABLE, u32::from(character))
     }
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-spec fn ordered(ranges: Seq<(u32, u32)>) -> bool {
-    forall|i: int, j: int| 0 <= i < j < ranges.len() ==>
-        (#[trigger] ranges[i]).0 <= (#[trigger] ranges[j]).0 && ranges[i].1 <= ranges[j].1
-}
-}
-
-/// A hit always names a containing interval.
-/// On the ordered Unicode tables, a miss excludes every interval.
-#[allow(clippy::indexing_slicing, reason = "The midpoint lies inside the nonempty search window.")]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out ==> (exists|i: int| 0 <= i < ranges@.len() && (#[trigger] ranges@[i]).0 <= point <= ranges@[i].1),
-    !out && ordered(ranges@) ==> (forall|i: int| 0 <= i < ranges@.len() ==>
-        point < (#[trigger] ranges@[i]).0 || ranges@[i].1 < point),
-))]
-fn holds(ranges: &[(u32, u32)], point: u32) -> bool {
-    let mut lo = 0;
-    let mut hi = ranges.len();
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            lo <= hi <= ranges@.len(),
-            ordered(ranges@) ==> (forall|i: int| 0 <= i < lo ==> (#[trigger] ranges@[i]).1 < point),
-            ordered(ranges@) ==> (forall|i: int| hi <= i < ranges@.len() ==> point < (#[trigger] ranges@[i]).0),
-        decreases hi - lo,
-    ))]
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let (first, last) = ranges[mid];
-        if last < point {
-            lo = mid + 1;
-        } else if point < first {
-            hi = mid;
-        } else {
-            return true;
-        }
-    }
-    false
 }
 
 #[cfg(test)]
@@ -104,11 +63,11 @@ mod tests {
             assert!(ranges.windows(2).all(|pair| pair[0].1 < pair[1].0));
             for &(first, last) in ranges {
                 assert!(first <= last);
-                assert!(holds(ranges, first) && holds(ranges, last));
+                assert!(in_ranges(ranges, first) && in_ranges(ranges, last));
             }
         }
-        assert!(!holds(&[], 0));
-        assert!(!holds(&[(0, 1), (3, 5)], 2));
+        assert!(!in_ranges(&[], 0));
+        assert!(!in_ranges(&[(0, 1), (3, 5)], 2));
     }
 
     /// The first four have a lowercase mapping in Unicode 18, and the last is alphabetic there.

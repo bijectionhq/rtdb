@@ -119,3 +119,61 @@ pub(crate) fn history_flag(flag: u8) -> Option<bool> {
 pub(crate) fn analyzer_extent(declared: u8, remaining: usize) -> bool {
     declared as usize == remaining
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn ordered(ranges: Seq<(u32, u32)>) -> bool {
+    forall|i: int, j: int| 0 <= i < j < ranges.len() ==>
+        (#[trigger] ranges[i]).0 <= (#[trigger] ranges[j]).0 && ranges[i].1 <= ranges[j].1
+}
+}
+
+/// A hit always names a containing interval.
+/// On the ordered Unicode tables, a miss excludes every interval.
+#[allow(clippy::indexing_slicing, reason = "The midpoint lies inside the nonempty search window.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> (exists|i: int| 0 <= i < ranges@.len() && (#[trigger] ranges@[i]).0 <= point <= ranges@[i].1),
+    !out && ordered(ranges@) ==> (forall|i: int| 0 <= i < ranges@.len() ==>
+        point < (#[trigger] ranges@[i]).0 || ranges@[i].1 < point),
+))]
+pub(crate) fn in_ranges(ranges: &[(u32, u32)], point: u32) -> bool {
+    let mut lo = 0;
+    let mut hi = ranges.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            lo <= hi <= ranges@.len(),
+            ordered(ranges@) ==> (forall|i: int| 0 <= i < lo ==> (#[trigger] ranges@[i]).1 < point),
+            ordered(ranges@) ==> (forall|i: int| hi <= i < ranges@.len() ==> point < (#[trigger] ranges@[i]).0),
+        decreases hi - lo,
+    ))]
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let (first, last) = ranges[mid];
+        if last < point {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if ordered(ranges@) {
+                    assert forall|i: int| 0 <= i <= mid implies (#[trigger] ranges@[i]).1 < point by {
+                        assert(ranges@[i].1 <= ranges@[mid as int].1);
+                    }
+                }
+            }
+            lo = mid + 1;
+        } else if point < first {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if ordered(ranges@) {
+                    assert forall|i: int| mid <= i < ranges@.len() implies point < (#[trigger] ranges@[i]).0 by {
+                        assert(ranges@[mid as int].0 <= ranges@[i].0);
+                    }
+                }
+            }
+            hi = mid;
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ranges@[mid as int].0 <= point <= ranges@[mid as int].1); }
+            return true;
+        }
+    }
+    false
+}

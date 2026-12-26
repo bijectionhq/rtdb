@@ -55672,11 +55672,9 @@
     },
     "rust/crates/text": {
       "in_part": [
-        "rust/crates/text/src/letters.rs",
         "rust/crates/text/src/spec.rs"
       ],
       "required": {
-        "rtdb_text::letters::holds": "rust/crates/text/src/letters.rs",
         "rtdb_text::query::expr::Expr::matches": "rust/crates/text/src/query/expr.rs",
         "rtdb_text::query::query_step::all_found": "rust/crates/text/src/query/query_step.rs",
         "rtdb_text::query::query_step::counted": "rust/crates/text/src/query/query_step.rs",
@@ -55712,6 +55710,7 @@
         "rtdb_text::text_step::gives_none": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::has_rest": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::history_flag": "rust/crates/text/src/text_step.rs",
+        "rtdb_text::text_step::in_ranges": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::is_apostrophe": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::none_counted": "rust/crates/text/src/text_step.rs",
         "rtdb_text::text_step::placed": "rust/crates/text/src/text_step.rs"
@@ -55724,10 +55723,10 @@
           "replace": "            Self::Not(operand) => operand.matches(frequencies, phrases),"
         },
         "a_unicode_range_loses_its_last_code_point": {
-          "function": "rtdb_text::letters::holds",
-          "file": "rust/crates/text/src/letters.rs",
-          "find": "if last < point {",
-          "replace": "if last <= point {"
+          "function": "rtdb_text::text_step::in_ranges",
+          "file": "rust/crates/text/src/text_step.rs",
+          "find": "return true;\n        }\n    }\n    false",
+          "replace": "return point != last;\n        }\n    }\n    false"
         },
         "a_search_declaration_requires_another_version": {
           "function": "rtdb_text::spec::declaration",
