@@ -144,3 +144,22 @@ pub fn missing_means_backfill(required: bool, dropped: Option<u64>) -> bool {
 pub fn may_lack_column(dropped: Option<u64>, system: bool) -> bool {
     dropped.is_some() && !system
 }
+
+/// Retained bytes after one name in the history of a dropped table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prior + name + 128 <= usize::MAX { (prior + name + 128) as usize } else { usize::MAX },
+))]
+pub fn retyped_bytes(prior: usize, name: usize) -> usize {
+    prior.saturating_add(name).saturating_add(128)
+}
+
+/// Each backfilled column owns its name, inline representation, value and stored type.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if prior + name + header + 256 + value + stored <= usize::MAX {
+        (prior + name + header + 256 + value + stored) as usize
+    } else { usize::MAX },
+))]
+pub fn column_bytes(prior: usize, name: usize, header: usize, value: usize, stored: usize) -> usize {
+    prior.saturating_add(name).saturating_add(header).saturating_add(256)
+        .saturating_add(value).saturating_add(stored)
+}

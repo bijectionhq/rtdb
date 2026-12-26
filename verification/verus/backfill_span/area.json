@@ -7,6 +7,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
+    "proof::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_span::the_lower_version_comes_first": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_span::versions_stand_as_their_bytes": "rust/crates/plan/src/backfill_span.rs",
     "proof::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
@@ -16,6 +18,40 @@
     "proof::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs"
   },
   "controls": {
+    "plan_skip_stored_type": {
+      "defect": "A backfilled column does not charge its stored type.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": ".saturating_add(value).saturating_add(stored)",
+          "replace": ".saturating_add(value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "column_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "plan_skip_retyped_overhead": {
+      "defect": "Retyped names are charged only for their text.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "prior.saturating_add(name).saturating_add(128)",
+          "replace": "prior.saturating_add(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "function": "retyped_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_of_a_dropped_table_is_filled": {
       "defect": "A row of a dropped table shows the backfill of the table that followed it.",
       "mutate": [

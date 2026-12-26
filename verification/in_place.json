@@ -43711,6 +43711,8 @@
         "rtdb_plan::apply_shapes::mark_joined": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::apply_shapes::marked": "rust/crates/plan/src/apply_shapes.rs",
         "rtdb_plan::backfill_span::BackfillSpan::bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::backfill_span::column_bytes": "rust/crates/plan/src/backfill_span.rs",
+        "rtdb_plan::backfill_span::retyped_bytes": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::may_lack_column": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::missing_means_backfill": "rust/crates/plan/src/backfill_span.rs",
         "rtdb_plan::backfill_span::reachable_drop": "rust/crates/plan/src/backfill_span.rs",
@@ -44300,6 +44302,18 @@
           "file": "rust/crates/plan/src/bound_reach.rs",
           "find": "Some(None) => return None,",
           "replace": "Some(None) => 0,"
+        },
+        "plan_skip_stored_type": {
+          "function": "rtdb_plan::backfill_span::column_bytes",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": ".saturating_add(value).saturating_add(stored)",
+          "replace": ".saturating_add(value)"
+        },
+        "plan_skip_retyped_overhead": {
+          "function": "rtdb_plan::backfill_span::retyped_bytes",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "prior.saturating_add(name).saturating_add(128)",
+          "replace": "prior.saturating_add(name)"
         },
         "plan_may_lack_column": {
           "function": "rtdb_plan::backfill_span::may_lack_column",

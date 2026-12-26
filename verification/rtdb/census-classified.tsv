@@ -19102,6 +19102,11 @@ rust/crates/plan/src/allocation.rs	add	shell	ByteSum::plus and bytes_or decide o
 rust/crates/plan/src/allocation.rs	expression_allocation_bound	shell	Grows the caller stack around expression_bound_at
 rust/crates/plan/src/allocation.rs	multiply	shell	ByteSum::times and bytes_or decide overflow and invoke the schema refusal
 rust/crates/plan/src/allocation.rs	oversized	shell	Constructs the fixed RUNTIME_SCHEMA_SIZE anomaly for ByteSum
+rust/crates/plan/src/backfill.rs	backfill_bytes	shell	Folds retained sizes with retyped_bytes and column_bytes and propagates component errors
+rust/crates/plan/src/backfill.rs	literal_bytes	shell	Extracts the eight-byte array from a binary literal by checked slice conversion
+rust/crates/plan/src/backfill.rs	shown	shell	Builds COALESCE or CASE using missing_means_backfill and BackfillSpan::bytes
+rust/crates/plan/src/backfill.rs	shown_column_type	shell	Applies nullable type construction according to reachable_drop and may_lack_column
+rust/crates/plan/src/backfill.rs	version_of	shell	Builds the substring expression at WRITTEN_VERSION
 rust/crates/plan/src/can_fail.rs	aggregates_infallibly	shell	aggregate_answers decides over the kind of the aggregate
 rust/crates/plan/src/can_fail.rs	any	shell	asks the given predicate of each conjunct
 rust/crates/plan/src/can_fail.rs	any_open	shell	asks open of each expression

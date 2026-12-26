@@ -186,10 +186,14 @@ impl TableBinding {
 
     /// The heap memory of the backfills and of what is known of dropped tables.
     pub fn backfill_bytes(&self) -> Result<usize> {
-        let retyped = self.dropped.retyped.values().flatten().fold(0usize, |bytes, name| bytes.saturating_add(name.capacity()).saturating_add(128));
+        let retyped = self.dropped.retyped.values().flatten().fold(0usize, |bytes, name| {
+            crate::backfill_span::retyped_bytes(bytes, name.capacity())
+        });
         self.backfilled.iter().try_fold(retyped, |bytes, (name, column)| {
-            Ok(bytes.saturating_add(name.capacity()).saturating_add(size_of::<BackfilledColumn>()).saturating_add(256)
-                .saturating_add(column.backfill.value.retained_bytes()?).saturating_add(column.stored.retained_bytes()?))
+            Ok(crate::backfill_span::column_bytes(
+                bytes, name.capacity(), size_of::<BackfilledColumn>(),
+                column.backfill.value.retained_bytes()?, column.stored.retained_bytes()?,
+            ))
         })
     }
 }
@@ -229,6 +233,16 @@ impl Relation {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn backfill_charges_include_each_component_and_saturate_at_any_step() {
+        use crate::backfill_span::{column_bytes, retyped_bytes};
+        assert_eq!(retyped_bytes(7, 5), 140);
+        assert_eq!(retyped_bytes(usize::MAX - 127, 0), usize::MAX);
+        assert_eq!(column_bytes(140, 2, 4, 8, 16), 426);
+        assert_eq!(column_bytes(usize::MAX, 1, 0, 0, 0), usize::MAX);
+        assert_eq!(column_bytes(0, 0, 0, usize::MAX - 256, 1), usize::MAX);
+    }
+
     use rtdb_value::{id::TableRef, logical::ScalarType, ordered::StructFields};
 
     use super::*;
