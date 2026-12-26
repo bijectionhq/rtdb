@@ -1,9 +1,29 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
-use crate::{backfill_span, backfill_step, due_step, id_step, receipt_step, replay_step};
+use crate::{arguments_step, backfill_span, backfill_step, due_step, id_step, receipt_step, replay_step};
 
 verus! {
+
+/// A retained type list charges the same slots as a row plus its fixed overhead.
+/// Either the product or the subsequent addition can overflow.
+fn both_counts_agree_on_what_has_an_address(count: usize, width: usize) {
+    let row = arguments_step::all_of(count, width);
+    let list = arguments_step::list_bytes(count, width);
+    let charged = match row {
+        None => None,
+        Some(bytes) => arguments_step::plus(bytes, 256),
+    };
+    assert(list == charged);
+}
+
+/// A payload that already overflows the reservation cannot fit with either framing charge.
+fn a_refused_charge_stays_refused(held: usize, size: usize, value: usize) {
+    let payload = arguments_step::plus(held, size);
+    let field = arguments_step::with_field(held, size);
+    let entry = arguments_step::with_entry(held, size, value);
+    assert(payload is None ==> (field is None && entry is None));
+}
 
 fn a_comparison_has_no_first_side(left: backfill_step::Operand, right: backfill_step::Operand) {
     let forward = backfill_step::holds_constant(left, right);

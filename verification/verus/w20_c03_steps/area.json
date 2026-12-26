@@ -50,14 +50,14 @@
     "proof::due_step::follows": "rust/crates/cell-due/src/database_dues/due_step.rs",
     "proof::due_step::one_followed": "rust/crates/cell-due/src/database_dues/due_step.rs",
     "proof::due_step::pool_source": "rust/crates/cell-due/src/database_dues/due_step.rs",
-    "proof::row_step::plus": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::eightfold": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::with_entry": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::with_field": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::spare_places": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::row_bytes": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::list_bytes": "rust/crates/columnar/src/arguments/row_step.rs",
-    "proof::row_step::has_first_row": "rust/crates/columnar/src/arguments/row_step.rs",
+    "proof::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_eightfold": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_entry": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::with_field": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::spare_places": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::all_of": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::list_bytes": "rust/crates/columnar/src/arguments_step.rs",
+    "proof::arguments_step::has_first_row": "rust/crates/columnar/src/arguments_step.rs",
     "proof::replay_step::generation_of": "rust/crates/tx/src/transact/answer_replay/ranked/replay_step.rs",
     "proof::laws::a_comparison_has_no_first_side": "verification/verus/w20_c03_steps/laws.rs",
     "proof::laws::a_capped_sum_may_be_taken_in_parts": "verification/verus/w20_c03_steps/laws.rs",
@@ -72,6 +72,16 @@
     "proof::laws::an_unheld_table_hides_no_version": "verification/verus/w20_c03_steps/laws.rs"
   },
   "controls": {
+    "list_framing_charged_twice": {
+      "defect": "Retaining the unused slots adds two list headers.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::plus(bytes, 256)", "replace": "arguments_step::plus(bytes, 512)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "both_counts_agree_on_what_has_an_address", "category": "assertion failed"}]
+    },
+    "a_refused_entry_forgets_the_reservation": {
+      "defect": "Recompute an overflowing metadata entry with no preceding charge.",
+      "mutate": [{"file": "verification/verus/w20_c03_steps/laws.rs", "find": "arguments_step::with_entry(held, size, value)", "replace": "arguments_step::with_entry(0, size, value)"}],
+      "expect": [{"file": "verification/verus/w20_c03_steps/laws.rs", "function": "a_refused_charge_stays_refused", "category": "assertion failed"}]
+    },
     "backfill_swapped_comparison_loses_operand": {
       "defect": "Check the right expression twice when the comparison is reversed.",
       "mutate": [{"file":"verification/verus/w20_c03_steps/laws.rs","find":"let reversed = backfill_step::holds_constant(right, left);","replace":"let reversed = backfill_step::holds_constant(right, right);"}],
