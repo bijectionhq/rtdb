@@ -13,36 +13,36 @@
   "required_functions": {
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
-    "proof::relation_node::Relation::falls": "rust/crates/plan/src/relation_node.rs",
-    "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation_node.rs",
-    "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
-    "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs"
+    "proof::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
+    "proof::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs"
   },
   "controls": {
     "repeat_operator_inputs": {
       "defect": "Pushing a relation twice repeats every one of its subtrees.",
-      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "self.node.push_edges(pending);", "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"}],
-      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "push_inputs", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "self.node.push_edges(pending);", "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "push_inputs", "category": "postcondition not satisfied"}]
     },
     "level_unary_edge": {
       "defect": "A unary relation has the same weight as its input, so descent could truncate the walk.",
-      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "=> 1 + input.weight(),", "replace": "=> input.weight(),"}],
-      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "falls", "category": "assertion failed"}]
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "=> 1 + input.weight(),", "replace": "=> input.weight(),"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "falls", "category": "assertion failed"}]
     },
     "skip_let_definition": {
       "defect": "The walk misses the materialized definition before the body.",
-      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(&binding.relation, body)", "replace": "ChildInputs::One(body)"}],
-      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "ChildInputs::Pair(&binding.relation, body)", "replace": "ChildInputs::One(body)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
     },
     "lose_dependent": {
       "defect": "Apply and Mark visit the input twice and never see their dependent plan.",
-      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(input, dependent)", "replace": "ChildInputs::Pair(input, input)"}],
-      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "ChildInputs::Pair(input, dependent)", "replace": "ChildInputs::Pair(input, input)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "child_inputs", "category": "postcondition not satisfied"}]
     },
     "reverse_borrowed_children": {
       "defect": "Dereferencing the input arcs reverses the order on the stack.",
-      "mutate": [{"file": "rust/crates/plan/src/relation_node.rs", "find": "ChildInputs::Pair(&**first, &**second)", "replace": "ChildInputs::Pair(&**second, &**first)"}],
-      "expect": [{"file": "rust/crates/plan/src/relation_node.rs", "function": "push_edges", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "ChildInputs::Pair(&**first, &**second)", "replace": "ChildInputs::Pair(&**second, &**first)"}],
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "push_edges", "category": "postcondition not satisfied"}]
     },
     "visit_right_input_first": {
       "defect": "Pushing the left input first causes a depth-first walk to visit the right subtree first.",

@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/grpc/src/login_step.rs"]
 mod login_step;
-#[path = "../../../rust/crates/query-operators/src/vectorized_join_step.rs"]
+#[path = "../../../rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs"]
 mod vectorized_join_step;
 #[path = "../../../rust/crates/lang/src/functions/spatial_step.rs"]
 mod spatial_step;

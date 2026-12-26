@@ -25,19 +25,19 @@
     "proof::login_step::source_network": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
     "proof::login_step::unmatched_basic": "rust/crates/grpc/src/login_step.rs",
-    "proof::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::hash_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::index_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::next_count": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join_step.rs",
-    "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
+    "proof::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::hash_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::index_bytes": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::next_count": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+    "proof::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
     "proof::spatial_step::max_arguments": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::valid_bounds": "rust/crates/lang/src/functions/spatial_step.rs",
     "proof::spatial_step::valid_bound": "rust/crates/lang/src/functions/spatial_step.rs",
@@ -223,14 +223,14 @@
       "defect": "Builds only from empty batches.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -238,31 +238,31 @@
     },
     "join_index_excludes_last_count": {
       "defect": "The last signed count no longer fits.",
-      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "if rows > i32::MAX as usize", "replace": "if rows >= i32::MAX as usize"}],
-      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "indexed_rows", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "find": "if rows > i32::MAX as usize", "replace": "if rows >= i32::MAX as usize"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "function": "indexed_rows", "category": "postcondition not satisfied"}]
     },
     "join_index_charges_only_occupied_slots": {
       "defect": "The reservation ignores vacant slots.",
-      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "array_bytes(slots, slot_width)", "replace": "array_bytes(rows, slot_width)"}],
-      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "index_storage", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "find": "array_bytes(slots, slot_width)", "replace": "array_bytes(rows, slot_width)"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "function": "index_storage", "category": "postcondition not satisfied"}]
     },
     "join_index_accepts_other_hash": {
       "defect": "A slot collision can select another hash chain.",
-      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "find": "    held == wanted\n", "replace": "    held <= wanted\n"}],
-      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join_step.rs", "function": "hash_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "find": "    held == wanted\n", "replace": "    held <= wanted\n"}],
+      "expect": [{"file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs", "function": "hash_matches", "category": "postcondition not satisfied"}]
     },
     "w20_c18_vectorized_join_build_rows": {
       "defect": "Allows boolean build keys.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if boolean || !uniform { None } else { indexed_rows(rows) }\n",
           "replace": "    if !uniform { None } else { indexed_rows(rows) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "build_rows",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Swaps word and byte slot widths.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if bytes { hashed } else { word }\n",
           "replace": "    if bytes { word } else { hashed }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "slot_width",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "Adds the width to the count instead of multiplying.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    count.checked_mul(width)\n",
           "replace": "    count.checked_add(width)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "array_bytes",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "Omits the fixed allocation from the index budget.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match rows.checked_add(slots) {\n        Some(total) => total.checked_add(256),\n        None => None,\n    }\n",
           "replace": "    match rows.checked_add(slots) {\n        Some(total) => Some(total),\n        None => None,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "index_bytes",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "Counts a NULL row as a match.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match first {\n        None => Link::Start(0),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n",
           "replace": "    match first {\n        None => Link::Start(1),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "row_link",
           "category": "postcondition not satisfied"
         }
@@ -340,14 +340,14 @@
       "defect": "Loses a duplicate build row.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    count + 1\n",
           "replace": "    count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "next_count",
           "category": "postcondition not satisfied"
         }
@@ -357,14 +357,14 @@
       "defect": "Reverses the boolean key words.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if value { 1 } else { 0 }\n",
           "replace": "    if value { 0 } else { 1 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "boolean_word",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
       "defect": "Refuses a null-only probe column.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match same { None => true, Some(equal) => equal }\n",
           "replace": "    match same { None => false, Some(equal) => equal }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "probe_kind",
           "category": "postcondition not satisfied"
         }
@@ -391,14 +391,14 @@
       "defect": "Returns a different key on a slot collision.",
       "mutate": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    stored == probe\n",
           "replace": "    stored != probe\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "function": "word_matches",
           "category": "postcondition not satisfied"
         }

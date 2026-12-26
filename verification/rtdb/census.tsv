@@ -3328,7 +3328,7 @@ rust/crates/plan/src/physical_step.rs	rust/crates/plan	kernel+test	23	12	0	0	0	0
 rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	7	2	0	0	0	0	0	0	0	5	2	0	apply_shapes;rule_shapes;test_places
 rust/crates/plan/src/pushdown.rs	rust/crates/plan	kernel+test	9	0	0	0	0	2	0	4	3	0	0	0	-
 rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	106	0	0	7	0	0	0	91	0	8	0	0	-
-rust/crates/plan/src/relation_node.rs	rust/crates/plan	kernel	4	3	0	0	0	0	0	0	0	1	3	0	node_walk
+rust/crates/plan/src/relation/relation_node.rs	rust/crates/plan	kernel	4	3	0	0	0	0	0	0	0	1	3	0	node_walk
 rust/crates/plan/src/relation_step.rs	rust/crates/plan	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w10_plsx_steps
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel+test	7	0	0	0	0	1	0	4	2	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	5	5	0	0	0	0	0	0	0	0	5	0	row_estimate
@@ -3506,7 +3506,7 @@ rust/crates/query-operators/src/vectorized_agg_step.rs	rust/crates/query-operato
 rust/crates/query-operators/src/vectorized_filter.rs	rust/crates/query-operators	kernel+test	71	0	0	2	0	0	0	62	2	5	0	0	-
 rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs	rust/crates/query-operators	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w14_c07_steps
 rust/crates/query-operators/src/vectorized_join.rs	rust/crates/query-operators	kernel	21	0	0	1	0	0	0	19	0	1	0	0	-
-rust/crates/query-operators/src/vectorized_join_step.rs	rust/crates/query-operators	kernel+test	15	13	0	0	0	0	0	0	1	1	13	0	w20_c18_steps
+rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs	rust/crates/query-operators	kernel+test	15	13	0	0	0	0	0	0	1	1	13	0	w20_c18_steps
 rust/crates/query-operators/src/vectorized_tests.rs	rust/crates/query-operators	test	46	0	0	0	0	0	0	0	46	0	0	0	-
 rust/crates/query-operators/src/window.rs	rust/crates/query-operators	kernel	38	0	0	0	0	0	0	38	0	0	0	0	-
 rust/crates/query-operators/src/window/order.rs	rust/crates/query-operators	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-

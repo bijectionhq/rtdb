@@ -5,7 +5,6 @@
 //! A row whose key is NULL has a number, so that an outer join can track it, but no link and no slot: a join key written
 //! `=` never matches NULL.
 
-#[path = "vectorized_join_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_join_step;
 pub(crate) use vectorized_join_step::{array_bytes, hash_matches, index_storage, indexed_rows};

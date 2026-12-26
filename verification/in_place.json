@@ -64374,10 +64374,10 @@
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
-        "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation_node.rs",
-        "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation_node.rs",
-        "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation_node.rs",
-        "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation_node.rs",
+        "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
+        "rtdb_plan::relation::relation_node::RelationNode::push_edges": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::number_bound::first_rows": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::number_bound::partition_limit": "rust/crates/plan/src/number_bound.rs",
         "rtdb_plan::one_page::one_page": "rust/crates/plan/src/one_page.rs",
@@ -65135,31 +65135,31 @@
         },
         "plan_repeat_operator_inputs": {
           "function": "rtdb_plan::relation::relation_node::Relation::push_inputs",
-          "file": "rust/crates/plan/src/relation_node.rs",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "self.node.push_edges(pending);",
           "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"
         },
         "plan_level_unary_edge": {
           "function": "rtdb_plan::relation::relation_node::Relation::falls",
-          "file": "rust/crates/plan/src/relation_node.rs",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "=> 1 + input.weight(),",
           "replace": "=> input.weight(),"
         },
         "plan_skip_let_definition": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::child_inputs",
-          "file": "rust/crates/plan/src/relation_node.rs",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "ChildInputs::Pair(&binding.relation, body)",
           "replace": "ChildInputs::One(body)"
         },
         "plan_lose_dependent": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::child_inputs",
-          "file": "rust/crates/plan/src/relation_node.rs",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "ChildInputs::Pair(input, dependent)",
           "replace": "ChildInputs::Pair(input, input)"
         },
         "plan_reverse_borrowed_children": {
           "function": "rtdb_plan::relation::relation_node::RelationNode::push_edges",
-          "file": "rust/crates/plan/src/relation_node.rs",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "ChildInputs::Pair(&**first, &**second)",
           "replace": "ChildInputs::Pair(&**second, &**first)"
         },
@@ -68309,19 +68309,19 @@
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::parallel_stages": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::selection_drops": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
         "rtdb_query_operators::vectorized_filter::vectorized_filter_step::typed_column": "rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::hash_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::index_bytes": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::next_count": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join_step.rs",
-        "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::array_bytes": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::boolean_word": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::build_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::hash_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::index_bytes": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::index_storage": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::indexed_rows": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::next_count": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::nonempty": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::probe_kind": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
+        "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::double_charge": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::fits": "rust/crates/query-operators/src/window/top_k_step.rs",
         "rtdb_query_operators::window::top_k::top_k_step::has_room": "rust/crates/query-operators/src/window/top_k_step.rs",
@@ -70860,79 +70860,79 @@
         },
         "w20_c18_vectorized_join_array_bytes": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::array_bytes",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    count.checked_mul(width)\n",
           "replace": "    count.checked_add(width)\n"
         },
         "w20_c18_vectorized_join_boolean_word": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::boolean_word",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if value { 1 } else { 0 }\n",
           "replace": "    if value { 0 } else { 1 }\n"
         },
         "join_index_excludes_last_count": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::indexed_rows",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "if rows > i32::MAX as usize",
           "replace": "if rows >= i32::MAX as usize"
         },
         "join_index_charges_only_occupied_slots": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::index_storage",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "array_bytes(slots, slot_width)",
           "replace": "array_bytes(rows, slot_width)"
         },
         "join_index_accepts_other_hash": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::hash_matches",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    held == wanted\n",
           "replace": "    held <= wanted\n"
         },
         "w20_c18_vectorized_join_build_rows": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::build_rows",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if boolean || !uniform { None } else { indexed_rows(rows) }\n",
           "replace": "    if !uniform { None } else { indexed_rows(rows) }\n"
         },
         "w20_c18_vectorized_join_index_bytes": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::index_bytes",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match rows.checked_add(slots) {\n        Some(total) => total.checked_add(256),\n        None => None,\n    }\n",
           "replace": "    match rows.checked_add(slots) {\n        Some(total) => Some(total),\n        None => None,\n    }\n"
         },
         "w20_c18_vectorized_join_next_count": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::next_count",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    count + 1\n",
           "replace": "    count\n"
         },
         "w20_c18_vectorized_join_nonempty": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::nonempty",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    rows != 0\n",
           "replace": "    rows == 0\n"
         },
         "w20_c18_vectorized_join_probe_kind": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::probe_kind",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match same { None => true, Some(equal) => equal }\n",
           "replace": "    match same { None => false, Some(equal) => equal }\n"
         },
         "w20_c18_vectorized_join_row_link": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::row_link",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    match first {\n        None => Link::Start(0),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n",
           "replace": "    match first {\n        None => Link::Start(1),\n        Some(head) => if head == row { Link::Start(1) } else { Link::Extend(head) },\n    }\n"
         },
         "w20_c18_vectorized_join_slot_width": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::slot_width",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    if bytes { hashed } else { word }\n",
           "replace": "    if bytes { word } else { hashed }\n"
         },
         "w20_c18_vectorized_join_word_matches": {
           "function": "rtdb_query_operators::vectorized_join::vectorized_join_step::word_matches",
-          "file": "rust/crates/query-operators/src/vectorized_join_step.rs",
+          "file": "rust/crates/query-operators/src/vectorized_join/vectorized_join_step.rs",
           "find": "    stored == probe\n",
           "replace": "    stored != probe\n"
         },
