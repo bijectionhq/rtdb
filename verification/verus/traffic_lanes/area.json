@@ -12,6 +12,10 @@
   "required_functions": {
     "proof::budget::count_admits_one": "rust/crates/value/src/budget.rs",
     "proof::budget::count_admits": "rust/crates/value/src/budget.rs",
+    "proof::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::laws::distinct_widths_identify_the_matching_lane": "verification/verus/traffic_lanes/laws.rs",
     "proof::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -31,6 +35,42 @@
     "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
+    "an_uppercase_letter_stays_distinct": {
+      "defect": "Leaves uppercase A unchanged in a lane label.",
+      "mutate": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "find": "if b'A' <= byte && byte <= b'Z' { byte + 32 }",
+        "replace": "if b'A' < byte && byte <= b'Z' { byte + 32 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "function": "fold_byte", "category": "postcondition not satisfied"
+      }]
+    },
+    "a_padded_lane_matches": {
+      "defect": "Accepts a lane of a different width.",
+      "mutate": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "find": "if raw.len() != label.len() { return false; }",
+        "replace": "if raw.len() != label.len() { return true; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "function": "matches_label", "category": "postcondition not satisfied"
+      }]
+    },
+    "bulk_uses_interactive_capacity": {
+      "defect": "Classifies bulk traffic as interactive.",
+      "mutate": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "find": "if matches_label(raw, bulk) { Some(TrafficLane::Bulk) }",
+        "replace": "if matches_label(raw, bulk) { Some(TrafficLane::Interactive) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "function": "parse_label", "category": "postcondition not satisfied"
+      }]
+    },
     "a_full_lane_admits_one": {
       "defect": "A lane that holds its limit admits one more.",
       "mutate": [

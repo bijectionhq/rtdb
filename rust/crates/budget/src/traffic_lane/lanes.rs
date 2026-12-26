@@ -29,6 +29,58 @@ pub enum TrafficLane {
     Background,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn folded(byte: u8) -> int {
+    if 65 <= byte <= 90 { byte + 32 } else { byte as int }
+}
+
+pub(super) open spec fn spells(raw: Seq<u8>, label: Seq<u8>) -> bool {
+    &&& raw.len() == label.len()
+    &&& forall|i: int| 0 <= i < raw.len() ==> folded(#[trigger] raw[i]) == label[i]
+}
+
+pub(super) open spec fn parsed(raw: Seq<u8>, interactive: Seq<u8>, bulk: Seq<u8>, background: Seq<u8>) -> Option<TrafficLane> {
+    if spells(raw, interactive) { Some(TrafficLane::Interactive) }
+    else if spells(raw, bulk) { Some(TrafficLane::Bulk) }
+    else if spells(raw, background) { Some(TrafficLane::Background) }
+    else { None }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == folded(byte)))]
+fn fold_byte(byte: u8) -> u8 {
+    if b'A' <= byte && byte <= b'Z' { byte + 32 } else { byte }
+}
+
+/// Wire labels are lowercase ASCII. Compare every byte, including padding.
+#[allow(clippy::indexing_slicing, reason = "The lengths agree and the loop bounds both reads.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> spells(raw@, label@)))]
+fn matches_label(raw: &[u8], label: &[u8]) -> bool {
+    if raw.len() != label.len() { return false; }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= raw@.len(),
+            raw@.len() == label@.len(),
+            forall|i: int| 0 <= i < at ==> folded(#[trigger] raw@[i]) == label@[i],
+        decreases raw@.len() - at,
+    ))]
+    while at < raw.len() {
+        if fold_byte(raw[at]) != label[at] { return false; }
+        at += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == parsed(raw@, interactive@, bulk@, background@)))]
+pub(super) fn parse_label(raw: &[u8], interactive: &[u8], bulk: &[u8], background: &[u8]) -> Option<TrafficLane> {
+    if matches_label(raw, interactive) { Some(TrafficLane::Interactive) }
+    else if matches_label(raw, bulk) { Some(TrafficLane::Bulk) }
+    else if matches_label(raw, background) { Some(TrafficLane::Background) }
+    else { None }
+}
+
 /// How the places of a gate are divided: a Logkeeper `Budget.slots` at three levels, each decided by [`count_admits_one`]. Inside
 /// the total, bulk and background work together have what the reserve for interactive work leaves, and inside that each has its
 /// own limit. Interactive work has a limit between its reserve and the total.

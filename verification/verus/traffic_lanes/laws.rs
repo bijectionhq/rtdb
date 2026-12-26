@@ -2,9 +2,21 @@
 
 use vstd::prelude::*;
 
-use crate::lanes::{LaneConcurrencyLimits, Lanes, TrafficLane};
+use crate::lanes::{LaneConcurrencyLimits, Lanes, TrafficLane, parsed, spells};
 
 verus! {
+
+proof fn distinct_widths_identify_the_matching_lane(
+    raw: Seq<u8>, interactive: Seq<u8>, bulk: Seq<u8>, background: Seq<u8>,
+)
+    requires interactive.len() == 11, bulk.len() == 4, background.len() == 10,
+    ensures
+        (parsed(raw, interactive, bulk, background) == Some(TrafficLane::Interactive)) == spells(raw, interactive),
+        (parsed(raw, interactive, bulk, background) == Some(TrafficLane::Bulk)) == spells(raw, bulk),
+        (parsed(raw, interactive, bulk, background) == Some(TrafficLane::Background)) == spells(raw, background),
+        raw.len() != 11 && raw.len() != 4 && raw.len() != 10 ==> parsed(raw, interactive, bulk, background) is None,
+{
+}
 
 /// Every snapshot from a sound gate has a representable total equal to the places in use.
 pub(crate) fn a_snapshot_counts_every_place(lanes: &Lanes) -> (out: usize)

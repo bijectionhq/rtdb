@@ -435,6 +435,16 @@ class SystemShellTests(ShellCase):
 
     def test_traffic_gate_permits(self):
         for law, original, mutant in (
+            ("the three lowercase lane names have the widths used by the parser law",
+             'pub const BULK: &str = "bulk";', 'pub const BULK: &str = "Bulk";'),
+            ("lane parsing preserves every raw byte and the order of the three wire labels",
+             "lanes::parse_label(raw.as_bytes(),", "lanes::parse_label(raw.trim().as_bytes(),"),
+            ("lane parsing preserves every raw byte and the order of the three wire labels",
+             "INTERACTIVE.as_bytes(), BULK.as_bytes()", "BULK.as_bytes(), INTERACTIVE.as_bytes()"),
+            ("the displayed lane uses the same canonical spelling",
+             "Self::Bulk => BULK,", "Self::Bulk => INTERACTIVE,"),
+            ("the displayed lane uses the same canonical spelling",
+             "f.write_str(self.as_str())", "f.write_str(BULK)"),
             ("a lane permit belongs to the gate and lane admitted under the lock",
              "self.lanes().take(lane)", "self.lanes().take(TrafficLane::Interactive)"),
             ("a lane permit belongs to the gate and lane admitted under the lock",

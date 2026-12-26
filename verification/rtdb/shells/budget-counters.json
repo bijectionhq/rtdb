@@ -43,8 +43,16 @@
       }
     },
     {
+      "paths": ["rust/crates/value/src/traffic_lane.rs"],
+      "require": {
+        "the three lowercase lane names have the widths used by the parser law": "pub const INTERACTIVE: &str = \"interactive\";\\s*pub const BULK: &str = \"bulk\";\\s*pub const BACKGROUND: &str = \"background\";"
+      }
+    },
+    {
       "paths": ["rust/crates/budget/src/traffic_lane.rs"],
       "require": {
+        "lane parsing preserves every raw byte and the order of the three wire labels": "pub fn parse\\(raw: &str\\) -> Option<Self> \\{\\s*lanes::parse_label\\(raw\\.as_bytes\\(\\), INTERACTIVE\\.as_bytes\\(\\), BULK\\.as_bytes\\(\\), BACKGROUND\\.as_bytes\\(\\)\\)\\s*\\}",
+        "the displayed lane uses the same canonical spelling": "pub const fn as_str\\(self\\) -> &'static str \\{\\s*match self \\{\\s*Self::Interactive => INTERACTIVE,\\s*Self::Bulk => BULK,\\s*Self::Background => BACKGROUND,\\s*\\}\\s*\\}[\\s\\S]*?impl fmt::Display for TrafficLane \\{\\s*fn fmt\\(&self, f: &mut fmt::Formatter<'_>\\) -> fmt::Result \\{\\s*f\\.write_str\\(self\\.as_str\\(\\)\\)\\s*\\}\\s*\\}",
         "a lane permit belongs to the gate and lane admitted under the lock": "fn try_acquire\\([^{}]+\\{\\s*match self\\.lanes\\(\\)\\.take\\(lane\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(LanePermit \\{ gate: Arc::clone\\(self\\), lane \\}\\),\\s*Err\\(exhausted\\) => Err\\(Anomaly::overloaded\\(Overload::IoLane, match exhausted \\{\\s*Exhausted::Gate => format!\\(\"The \\{lane\\} concurrency budget is exhausted\"\\),\\s*Exhausted::Lane => format!\\(\"The \\{lane\\} traffic lane concurrency budget is exhausted\"\\),\\s*\\}\\)\\),\\s*\\}\\s*\\}",
         "dropping a permit returns exactly its lane to its gate": "impl Drop for LanePermit \\{\\s*fn drop\\(&mut self\\) \\{ self\\.gate\\.lanes\\(\\)\\.give_back\\(self\\.lane\\); \\}\\s*\\}",
         "the snapshot reads all lanes from one guard": "fn snapshot\\(&self\\) -> LaneConcurrencySnapshot \\{ self\\.lanes\\(\\)\\.used\\(\\) \\}"

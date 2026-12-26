@@ -8389,7 +8389,10 @@
         "rtdb_budget::traffic_lane::lanes::Lanes::reserve_and_rest": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::fold_byte": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::matches_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::parse_label": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::lru::lru_step::admitted": "rust/crates/budget/src/lru_step.rs",
         "rtdb_budget::lru::lru_step::charged": "rust/crates/budget/src/lru_step.rs",
@@ -8423,6 +8426,24 @@
           "file": "rust/crates/budget/src/fair_share.rs",
           "find": "    total - total / 4\n",
           "replace": "    total\n"
+        },
+        "an_uppercase_letter_stays_distinct": {
+          "function": "rtdb_budget::traffic_lane::lanes::fold_byte",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if b'A' <= byte && byte <= b'Z' { byte + 32 }",
+          "replace": "if b'A' < byte && byte <= b'Z' { byte + 32 }"
+        },
+        "a_padded_lane_matches": {
+          "function": "rtdb_budget::traffic_lane::lanes::matches_label",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if raw.len() != label.len() { return false; }",
+          "replace": "if raw.len() != label.len() { return true; }"
+        },
+        "bulk_uses_interactive_capacity": {
+          "function": "rtdb_budget::traffic_lane::lanes::parse_label",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if matches_label(raw, bulk) { Some(TrafficLane::Bulk) }",
+          "replace": "if matches_label(raw, bulk) { Some(TrafficLane::Interactive) }"
         },
         "a_limit_is_above_its_part": {
           "function": "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::new",

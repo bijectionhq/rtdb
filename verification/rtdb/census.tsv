@@ -409,8 +409,8 @@ rust/crates/budget/src/paid/paid_step.rs	rust/crates/budget	kernel	12	10	0	0	0	0
 rust/crates/budget/src/qos.rs	rust/crates/budget	kernel+test	15	0	0	6	0	0	0	2	7	0	0	0	-
 rust/crates/budget/src/qos/slots.rs	rust/crates/budget	kernel	7	6	0	0	0	0	0	0	0	1	6	0	fair_shares
 rust/crates/budget/src/shares.rs	rust/crates/budget	kernel+test	8	0	0	4	0	0	0	2	2	0	0	0	-
-rust/crates/budget/src/traffic_lane.rs	rust/crates/budget	kernel+test	14	0	0	5	0	3	0	1	5	0	0	0	-
-rust/crates/budget/src/traffic_lane/lanes.rs	rust/crates/budget	kernel	12	9	1	0	0	0	0	0	0	2	10	0	traffic_lanes
+rust/crates/budget/src/traffic_lane.rs	rust/crates/budget	kernel+test	14	0	0	5	0	0	0	4	5	0	0	0	-
+rust/crates/budget/src/traffic_lane/lanes.rs	rust/crates/budget	kernel	15	12	1	0	0	0	0	0	0	2	13	0	traffic_lanes
 rust/crates/budget/tests/allocation_scope.rs	rust/crates/budget	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/budget/tests/memory.rs	rust/crates/budget	test	16	0	0	0	0	0	0	0	16	0	0	0	-
 rust/crates/catalog/build.rs	rust/crates/catalog	test	1	0	0	0	0	0	0	0	1	0	0	0	-

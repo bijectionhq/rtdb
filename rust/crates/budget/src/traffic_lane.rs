@@ -31,15 +31,7 @@ impl TrafficLane {
     /// Parses the canonical wire label (`interactive`, `bulk`, `background`) case-insensitively
     /// without accepting surrounding whitespace or unknown tokens.
     pub fn parse(raw: &str) -> Option<Self> {
-        if raw.eq_ignore_ascii_case(INTERACTIVE) {
-            Some(Self::Interactive)
-        } else if raw.eq_ignore_ascii_case(BULK) {
-            Some(Self::Bulk)
-        } else if raw.eq_ignore_ascii_case(BACKGROUND) {
-            Some(Self::Background)
-        } else {
-            None
-        }
+        lanes::parse_label(raw.as_bytes(), INTERACTIVE.as_bytes(), BULK.as_bytes(), BACKGROUND.as_bytes())
     }
 }
 
@@ -105,6 +97,16 @@ mod tests {
         assert_eq!(TrafficLane::parse(""), None);
         assert_eq!(TrafficLane::parse(" bulk "), None);
         assert_eq!(TrafficLane::parse("urgent"), None);
+        for lane in [TrafficLane::Interactive, TrafficLane::Bulk, TrafficLane::Background] {
+            assert_eq!(TrafficLane::parse(lane.as_str()), Some(lane));
+            assert_eq!(TrafficLane::parse(&lane.as_str().to_ascii_uppercase()), Some(lane));
+        }
+        assert_eq!(TrafficLane::parse("BaCkGrOuNd"), Some(TrafficLane::Background));
+        assert_eq!(TrafficLane::parse("bulK"), None);
+        assert_eq!(TrafficLane::parse("bül"), None);
+        assert_eq!(TrafficLane::parse("bulk\0"), None);
+        assert_eq!(TrafficLane::parse("bul"), None);
+        assert_eq!(TrafficLane::parse("bul["), None);
     }
 
     #[test]
