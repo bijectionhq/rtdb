@@ -74,6 +74,18 @@ pub struct CursorPin {
 }
 
 impl CursorPin {
+    /// An acknowledgement changes the caller's handle only after the writer
+    /// has durably published the matching retention state.
+    pub(crate) fn stage_advance(&self) -> Self {
+        Self {
+            database: self.database,
+            name: self.name.clone(),
+            opened_at: self.opened_at,
+            cursor: self.cursor,
+            window: self.window,
+        }
+    }
+
     pub fn enrollment(&self) -> Version { Version(self.opened_at) }
     pub fn warning_at(&self) -> Timestamp { self.window.warn_at }
 }

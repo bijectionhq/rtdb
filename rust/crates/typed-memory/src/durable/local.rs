@@ -191,6 +191,12 @@ impl LocalDatabase {
         self.decide(|db| db.witness_time(lower))
     }
 
+    /// Fold the witness and fire every due deadline in one journal decision.
+    /// Firing can change a slot without advancing the head position.
+    pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> io::Result<Result<(), Anomaly>> {
+        self.decide(|db| db.fire_due_deadlines(witnessed))
+    }
+
     pub fn reclaim(&mut self, requested: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.decide(|db| db.reclaim(requested))
     }
@@ -201,10 +207,13 @@ impl LocalDatabase {
         self.decide(|db| db.enroll_cursor(cursor, client, principal, time, account))
     }
 
-    pub fn advance_cursor_pin(&mut self, mut pin: CursorPin, cursor: ChangeCursor, time: Timestamp)
-        -> io::Result<Result<CursorPin, Anomaly>>
+    pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor, time: Timestamp)
+        -> io::Result<Result<(), Anomaly>>
     {
-        self.decide(|db| db.advance_cursor_pin(&mut pin, cursor, time).map(|()| pin))
+        let mut next = pin.stage_advance();
+        let result = self.decide(|db| db.advance_cursor_pin(&mut next, cursor, time))?;
+        if result.is_ok() { *pin = next; }
+        Ok(result)
     }
 
     pub fn release_cursor_pin(&mut self, pin: CursorPin, time: Timestamp) -> io::Result<Result<(), Anomaly>> {
@@ -303,11 +312,59 @@ mod tests {
         db.checkpoint()?;
         drop(db);
         let mut db = LocalDatabase::open(&path, ID, KEY)?;
-        let replay = db.enroll_cursor(cursor, 3, b"reader", Timestamp(3), None)?.unwrap();
+        let mut replay = db.enroll_cursor(cursor, 3, b"reader", Timestamp(3), None)?.unwrap();
+        assert_eq!(replay.enrollment(), enrolled);
+        assert!(db.advance_cursor_pin(&mut replay, ChangeCursor::Commit(Version(0)), Timestamp(3))?.is_err());
         assert_eq!(replay.enrollment(), enrolled);
         assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, expected);
         db.release_cursor_pin(replay, Timestamp(4))?.unwrap();
         assert_eq!(db.reclaim(enrolled)?.unwrap().clamp, None);
+        drop(db);
+        fs::remove_dir_all(path)
+    }
+
+    #[test]
+    fn in_place_deadline_firing_survives_reopen_without_a_new_commit() -> io::Result<()> {
+        use rtdb_history::row_deadline::{Edit, RowRange};
+        use rtdb_typed::{model::Value, submit::{Key, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term}};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let _ = submit(&mut db);
+        let table = TableName::new("app", "items").unwrap();
+        let reference = table.table_ref();
+        let request = Submit {
+            retry_key: RetryIdentity::perpetual([2; 16]).unwrap(),
+            ops: vec![
+                Mutation::Put { table, row: PutRow {
+                    bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                    units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
+                } },
+                Mutation::RowDeadline(RowDeadlineEdit {
+                    address: RowDeadlineAddress {
+                        key: Key { table: reference.clone(), bytes: rtdb_value::place::row_key(b"one", &[1]).into() },
+                        role: "expire".into(),
+                    },
+                    edit: Edit::Set { at_micros: 4 },
+                }),
+            ],
+            ..request()
+        };
+        let Evidence::Applied { row_deadlines, .. } = db.submit(
+            &request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(2),
+        )?.unwrap() else { panic!("expected armed deadline") };
+        let event = row_deadlines[0].armed.unwrap().event_id;
+        let cut = db.snapshot()?.cut();
+        db.checkpoint()?;
+        db.fire_due_deadlines(Timestamp(4))?.unwrap();
+        drop(db);
+        let db = LocalDatabase::open(&path, ID, KEY)?;
+        let read = db.snapshot()?;
+        assert_eq!(read.cut(), cut);
+        let rows = RowRange { table: Some(&reference), start: &[], end: None };
+        let fired = read.fired_deadlines(rows, None, 1).unwrap();
+        assert_eq!(fired[0].slot.armed.event_id, event);
+        assert_eq!(fired[0].slot.fired_at_micros, 4);
         drop(db);
         fs::remove_dir_all(path)
     }

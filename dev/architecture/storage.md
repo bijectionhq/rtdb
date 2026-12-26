@@ -807,6 +807,9 @@ Use `LocalDatabase::memory` for volatile use and `create` once under an existing
 The caller supplies the principal, visibility and time and keeps the key outside the directory.
 Read through a detached snapshot and submit through the writer.
 Reclaim is explicit and shares the native retention and pin rules.
+A rejected cursor acknowledgement leaves the original handle usable.
+Call `fire_due_deadlines` on the writer with a witnessed lower bound to persist due slots, including firings at an unchanged head.
+Mutating a detached snapshot never advances the live writer.
 An outer storage error differs from a native refusal, which can itself have a durable receipt.
 
 Use a trusted private directory on a filesystem with exclusive locks, atomic same-directory rename and working file and directory sync.

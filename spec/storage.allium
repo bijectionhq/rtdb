@@ -1,4 +1,6 @@
 -- allium: 3
+-- A local cursor acknowledgement changes its caller's handle only after durable acceptance.
+-- A due deadline firing survives recovery even when the head position stands still.
 -- An embedded writer acknowledges a group only after both the active file and any recovery mirror have crossed their barriers.
 -- A failed barrier stops that writer until a fresh opening.
 -- Recovery checks every complete frame including the covered prefix, permits only a readable torn tail, and rejects gaps or divergent replay.
