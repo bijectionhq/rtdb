@@ -70,6 +70,19 @@ pub fn rows_left(rows: u32, scanned: u32) -> Option<u32> {
 
 /// Whether a page may say that it is the last one: every member was read, and no budget ended first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (drained && visits > 0 && rows > 0)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.completed
 pub fn completes(drained: bool, visits: u32, rows: u32) -> bool {
     drained && visits > 0 && rows > 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn disclosing_a_hit_costs_a_candidate_and_finishing_requires_both_grants() {
+    let reply = Reply { of_member: true, ceiling: 5, hits: 1, next: Next::End, hits_fit: true };
+    assert!(!routed(reply, Some(5), 0, 3, 1));
+    assert!(routed(reply, Some(5), 1, 3, 1));
+    assert!(!completes(false, 1, 2));
+    assert!(!completes(true, 0, 2));
+    assert!(!completes(true, 1, 0));
+    assert!(completes(true, 1, 2));
 }

@@ -1,5 +1,5 @@
 //! The fixed prefix of a sealed family subject cursor.
-//! Epochs keep their little-endian wire order before the optional member keyset.
+//! Epochs keep their little-endian wire order before the optional member position.
 
 #![allow(unexpected_cfgs)]
 

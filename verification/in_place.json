@@ -72738,6 +72738,18 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "disclose_unexamined_hit": {
+          "function": "rtdb_typed::erase::member_reply::routed",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": " && reply.hits as u64 <= scanned as u64",
+          "replace": ""
+        },
+        "complete_with_exhausted_visits": {
+          "function": "rtdb_typed::erase::member_reply::completes",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "    drained && visits > 0 && rows > 0",
+          "replace": "    drained && rows > 0"
+        },
         "w14_c05_family_subjects_rows_left": {
           "function": "rtdb_typed::erase::member_reply::rows_left",
           "file": "rust/crates/typed/src/erase/member_reply.rs",
@@ -78991,6 +79003,18 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "scan_without_hit_capacity": {
+          "function": "rtdb_typed_memory::memory::family_step::scan_budget",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "bytes != 0 && limit != 0",
+          "replace": "bytes != 0"
+        },
+        "an_answering_member_is_free": {
+          "function": "rtdb_typed_memory::memory::family_step::after_visit",
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "ScanStep::CheckRoster(visits - 1)",
+          "replace": "ScanStep::CheckRoster(visits)"
+        },
         "scan_without_visits": {
           "function": "rtdb_typed_memory::memory::family_step::scan_budget",
           "file": "rust/crates/typed-memory/src/memory/family_step.rs",

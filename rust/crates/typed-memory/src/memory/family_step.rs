@@ -48,10 +48,11 @@ pub(super) fn retired_head(position: u64, floor: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (visits > 0 && rows > 0 && bytes > 0),
+    out == (visits > 0 && rows > 0 && bytes > 0 && limit > 0),
 ))]
-pub(super) fn scan_budget(visits: u32, rows: u32, bytes: usize) -> bool {
-    visits != 0 && rows != 0 && bytes != 0
+// lean-link: family_member = RTDB.Read.FamilyIntake.funded
+pub(super) fn scan_budget(visits: u32, rows: u32, bytes: usize, limit: u32) -> bool {
+    visits != 0 && rows != 0 && bytes != 0 && limit != 0
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -89,12 +90,13 @@ pub(super) fn resume_scan(
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ScanStep { Resume, CheckRoster, Visit(u32) }
+pub(super) enum ScanStep { Resume, CheckRoster(u32), Visit(u32) }
 
 /// Visits count the member just read. An unfinished member owns the next position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Resume) == (visits <= 1 || positioned),
     (out is CheckRoster) == (visits > 1 && !positioned && hits > 0),
+    out matches ScanStep::CheckRoster(left) ==> 0 < left && left as int + 1 == visits,
     (out is Visit) == (visits > 1 && !positioned && hits == 0),
     out matches ScanStep::Visit(left) ==> 0 < left && left as int + 1 == visits,
 ))]
@@ -102,7 +104,7 @@ pub(super) fn after_visit(visits: u32, hits: usize, positioned: bool) -> ScanSte
     if visits <= 1 || positioned {
         ScanStep::Resume
     } else if hits > 0 {
-        ScanStep::CheckRoster
+        ScanStep::CheckRoster(visits - 1)
     } else {
         ScanStep::Visit(visits - 1)
     }
@@ -111,9 +113,11 @@ pub(super) fn after_visit(visits: u32, hits: usize, positioned: bool) -> ScanSte
 #[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
 fn a_member_position_cannot_escape_its_request_revision_or_intake() {
-    assert!(!scan_budget(0, 3, 5));
-    assert!(!scan_budget(2, 0, 5));
-    assert!(!scan_budget(2, 3, 0));
+    assert!(scan_budget(2, 3, 5, 1));
+    assert!(!scan_budget(0, 3, 5, 1));
+    assert!(!scan_budget(2, 0, 5, 1));
+    assert!(!scan_budget(2, 3, 0, 1));
+    assert!(!scan_budget(2, 3, 5, 0));
     assert!(matches!(resume_scan(false, 1, 2, 4, 5, 3, true), Resume::Invalid));
     assert!(matches!(resume_scan(true, 1, 2, 4, 5, 3, true), Resume::Retired));
     assert!(matches!(resume_scan(true, 2, 2, 4, 5, 0, true), Resume::Invalid));
@@ -122,7 +126,9 @@ fn a_member_position_cannot_escape_its_request_revision_or_intake() {
     assert!(matches!(after_visit(2, 0, true), ScanStep::Resume));
     assert!(matches!(after_visit(1, 0, false), ScanStep::Resume));
     assert!(matches!(after_visit(2, 0, false), ScanStep::Visit(1)));
-    assert!(matches!(after_visit(2, 1, false), ScanStep::CheckRoster));
+    assert!(matches!(after_visit(1, 1, false), ScanStep::Resume));
+    assert!(matches!(after_visit(2, 1, false), ScanStep::CheckRoster(1)));
+    assert!(matches!(after_visit(u32::MAX, 1, false), ScanStep::CheckRoster(left) if left == u32::MAX - 1));
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

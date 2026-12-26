@@ -6,6 +6,26 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_poi
 
 verus! {
 
+/// After a completed member returns hits, the roster can finish the page only with both grants left.
+fn a_hit_spends_a_visit_before_completion(visits: u32, rows: u32, scanned: u32, hits: usize, drained: bool)
+    requires hits > 0, scanned <= rows,
+{
+    let step = crate::family_step::after_visit(visits, hits, false);
+    if let Some(left) = rows_left(rows, scanned) {
+        match step {
+            crate::family_step::ScanStep::Resume => { assert(visits <= 1); },
+            crate::family_step::ScanStep::Visit(_) => { assert(false); },
+            crate::family_step::ScanStep::CheckRoster(remaining) => {
+                let last = completes(drained, remaining, left);
+                assert(remaining + 1 == visits);
+                assert(last == (drained && visits > 1 && scanned < rows));
+            },
+        }
+    } else {
+        assert(false);
+    }
+}
+
 /// A member continuation is admitted at the same intake even if the family's
 /// epoch has advanced. A retirement invalidates it before another member is read.
 fn resume_after_a_visit(

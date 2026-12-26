@@ -384,7 +384,7 @@ impl Families {
         let SubjectRequest { routes, subject, scope, after, visits, rows_scanned, limit, member_bytes, cursor_bytes } = request;
         let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
             .ok_or_else(|| Database(invalid("The database is not a family root")))?;
-        if limit == 0 || !family_step::scan_budget(visits, rows_scanned, member_bytes) {
+        if !family_step::scan_budget(visits, rows_scanned, member_bytes, limit) {
             return Err(Database(invalid("Empty family scan budget")));
         }
         let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| InvalidCursor)?;
@@ -439,8 +439,8 @@ impl Families {
             hits = found;
             match family_step::after_visit(remaining, hits.len(), position.is_some()) {
                 ScanStep::Resume => break false,
-                ScanStep::CheckRoster => {
-                    remaining -= 1;
+                ScanStep::CheckRoster(left) => {
+                    remaining = left;
                     break roster.range((Excluded(current), Included(intake))).next().is_none();
                 }
                 ScanStep::Visit(left) => remaining = left,
@@ -461,7 +461,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn family_cursor_coordinates_end_at_the_exact_keyset_boundary() {
+    fn family_cursor_coordinates_end_at_the_exact_member_position_boundary() {
         use rtdb_typed::read::SubjectCandidatePosition;
         let context = [0x42; 32];
         let revision = u64::MAX;

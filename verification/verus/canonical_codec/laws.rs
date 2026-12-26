@@ -157,7 +157,7 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
     }
 }
 
-/// The issued revision precedes the intake and member epochs, leaving the entire keyset behind.
+/// The issued revision precedes the intake and member epochs, leaving the entire member position behind.
 pub fn family_cursor_preserves_position(
     header: &FamilyCursor, stored: &[u8], Ghost(position): Ghost<Seq<u8>>,
 )

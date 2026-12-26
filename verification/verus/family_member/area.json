@@ -17,6 +17,7 @@
     "proof::family_step::resume_scan": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::after_visit": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::laws::resume_after_a_visit": "verification/verus/family_member/laws.rs",
+    "proof::laws::a_hit_spends_a_visit_before_completion": "verification/verus/family_member/laws.rs",
     "proof::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::head_edit": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::increasing_heads": "rust/crates/typed-memory/src/memory/family_step.rs",
@@ -63,6 +64,21 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "disclose_unexamined_hit": {
+      "defect": "A member discloses more hits than the number of candidates it reports scanning.",
+      "mutate": [{"file": "rust/crates/typed/src/erase/member_reply.rs", "find": " && reply.hits as u64 <= scanned as u64", "replace": ""}],
+      "expect": [{"file": "rust/crates/typed/src/erase/member_reply.rs", "function": "routed", "category": "postcondition not satisfied"}]
+    },
+    "scan_without_hit_capacity": {
+      "defect": "A scan is admitted even when it cannot disclose a single hit.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "bytes != 0 && limit != 0", "replace": "bytes != 0"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "scan_budget", "category": "postcondition not satisfied"}]
+    },
+    "an_answering_member_is_free": {
+      "defect": "A member that returned a hit leaves the whole visit budget for the roster check.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "ScanStep::CheckRoster(visits - 1)", "replace": "ScanStep::CheckRoster(visits)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "function": "after_visit", "category": "postcondition not satisfied"}]
+    },
     "scan_without_visits": {
       "defect": "A member is read with no visits left.",
       "mutate": [{"file": "rust/crates/typed-memory/src/memory/family_step.rs", "find": "visits != 0 && rows != 0 && bytes != 0", "replace": "rows != 0 && bytes != 0"}],

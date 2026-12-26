@@ -2,6 +2,29 @@ import Std
 
 namespace RTDB.Read.FamilyIntake
 
+/-- Visits, examined candidates, member bytes and returned hits have independent allowances. -/
+def funded (visits rows bytes limit : Nat) : Prop :=
+  0 < visits ∧ 0 < rows ∧ 0 < bytes ∧ 0 < limit
+
+theorem funded_after_caps (visits rows bytes limit visitCap rowCap : Nat) :
+    funded (min visits visitCap) (min rows rowCap) bytes limit ↔
+      funded visits rows bytes limit ∧ 0 < visitCap ∧ 0 < rowCap := by
+  simp only [funded, Nat.lt_min]
+  constructor
+  · rintro ⟨⟨v, vc⟩, ⟨r, rc⟩, b, l⟩
+    exact ⟨⟨v, r, b, l⟩, vc, rc⟩
+  · rintro ⟨⟨v, r, b, l⟩, vc, rc⟩
+    exact ⟨⟨v, vc⟩, ⟨r, rc⟩, b, l⟩
+
+/-- An exhausted request always carries a continuation, even on a drained roster. -/
+def completed (drained : Bool) (visits rows : Nat) : Prop :=
+  drained = true ∧ 0 < visits ∧ 0 < rows
+
+theorem completed_after_work (drained : Bool) (visits rows used examined : Nat) :
+    completed drained (visits - used) (rows - examined) ↔
+      drained = true ∧ used < visits ∧ examined < rows := by
+  cases drained <;> simp [completed] <;> omega
+
 /-- The intake is the last birth the scan may visit.
 A cursor within a member names a positive birth epoch. -/
 def admitted (sameRequest : Bool) (issued revision intake epoch member : Nat) (positioned : Bool) : Prop :=

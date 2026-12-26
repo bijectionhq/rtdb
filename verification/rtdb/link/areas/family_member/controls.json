@@ -1,5 +1,19 @@
 [
   {
+    "name": "finish_with_no_visits_left",
+    "file": "rust/crates/typed/src/erase/member_reply.rs",
+    "find": "out == (drained && visits > 0 && rows > 0)",
+    "replace": "out == (drained && rows > 0)",
+    "theorem": "link_completes"
+  },
+  {
+    "name": "disclose_without_hit_capacity",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "bytes > 0 && limit > 0",
+    "replace": "bytes > 0",
+    "theorem": "link_scan_budget"
+  },
+  {
     "name": "retirement_preserves_the_cursor",
     "file": "rust/crates/typed-memory/src/memory/family_step.rs",
     "find": "same_request && issued == revision && member <= intake",
