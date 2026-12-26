@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for certificate keys, flush bases, funded columns, series ranges, move fences and lost holds.",
   "caller_sources": [
+    "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/columnar/src/iid.rs",
     "rust/crates/identity/src/node.rs",
@@ -29,7 +30,8 @@
     "proof::flush_step::floor_rose": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::flush_step::seals_segment": "rust/crates/writer/src/pipeline/flush/flush_step.rs",
     "proof::values_funded_step::group_end": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-    "proof::values_funded_step::child_count": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "proof::laws::padding_takes_room_but_empty_lists_do_not": "verification/verus/w16_c05_steps/laws.rs",
     "proof::values_funded_step::summed": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::has_no_child": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "proof::values_funded_step::fits_width": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
@@ -63,7 +65,7 @@
   "controls": {
     "the_mask_disappears_for_an_absent_list": {
       "defect": "The writer drops every padding slot for a masked fixed-width row.",
-      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "values_funded_step::child_count(None, Some(mask))", "replace": "values_funded_step::child_count(None, None)"}],
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "values_funded_step::list_slots(None, Some(mask))", "replace": "values_funded_step::list_slots(None, None)"}],
       "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "fixed_list_mask_agrees_with_writer", "category": "assertion failed"}]
     },
     "w16_c05_node_certifies": {
@@ -236,7 +238,12 @@
         }
       ]
     },
-    "w16_c05_values_funded_child_count": {
+    "an_empty_list_spends_the_padding": {
+      "defect": "A present empty list is counted like an absent fixed-width list.",
+      "mutate": [{"file": "verification/verus/w16_c05_steps/laws.rs", "find": "let empty = values_funded_step::list_slots(Some(0), Some(width));", "replace": "let empty = values_funded_step::list_slots(None, Some(width));"}],
+      "expect": [{"file": "verification/verus/w16_c05_steps/laws.rs", "function": "padding_takes_room_but_empty_lists_do_not", "category": "assertion failed"}]
+    },
+    "w16_c05_values_funded_list_slots": {
       "defect": "A cell without children takes one.",
       "mutate": [
         {
@@ -248,7 +255,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
-          "function": "child_count",
+          "function": "list_slots",
           "category": "postcondition not satisfied"
         }
       ]

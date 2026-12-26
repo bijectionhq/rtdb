@@ -28,6 +28,13 @@
     "theorem": "link_retype_column"
   },
   {
+    "name": "a_hidden_float_list_takes_no_children",
+    "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+    "find": "Some(width) => width,",
+    "replace": "Some(width) => 0,",
+    "theorem": "link_list_slots_spec"
+  },
+  {
     "name": "a_singleton_list_has_no_padding",
     "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
     "find": "Some(n) => if n > 0 { n } else { 0 }",

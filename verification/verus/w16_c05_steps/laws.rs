@@ -12,11 +12,22 @@ fn fixed_list_mask_agrees_with_writer(width: i32) -> (out: usize)
         width > 0 ==> out == width,
 {
     let mask = values_funded_step::padding(Some(width));
-    let written = values_funded_step::child_count(None, Some(mask));
+    let written = values_funded_step::list_slots(None, Some(mask));
     assert(written == mask);
     let fits = values_funded_step::fits_width(Some(width), written);
     assert(fits <==> width >= 0);
     written
+}
+
+fn padding_takes_room_but_empty_lists_do_not(before: usize, width: usize) {
+    let empty = values_funded_step::list_slots(Some(0), Some(width));
+    let hidden = values_funded_step::list_slots(None, Some(width));
+    let variable = values_funded_step::list_slots(None, None);
+    let empty_end = values_funded_step::summed(before, empty);
+    let hidden_end = values_funded_step::summed(before, hidden);
+    assert(empty_end == Some(before) && variable == 0);
+    assert(hidden_end is Some <==> before + width <= usize::MAX);
+    assert(hidden_end matches Some(end) ==> end == before + width);
 }
 
 /// Two ranges that lie apart have no instant in common.

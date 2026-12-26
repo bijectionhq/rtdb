@@ -16,14 +16,30 @@ pub(super) fn group_end(start: usize, most: usize, rows: usize) -> usize {
     if start < rows && most < rows - start { start + most } else { rows }
 }
 
-/// How many children a cell takes: those that it `holds`, else those that each cell of a `fixed` layout has.
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.listSlots
+pub open spec fn list_slots_spec(holds: Option<usize>, fixed: Option<usize>) -> usize {
+    match holds {
+        Some(count) => count,
+        None => match fixed {
+            Some(width) => width,
+            None => 0,
+        },
+    }
+}
+}
+
+/// A present list takes its own children, even when empty.
+/// A missing list takes the fixed width or zero for a variable-width list.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == list_slots_spec(holds, fixed),
         holds matches Some(children) ==> out == children,
         holds is None && fixed is Some ==> out == fixed->Some_0,
         holds is None && fixed is None ==> out == 0,
 ))]
-pub(super) fn child_count(holds: Option<usize>, fixed: Option<usize>) -> usize {
+pub(crate) fn list_slots(holds: Option<usize>, fixed: Option<usize>) -> usize {
     match (holds, fixed) {
         (Some(children), _) => children,
         (None, Some(children)) => children,
@@ -37,7 +53,7 @@ pub(super) fn child_count(holds: Option<usize>, fixed: Option<usize>) -> usize {
         out is Some <==> total + more <= usize::MAX,
         out matches Some(sum) ==> sum == total + more,
 ))]
-pub(super) fn summed(total: usize, more: usize) -> Option<usize> {
+pub(crate) fn summed(total: usize, more: usize) -> Option<usize> {
     if more > usize::MAX - total { None } else { Some(total + more) }
 }
 

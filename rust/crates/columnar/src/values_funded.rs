@@ -582,7 +582,7 @@ fn build_list(
             Value::Map { entries, .. } => Some(entries.len()),
             _ => None,
         };
-        step::summed(total, step::child_count(holds, fixed)).ok_or_else(layout_error)
+        step::summed(total, step::list_slots(holds, fixed)).ok_or_else(layout_error)
     })?;
     let mut flat = try_funded_vec_with_capacity(total_children, credit.allocator())?;
     let mut offsets = FundedBufferBuilder::<i32>::with_capacity(credit, step::offset_room(false, values.len()))?;
@@ -770,7 +770,7 @@ fn build_funded_float_lists(
             Value::List(list) | Value::FixedSizeList(list) => Some(list.len()),
             _ => None,
         };
-        step::summed(length, step::child_count(holds, Some(step::padding(width)))).ok_or_else(layout_error)
+        step::summed(length, step::list_slots(holds, Some(step::padding(width)))).ok_or_else(layout_error)
     })?;
     macro_rules! build_float {
         ($builder_ty:ty, $array_ty:ty) => {{

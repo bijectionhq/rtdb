@@ -1214,6 +1214,18 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("float sizing charges the actual list or the fixed padding",
+             "step::summed(count, step::list_slots(holds, fixed))", "step::summed(count, step::list_slots(holds, None))"),
+            ("float emission visits the same slot count and index",
+             "view.typed_float(index).ok_or_else(layout_error)", "view.typed_float(0).ok_or_else(layout_error)"),
+            ("float packing spends its own reservation before appending components",
+             "charge_step::packed_floats(count, values.len(), field.size(), dense)", "charge_step::packed_floats(count, values.len(), field.size(), false)"),
+            ("variable float offsets never spend fixed padding",
+             "step::list_slots(value.list_view().map(|view| view.len()), None)", "step::list_slots(value.list_view().map(|view| view.len()), Some(1))"),
+            ("every owned component must open and every numeric leg must be a float or null",
+             "(0..values.len()).all(|index|", "(0..values.len()).any(|index|"),
+            ("every owned component must open and every numeric leg must be a float or null",
+             "list.element_type().legs().iter().all(|leg|", "list.element_type().legs().iter().any(|leg|"),
             ("float padding uses the first leg only in the absence of a null tag",
              "float_null(id(&DataType::Null), padding_id == f32_id)", "float_null(None, padding_id == f32_id)"),
             ("a float row emits its own tag and advances only that leg",

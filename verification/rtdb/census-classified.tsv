@@ -7896,8 +7896,18 @@ rust/crates/columnar/src/float_vector.rs	vector_masks	shell	Arrow vector convers
 rust/crates/columnar/src/float_vector.rs	vector_width	shell	Arrow vector conversion and builder dispatch around float_vector_step
 rust/crates/columnar/src/float_vectors.rs	append	shell	Appends a float or first-leg padding to the builder paired with its tag, passing through the explicit null tag chosen by float_null.
 rust/crates/columnar/src/float_vectors.rs	arrow_error	shell	translates the Arrow error into the typed invalid Arrow anomaly
+rust/crates/columnar/src/float_vectors.rs	build	shell	Dispatches each physical child layout to the matching Arrow builder and forwards a component of the wrong width as a layout error.
 rust/crates/columnar/src/float_vectors.rs	dense_child	shell	Supplies Arrow tags to float_null, passes each appended tag to UnionPlaces and uses the resulting offsets to assemble the dense array.
 rust/crates/columnar/src/float_vectors.rs	finish	shell	Finishes the float builders in field order and sizes the null child with UnionPlaces::leg_rows for that field's tag.
+rust/crates/columnar/src/float_vectors.rs	float_components	shell	Reads each slot counted by list_slots with typed_float or emits a null for each hidden child.
+rust/crates/columnar/src/float_vectors.rs	float_elements	shell	Matches the ListView representation, requesting typed_float for each owned value and checking the declared child types for packed numeric storage.
+rust/crates/columnar/src/float_vectors.rs	float_extent	shell	Collects the joined logical type and calls summed on the list_slots of each row.
+rust/crates/columnar/src/float_vectors.rs	float_offsets	shell	Extends each variable-width row with list_slots and summed, then appends the checked list_end.
+rust/crates/columnar/src/float_vectors.rs	float_rows	shell	Builds the Arrow null mask and wraps the child with the given fixed width or the checked variable offsets.
+rust/crates/columnar/src/float_vectors.rs	float_vector_kind	shell	Converts the fixed-list length to Arrow's width and hands list storage to float_elements.
+rust/crates/columnar/src/float_vectors.rs	from_list	shell	Extracts the child field and its float, null or union builder from the Arrow list layout.
+rust/crates/columnar/src/float_vectors.rs	pack_float_vectors	shell	Reserves packed_floats from float_extent, builds the same list slots, restores the requested metadata and settles retained_column.
+rust/crates/columnar/src/float_vectors.rs	primitive_child	shell	Appends each decoded component or its null to the Arrow builder, propagating read and width errors.
 rust/crates/columnar/src/frame_digest.rs	frame_digest	shell	Feeds each borrowed frame part to sha2 in iteration order and returns the fixed-size digest.
 rust/crates/columnar/src/funded.rs	admit_raw	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

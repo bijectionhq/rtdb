@@ -46,6 +46,19 @@ theorem link_padding_spec (width : Option Int) :
     simp only [padding_spec, maskedWidth, Option.getD, Int.max_def]
     (repeat' split) <;> omega
 
+theorem link_list_slots_spec (holds fixed : Option Nat) :
+    list_slots_spec holds fixed = listSlots holds fixed := by
+  cases holds <;> cases fixed <;> rfl
+
+theorem missing_list_spends_its_width (before width limit : Nat) :
+    before + list_slots_spec none (some width) ≤ limit ↔
+      before + list_slots_spec (some 0) (some width) + width ≤ limit := by
+  rw [link_list_slots_spec, link_list_slots_spec]
+  exact list_slots_fit before width limit
+
+#print axioms link_list_slots_spec
+#print axioms missing_list_spends_its_width
+
 theorem fixed_child_mask_has_full_width {width : Int} (valid : 0 ≤ width) :
     padding_spec (some width) = width := by
   rw [link_padding_spec, fixed_child_slots valid]

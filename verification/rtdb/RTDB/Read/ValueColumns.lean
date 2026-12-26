@@ -42,6 +42,15 @@ theorem fixed_child_slots {width : Int} (valid : 0 ≤ width) :
     maskedWidth (some width) = width := by
   exact Int.max_eq_right valid
 
+/-- Every present row contributes its actual child count, including zero.
+An absent row contributes only its fixed padding. -/
+def listSlots (holds fixed : Option Nat) : Nat := holds.getD (fixed.getD 0)
+
+theorem list_slots_fit (before width limit : Nat) :
+    before + listSlots none (some width) ≤ limit ↔
+      before + listSlots (some 0) (some width) + width ≤ limit := by
+  simp [listSlots]
+
 /-- Every marked field must round trip unchanged. -/
 def preservesMetadata (roundtrip : Option Bool) : Prop := roundtrip ≠ some false
 

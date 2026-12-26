@@ -23429,11 +23429,11 @@
         "rtdb_columnar::unnest_runs::UnnestRuns::push": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::read": "rust/crates/columnar/src/unnest_runs.rs",
         "rtdb_columnar::unnest_runs::UnnestRuns::rows": "rust/crates/columnar/src/unnest_runs.rs",
-        "rtdb_columnar::values_funded::values_funded_step::child_count": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::fits_width": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::group_end": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::has_no_child": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::has_parts": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
+        "rtdb_columnar::values_funded::values_funded_step::list_slots": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::offset_room": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::padding": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
         "rtdb_columnar::values_funded::values_funded_step::run_end16": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
@@ -25047,8 +25047,8 @@
           "find": "    hash.wrapping_add(lane.wrapping_mul(0xc2b2_ae3du32)).rotate_left(17).wrapping_mul(0x27d4_eb2fu32)\n}\n\n/// The hash one last",
           "replace": "    hash\n}\n\n/// The hash one last"
         },
-        "w16_c05_values_funded_child_count": {
-          "function": "rtdb_columnar::values_funded::values_funded_step::child_count",
+        "w16_c05_values_funded_list_slots": {
+          "function": "rtdb_columnar::values_funded::values_funded_step::list_slots",
           "file": "rust/crates/columnar/src/values_funded/values_funded_step.rs",
           "find": "(None, None) => 0,",
           "replace": "(None, None) => 1,",

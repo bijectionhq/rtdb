@@ -1625,6 +1625,7 @@ rust/crates/columnar/src/float_vector.rs	w13_c04_steps	verus	keep	r-w1-core	W13-
 rust/crates/columnar/src/float_vector/float_vector_step.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	design	active
 rust/crates/columnar/src/float_vectors.rs	column_charge	verus	keep	r-w1-core	The packed float reservation includes dense tags, child offsets and every row boundary	design	active
 rust/crates/columnar/src/float_vectors.rs	value_columns	verus	keep	r-w4-query	A null component takes the declared null leg before padding and the finished null child counts exactly the rows assigned to its tag	design	active
+rust/crates/columnar/src/float_vectors.rs	w16_c05_steps	verus	keep	r-w1-core	Float reservation, component iteration and list offsets count present cells at their own lengths and absent cells at the layout's padding width	design	active
 rust/crates/columnar/src/float_vectors.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	inferred	active
 rust/crates/columnar/src/float_vectors_step.rs	w26_c19_steps	verus	keep	r-w1-core	W26-C19: Seat job lifetime, float list layout, CloudWatch batches, secondary metrics, read admission and page refusals. (w26_c19_steps)	design	active
 rust/crates/columnar/src/funded.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
