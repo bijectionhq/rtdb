@@ -13,6 +13,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::a_later_erase_only_affects_the_rebuild": "verification/verus/cut_census/laws.rs",
     "proof::counted::census_counts": "rust/crates/fold-persisted/src/census/counted.rs",
     "proof::counted::predates_generation": "rust/crates/fold-persisted/src/census/counted.rs",
     "proof::laws::a_row_of_the_defining_commit_stands": "verification/verus/cut_census/laws.rs",
@@ -22,6 +23,11 @@
     "proof::counted::newest_image": "rust/crates/fold-persisted/src/census/counted.rs"
   },
   "controls": {
+    "a_later_erase_returns_to_the_fork": {
+      "defect": "The caller supplies an erase from the cut instead of the later one.",
+      "mutate": [{"file": "verification/verus/cut_census/laws.rs", "find": "let at_birth = returned(erase, generation,", "replace": "let at_birth = returned(CensusEvent { erase: true, put: false, after_cut: false, written: None }, generation,"}],
+      "expect": [{"file": "verification/verus/cut_census/laws.rs", "function": "a_later_erase_only_affects_the_rebuild", "category": "assertion failed"}]
+    },
     "later_commit_counted": {
       "defect": "A rebuilt census counts a row its parent wrote after the cut.",
       "mutate": [
@@ -135,6 +141,11 @@
         {
           "file": "verification/verus/cut_census/laws.rs",
           "function": "an_erase_is_always_counted",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cut_census/laws.rs",
+          "function": "a_later_erase_only_affects_the_rebuild",
           "category": "assertion failed"
         }
       ]

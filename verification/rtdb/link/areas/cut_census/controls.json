@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_settled_image_is_lost",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "        if ended { NewestImage::Ended } else { NewestImage::Lost }",
+    "replace": "        if ended { NewestImage::Lost } else { NewestImage::Ended }",
+    "theorem": "link_newest_image_spec"
+  },
+  {
+    "name": "another_erase_returns_the_assertion",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "} else if put && event_ended {",
+    "replace": "} else if put && !event_ended {",
+    "theorem": "link_returned_spec"
+  },
+  {
+    "name": "a_later_non_put_returns_to_the_fork",
+    "file": "rust/crates/fold-persisted/src/census/counted.rs",
+    "find": "if after_cut || (put && (prior || row_ended)) {",
+    "replace": "if put && (after_cut || prior || row_ended) {",
+    "theorem": "link_returned_spec"
+  },
+  {
     "name": "unwritten_image_is_current",
     "file": "rust/crates/fold-persisted/src/census/counted.rs",
     "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n/// An erase counts",

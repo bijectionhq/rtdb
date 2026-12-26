@@ -36026,6 +36026,18 @@
           "find": "Ok((time, moment, aggregate))",
           "replace": "Ok((moment, time, aggregate))"
         },
+        "a_settled_census_row_is_lost": {
+          "function": "rtdb_fold_persisted::census::counted::newest_image",
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "else if ended { NewestImage::Ended } else { NewestImage::Lost }",
+          "replace": "else if ended { NewestImage::Lost } else { NewestImage::Ended }"
+        },
+        "a_fork_drops_the_removal": {
+          "function": "rtdb_fold_persisted::census::counted::returned",
+          "file": "rust/crates/fold-persisted/src/census/counted.rs",
+          "find": "if event.put && event_ended { Returned::Removal }",
+          "replace": "if event.put && event_ended { Returned::Out }"
+        },
         "counter_without_a_binary_id": {
           "function": "rtdb_fold_persisted::census::counter_slots::amount",
           "file": "rust/crates/fold-persisted/src/census/counter_slots.rs",

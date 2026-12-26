@@ -60,4 +60,42 @@ theorem an_erase_always_counts (cut generation : Nat) (e : Event) (erase : e.era
     counts cut generation e = true := by
   simp [counts, counted, erase, put]
 
+inductive Image where
+  | held | lost | ended
+  deriving DecidableEq
+
+/-- Only an emptied image whose count has yet to be settled is a loss. -/
+def latest (emptied ended : Bool) : Image :=
+  if !emptied then .held else if ended then .ended else .lost
+
+inductive Return where
+  | out | whole | removal
+  deriving DecidableEq
+
+/-- A fork omits every post-cut event, even an erase which affects an ordinary rebuild. -/
+def takeBack (put afterCut prior rowEnded eventEnded : Bool) : Return :=
+  if afterCut then .out
+  else if !put then .whole
+  else if rowEnded || prior then .out
+  else if eventEnded then .removal else .whole
+
+theorem loss_requires_unsettled_content (emptied ended : Bool) :
+    latest emptied ended = .lost ↔ emptied = true ∧ ended = false := by
+  cases emptied <;> cases ended <;> simp [latest]
+
+theorem removal_iff (put afterCut prior rowEnded eventEnded : Bool) :
+    takeBack put afterCut prior rowEnded eventEnded = .removal ↔
+      put = true ∧ afterCut = false ∧ prior = false ∧ rowEnded = false ∧ eventEnded = true := by
+  cases put <;> cases afterCut <;> cases prior <;> cases rowEnded <;> cases eventEnded <;> simp [takeBack]
+
+theorem settled_put_never_returns (cut generation : Nat) (e : Event) (put : e.put = true) (ended : Bool) :
+    takeBack e.put (decide (cut < e.position)) (stale generation e.written) true ended = .out := by
+  simp [takeBack, put]
+
+theorem later_erase_changes_only_rebuild (cut generation : Nat) (e : Event)
+    (erase : e.erase = true) (put : e.put = false) (later : cut < e.position) (rowEnded eventEnded : Bool) :
+    counts cut generation e = true ∧
+      takeBack e.put (decide (cut < e.position)) (stale generation e.written) rowEnded eventEnded = .out := by
+  exact ⟨an_erase_always_counts cut generation e erase put, by simp [takeBack, later]⟩
+
 end RTDB.Read.CutCensus
