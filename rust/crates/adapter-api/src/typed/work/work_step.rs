@@ -37,3 +37,51 @@ pub(super) fn precision(
         !fallback && (approximate || both)
     }
 }
+
+/// Executor families that share access and strategy requirements.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Requirement {
+    Any,
+    IndexCount,
+    IndexRows,
+    Primary,
+    Scan,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        rule is Any
+        || ((rule is IndexCount || rule is IndexRows) && ordered)
+        || (rule is Primary && primary)
+        || (rule is Scan && whole)
+    ),
+))]
+pub(super) fn permits_access(rule: Requirement, ordered: bool, primary: bool, whole: bool) -> bool {
+    match rule {
+        Requirement::Any => true,
+        Requirement::IndexCount | Requirement::IndexRows => ordered,
+        Requirement::Primary => primary,
+        Requirement::Scan => whole,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        rule is Any
+        || (rule is IndexCount && grouped)
+        || (rule is IndexRows && seek)
+        || (rule is Primary && (columnar || key))
+        || (rule is Scan && scan)
+    ),
+))]
+pub(super) fn permits_strategy(
+    rule: Requirement, grouped: bool, seek: bool, columnar: bool, key: bool, scan: bool,
+) -> bool {
+    match rule {
+        Requirement::Any => true,
+        Requirement::IndexCount => grouped,
+        Requirement::IndexRows => seek,
+        Requirement::Primary => columnar || key,
+        Requirement::Scan => scan,
+    }
+}

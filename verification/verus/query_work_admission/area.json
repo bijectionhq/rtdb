@@ -9,7 +9,9 @@
   "required_functions": {
     "proof::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs"
+    "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs"
   },
   "controls": {
     "query_work_unprobed": {
@@ -110,6 +112,57 @@
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "function": "precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_scan_access": {
+      "defect": "Strict scans admit a primary seek instead of whole-table access.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Scan => whole,",
+          "replace": "Requirement::Scan => primary,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_access",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_index_count": {
+      "defect": "Index counts admit a row seek instead of the aggregate strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::IndexCount => grouped,",
+          "replace": "Requirement::IndexCount => seek,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_strategy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_primary_seek": {
+      "defect": "A primary executor loses the key-seek strategy.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Primary => columnar || key,",
+          "replace": "Requirement::Primary => columnar,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "permits_strategy",
           "category": "postcondition not satisfied"
         }
       ]

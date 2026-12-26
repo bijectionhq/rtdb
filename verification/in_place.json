@@ -5,6 +5,8 @@
         "rust/crates/adapter-api/src/carried.rs"
       ],
       "required": {
+        "rtdb_adapter_api::typed::work::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::joined": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -197,6 +199,24 @@
         "rtdb_adapter_api::whole_stream::step::request_step": "rust/crates/adapter-api/src/whole_stream/step.rs"
       },
       "controls": {
+        "query_work_scan_access": {
+          "function": "rtdb_adapter_api::typed::work::work_step::permits_access",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Scan => whole,",
+          "replace": "Requirement::Scan => primary,"
+        },
+        "query_work_index_count": {
+          "function": "rtdb_adapter_api::typed::work::work_step::permits_strategy",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::IndexCount => grouped,",
+          "replace": "Requirement::IndexCount => seek,"
+        },
+        "query_work_primary_seek": {
+          "function": "rtdb_adapter_api::typed::work::work_step::permits_strategy",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Requirement::Primary => columnar || key,",
+          "replace": "Requirement::Primary => columnar,"
+        },
         "query_work_unprobed": {
           "function": "rtdb_adapter_api::typed::work::work_step::joined",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",

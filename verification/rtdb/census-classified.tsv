@@ -615,6 +615,11 @@ rust/crates/adapter-api/src/typed/wire_ipc.rs	units_field	shell	builds one fixed
 rust/crates/adapter-api/src/typed/wire_ipc.rs	utc_timestamp_type	shell	builds one fixed Arrow type
 rust/crates/adapter-api/src/typed/wire_ipc.rs	vector_type	shell	converts the length of a vector to the width that a column type holds
 rust/crates/adapter-api/src/typed/wire_ipc.rs	weight_of_all	shell	adds the weight of each column through wire_ipc_step::bounded_sum
+rust/crates/adapter-api/src/typed/work.rs	physical_strategy_to_wire	shell	maps each physical strategy variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	plan_domain_to_wire	shell	maps each plan domain variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	rejection_reason_to_wire	shell	maps each rejection reason variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	maps each selection basis variant to its matching protobuf variant
+rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
 rust/crates/adapter-server/src/admin/cell_operator.rs	decode_holds	shell	region_of decides; names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_holds	shell	names each case of the decision
 rust/crates/adapter-server/src/admin/cell_operator.rs	encode_record	shell	state_number decides; copies the revision

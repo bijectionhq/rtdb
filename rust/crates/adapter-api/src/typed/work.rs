@@ -56,6 +56,18 @@ pub fn plan_receipt_from_wire(wire: &proto::PlanReceipt) -> Result<PlanReceipt, 
     Ok(receipt)
 }
 
+fn requirement(executor: Executor) -> work_step::Requirement {
+    use work_step::Requirement;
+
+    match executor {
+        Executor::TypedPages => Requirement::Any,
+        Executor::IndexOnlyCount => Requirement::IndexCount,
+        Executor::IndexOnlyRows | Executor::LateMaterialize => Requirement::IndexRows,
+        Executor::PrimaryColumnar | Executor::PrimaryArrowFilter => Requirement::Primary,
+        Executor::StrictScan => Requirement::Scan,
+    }
+}
+
 /// Validate that a decoded [`PlanReceipt`] is consistent with its enclosing
 /// [`QueryWork`]'s `access`, optional `executor`, `exact`, `exact_fallback`,
 /// and whether the query carries a joined breakdown (`has_join`, covering
@@ -99,19 +111,14 @@ pub fn validate_plan_for_query_work(
         return false;
     }
     if let Some(executor) = executor {
-        let executor_matches = match executor {
-            Executor::TypedPages => true,
-            Executor::IndexOnlyCount => plan.chosen == PhysicalStrategy::GroupIndexOnly,
-            Executor::IndexOnlyRows | Executor::LateMaterialize => {
-                plan.chosen == PhysicalStrategy::OrderedIndexSeek
-            }
-            Executor::PrimaryColumnar | Executor::PrimaryArrowFilter => matches!(
-                plan.chosen,
-                PhysicalStrategy::PrimaryColumnarScan | PhysicalStrategy::PrimaryKeySeek
-            ),
-            Executor::StrictScan => plan.chosen == PhysicalStrategy::WholeTableScan,
-        };
-        if !executor_matches {
+        if !work_step::permits_strategy(
+            requirement(executor),
+            plan.chosen == PhysicalStrategy::GroupIndexOnly,
+            plan.chosen == PhysicalStrategy::OrderedIndexSeek,
+            plan.chosen == PhysicalStrategy::PrimaryColumnarScan,
+            plan.chosen == PhysicalStrategy::PrimaryKeySeek,
+            plan.chosen == PhysicalStrategy::WholeTableScan,
+        ) {
             return false;
         }
     }
@@ -136,14 +143,12 @@ pub fn validate_wire_read_query_work(
     let access = access_path_from_wire(work.access)?;
     let executor = executor_from_wire(work.executor)?;
     if let Some(exec) = executor {
-        let exec_access_ok = match (exec, access) {
-            (Executor::TypedPages, _) => true,
-            (Executor::IndexOnlyCount | Executor::IndexOnlyRows | Executor::LateMaterialize, AccessPath::OrderedIndexSeek) => true,
-            (Executor::PrimaryColumnar | Executor::PrimaryArrowFilter, AccessPath::PrimaryKeySeek) => true,
-            (Executor::StrictScan, AccessPath::WholeTable) => true,
-            _ => false,
-        };
-        if !exec_access_ok {
+        if !work_step::permits_access(
+            requirement(exec),
+            access == AccessPath::OrderedIndexSeek,
+            access == AccessPath::PrimaryKeySeek,
+            access == AccessPath::WholeTable,
+        ) {
             return Err(invalid("query work executor contradicts access path"));
         }
     }
@@ -430,6 +435,21 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn index_executors_share_access_but_require_distinct_strategies() {
+        for executor in [Executor::IndexOnlyCount, Executor::IndexOnlyRows, Executor::LateMaterialize] {
+            assert!(work_step::permits_access(requirement(executor), true, false, false));
+            assert!(!work_step::permits_access(requirement(executor), false, true, false));
+            for chosen in [PhysicalStrategy::GroupIndexOnly, PhysicalStrategy::OrderedIndexSeek] {
+                let plan = PlanReceipt::new(chosen.domain(), chosen, SelectionBasis::OnlyLegalCandidate);
+                assert_eq!(
+                    validate_plan_for_query_work(&plan, AccessPath::OrderedIndexSeek, Some(executor), true, None, false),
+                    (executor == Executor::IndexOnlyCount) == (chosen == PhysicalStrategy::GroupIndexOnly),
+                );
+            }
+        }
+    }
 
     #[test]
     fn join_totals_never_wrap_and_rows_need_a_probe() {
