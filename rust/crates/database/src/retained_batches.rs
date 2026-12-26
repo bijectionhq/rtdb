@@ -126,13 +126,15 @@ pub async fn read_applied_batches(
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
             let Some(event) = rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event) else { return Ok(()) };
-            match recorded_position(&event) {
-                Some(position) if position <= window.after || position > window.upper => return Ok(()),
-                None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),
-                _ => {}
+            let point = crate::feeds::line_point::LinePoint {
+                version: recorded_position(&event),
+                time: event.system_from.0,
+            };
+            if !point.in_window(window.after, window.upper, window.from.0, window.through.0) {
+                return Ok(());
             }
             admission.charge(event_bytes(&event)?)?;
-            match recorded_position(&event) {
+            match point.version {
                 Some(position) => placed.push((position, table.clone(), event)),
                 None => unplaced.push((table.clone(), event)),
             }

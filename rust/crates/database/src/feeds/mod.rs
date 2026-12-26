@@ -14,7 +14,7 @@ mod adapter_changes_step;
 mod clear_history;
 mod definitions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod line_point;
+pub(crate) mod line_point;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod noted_erases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

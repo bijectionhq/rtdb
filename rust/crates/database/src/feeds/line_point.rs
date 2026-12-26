@@ -40,6 +40,16 @@ pub(crate) struct LinePoint {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl LinePoint {
+    /// A resumed scan excludes the cursor and includes the last admitted commit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (!lies_through(self.version, self.time, Some(after), from)
+            && lies_through(self.version, self.time, Some(upper), through)),
+    ))]
+    pub(crate) fn in_window(self, after: u64, upper: u64, from: i64, through: i64) -> bool {
+        !self.is_through(Self { version: Some(after), time: from })
+            && self.is_through(Self { version: Some(upper), time: through })
+    }
+
     /// Whether the event can lie at `cut` or before it. A tie counts: an erase then puts a slice again that the row can still
     /// hold, and leaves none out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
