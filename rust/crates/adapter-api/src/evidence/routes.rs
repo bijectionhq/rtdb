@@ -18,13 +18,20 @@ pub struct Route {
     pub position: u64,
 }
 
+/// The pool at the snapshot position. Only the first page reports this
+/// fact. Later pages leave it unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    Draining(u64),
+    Closed(u64),
+}
+
 /// A page suitable for replacing a pool's table once all pages have arrived.
 #[derive(Debug)]
 pub struct Snapshot {
     pub position: u64,
     pub routes: Vec<Route>,
-    pub closed: Vec<u64>,
-    pub draining: Vec<u64>,
+    pub standing: Option<Standing>,
     pub next: Option<bytes::Bytes>,
 }
 
@@ -55,11 +62,17 @@ impl wire::RouteSnapshotPage {
                 Some(next)
             }
         };
-        let mark = |mark: wire::ClosedRoutePool| {
+        let mark = |mark: &wire::ClosedRoutePool| {
             if !step::pool_mark(mark.pool == pool, mark.position, self.position) {
                 return Err(Invalid::ScanWindow.anomaly());
             }
             Ok(mark.position)
+        };
+        let standing = match (self.closed_pools.as_slice(), self.draining_pools.as_slice()) {
+            ([], []) => None,
+            ([closed], []) if cursor.is_none() => Some(Standing::Closed(mark(closed)?)),
+            ([], [drain]) if cursor.is_none() => Some(Standing::Draining(mark(drain)?)),
+            _ => return Err(Invalid::ScanWindow.anomaly()),
         };
         let routes = self.routes.into_iter().map(|route| {
             if !step::route_listed(route.pool == pool, route.position, route.route_generation) {
@@ -69,11 +82,7 @@ impl wire::RouteSnapshotPage {
                 database: identity(&route.database_id)?, generation: route.route_generation, position: route.position,
             })
         }).collect::<Result<_>>()?;
-        Ok(Snapshot {
-            position: self.position, routes, next,
-            closed: self.closed_pools.into_iter().map(mark).collect::<Result<_>>()?,
-            draining: self.draining_pools.into_iter().map(mark).collect::<Result<_>>()?,
-        })
+        Ok(Snapshot { position: self.position, routes, next, standing })
     }
 }
 

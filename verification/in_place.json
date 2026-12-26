@@ -21573,6 +21573,7 @@
         "rtdb_cell_records::records::routes::appender::appender_step::retirement": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::settled": "rust/crates/cell-records/src/records/routes/appender_step.rs",
         "rtdb_cell_records::records::routes::appender::appender_step::take_attempt": "rust/crates/cell-records/src/records/routes/appender_step.rs",
+        "rtdb_cell_records::records::routes::feed::feed_step::covered_mark": "rust/crates/cell-records/src/records/routes/feed_step.rs",
         "rtdb_cell_records::records::routes::feed::feed_step::is_archived": "rust/crates/cell-records/src/records/routes/feed_step.rs",
         "rtdb_cell_records::records::routes::feed::feed_step::resumes_listing": "rust/crates/cell-records/src/records/routes/feed_step.rs",
         "rtdb_cell_records::records::routes::phase_step::confirms": "rust/crates/cell-records/src/records/routes/phase_step.rs",
@@ -23824,6 +23825,12 @@
           "file": "rust/crates/cell-records/src/records/names/names_step.rs",
           "find": "    dropped || loss_decided || ended_record\n}",
           "replace": "    dropped || ended_record\n}"
+        },
+        "w24_c01_feed_covered_mark": {
+          "function": "rtdb_cell_records::records::routes::feed::feed_step::covered_mark",
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "find": "    position <= start\n",
+          "replace": "    position < start\n"
         },
         "w24_c01_feed_is_archived": {
           "function": "rtdb_cell_records::records::routes::feed::feed_step::is_archived",

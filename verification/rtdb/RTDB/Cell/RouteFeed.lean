@@ -15,6 +15,24 @@ def canRead (cursor floor tip limit : Nat) : Prop :=
 
 def isArchived (last tip : Nat) : Prop := last + 1 ≤ tip
 
+/-- A permanent projection can already be visible when its journal
+position is beyond the settled cut chosen for the first page. -/
+def coveredMark (position start : Nat) : Prop := position ≤ start
+
+theorem mark_covered_or_in_retained_suffix (position start floor : Nat)
+    (readable : ¬ expired start floor) :
+    coveredMark position start ∨ (start < position ∧ floor ≤ position) := by
+  unfold expired at readable
+  unfold coveredMark
+  omega
+
+theorem a_trimmed_mark_requires_coverage_or_relisting (position start floor : Nat)
+    (trimmed : position < floor) (missed : ¬ coveredMark position start) :
+    expired start floor := by
+  unfold coveredMark at missed
+  unfold expired
+  omega
+
 inductive Delivery where
   | skip
   | gap

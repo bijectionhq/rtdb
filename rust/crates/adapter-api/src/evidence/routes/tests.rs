@@ -35,6 +35,34 @@ fn replacing_hints_needs_a_counted_readable_page_at_the_original_position() {
     assert_eq!(next.next.as_deref(), Some(&b"new"[..]));
 }
 
+#[test]
+fn the_first_page_alone_can_state_one_covered_pool_mark() {
+    let mark = |pool: &str, position| wire::ClosedRoutePool { pool: pool.into(), position };
+    let page = |closed, draining| wire::RouteSnapshotPage {
+        closed_pools: closed, draining_pools: draining, ..listing()
+    }.counted();
+    let drain = mark("source", 4);
+    let closed = mark("source", 7);
+    for (snapshot, expected) in [
+        (page(vec![], vec![drain.clone()]), Standing::Draining(4)),
+        (page(vec![closed.clone()], vec![]), Standing::Closed(7)),
+    ] {
+        assert_eq!(snapshot.clone().replacement("source", None).unwrap().standing, Some(expected));
+        assert!(snapshot.replacement("source", Some((7, b"continued"))).is_err());
+    }
+    for invalid in [
+        page(vec![closed.clone()], vec![drain.clone()]),
+        page(vec![closed.clone(), closed], vec![]),
+        page(vec![], vec![drain.clone(), drain]),
+        page(vec![], vec![mark("source", 0)]),
+        page(vec![mark("source", 8)], vec![]),
+        page(vec![], vec![mark("another", 4)]),
+    ] {
+        assert!(invalid.replacement("source", None).is_err());
+    }
+    assert_eq!(listing().replacement("source", Some((7, b"continued"))).unwrap().standing, None);
+}
+
 fn journal(pool: &str, change: Change, generation: u64) -> wire::RouteChangesPage {
     wire::RouteChangesPage {
         pool: pool.into(),

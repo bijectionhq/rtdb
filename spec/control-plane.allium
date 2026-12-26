@@ -2722,7 +2722,9 @@ rule RouteSnapshotThenFeedEqualsTheRegister {
     -- `Cell.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
     -- Routes and permanent pool closures carry their own pool-local positions.
     -- A replacement reader requires the stated count, no unread routes, a fresh continuation or completion, and the same P throughout.
-    -- Closure and drain marks must be covered by P, while routes can advance after the first page.
+    -- The first page alone reports at most one mark: closure through P, otherwise drain through P, otherwise neither. Repeated, conflicting or later-page marks invalidate replacement.
+    -- A closure projected after P cannot mask a drain at or below P. Later marks are delivered by the suffix after P, even when the projection races the first page.
+    -- Both create-only marks outlive journal trimming. If retention overtakes the cursor, a fresh snapshot restores the standing at its own P. Individual routes can advance after the first page.
     -- A drain receipt proves no permanent retirement, which requires a closure in the requested pool at a positive position.
     -- A committed page is readable from the bounds even if control stopped before settling its projections.
     -- The snapshot can report that page's last position only once the archive exists.

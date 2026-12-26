@@ -86,17 +86,25 @@ impl ControlRecords {
         Err(unavailable(format!("route journal position {} is missing in {pool}; retry", expected.0)))
     }
 
-    /// The pool as closed or as draining. Only the first page of a snapshot tells it.
-    async fn pool_standing(
-        &self, cell: &Cell, pool: &Pool, continued: bool,
+    /// Pool marks are create-only projections independent of journal
+    /// retention. A concurrent closure beyond the first page's settled
+    /// position must not hide a drain already covered by that position.
+    pub(super) async fn pool_standing(
+        &self, cell: &Cell, pool: &Pool, start: RoutePosition,
     ) -> Result<(Vec<ClosedRoutePool>, Vec<ClosedRoutePool>)> {
-        if continued {
-            return Ok((Vec::new(), Vec::new()));
+        let covered = |mark: &ClosedRoutePool| -> Result<bool> {
+            if mark.pool != *pool || mark.position == RoutePosition::ORIGIN {
+                return Err(unavailable("invalid pool standing in the route register"));
+            }
+            Ok(feed_step::covered_mark(mark.position.0, start.0))
+        };
+        if let Some(retired) = self.route_pool_retired(cell, pool).await? && covered(&retired)? {
+            return Ok((vec![retired], Vec::new()));
         }
-        match self.route_pool_retired(cell, pool).await? {
-            Some(retired) => Ok((vec![retired], Vec::new())),
-            None => Ok((Vec::new(), self.route_pool_draining(cell, pool).await?.into_iter().collect())),
+        if let Some(drain) = self.route_pool_draining(cell, pool).await? && covered(&drain)? {
+            return Ok((Vec::new(), vec![drain]));
         }
+        Ok((Vec::new(), Vec::new()))
     }
 
     /// The first page takes a published cut before listing the pool's current routes. A database whose route does not decode is
@@ -114,7 +122,10 @@ impl ControlRecords {
             }
             None => (self.snapshot_route_tip(cell, pool).await?, None),
         };
-        let (closed_pools, draining_pools) = self.pool_standing(cell, pool, after.is_some()).await?;
+        let (closed_pools, draining_pools) = match &after {
+            None => self.pool_standing(cell, pool, position).await?,
+            Some(_) => (Vec::new(), Vec::new()),
+        };
         let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
         let after = page.resume().cloned();
         let mut slots = stream::iter(page.into_items())

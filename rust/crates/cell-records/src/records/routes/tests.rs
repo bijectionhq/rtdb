@@ -809,6 +809,55 @@ async fn pool_retirement_refuses_a_nonempty_pool_without_appending_a_closure() {
 }
 
 #[tokio::test]
+async fn pool_standing_uses_the_captured_tip_when_both_marks_race_the_listing() {
+    let (records, cell) = records();
+    let pool = Pool::new("source");
+    let open = records.snapshot_route_tip(&cell, &pool).await.unwrap();
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    let draining = records.snapshot_route_tip(&cell, &pool).await.unwrap();
+    let closed = records.retire_route_pool(&cell, &pool).await.unwrap();
+
+    // Pause page one immediately after capturing each tip. Resume it
+    // after closure, when both permanent projections are already visible.
+    assert_eq!(records.pool_standing(&cell, &pool, open).await.unwrap(), (vec![], vec![]));
+    assert_eq!(records.pool_standing(&cell, &pool, draining).await.unwrap(),
+        (vec![], vec![ClosedRoutePool { pool: pool.clone(), position: draining }]));
+    assert_eq!(records.pool_standing(&cell, &pool, closed).await.unwrap(),
+        (vec![ClosedRoutePool { pool: pool.clone(), position: closed }], vec![]));
+    let suffix = page(&records, &cell, &pool, open, 16).await;
+    assert_eq!(suffix, [
+        RouteEntry { position: draining, event: RouteEvent::PoolDraining { pool: pool.clone() }, projection: None },
+        RouteEntry { position: closed, event: RouteEvent::PoolClosed { pool: pool.clone() }, projection: None },
+    ]);
+    assert_eq!(page(&records, &cell, &pool, draining, 16).await, suffix[1..]);
+}
+
+#[tokio::test]
+async fn an_expired_reader_rebuilds_a_drain_after_its_journal_page_is_trimmed() {
+    let (records, cell) = records();
+    let pool = Pool::new("source");
+    records.bind_name(&cell, &pool, "orders", db(1), RouteClaim::Claim).await.unwrap();
+    let stamp = records.read_route(&cell, db(1)).await.unwrap().unwrap().value.stamp();
+    let before = records.snapshot_route_tip(&cell, &pool).await.unwrap();
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    let drain = records.snapshot_route_tip(&cell, &pool).await.unwrap();
+    records.drop_name(&pool, "orders", db(1)).await.unwrap();
+    records.forget_route(&cell, &pool, db(1), stamp).await.unwrap();
+    let floor = records.snapshot_route_tip(&cell, &pool).await.unwrap();
+    assert!(drain < floor);
+    let key = records.route_bounds_key(&cell, &pool).unwrap();
+    let bounds = records.route_journal_bounds().read(&key).await.unwrap().unwrap();
+    let raised = RouteJournalBounds { floor, ..bounds.value };
+    records.route_journal_bounds().cas(Expected::held(&bounds.tag), &raised).await.unwrap().applied().unwrap();
+    records.trim_route_journal(&cell, &pool, floor).await.unwrap();
+    assert_eq!(records.route_changes(&cell, &pool, before, 16).await.unwrap(), RouteChanges::Expired { floor });
+    let snapshot = records.route_snapshot(&cell, &pool, None, 16).await.unwrap();
+    assert_eq!(snapshot.position, floor);
+    assert_eq!(snapshot.draining_pools, [ClosedRoutePool { pool, position: drain }]);
+    assert!(snapshot.closed_pools.is_empty());
+}
+
+#[tokio::test]
 async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal_available() {
     let (records, cell) = records();
     let (source, destination) = (Pool::new("source"), Pool::new("destination"));

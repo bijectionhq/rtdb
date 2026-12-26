@@ -22,6 +22,7 @@
     "proof::frame_step::protocol_end": "rust/crates/cell-membership/src/frame_step.rs",
     "proof::frame_step::same_protocol": "rust/crates/cell-membership/src/frame_step.rs",
     "proof::feed_step::resumes_listing": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+    "proof::feed_step::covered_mark": "rust/crates/cell-records/src/records/routes/feed_step.rs",
     "proof::feed_step::is_archived": "rust/crates/cell-records/src/records/routes/feed_step.rs",
     "proof::otlp_step::base_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
     "proof::otlp_step::row_bytes": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
@@ -321,6 +322,23 @@
         {
           "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
           "function": "resumes_listing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w24_c01_feed_covered_mark": {
+      "defect": "Omits a standing exactly at the exclusive snapshot cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "find": "    position <= start\n",
+          "replace": "    position < start\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/feed_step.rs",
+          "function": "covered_mark",
           "category": "postcondition not satisfied"
         }
       ]
