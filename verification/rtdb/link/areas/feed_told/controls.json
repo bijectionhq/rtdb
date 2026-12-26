@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_retained_read_uses_the_head_past_its_requested_end",
+    "file": "rust/crates/database/src/feeds/line_point.rs",
+    "find": "if cursor < requested { Some(requested) } else { None }",
+    "replace": "if cursor < requested { Some(head) } else { None }",
+    "theorem": "link_retained_upper"
+  },
+  {
+    "name": "a_retained_read_advances_at_the_head",
+    "file": "rust/crates/database/src/feeds/line_point.rs",
+    "find": "if cursor < head { Some(head) } else { None }",
+    "replace": "if cursor <= head { Some(head) } else { None }",
+    "theorem": "link_retained_upper"
+  },
+  {
     "name": "a_put_that_leaves_is_not_told",
     "file": "rust/crates/typed/src/changes/told.rs",
     "find": "-> bool { !shown && ended }",

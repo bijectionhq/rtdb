@@ -31,6 +31,34 @@ pub(crate) open spec fn lies_before(own: Option<u64>, own_time: i64, cut: Option
 
 }
 
+/// A feed can read only the nonempty intersection of its requested interval and the captured history.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if requested < head {
+        if cursor < requested { Some(requested) } else { None }
+    } else {
+        if cursor < head { Some(head) } else { None }
+    },
+))]
+// lean-link: feed_told = RTDB.Read.FeedCopy.retainedUpper
+pub(crate) fn retained_upper(cursor: u64, requested: u64, head: u64) -> Option<u64> {
+    let end = if head < requested { head } else { requested };
+    if end <= cursor { None } else { Some(end) }
+}
+
+/// A written basis takes precedence even at zero. Only nonnegative transaction numbers are positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    written is Some ==> out == written,
+    written is None ==> (out is Some <==> (transaction matches Some(tx) && tx >= 0)),
+    out matches Some(position) ==> (written is None ==> (transaction matches Some(tx) && position == tx)),
+))]
+pub(crate) fn recorded_version(written: Option<u64>, transaction: Option<i64>) -> Option<u64> {
+    match (written, transaction) {
+        (Some(position), _) => Some(position),
+        (None, Some(tx)) if tx >= 0 => Some(tx as u64),
+        (None, _) => None,
+    }
+}
+
 /// Where a stored event or an erase lies: its version, where it records one, and its time in microseconds.
 #[derive(Clone, Copy)]
 pub(crate) struct LinePoint {

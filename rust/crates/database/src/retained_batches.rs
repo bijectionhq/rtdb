@@ -2,6 +2,7 @@
 
 use rtdb_fold_persisted::history::restore::{FeedBound, feed_restored};
 use rtdb_typed::changes::Interval;
+use super::feeds::line_point::{LinePoint, recorded_version, retained_upper};
 use super::read_capture::CapturedHead;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -95,10 +96,9 @@ pub async fn read_applied_batches(
 ) -> Result<Vec<AppliedBatch>> {
     head.fold().meta.check_feed_resume(after)?;
     let current = head.cut();
-    let upper = upper.min(current.basis.position());
-    if upper <= after {
+    let Some(upper) = retained_upper(after, upper, current.basis.position()) else {
         return Ok(Vec::new());
-    }
+    };
     let window = Window {
         after,
         upper,
@@ -126,7 +126,7 @@ pub async fn read_applied_batches(
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
             let Some(event) = rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event) else { return Ok(()) };
-            let point = crate::feeds::line_point::LinePoint {
+            let point = LinePoint {
                 version: recorded_position(&event),
                 time: event.system_from.0,
             };
@@ -249,8 +249,7 @@ struct Window {
 /// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
 /// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
 pub(crate) fn recorded_position(event: &StoredEvent) -> Option<u64> {
-    written_basis(event).map(Basis::position)
-        .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
+    recorded_version(written_basis(event).map(Basis::position), event.position.map(|position| position.transaction.0))
 }
 
 const EVENT_OVERHEAD: u64 = 128;
@@ -263,6 +262,22 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
+}
+
+#[test]
+fn a_retained_window_uses_the_written_version_even_when_commit_times_tie() {
+    assert_eq!(retained_upper(7, 7, 9), None);
+    assert_eq!(retained_upper(7, 9, 7), None);
+    assert_eq!(retained_upper(7, 8, 9), Some(8));
+    assert_eq!(retained_upper(7, u64::MAX, 8), Some(8));
+    let at = |written, tx| LinePoint { version: recorded_version(written, tx), time: 30 };
+    assert!(at(Some(8), Some(7)).in_window(7, 8, 30, 30));
+    assert!(!at(Some(7), Some(8)).in_window(7, 8, 30, 30));
+    assert!(at(None, Some(8)).in_window(7, 8, 30, 30));
+    assert_eq!(recorded_version(Some(0), Some(8)), Some(0));
+    assert_eq!(recorded_version(None, Some(0)), Some(0));
+    assert_eq!(recorded_version(None, Some(-1)), None);
+    assert_eq!(recorded_version(None, None), None);
 }
 
 #[test]

@@ -3043,6 +3043,13 @@ class HistoryShellTests(ShellCase):
              "let written = after.next_or_last();", "let written = upper;"),
             ("the archived runs of a feed page are chosen by position and never by time",
              "tries.retain(|trie| trie.covers(after, upper));", "tries.clear();"),
+            ("the selected bounded head caps the range and supplies the read for the named tables",
+             "retained_upper(after, upper, current.basis.position())", "retained_upper(after, upper, upper)"),
+            ("the selected position window bounds both stored events and the files opened for them",
+             "point.in_window(window.after, window.upper, window.from.0, window.through.0)",
+             "point.in_window(0, window.upper, window.from.0, window.through.0)"),
+            ("the selected position window bounds both stored events and the files opened for them",
+             "version: recorded_position(&event),", "version: None,"),
             ("the selected position window bounds both stored events and the files opened for them",
              "tries.extend(&cold);", ""),
         ):

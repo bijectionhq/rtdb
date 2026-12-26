@@ -15881,6 +15881,8 @@
         "rtdb_database::feeds::batch_order::closes": "rust/crates/database/src/feeds/batch_order.rs",
         "rtdb_database::feeds::batch_order::superseded": "rust/crates/database/src/feeds/batch_order.rs",
         "rtdb_database::feeds::clear_history::is_clear": "rust/crates/database/src/feeds/clear_history.rs",
+        "rtdb_database::feeds::line_point::recorded_version": "rust/crates/database/src/feeds/line_point.rs",
+        "rtdb_database::feeds::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::LinePoint::in_window": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::LinePoint::is_before": "rust/crates/database/src/feeds/line_point.rs",
         "rtdb_database::feeds::line_point::LinePoint::is_through": "rust/crates/database/src/feeds/line_point.rs",
@@ -16064,6 +16066,30 @@
         "rtdb_database::view_cache::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs"
       },
       "controls": {
+        "retains_empty_interval": {
+          "function": "rtdb_database::feeds::line_point::retained_upper",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "if end <= cursor { None } else { Some(end) }",
+          "replace": "if end < cursor { None } else { Some(end) }"
+        },
+        "reads_beyond_the_captured_head": {
+          "function": "rtdb_database::feeds::line_point::retained_upper",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "let end = if head < requested { head } else { requested };",
+          "replace": "let end = requested;"
+        },
+        "ignores_protected_version": {
+          "function": "rtdb_database::feeds::line_point::recorded_version",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "(Some(position), _) => Some(position),",
+          "replace": "(Some(_), _) => None,"
+        },
+        "negative_transaction_has_a_position": {
+          "function": "rtdb_database::feeds::line_point::recorded_version",
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "if tx >= 0 => Some(tx as u64)",
+          "replace": "if tx < 0 => Some(0)"
+        },
         "keyed_history_accepts_unsigned": {
           "function": "rtdb_database::handle_step::keyed_history",
           "file": "rust/crates/database/src/handle_step.rs",

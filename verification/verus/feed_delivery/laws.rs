@@ -5,7 +5,7 @@ use crate::clear_history::{Entry, Leaves, is_clear};
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
 use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
-use crate::line_point::LinePoint;
+use crate::line_point::{LinePoint, recorded_version, retained_upper};
 use crate::page_end::{FeedStop, PageBound, PageEnd, first_stop, page_bound, page_end};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
@@ -638,6 +638,21 @@ spec fn on_one_line(event: LinePoint, at: u64, cut: LinePoint, end: u64) -> bool
     &&& match cut.version { Some(version) => version == end, None => true }
     &&& (at <= end ==> event.time <= cut.time)
     &&& (end <= at ==> cut.time <= event.time)
+}
+
+/// Neither a tied timestamp nor a different transaction coordinate displaces the protected written basis.
+fn retained_writes_use_the_exact_version(
+    cursor: u64, requested: u64, head: u64, written: u64, tx: Option<i64>, time: i64,
+) {
+    let version = recorded_version(Some(written), tx);
+    let point = LinePoint { version, time };
+    match retained_upper(cursor, requested, head) {
+        Some(end) => {
+            let kept = point.in_window(cursor, end, time, time);
+            assert(kept <==> cursor < written && written <= requested && written <= head);
+        }
+        None => { assert(written <= cursor || written > requested || written > head); }
+    }
 }
 
 /// An erase that puts again what a row holds at its cut leaves out no event through the cut, so a follower lacks no slice.

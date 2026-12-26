@@ -62,6 +62,9 @@
     "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/database/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::is_settled": "rust/crates/database/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::origin": "rust/crates/database/src/feeds/row_commit.rs",
+    "proof::line_point::recorded_version": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::line_point::retained_upper": "rust/crates/database/src/feeds/line_point.rs",
+    "proof::laws::retained_writes_use_the_exact_version": "verification/verus/feed_delivery/laws.rs",
     "proof::line_point::LinePoint::in_window": "rust/crates/database/src/feeds/line_point.rs",
     "proof::line_point::LinePoint::is_through": "rust/crates/database/src/feeds/line_point.rs",
     "proof::line_point::LinePoint::is_before": "rust/crates/database/src/feeds/line_point.rs",
@@ -126,6 +129,74 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "retains_empty_interval": {
+      "defect": "An empty scan asks for a batch at the cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "if end <= cursor { None } else { Some(end) }",
+          "replace": "if end < cursor { None } else { Some(end) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "retained_upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_beyond_the_captured_head": {
+      "defect": "A retained scan reaches the requested end beyond the captured head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "let end = if head < requested { head } else { requested };",
+          "replace": "let end = requested;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "retained_upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignores_protected_version": {
+      "defect": "A protected written basis is ignored, making ties depend on time.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "(Some(position), _) => Some(position),",
+          "replace": "(Some(_), _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "recorded_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "negative_transaction_has_a_position": {
+      "defect": "An unplaced write with a negative transaction number sorts as a late write.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "find": "if tx >= 0 => Some(tx as u64)",
+          "replace": "if tx < 0 => Some(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/line_point.rs",
+          "function": "recorded_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "scoped_floor_included": {
       "defect": "A projected page includes a batch at the raw retention floor.",
       "mutate": [

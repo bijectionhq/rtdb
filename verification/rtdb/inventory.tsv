@@ -1314,7 +1314,7 @@ rust/crates/database/src/feeds/feed.rs	batch_order	verus	keep	r-w11-adapter	RTDB
 rust/crates/database/src/feeds/feed.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
 rust/crates/database/src/feeds/feed.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/database/src/feeds/feed/feed_step.rs	w19_c07_steps	verus	retire	r-w1-core	Wave 19 did not ship or mount this source. The required functions remain outstanding in w19_c07_steps/area.json.	design	retired
-rust/crates/database/src/feeds/line_point.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.System.Compose.FeedCopy: which stored event lies at or before the cut of an erase	design	active
+rust/crates/database/src/feeds/line_point.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.FeedCopy retained_writes_at_a_tie and the order of recorded events at an erase cut	design	active
 rust/crates/database/src/feeds/noted_erases.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/database/src/feeds/opening.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/database/src/feeds/page_end.rs	feed_delivery	verus	keep	r-w11-adapter	How a page of a feed ends before an erase or a drop [spec/read.allium; rtdb-database]	design	active

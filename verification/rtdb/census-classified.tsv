@@ -7582,7 +7582,12 @@ rust/crates/database/src/replica.rs	unmasked	shell	thin orchestration/IO shell d
 rust/crates/database/src/replica.rs	verified	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	verify_for	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	withheld	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/retained_batches.rs	bound	shell	Asks the captured fold for the restore bound on the requested positions.
 rust/crates/database/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
+rust/crates/database/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.
+rust/crates/database/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
+rust/crates/database/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.
+rust/crates/database/src/retained_batches.rs	visit_file_writes	shell	Decodes each row and forwards the events retained by the trie fork cap to the supplied visitor.
 rust/crates/database/src/serving.rs	adapter_abandon	shell	runs the call of the handle under the caller's cancellation
 rust/crates/database/src/serving.rs	adapter_changes	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	adapter_changes_progress	shell	thin serving wrapper delegating pure decisions to serving_step

@@ -39,6 +39,13 @@ theorem link_lies_before (own : Option Nat) (ownTime : Int) (cut : Option Nat) (
     lies_before own ownTime cut cutTime ↔ FeedCopy.liesBefore own ownTime cut cutTime = true := by
   cases own <;> cases cut <;> simp [lies_before, FeedCopy.liesBefore]
 
+theorem link_retained_upper (cursor requested head : Nat) :
+    retained_upper cursor requested head = FeedCopy.retainedUpper cursor requested head := by
+  by_cases earlier : requested < head
+  · simp [retained_upper, FeedCopy.retainedUpper, earlier, Nat.min_eq_left (Nat.le_of_lt earlier)]
+  · have clipped : head ≤ requested := by omega
+    simp [retained_upper, FeedCopy.retainedUpper, earlier, Nat.min_eq_right clipped]
+
 /-- The two tests in LinePoint.in_window choose a single ordering for both endpoints. -/
 theorem link_retained_interval (own : Option Nat) (time : Int) (lo hi : Nat) (start stop : Int) :
     (¬ lies_through own time (some lo) start ∧ lies_through own time (some hi) stop) ↔
@@ -55,6 +62,7 @@ theorem link_adjacent_scans_disjoint (own : Option Nat) (time : Int) (lo mid hi 
   intro right
   exact right.1 left.2
 
+#print axioms link_retained_upper
 #print axioms link_retained_interval
 #print axioms link_adjacent_scans_disjoint
 #print axioms link_deleted

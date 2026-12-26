@@ -691,6 +691,20 @@ def liesThrough (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime :
   | some a, some b => decide (a ≤ b)
   | _, _ => decide (ownTime ≤ cutTime)
 
+/-- A retained scan has an upper cut only when the captured head permits progress. -/
+def retainedUpper (cursor requested head : Nat) : Option Nat :=
+  if cursor < min requested head then some (min requested head) else none
+
+/-- Every recorded write after the cursor and within both bounds is read, even at a tied time. -/
+theorem retained_writes_at_a_tie (cursor requested head written : Nat) (time : Int) :
+    (∃ last, retainedUpper cursor requested head = some last ∧
+      liesThrough (some written) time (some cursor) time = false ∧
+      liesThrough (some written) time (some last) time = true) ↔
+      cursor < written ∧ written ≤ requested ∧ written ≤ head := by
+  by_cases progress : cursor < min requested head
+  · simp [retainedUpper, progress, liesThrough, Nat.le_min] <;> omega
+  · simp [retainedUpper, progress] <;> omega
+
 /-- Whether an event lies before the cut for certain. -/
 def liesBefore (own : Option Nat) (ownTime : Int) (cut : Option Nat) (cutTime : Int) : Bool :=
   match own, cut with
