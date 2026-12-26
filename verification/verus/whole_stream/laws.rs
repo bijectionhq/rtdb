@@ -1,6 +1,6 @@
 //! A stream that was cut off ends in an error for whoever reads it next.
 
-use super::step::{AnswerPart, AnswerRead, Given, RequestPart, answer_opens, answer_step, request_step};
+use super::step::{AnswerPart, AnswerRead, Given, RequestPart, answer_end_hint, answer_opens, answer_step, request_step};
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +23,11 @@ fn an_answer_that_ends_in_order_told_its_status(status_in_head: bool, parts: Vec
             read is Told ==> status_in_head || exists|told: int| 0 <= told < at && #[trigger] tells_status(parts@[told]),
         decreases parts.len() - at,
     {
+        let hint = answer_end_hint(read);
+        assert(hint != Some(true));
+        if let None = hint {
+            assert(status_in_head || exists|told: int| 0 <= told < at && #[trigger] tells_status(parts@[told]));
+        }
         let part = parts[at];
         let (next, given) = answer_step(read, part);
         if let Given::End = given {

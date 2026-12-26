@@ -58,6 +58,25 @@ pub(crate) fn coalesce(seen: usize, buffered: usize, len: usize) -> Coalesce {
     if len == 0 { Coalesce::SkipEmpty } else { Coalesce::Gather }
 }
 
+/// A small initial batch can stream without asking the layout for a cost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (seen == 0 && rows < 128),
+))]
+pub(crate) fn estimate_distinct(seen: usize, rows: usize) -> bool {
+    seen > 0 || rows >= 128
+}
+
+/// Saturation at the machine limit cannot exceed an unlimited budget.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (limit < usize::MAX && batch + seen * 192 > limit),
+))]
+pub(crate) fn spill_distinct(seen: usize, batch: usize, limit: usize) -> bool {
+    match seen.checked_mul(192) {
+        None => limit < usize::MAX,
+        Some(keys) => batch.saturating_add(keys) > limit,
+    }
+}
+
 /// A cross product must fit both the machine and the signed page row count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -115,6 +134,18 @@ pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<us
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod expansion_tests {
     use super::*;
+
+    #[test]
+    fn distinct_spills_only_above_budget() {
+        assert!(!estimate_distinct(0, 127));
+        assert!(estimate_distinct(0, 128));
+        assert!(estimate_distinct(1, 1));
+        assert!(!spill_distinct(1, 8, 200));
+        assert!(spill_distinct(1, 9, 200));
+        assert!(spill_distinct(usize::MAX, 0, usize::MAX - 1));
+        assert!(!spill_distinct(usize::MAX, 0, usize::MAX));
+        assert!(!spill_distinct(1, usize::MAX, usize::MAX));
+    }
 
     #[test]
     fn large_batches_cannot_pass_a_buffered_row() {

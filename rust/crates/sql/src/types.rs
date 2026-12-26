@@ -12,15 +12,14 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
     use ast::DataType as D;
     match data_type {
         D::Decimal { precision, scale } => {
-            if !sql_step::sql_cast_decimal_valid(*precision, *scale) {
-                if scale.is_some_and(|scale| scale < 0) {
-                    return Err(error("SQL decimal scale must be unsigned"));
-                }
-                if let Some(precision) = precision {
-                    return Err(rtdb_value::error::Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
-                }
+            use sql_step::DecimalCast;
+            match sql_step::decimal_cast(*precision, *scale) {
+                DecimalCast::NegativeScale => Err(error("SQL decimal scale must be unsigned")),
+                DecimalCast::UnsupportedPrecision(p) => Err(rtdb_value::error::Anomaly::from_code(
+                    rtdb_lang::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {p}"),
+                )),
+                DecimalCast::Accepted(p) => rtdb_plan::CastTarget::decimal(p, *scale),
             }
-            rtdb_plan::CastTarget::decimal(precision.map(|p| p as i64), *scale)
         }
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
         D::Time { precision, with_time_zone } => {

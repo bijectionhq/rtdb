@@ -12,6 +12,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::cached_standing_only_serves_unexpired_reads": "verification/verus/peer_order/laws.rs",
+    "proof::order_step::within_lifetime": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::order_step::permits_cache": "rust/crates/cell/src/peer/order_step.rs",
+    "proof::order_step::remaining_millis": "rust/crates/cell/src/peer/order_step.rs",
     "proof::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
     "proof::order_step::needs": "rust/crates/cell/src/peer/order_step.rs",
     "proof::order_step::admitted": "rust/crates/cell/src/peer/order_step.rs",
@@ -21,6 +25,57 @@
     "proof::laws::no_node_orders_for_control": "verification/verus/peer_order/laws.rs"
   },
   "controls": {
+    "roster_keeps_exact_deadline": {
+      "defect": "The old roster is usable at its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "    elapsed_ns < left_ns\n}",
+          "replace": "    elapsed_ns <= left_ns\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "within_lifetime",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_reuses_for_orders": {
+      "defect": "A fresh roster request accepts cached evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "Seen::Now => false,",
+          "replace": "Seen::Now => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "permits_cache",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "roster_extends_clock_span": {
+      "defect": "A wall-clock interval beyond the signed ceiling extends the lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "find": "{ i64::MAX as u64 } else { delta as u64 }",
+          "replace": "{ u64::MAX } else { delta as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/order_step.rs",
+          "function": "remaining_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_order_rests_on_a_kept_entry": {
       "defect": "A Control process that left the roster still orders an act until its old lease ends.",
       "mutate": [

@@ -12,7 +12,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, ports::AfterCutControl};
+use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, plan_step, ports::AfterCutControl};
 
 /// How long a page's retry key is comparable. A page is tried again within one order alone.
 const PAGE_RETRY_WINDOW: Duration = Duration::from_secs(60);
@@ -32,11 +32,11 @@ impl MaintenancePermit {
     }
 
     pub(super) fn check(&self, writer: &WriterCore, request: &GuardedWrite) -> Result<()> {
-        if self.database != writer.database_id() || !std::ptr::eq(&self.request, request) {
+        if !plan_step::permit_target_matches(self.database == writer.database_id(), std::ptr::eq(&self.request, request)) {
             return Err(maintenance_required());
         }
         writer.write_view().require_adapter_epoch(self.epoch)?;
-        if writer.authority()?.epoch.0 != self.epoch {
+        if !plan_step::epoch_matches(writer.authority()?.epoch.0, self.epoch) {
             return Err(no_writer());
         }
         Ok(())
@@ -99,9 +99,10 @@ impl WriterCore {
 }
 
 pub(super) fn require_public_submit(submit: &Submit) -> Result<()> {
-    if submit.names_sweep().is_some() || submit.names_index_expiry().is_some() || submit.names_bound_reclaim().is_some()
-        || submit.names_bound_seed().is_some()
-    {
+    if !plan_step::public_submit_allowed(
+        submit.names_sweep().is_some(), submit.names_index_expiry().is_some(),
+        submit.names_bound_reclaim().is_some(), submit.names_bound_seed().is_some(),
+    ) {
         return Err(maintenance_required());
     }
     Ok(())

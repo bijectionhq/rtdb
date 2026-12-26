@@ -4,10 +4,38 @@
   "flags": ["--no-external-by-default"],
   "required_functions": {
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "replacement_capacity_wrong": {
+      "defect": "Discard geometric growth on a short append.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if doubled > needed { doubled } else { needed }",
+        "replace": "needed"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "replacement_capacity",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "binary_like_bytes_wrong": {
+      "defect": "Charge only the hexadecimal form of the pattern.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "pattern.saturating_mul(8)",
+        "replace": "pattern.saturating_mul(2)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "binary_like_bytes",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "regex_wrong_line_flag": {
       "defect": "Multiline mode enables dot matching across lines.",
       "mutate": [

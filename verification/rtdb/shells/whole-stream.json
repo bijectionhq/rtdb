@@ -45,6 +45,7 @@
         "rust/crates/adapter-api/src/whole_stream.rs"
       ],
       "require": {
+        "only the verified hint can delegate to the body": "fn is_end_stream\\(&self\\) -> bool \\{\\s*answer_end_hint\\(self\\.read\\)\\.unwrap_or_else\\(\\|\\| self\\.body\\.as_ref\\(\\)\\.is_none_or\\(\\|body\\| body\\.is_end_stream\\(\\)\\)\\)\\s*\\}",
         "the bodies decide by the verified steps": "let \\(read, given\\) = answer_step\\(this\\.read, part\\);[\\s\\S]*?match request_step\\(part\\) \\{"
       }
     },

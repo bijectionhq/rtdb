@@ -20,7 +20,7 @@ use crate::{Acceptance, BoundListener, NetAddress, NetStream};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod listen_step;
-use listen_step::Arrival;
+use listen_step::{Alarm, Arrival};
 
 /// Listener transport configuration.
 pub enum ListenerMode {
@@ -127,12 +127,15 @@ impl Wait {
     /// that a peer that does nothing is asked about again.
     fn overdue(&mut self, waits: bool, now: u64, monotonic: &Arc<dyn Monotonic>, cx: &mut Context<'_>) -> bool {
         self.since = listen_step::waiting(self.since, waits, now);
-        let Some(since) = self.since else {
-            self.alarm = None;
-            return false;
+        let spent = match listen_step::alarm(self.since, now, nanos(self.limit)) {
+            Alarm::Cancel => {
+                self.alarm = None;
+                return false;
+            }
+            Alarm::Expire => return true,
+            Alarm::Arm(spent) => spent,
         };
-        if listen_step::overdue(self.since, now, nanos(self.limit)) { return true; }
-        let left = self.limit.saturating_sub(Duration::from_nanos(listen_step::elapsed(since, now)));
+        let left = self.limit.saturating_sub(Duration::from_nanos(spent));
         let alarm = self.alarm.get_or_insert_with(|| {
             let monotonic = Arc::clone(monotonic);
             Box::pin(async move { monotonic.sleep(left).await })
@@ -337,6 +340,11 @@ fn permit_and_clock_projections_saturate_without_wrapping() {
     assert_eq!(capacity(9), 9);
     assert_eq!(elapsed(11, 10), 0);
     assert_eq!(elapsed(11, 25), 14);
+    assert_eq!(listen_step::alarm(None, 25, 0), Alarm::Cancel);
+    assert_eq!(listen_step::alarm(Some(11), 10, 0), Alarm::Arm(0));
+    assert_eq!(listen_step::alarm(Some(11), 11, 0), Alarm::Expire);
+    assert_eq!(listen_step::alarm(Some(11), 25, 15), Alarm::Arm(14));
+    assert_eq!(listen_step::alarm(Some(11), 26, 15), Alarm::Expire);
     assert_eq!(occupied(3, 0), 3);
     assert_eq!(occupied(3, 1), 2);
     assert_eq!(occupied(3, 4), 0);

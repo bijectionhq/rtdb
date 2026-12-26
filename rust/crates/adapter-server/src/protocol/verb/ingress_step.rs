@@ -23,6 +23,15 @@ pub(crate) enum RouteRefusal {
     NoHome,
 }
 
+/// A capability probe can be refused by the path router before dispatch.
+/// On a live exchange a typed refusal must reach the caller intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (if probe { denied || unimplemented } else { unimplemented && details == 0 }),
+))]
+pub(crate) fn relay_absent(probe: bool, denied: bool, unimplemented: bool, details: usize) -> bool {
+    (probe && denied) || (unimplemented && (probe || details == 0))
+}
+
 /// A client member exchange must carry routing evidence and cannot borrow a pool delegation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (valid_route && !delegated),

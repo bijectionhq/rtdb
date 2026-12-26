@@ -245,3 +245,19 @@ pub(super) fn settled_bytes_due(cut_none: bool, policy_bytes_due: bool) -> bool 
 pub(super) fn reports_ship_stall(failed: bool, stalled: bool) -> bool {
     failed && stalled
 }
+
+/// Only the exact request carried by the permit may use it on its home database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_database && same_request),
+))]
+pub(super) fn permit_target_matches(same_database: bool, same_request: bool) -> bool {
+    same_database && same_request
+}
+
+/// Check both branches of a submission for operations reserved to host maintenance.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!sweep && !expiry && !reclaim && !seed),
+))]
+pub(super) fn public_submit_allowed(sweep: bool, expiry: bool, reclaim: bool, seed: bool) -> bool {
+    !(sweep || expiry || reclaim || seed)
+}

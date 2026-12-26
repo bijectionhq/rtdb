@@ -77,6 +77,46 @@ fn a_refused_limit_crosses(limit: LimitKind) -> (read: Option<LimitKind>)
     refused_limit_of(refused_limit_number(limit))
 }
 
+/// M59: an accepted limit number must be the unique encoding of the decoded value.
+fn limit_reencodes_exactly(number: i32) {
+    if let Some(value) = limit_of(number) {
+        let encoded = crate::table::limit_number(value);
+        assert(encoded == number);
+    }
+}
+
+/// M59: an accepted refused limit number must be the unique encoding of the decoded value.
+fn refused_limit_reencodes_exactly(number: i32) {
+    if let Some(value) = refused_limit_of(number) {
+        let encoded = crate::table::refused_limit_number(value);
+        assert(encoded == number);
+    }
+}
+
+/// M59: an accepted overload number must be the unique encoding of the decoded value.
+fn overload_reencodes_exactly(number: i32) {
+    if let Some(value) = overload_of(number) {
+        let encoded = crate::table::overload_number(value);
+        assert(encoded == number);
+    }
+}
+
+/// M59: an accepted stock number must be the unique encoding of the decoded value.
+fn stock_reencodes_exactly(number: i32) {
+    if let Some(value) = stock_of(number) {
+        let encoded = crate::table::stock_number(value);
+        assert(encoded == number);
+    }
+}
+
+/// M59: an accepted move cause number must be the unique encoding of the decoded value.
+fn move_cause_reencodes_exactly(number: i32) {
+    if let Some(value) = move_cause_of(number) {
+        let encoded = crate::table::move_cause_number(value);
+        assert(encoded == number);
+    }
+}
+
 /// A valid retry-after duration within i64 seconds crosses the wire unchanged.
 fn a_duration_crosses(secs: u64, nanos: u32) -> (read: Option<(u64, u32)>)
     requires secs <= i64::MAX as u64, nanos < 1_000_000_000,

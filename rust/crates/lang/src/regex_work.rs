@@ -65,9 +65,43 @@ pub(crate) fn charge_search(remaining: usize, size: usize, start: usize) -> Opti
     if remaining <= suffix { None } else { Some(remaining - suffix - 1) }
 }
 
+/// Capacity after a replacement append, retaining spare space or growing geometrically.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= current && out >= needed,
+    needed <= current ==> out == current,
+    needed > current ==> out as int == if 2 * current > usize::MAX {
+        usize::MAX as int
+    } else if 2 * current > needed { 2 * current } else { needed as int },
+))]
+pub(crate) fn replacement_capacity(current: usize, needed: usize) -> usize {
+    if needed <= current { return current; }
+    let doubled = current.saturating_mul(2);
+    if doubled > needed { doubled } else { needed }
+}
+
+/// Two hexadecimal digits per input byte and four such buffers for pattern rewriting.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out as int == if 2 * input + 8 * pattern > usize::MAX {
+        usize::MAX as int
+    } else { 2 * input + 8 * pattern },
+))]
+pub(crate) fn binary_like_bytes(input: usize, pattern: usize) -> usize {
+    input.saturating_mul(2).saturating_add(pattern.saturating_mul(8))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pattern_and_replacement_capacity_saturate_without_wrapping() {
+        assert_eq!(replacement_capacity(12, 12), 12);
+        assert_eq!(replacement_capacity(12, 13), 24);
+        assert_eq!(replacement_capacity(12, 25), 25);
+        assert_eq!(replacement_capacity(usize::MAX - 2, usize::MAX - 1), usize::MAX);
+        assert_eq!(binary_like_bytes(5, 2), 26);
+        assert_eq!(binary_like_bytes(usize::MAX / 2, 1), usize::MAX);
+    }
 
     #[test]
     fn the_end_position_costs_one_even_at_the_machine_limit() {

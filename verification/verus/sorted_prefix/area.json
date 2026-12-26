@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
     "proof::laws::sorted_by_a_prefix": "verification/verus/sorted_prefix/laws.rs",
     "proof::laws::a_yes_orders_each_partition": "verification/verus/sorted_prefix/laws.rs",
@@ -14,6 +15,23 @@
     "proof::laws::a_computed_key_is_no_proof": "verification/verus/sorted_prefix/laws.rs"
   },
   "controls": {
+    "an_empty_prefix_counts_as_sorted": {
+      "defect": "Admits an empty key list as evidence of window order.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "Some(0) | None => None,",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "function": "prefix_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_direction_is_not_compared": {
       "defect": "A window ordered DESC reads an input that is sorted ASC.",
       "mutate": [

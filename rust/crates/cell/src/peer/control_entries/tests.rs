@@ -123,3 +123,15 @@ async fn a_held_entry_admits_no_other_certificate() {
     let another = Certified { node: rtdb_domain::names::NodeId::new(Uuid::from_u128(9)).unwrap(), ..fixture.peer.clone() };
     assert_retryable(fixture.require(&another).await);
 }
+
+#[test]
+fn roster_reads_clip_wall_time_and_exclude_the_exact_deadline() {
+    assert_eq!(remaining_millis(i64::MAX, i64::MIN), i64::MAX as u64);
+    assert_eq!(remaining_millis(i64::MIN, i64::MAX), 0);
+    assert_eq!(remaining_millis(5, 5), 0);
+    let left = Duration::from_millis(remaining_millis(5, 4));
+    assert!(within_lifetime(999_999, left.as_nanos()));
+    assert!(!within_lifetime(1_000_000, left.as_nanos()));
+    assert!(!permits_cache(Seen::Now));
+    assert!(permits_cache(Seen::Kept));
+}

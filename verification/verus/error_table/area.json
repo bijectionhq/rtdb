@@ -57,7 +57,12 @@
     "proof::laws::an_oversized_duration_stabilizes": "verification/verus/error_table/laws.rs",
     "proof::laws::a_duration_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::interrupted_has_three_grpc_codes": "verification/verus/error_table/laws.rs",
-    "proof::laws::an_unreadable_kind_is_internal_fault": "verification/verus/error_table/laws.rs"
+    "proof::laws::an_unreadable_kind_is_internal_fault": "verification/verus/error_table/laws.rs",
+    "proof::laws::limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::laws::refused_limit_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::laws::overload_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::laws::stock_reencodes_exactly": "verification/verus/error_table/laws.rs",
+    "proof::laws::move_cause_reencodes_exactly": "verification/verus/error_table/laws.rs"
   },
   "controls": {
     "an_unsaid_effect_is_not_applied": {
@@ -91,6 +96,11 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "a_missing_number_names_nothing",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "limit_reencodes_exactly",
+          "category": "assertion failed"
         }
       ]
     },
@@ -441,6 +451,11 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "a_refused_limit_crosses",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "refused_limit_reencodes_exactly",
+          "category": "assertion failed"
         }
       ]
     },
@@ -689,6 +704,91 @@
           "file": "rust/crates/wire/src/error_codec/table.rs",
           "function": "admits_rejected_grant_root",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "limit_reader_accepts_alias": {
+      "defect": "The limit reader also accepts 10 for LimitKind::RowCount, which re-encodes as 9.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        9 => Some(LimitKind::RowCount),",
+          "replace": "        9 => Some(LimitKind::RowCount),\n        10 => Some(LimitKind::RowCount),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "limit_reencodes_exactly",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "refused_limit_reader_accepts_alias": {
+      "defect": "The refused limit reader also accepts 9 for LimitKind::BatchSize, which re-encodes as 8.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        8 => Some(LimitKind::BatchSize),",
+          "replace": "        8 => Some(LimitKind::BatchSize),\n        9 => Some(LimitKind::BatchSize),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "refused_limit_reencodes_exactly",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "overload_reader_accepts_alias": {
+      "defect": "The overload reader also accepts 14 for Overload::ChangeFeedBytes, which re-encodes as 13.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        13 => Some(Overload::ChangeFeedBytes),",
+          "replace": "        13 => Some(Overload::ChangeFeedBytes),\n        14 => Some(Overload::ChangeFeedBytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "overload_reencodes_exactly",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "stock_reader_accepts_alias": {
+      "defect": "The stock reader also accepts 3 for ReservationStock::LeaseTime, which re-encodes as 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        2 => Some(ReservationStock::LeaseTime),",
+          "replace": "        2 => Some(ReservationStock::LeaseTime),\n        3 => Some(ReservationStock::LeaseTime),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "stock_reencodes_exactly",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "move_cause_reader_accepts_alias": {
+      "defect": "The move cause reader also accepts 5 for PublicationMoveCause::Lease, which re-encodes as 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        4 => Some(PublicationMoveCause::Lease),",
+          "replace": "        4 => Some(PublicationMoveCause::Lease),\n        5 => Some(PublicationMoveCause::Lease),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "move_cause_reencodes_exactly",
+          "category": "assertion failed"
         }
       ]
     }

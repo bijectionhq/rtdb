@@ -118,6 +118,10 @@ fn sql_planner_type_and_window_guards_hold(precision: u64, scale: i64, arg_count
     let derived_part = sql_step::derived_window_valid(true, false, false, false);
     let lead_default = sql_step::lead_lag_arity_verdict(3, false);
     let dec = sql_step::sql_decimal_spec(Some(precision), Some(scale));
+    let cast = sql_step::decimal_cast(Some(precision), Some(scale));
+    assert(cast is NegativeScale <==> scale < 0);
+    assert(cast is UnsupportedPrecision <==> scale >= 0 && precision > 64);
+    assert(dec is Some ==> cast == sql_step::DecimalCast::Accepted(Some(precision as i64)));
     let lead_v = sql_step::lead_lag_arity_verdict(arg_count, false);
     assert(zero_param is None);
     assert(neg_min is None);

@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/writer/src/pipeline/restore.rs"
+    "rust/crates/writer/src/pipeline/restore.rs",
+    "rust/crates/writer/src/pipeline/writer/maintenance_authority.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -64,7 +65,10 @@
     "proof::laws::a_forced_stamp_never_uses_append_witness": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_flush_without_live_work_is_never_due": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::an_unsettled_head_projects_zero_and_fenced_collection_stops": "verification/verus/writer_pipeline_steps/laws.rs",
-    "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs"
+    "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::writer_plan::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::laws::maintenance_requires_the_original_target_and_epoch": "verification/verus/writer_pipeline_steps/laws.rs"
   },
   "controls": {
     "append_witness_ignores_round_requirement": {
@@ -980,6 +984,62 @@
           "file": "verification/verus/writer_pipeline_steps/laws.rs",
           "function": "a_restore_record_and_floor_keep_their_bounds",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "foreign_maintenance_database": {
+      "defect": "The original request can use its permit on another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    same_database && same_request\n}",
+          "replace": "    same_request\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "permit_target_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_maintenance_request": {
+      "defect": "A different request on the same database borrows the permit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    same_database && same_request\n}",
+          "replace": "    same_database\n}"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    out == (same_database && same_request),",
+          "replace": "    out == same_database,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_pipeline_steps/laws.rs",
+          "function": "maintenance_requires_the_original_target_and_epoch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "public_bound_seed": {
+      "defect": "A public submit can seed a bound without maintenance authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "    !(sweep || expiry || reclaim || seed)\n}",
+          "replace": "    !(sweep || expiry || reclaim)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "function": "public_submit_allowed",
+          "category": "postcondition not satisfied"
         }
       ]
     }

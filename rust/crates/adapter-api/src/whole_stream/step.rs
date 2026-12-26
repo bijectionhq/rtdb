@@ -61,6 +61,20 @@ pub fn answer_opens(status_in_head: bool) -> AnswerRead {
     if status_in_head { AnswerRead::Told } else { AnswerRead::Open }
 }
 
+/// Only after status may the transport answer the end-of-stream query.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(false) <==> read is Open,
+    out is None <==> read is Told,
+    out == Some(true) <==> read is Over,
+))]
+pub fn answer_end_hint(read: AnswerRead) -> Option<bool> {
+    match read {
+        AnswerRead::Open => Some(false),
+        AnswerRead::Told => None,
+        AnswerRead::Over => Some(true),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.1 is End <==> read is Over || (read is Told && part is Ended),
     out.1 is Cut <==> read is Open && (part is Ended || part == (AnswerPart::Trailers { status: false })),
