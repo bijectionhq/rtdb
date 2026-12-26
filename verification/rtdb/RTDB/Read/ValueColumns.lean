@@ -29,6 +29,13 @@ open RTDB.Read.PageBytes (Distinct read)
 
 variable {V W C D : Type}
 
+/-- Dense offsets survive only at fresh names, with nulls confined to the null leg. -/
+def keepsLeg (repeated nullLeg nullable : Bool) : Prop :=
+  repeated = false ∧ (nullable = true → nullLeg = true)
+
+theorem nullable_leg_is_null {repeated nullLeg : Bool} (kept : keepsLeg repeated nullLeg true) :
+    nullLeg = true := kept.2 rfl
+
 /-- The high bit has weight minus its place value, and lower bits keep their weight. -/
 def signedCell (bits sign : Int) : Int :=
   if sign ≤ bits then (bits - sign) - sign else bits

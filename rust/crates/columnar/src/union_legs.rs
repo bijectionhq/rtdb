@@ -1,7 +1,9 @@
 //! Which leg of a union a cell goes to, and where it stands there.
 //!
-//! Whoever builds a union from the cells of others answers three questions, and each has one answer here:
+//! Whoever builds a union from the cells of others answers these questions:
 //!
+//! - [`record_leg`]: whether the normalized legs still permit the original tags and offsets.
+//! - [`identity_child`]: whether one unchanged child can be lent as a whole.
 //! - [`only_one`]: which leg has the layout of a source. Two that fit are none, since the cells would not tell them apart.
 //! - [`LegMap`]: which leg of the new union a leg of an old one becomes. No two become the same, so the children can be taken
 //!   over and a cell found again.
@@ -19,6 +21,66 @@ pub const MOST_CELLS: usize = 0x7fff_ffff;
 
 /// How many ids a union has.
 const IDS: usize = 128;
+
+/// How the names and nulls seen so far constrain the dense union layout.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LegPlan {
+    KeepPositions,
+    Repack,
+    ConflictingLayouts,
+}
+
+/// A repeated name merges legs, and nulls in a value leg need their own target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!repeated && (null_leg || !nullable)),
+))]
+// lean-link: column_cell = RTDB.Read.ValueColumns.keepsLeg
+pub(crate) fn keeps_leg(repeated: bool, null_leg: bool, nullable: bool) -> bool {
+    if repeated { return false; }
+    null_leg || !nullable
+}
+
+/// A repeated name reports whether its previous layout matches this one.
+/// A conflicting pair takes precedence over repacking, even on a later leg.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is ConflictingLayouts <==> prior is ConflictingLayouts || same == Some(false),
+    out is KeepPositions <==> prior is KeepPositions && same is None && (null_leg || !nullable),
+    out is Repack <==> !(prior is ConflictingLayouts) && same != Some(false) &&
+        (prior is Repack || same is Some || (!null_leg && nullable)),
+))]
+pub(crate) fn record_leg(prior: LegPlan, same: Option<bool>, null_leg: bool, nullable: bool) -> LegPlan {
+    if matches!(same, Some(false)) { return LegPlan::ConflictingLayouts; }
+    match prior {
+        LegPlan::ConflictingLayouts => LegPlan::ConflictingLayouts,
+        LegPlan::Repack => LegPlan::Repack,
+        LegPlan::KeepPositions => {
+            if keeps_leg(same.is_some(), null_leg, nullable) { LegPlan::KeepPositions } else { LegPlan::Repack }
+        }
+    }
+}
+
+/// After remapping to a sole child, every offset must be its original row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (relayouts == 0 && picks@.len() == rows &&
+        (forall|i: int| 0 <= i < picks@.len() ==> (#[trigger] picks@[i]).1 == i)),
+))]
+pub(crate) fn identity_child(picks: &[(usize, usize)], rows: usize, relayouts: usize) -> bool {
+    if relayouts != 0 || picks.len() != rows { return false; }
+    let mut at = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= picks@.len(), picks@.len() == rows, relayouts == 0,
+            forall|i: int| 0 <= i < at ==> (#[trigger] picks@[i]).1 == i,
+        decreases picks@.len() - at,
+    ))]
+    while at < picks.len() {
+        if picks[at].1 != at { return false; }
+        at += 1;
+    }
+    true
+}
 
 /// The one place below `count` that fits. `None` where none does, and where two do.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -246,6 +308,27 @@ impl<P> LegPicks<P> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conflicting_layout_outlives_the_next_matching_leg() {
+        use LegPlan::{ConflictingLayouts, KeepPositions, Repack};
+        assert_eq!(record_leg(KeepPositions, None, true, true), KeepPositions);
+        assert_eq!(record_leg(KeepPositions, None, false, false), KeepPositions);
+        assert_eq!(record_leg(KeepPositions, None, false, true), Repack);
+        assert_eq!(record_leg(KeepPositions, Some(true), true, false), Repack);
+        assert_eq!(record_leg(Repack, None, false, false), Repack);
+        assert_eq!(record_leg(Repack, Some(false), false, false), ConflictingLayouts);
+        assert_eq!(record_leg(ConflictingLayouts, Some(true), false, true), ConflictingLayouts);
+    }
+
+    #[test]
+    fn a_borrowed_child_must_keep_every_original_offset() {
+        assert!(identity_child(&[(0, 0), (0, 1)], 2, 0));
+        assert!(!identity_child(&[(0, 1), (0, 0)], 2, 0));
+        assert!(!identity_child(&[(0, 0), (0, 0)], 2, 0));
+        assert!(!identity_child(&[(0, 0)], 2, 0));
+        assert!(!identity_child(&[(0, 0)], 1, 1));
+    }
 
     #[test]
     fn two_that_fit_are_none() {

@@ -19401,7 +19401,10 @@
         "rtdb_columnar::union_legs::LegPicks::finish": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::LegPicks::new": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::LegPicks::push": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::identity_child": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
+        "rtdb_columnar::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
         "rtdb_columnar::union_places::UnionPlaces::new": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::union_places::UnionPlaces::place": "rust/crates/columnar/src/union_places.rs",
         "rtdb_columnar::unnest_runs::UnnestPiece::fits": "rust/crates/columnar/src/unnest_runs.rs",
@@ -19773,6 +19776,24 @@
           "file": "rust/crates/columnar/src/batch_step.rs",
           "find": "    !(ordinality && has_child) || count <= i32::MAX as usize\n}",
           "replace": "    true\n}"
+        },
+        "borrow_reordered_child": {
+          "function": "rtdb_columnar::union_legs::identity_child",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if picks[at].1 != at { return false; }",
+          "replace": "if picks[at].1 != at { return true; }"
+        },
+        "duplicate_null_keeps_tag": {
+          "function": "rtdb_columnar::union_legs::keeps_leg",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "if repeated { return false; }",
+          "replace": "if repeated && !null_leg { return false; }"
+        },
+        "last_leg_hides_conflict": {
+          "function": "rtdb_columnar::union_legs::record_leg",
+          "file": "rust/crates/columnar/src/union_legs.rs",
+          "find": "LegPlan::ConflictingLayouts => LegPlan::ConflictingLayouts",
+          "replace": "LegPlan::ConflictingLayouts => LegPlan::Repack"
         },
         "compact_without_excess_backing": {
           "function": "rtdb_columnar::charge_step::compact_backing",

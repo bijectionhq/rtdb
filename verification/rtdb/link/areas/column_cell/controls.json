@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_nullable_value_leg_keeps_its_offsets",
+    "file": "rust/crates/columnar/src/union_legs.rs",
+    "find": "out == (!repeated && (null_leg || !nullable))",
+    "replace": "out == (!repeated)",
+    "theorem": "link_keeps_leg"
+  },
+  {
     "name": "a_singleton_has_no_children",
     "file": "rust/crates/columnar/src/hash/family.rs",
     "find": "if first < end { (end - first) as nat } else { 0 }",

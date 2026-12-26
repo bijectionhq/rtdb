@@ -1,9 +1,23 @@
 // What a union that is built from the cells of others relies on.
 
-use crate::union_legs::{all_read, reads, LegMap, LegPicks};
+use crate::union_legs::{all_read, reads, record_leg, LegMap, LegPicks, LegPlan};
 use vstd::prelude::*;
 
 verus! {
+
+/// Conflicting names stay conflicting even when the next occurrence agrees with the last.
+fn a_conflict_survives_later_legs(prior: LegPlan, next: Option<bool>, null_leg: bool, nullable: bool) {
+    let conflict = record_leg(prior, Some(false), null_leg, nullable);
+    let after = record_leg(conflict, next, null_leg, nullable);
+    assert(after is ConflictingLayouts);
+}
+
+/// A separate null leg preserves positions, but a nullable value leg always needs a new mapping.
+fn null_leg_and_nullable_leg() {
+    let first = record_leg(LegPlan::KeepPositions, None, true, true);
+    let second = record_leg(first, None, false, true);
+    assert(first is KeepPositions && second is Repack);
+}
 
 /// UNION-LEGS-1. A union whose children hold the picked cells reads, row by row, the cells that were told.
 fn a_new_union_reads_its_cells(cells: &[(i8, usize)], legs: usize) -> (out: Option<Vec<usize>>)

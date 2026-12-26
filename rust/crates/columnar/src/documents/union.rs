@@ -8,7 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 
-use crate::union_legs::LegPicks;
+use crate::union_legs::{LegPicks, LegPlan, identity_child, record_leg};
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
@@ -17,9 +17,8 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
     let union = input.as_union();
     let DataType::Union(fields, UnionMode::Dense) = union.data_type() else { return Ok(None); };
     let mut names = BTreeMap::new();
-    let mut repackage = false;
+    let mut plan = LegPlan::KeepPositions;
     let mut changed = false;
-    let mut distinct_layouts = false;
     let mut sources: Vec<Child> = Vec::with_capacity(fields.len());
     for (tag, field) in fields.iter() {
         let original = union.child(tag);
@@ -38,24 +37,24 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
             return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
         }
         let name = leg_name(plain)?;
-        if let Some(previous) = names.insert(name.clone(), plain.clone()) {
-            distinct_layouts |= previous != *plain;
-            repackage = true;
-        }
-        repackage |= plain != &LogicalType::Null && logical.nullable();
+        let same = names.insert(name.clone(), plain.clone()).map(|previous| previous == *plain);
+        plan = record_leg(plan, same, plain == &LogicalType::Null, logical.nullable());
         sources.push((tag, field, array, logical, name));
     }
     let logical = LogicalType::join_all(sources.iter().map(|(_, _, _, ty, _)| ty));
-    if distinct_layouts {
-        let field = Field::new("", union.data_type().clone(), false);
-        return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
-    }
-    if matches!(logical, LogicalType::Union(_)) && !repackage {
-        if !changed { return Ok(Some(Arc::clone(input))); }
-        let fields = UnionFields::try_new(sources.iter().map(|(tag, ..)| *tag), sources.iter().map(|(_, field, ..)| field.clone())).map_err(invalid)?;
-        let children = sources.into_iter().map(|(_, _, array, ..)| array).collect();
-        let array = UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children).map_err(invalid)?;
-        return Ok(Some(Arc::new(array)));
+    match plan {
+        LegPlan::ConflictingLayouts => {
+            let field = Field::new("", union.data_type().clone(), false);
+            return Ok(compatible_document_field(&field, false).then(|| Arc::clone(input)));
+        }
+        LegPlan::KeepPositions if matches!(logical, LogicalType::Union(_)) => {
+            if !changed { return Ok(Some(Arc::clone(input))); }
+            let fields = UnionFields::try_new(sources.iter().map(|(tag, ..)| *tag), sources.iter().map(|(_, field, ..)| field.clone())).map_err(invalid)?;
+            let children = sources.into_iter().map(|(_, _, array, ..)| array).collect();
+            let array = UnionArray::try_new(fields, union.type_ids().clone(), union.offsets().cloned(), children).map_err(invalid)?;
+            return Ok(Some(Arc::new(array)));
+        }
+        LegPlan::KeepPositions | LegPlan::Repack => {}
     }
 
     let target = to_field("", &logical)?;
@@ -138,8 +137,7 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
         }
         *source = positions[*source];
     }
-    if let [array] = arrays.as_slice() && reservations.is_empty() && picks.len() == array.len()
-        && picks.iter().enumerate().all(|(index, &(_, row))| index == row) {
+    if let [array] = arrays.as_slice() && identity_child(picks, array.len(), reservations.len()) {
         return Ok(Arc::clone(array));
     }
     let base = crate::rows_only::base_charge(target.size(), 0).ok_or_else(overflow)?;

@@ -13,6 +13,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::identity_child": "rust/crates/columnar/src/union_legs.rs",
+    "proof::laws::a_conflict_survives_later_legs": "verification/verus/union_legs/laws.rs",
+    "proof::laws::null_leg_and_nullable_leg": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::LegMap::new": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::LegMap::tell": "rust/crates/columnar/src/union_legs.rs",
@@ -25,6 +30,21 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "duplicate_null_keeps_tag": {
+      "defect": "Two null legs keep distinct tags instead of merging.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if repeated { return false; }", "replace": "if repeated && !null_leg { return false; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "keeps_leg", "category": "postcondition not satisfied"}]
+    },
+    "last_leg_hides_conflict": {
+      "defect": "A later matching name hides an earlier layout conflict.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "LegPlan::ConflictingLayouts => LegPlan::ConflictingLayouts", "replace": "LegPlan::ConflictingLayouts => LegPlan::Repack"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "record_leg", "category": "postcondition not satisfied"}]
+    },
+    "borrow_reordered_child": {
+      "defect": "An unchanged child is lent although the selected offsets permute its rows.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if picks[at].1 != at { return false; }", "replace": "if picks[at].1 != at { return true; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "identity_child", "category": "postcondition not satisfied"}]
+    },
     "the_first_of_two_is_taken": {
       "defect": "Where two legs have the layout of a source, the first one is taken.",
       "mutate": [

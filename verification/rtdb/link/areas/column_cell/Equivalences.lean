@@ -5,6 +5,16 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_keeps_leg (repeated nullLeg nullable : Bool) :
+    keeps_leg repeated nullLeg nullable ↔ keepsLeg repeated nullLeg nullable := by
+  cases repeated <;> cases nullLeg <;> cases nullable <;> simp [keeps_leg, keepsLeg]
+
+theorem nullable_value_needs_repacking (repeated : Bool) :
+    ¬ keeps_leg repeated false true := by
+  intro kept
+  have impossible := nullable_leg_is_null ((link_keeps_leg _ _ _).mp kept)
+  contradiction
+
 theorem link_child_count_spec (first past : Nat) :
     child_count_spec first past = childCount first past := by
   unfold child_count_spec childCount
@@ -87,6 +97,8 @@ theorem admitted_cell_reads {V W C : Type} (c : Column V W C) (fits : V → Prop
   exact ⟨vs[row], found, reads vs all row vs[row] found⟩
 
 #print axioms link_decode_signed_spec
+#print axioms link_keeps_leg
+#print axioms nullable_value_needs_repacking
 #print axioms link_child_count_spec
 #print axioms link_child_position_spec
 #print axioms member_request_reads_element
