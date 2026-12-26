@@ -3,7 +3,7 @@
 use crate::coord::Version;
 use crate::retraction_cut::{Deltas, ascending, hidden, naming, seen_at, stamps};
 use crate::retraction_cut::{Names, masked_at, reads_names};
-use crate::row_masks::gathered;
+use crate::row_masks::{gathered, joins};
 use crate::retraction_frame::{
     Delta, MAX_DELTAS, a_bitmap_has_one_stored_form, a_delta_has_one_stored_form, a_stored_bitmap_reads_back,
     a_stored_delta_reads_back, bitmap_in, delta_in, deltas_in, proper_bitmap, proper_deltas, retractions_in, written_deltas,
@@ -26,7 +26,7 @@ fn point_and_whole_mask_agree<T, J: Fn(T, &T) -> T, F: Fn(&T) -> bool>(
     base: T, deltas: &Deltas<T>, cut: Version, join: J, contains: F,
 ) {
     let in_base = contains(&base);
-    proof_with! { Ghost(names) }
+    proof! { assert(joins(join, names)); }
     let mask = gathered(base, deltas, cut, join);
     let in_mask = contains(&mask);
     let point = masked_at(in_base, deltas.all(), cut, contains);

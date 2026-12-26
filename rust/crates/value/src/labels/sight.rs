@@ -10,11 +10,13 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+// lean-link: label_projection
 pub enum Reader { Public, Everything, ByLabel }
 
 /// How a reader sees one table.
 #[derive(Clone, Copy)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+// lean-link: label_projection
 pub enum Sight { Whole, Hidden, ByLabel }
 
 /// What becomes of a request to read by some labels only.
@@ -38,14 +40,33 @@ pub open spec fn sees(reader: Reader, governed: bool, named: bool, held: bool) -
     !governed || reader is Everything || (reader is ByLabel && named && held)
 }
 
-pub open spec fn shows(sight: Sight, named: bool, held: bool) -> bool {
-    sight is Whole || (sight is ByLabel && named && held)
+// lean-link: label_projection = RTDB.Read.Visibility.scopeFor
+pub open spec fn sight_spec(reader: Reader, governed: bool) -> Sight {
+    if governed {
+        match reader {
+            Reader::Public => Sight::Hidden,
+            Reader::ByLabel => Sight::ByLabel,
+            Reader::Everything => Sight::Whole,
+        }
+    } else {
+        Sight::Whole
+    }
+}
+
+// lean-link: label_projection = RTDB.Read.Visibility.allowsLabel
+pub open spec fn admits_spec(sight: Sight, named: bool, held: bool) -> bool {
+    match sight {
+        Sight::Whole => true,
+        Sight::Hidden => false,
+        Sight::ByLabel => held && named,
+    }
 }
 
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    forall|named: bool, held: bool| #[trigger] shows(out, named, held) == sees(reader, governed, named, held),
+    out == sight_spec(reader, governed),
+    forall|named: bool, held: bool| #[trigger] admits_spec(out, named, held) == sees(reader, governed, named, held),
 ))]
 pub fn sight(reader: Reader, governed: bool) -> Sight {
     let out = match (reader, governed) {
@@ -56,7 +77,7 @@ pub fn sight(reader: Reader, governed: bool) -> Sight {
     out
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == shows(sight, named, held)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == admits_spec(sight, named, held)))]
 pub fn admits(sight: Sight, named: bool, held: bool) -> bool {
     match sight {
         Sight::Whole => true,
@@ -70,6 +91,8 @@ pub fn admits(sight: Sight, named: bool, held: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Granted <==> named && sees(reader, true, true, held),
     out is Unnamed <==> !named,
+    out is Outside <==> named && reader is ByLabel && !held,
+    out is Public <==> named && reader is Public,
 ))]
 pub fn narrowed(reader: Reader, named: bool, held: bool) -> Narrowing {
     if !named { return Narrowing::Unnamed; }

@@ -5,6 +5,8 @@
 //! the caller's: each asks for the join, the difference and the count of two masks as closures, and says of any one row what
 //! comes of it. The sentence of a join is that of the erase masks in fold-core (`erasure/join_step.rs`): the joined mask
 //! hides what either hid, and nothing else.
+//! The order of the operations is specified independently of these row laws.
+//! A row law applies to every predicate that the corresponding bitmap operations respect.
 
 #![allow(unexpected_cfgs)]
 
@@ -13,7 +15,7 @@ use rtdb_value::coord::Version;
 use super::retraction_cut::Deltas;
 #[cfg(verus_keep_ghost)]
 use {
-    super::retraction_cut::{Names, hidden, hidden_by, hides, masked, naming, seen_prefix, stamps},
+    super::retraction_cut::{Names, hidden, hidden_by, hides, masked, merges, naming, reads_names, recorded, seen_prefix, stamps},
     vstd::prelude::*,
 };
 
@@ -54,6 +56,90 @@ proof fn one_more_among<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool,
         let i = choose|i: int| 0 <= i < count + 1 && names((#[trigger] deltas[i]).1);
         if i < count { assert(names(deltas[i].1)); }
     }
+}
+
+/// One result of applying `op` to exactly the first `count` deltas, in order.
+/// This relation needs no interpretation of the masks, or even a deterministic operation.
+pub(super) open spec fn applied<T, F: Fn(T, &T) -> T>(
+    op: F, first: T, deltas: Seq<(Version, T)>, count: int, out: T,
+) -> bool
+    decreases count,
+{
+    if count <= 0 {
+        count == 0 && out == first
+    } else {
+        count <= deltas.len() && exists|prev: T|
+            #[trigger] call_ensures(op, (prev, &deltas[count - 1].1), out)
+            && applied(op, first, deltas, count - 1, prev)
+    }
+}
+
+proof fn one_more_step<T, F: Fn(T, &T) -> T>(
+    op: F, first: T, deltas: Seq<(Version, T)>, count: int, prev: T, out: T,
+)
+    requires
+        0 <= count < deltas.len(), applied(op, first, deltas, count, prev),
+        call_ensures(op, (prev, &deltas[count].1), out),
+    ensures applied(op, first, deltas, count + 1, out),
+{
+    assert(exists|held: T| #[trigger] call_ensures(op, (held, &deltas[count].1), out)
+        && applied(op, first, deltas, count, held));
+}
+
+pub(super) open spec fn joins<T, J: Fn(T, &T) -> T>(join: J, names: Names<T>) -> bool {
+    forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
+        ==> names(joined) == (names(held) || names(*more))
+}
+
+proof fn joined_rows<T, J: Fn(T, &T) -> T>(
+    join: J, first: T, deltas: Seq<(Version, T)>, count: int, out: T, names: Names<T>,
+)
+    requires 0 <= count <= deltas.len(), applied(join, first, deltas, count, out), joins(join, names),
+    ensures names(out) == (names(first) || among(deltas, names, count)),
+    decreases count,
+{
+    if count > 0 {
+        let prev = choose|prev: T| #[trigger] call_ensures(join, (prev, &deltas[count - 1].1), out)
+            && applied(join, first, deltas, count - 1, prev);
+        joined_rows(join, first, deltas, count - 1, prev, names);
+        one_more_among(deltas, names, count - 1);
+    }
+}
+
+pub(super) open spec fn subtracts<T, L: Fn(T, &T) -> T>(less: L, names: Names<T>) -> bool {
+    forall|held: T, taken: &T, left: T| #[trigger] call_ensures(less, (held, taken), left)
+        ==> names(left) == (names(held) && !names(*taken))
+}
+
+proof fn remaining_rows<T, L: Fn(T, &T) -> T>(
+    less: L, first: T, deltas: Seq<(Version, T)>, count: int, out: T, names: Names<T>,
+)
+    requires 0 <= count <= deltas.len(), applied(less, first, deltas, count, out), subtracts(less, names),
+    ensures names(out) == (names(first) && !among(deltas, names, count)),
+    decreases count,
+{
+    if count > 0 {
+        let prev = choose|prev: T| #[trigger] call_ensures(less, (prev, &deltas[count - 1].1), out)
+            && applied(less, first, deltas, count - 1, prev);
+        remaining_rows(less, first, deltas, count - 1, prev, names);
+        one_more_among(deltas, names, count - 1);
+    }
+}
+
+/// Subtract the base first, then all and only the visible deltas in version order.
+pub(super) open spec fn remaining<T, L: Fn(T, &T) -> T>(
+    less: L, more: T, base: T, deltas: Seq<(Version, T)>, cut: u64, out: T,
+) -> bool {
+    exists|first: T, count: int| call_ensures(less, (more, &base), first)
+        && seen_prefix(stamps(deltas), cut, count) && #[trigger] applied(less, first, deltas, count, out)
+}
+
+pub(super) open spec fn tracks_row<T, L: Fn(T, &T) -> T, J: FnOnce(T, T) -> T, C: Fn(&T) -> usize>(
+    less: L, join: J, count: C, names: Names<T>,
+) -> bool {
+    &&& subtracts(less, names)
+    &&& merges(join, names)
+    &&& forall|mask: &T, rows: usize| #[trigger] call_ensures(count, (mask,), rows) && rows == 0 ==> !names(*mask)
 }
 
 /// What a read sees of the deltas is the prefix that it takes.
@@ -112,13 +198,14 @@ pub(super) proof fn a_reader_misses_what_was_retracted_by_its_opening<T>(
 
 /// The rows that are gone for a read at `cut`: `base` joined with each delta that the read sees.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<Names<T>>
     requires
         deltas.well(),
         forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
-        forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
-            ==> names(joined) == (names(held) || names(*more)),
-    ensures names(out) == gone(base, deltas.list(), names, cut.0),
+    ensures
+        exists|count: int| seen_prefix(stamps(deltas.list()), cut.0, count)
+            && #[trigger] applied(join, base, deltas.list(), count, out),
+        forall|names: Names<T>| #[trigger] joins(join, names) ==>
+            names(out) == gone(base, deltas.list(), names, cut.0),
 ))]
 pub(super) fn gathered<T, J: Fn(T, &T) -> T>(base: T, deltas: &Deltas<T>, cut: Version, join: J) -> T {
     #[cfg(verus_keep_ghost)]
@@ -129,67 +216,80 @@ pub(super) fn gathered<T, J: Fn(T, &T) -> T>(base: T, deltas: &Deltas<T>, cut: V
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= seen@.len() <= list.len(), seen@ == list.subrange(0, seen@.len() as int),
+            seen_prefix(stamps(list), cut.0, seen@.len() as int),
             forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
-            forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
-                ==> names(joined) == (names(held) || names(*more)),
-            names(out) == (names(first) || among(list, names, at as int)),
+            applied(join, first, list, at as int, out),
         decreases seen@.len() - at,
     ))]
     while at < seen.len() {
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev = out; }
+        out = join(out, &seen[at].1);
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(seen@[at as int] == list[at as int]);
-            one_more_among(list, names, at as int);
+            one_more_step(join, first, list, at as int, prev, out);
         }
-        out = join(out, &seen[at].1);
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        the_seen_hide(list, names, cut.0, at as int);
-        gone_is_hidden(first, list, names, cut.0);
+        assert forall|names: Names<T>| #[trigger] joins(join, names) implies
+            names(out) == gone(first, list, names, cut.0) by {
+            joined_rows(join, first, list, at as int, out, names);
+            the_seen_hide(list, names, cut.0, at as int);
+            gone_is_hidden(first, list, names, cut.0);
+        }
     }
     out
 }
 
 /// The rows of `more` that a read at `cut` still sees: those that neither `base` nor a delta that it sees has.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<Names<T>>
     requires
         deltas.well(),
         forall|held: T, taken: &T| #[trigger] call_requires(less, (held, taken)),
-        forall|held: T, taken: &T, left: T| #[trigger] call_ensures(less, (held, taken), left)
-            ==> names(left) == (names(held) && !names(*taken)),
-    ensures names(out) == (names(more) && !gone(*base, deltas.list(), names, cut.0)),
+    ensures
+        remaining(less, more, *base, deltas.list(), cut.0, out),
+        forall|names: Names<T>| #[trigger] subtracts(less, names) ==>
+            names(out) == (names(more) && !gone(*base, deltas.list(), names, cut.0)),
 ))]
 fn still_seen<T, L: Fn(T, &T) -> T>(base: &T, deltas: &Deltas<T>, cut: Version, more: T, less: L) -> T {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost list = deltas.list(); let ghost whole = more; }
     let seen = deltas.seen(cut);
     let mut out = less(more, base);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost first = out; }
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= seen@.len() <= list.len(), seen@ == list.subrange(0, seen@.len() as int),
+            seen_prefix(stamps(list), cut.0, seen@.len() as int),
+            call_ensures(less, (whole, base), first),
             forall|held: T, taken: &T| #[trigger] call_requires(less, (held, taken)),
-            forall|held: T, taken: &T, left: T| #[trigger] call_ensures(less, (held, taken), left)
-                ==> names(left) == (names(held) && !names(*taken)),
-            names(out) == (names(whole) && !names(*base) && !among(list, names, at as int)),
+            applied(less, first, list, at as int, out),
         decreases seen@.len() - at,
     ))]
     while at < seen.len() {
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev = out; }
+        out = less(out, &seen[at].1);
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(seen@[at as int] == list[at as int]);
-            one_more_among(list, names, at as int);
+            one_more_step(less, first, list, at as int, prev, out);
         }
-        out = less(out, &seen[at].1);
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        the_seen_hide(list, names, cut.0, at as int);
-        gone_is_hidden(*base, list, names, cut.0);
+        assert forall|names: Names<T>| #[trigger] subtracts(less, names) implies
+            names(out) == (names(whole) && !gone(*base, list, names, cut.0)) by {
+            remaining_rows(less, first, list, at as int, out, names);
+            the_seen_hide(list, names, cut.0, at as int);
+            gone_is_hidden(*base, list, names, cut.0);
+        }
     }
     out
 }
@@ -197,21 +297,19 @@ fn still_seen<T, L: Fn(T, &T) -> T>(base: &T, deltas: &Deltas<T>, cut: Version, 
 /// Records that the rows of `more` are gone from `committed_at` on, and answers how many of them a read there still saw. No
 /// earlier read loses a row, and every row that was gone stays so. Where none is new, nothing is kept.
 #[cfg_attr(verus_keep_ghost, verus_spec(added =>
-    with Ghost(names): Ghost<Names<T>>
     requires
         old(deltas).well(),
         forall|held: T, taken: &T| #[trigger] call_requires(less, (held, taken)),
-        forall|held: T, taken: &T, left: T| #[trigger] call_ensures(less, (held, taken), left)
-            ==> names(left) == (names(held) && !names(*taken)),
         forall|held: T, new: T| #[trigger] call_requires(join, (held, new)),
-        forall|held: T, new: T, joined: T| #[trigger] call_ensures(join, (held, new), joined)
-            ==> names(joined) == (names(held) || names(new)),
         forall|mask: &T| #[trigger] call_requires(count, (mask,)),
-        forall|mask: &T, rows: usize| #[trigger] call_ensures(count, (mask,), rows) && rows == 0 ==> !names(*mask),
     ensures
         final(deltas).well(),
         added == 0 ==> final(deltas).list() == old(deltas).list(),
-        forall|cut: u64| #[trigger] gone(*base, final(deltas).list(), names, cut)
+        exists|kept: T| #[trigger] remaining(less, more, *base, old(deltas).list(), committed_at.0, kept)
+            && call_ensures(count, (&kept,), added)
+            && (added > 0 ==> recorded(old(deltas).list(), final(deltas).list(), committed_at, kept, join)),
+        forall|names: Names<T>, cut: u64| tracks_row(less, join, count, names) ==>
+            #[trigger] gone(*base, final(deltas).list(), names, cut)
             == (gone(*base, old(deltas).list(), names, cut) || (names(more) && committed_at.0 <= cut)),
 ))]
 pub(super) fn record<T, L: Fn(T, &T) -> T, J: FnOnce(T, T) -> T, C: Fn(&T) -> usize>(
@@ -219,27 +317,34 @@ pub(super) fn record<T, L: Fn(T, &T) -> T, J: FnOnce(T, T) -> T, C: Fn(&T) -> us
 ) -> usize {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = deltas.list(); let ghost whole = more; }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(names) }
     let new = still_seen(base, &*deltas, committed_at, more, less);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost kept = new; }
     let added = count(&new);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|cut: u64| committed_at.0 <= cut && names(whole) && !names(kept)
+        assert forall|names: Names<T>, cut: u64| subtracts(less, names) && committed_at.0 <= cut && names(whole) && !names(kept)
             implies #[trigger] gone(*base, before, names, cut) by {
             what_is_gone_stays_gone(*base, before, names, committed_at.0, cut);
         }
+        if added == 0 {
+            assert forall|names: Names<T>, cut: u64| tracks_row(less, join, count, names) && names(whole) && committed_at.0 <= cut
+                implies #[trigger] gone(*base, before, names, cut) by {
+                assert(call_ensures(count, (&kept,), added));
+                assert(!names(kept));
+            }
+        }
     }
     if added == 0 { return 0; }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(names) }
     deltas.record(committed_at, new, join);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|cut: u64| #[trigger] gone(*base, deltas.list(), names, cut)
+        assert forall|names: Names<T>, cut: u64| tracks_row(less, join, count, names) implies
+            #[trigger] gone(*base, deltas.list(), names, cut)
             == (gone(*base, before, names, cut) || (names(whole) && committed_at.0 <= cut)) by {
+            assert(subtracts(less, names));
+            assert(merges(join, names));
+            assert(names(kept) == (names(whole) && !gone(*base, before, names, committed_at.0)));
             gone_is_hidden(*base, deltas.list(), names, cut);
             gone_is_hidden(*base, before, names, cut);
             assert(hidden(deltas.list(), names, cut)
@@ -252,16 +357,17 @@ pub(super) fn record<T, L: Fn(T, &T) -> T, J: FnOnce(T, T) -> T, C: Fn(&T) -> us
 /// The base with every delta up to `floor` folded into it, which leaves the deltas. No read from the floor on changes, and
 /// no read at all finds a row again.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<Names<T>>
     requires
         old(deltas).well(),
         forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
-        forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
-            ==> names(joined) == (names(held) || names(*more)),
     ensures
         final(deltas).well(),
-        forall|cut: u64| gone(base, old(deltas).list(), names, cut) ==> #[trigger] gone(out, final(deltas).list(), names, cut),
-        forall|cut: u64| floor.0 <= cut ==>
+        exists|count: int| seen_prefix(stamps(old(deltas).list()), floor.0, count)
+            && final(deltas).list() == old(deltas).list().subrange(count, old(deltas).list().len() as int)
+            && #[trigger] applied(join, base, old(deltas).list(), count, out),
+        forall|names: Names<T>, cut: u64| joins(join, names) && gone(base, old(deltas).list(), names, cut)
+            ==> #[trigger] gone(out, final(deltas).list(), names, cut),
+        forall|names: Names<T>, cut: u64| joins(join, names) && floor.0 <= cut ==>
             #[trigger] gone(out, final(deltas).list(), names, cut) == gone(base, old(deltas).list(), names, cut),
 ))]
 pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floor: Version, join: J) -> T {
@@ -273,26 +379,30 @@ pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floo
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= taken@.len() <= before.len(), taken@ == before.subrange(0, taken@.len() as int),
+            seen_prefix(stamps(before), floor.0, taken@.len() as int),
+            deltas.well(), deltas.list() == before.subrange(taken@.len() as int, before.len() as int),
             forall|held: T, more: &T| #[trigger] call_requires(join, (held, more)),
-            forall|held: T, more: &T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
-                ==> names(joined) == (names(held) || names(*more)),
-            names(out) == (names(first) || among(before, names, at as int)),
+            applied(join, first, before, at as int, out),
         decreases taken@.len() - at,
     ))]
     while at < taken.len() {
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost prev = out; }
+        out = join(out, &taken[at].1);
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(taken@[at as int] == before[at as int]);
-            one_more_among(before, names, at as int);
+            one_more_step(join, first, before, at as int, prev, out);
         }
-        out = join(out, &taken[at].1);
         at += 1;
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         let count = at as int;
         let after = deltas.list();
-        assert forall|cut: u64| gone(first, before, names, cut) implies #[trigger] gone(out, after, names, cut) by {
+        assert forall|names: Names<T>, cut: u64| joins(join, names) && gone(first, before, names, cut)
+            implies #[trigger] gone(out, after, names, cut) by {
+            joined_rows(join, first, before, count, out, names);
             gone_is_hidden(first, before, names, cut);
             gone_is_hidden(out, after, names, cut);
             if hidden(before, names, cut) {
@@ -305,8 +415,9 @@ pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floo
                 }
             }
         }
-        assert forall|cut: u64| floor.0 <= cut implies
+        assert forall|names: Names<T>, cut: u64| joins(join, names) && floor.0 <= cut implies
             #[trigger] gone(out, after, names, cut) == gone(first, before, names, cut) by {
+            joined_rows(join, first, before, count, out, names);
             gone_is_hidden(first, before, names, cut);
             gone_is_hidden(out, after, names, cut);
             if among(before, names, count) {
@@ -324,35 +435,54 @@ pub(super) fn folded<T, J: Fn(T, &T) -> T>(base: T, deltas: &mut Deltas<T>, floo
     out
 }
 
-/// Whether every mask of a block passes `fits`, and if not, which kind does not.
+/// The first failing check decides the rejection. Even a checker with no row model must have
+/// accepted the base and every earlier delta before a delta can be blamed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<Names<T>>
-    requires
-        forall|mask: &T| #[trigger] call_requires(fits, (mask,)),
-        forall|mask: &T, held: bool| #[trigger] call_ensures(fits, (mask,), held) ==> held == names(*mask),
+    requires forall|mask: &T| #[trigger] call_requires(fits, (mask,)),
     ensures
-        out is Ok <==> names(*base) && forall|i: int| 0 <= i < deltas@.len() ==> names((#[trigger] deltas@[i]).1),
-        out == Err(Beyond::Base) <==> !names(*base),
-        out == Err(Beyond::Delta) <==> names(*base) && exists|i: int| 0 <= i < deltas@.len() && !names((#[trigger] deltas@[i]).1),
+        call_ensures(fits, (base,), out != Err(Beyond::Base)),
+        out is Ok ==> forall|i: int| 0 <= i < deltas@.len()
+            ==> #[trigger] call_ensures(fits, (&deltas@[i].1,), true),
+        out == Err(Beyond::Delta) ==> exists|i: int| 0 <= i < deltas@.len()
+            && #[trigger] call_ensures(fits, (&deltas@[i].1,), false)
+            && (forall|j: int| 0 <= j < i ==> #[trigger] call_ensures(fits, (&deltas@[j].1,), true)),
+        forall|names: Names<T>| #[trigger] reads_names(fits, names) ==> {
+            &&& out is Ok <==> names(*base) && forall|i: int| 0 <= i < deltas@.len() ==> names((#[trigger] deltas@[i]).1)
+            &&& out == Err(Beyond::Base) <==> !names(*base)
+            &&& out == Err(Beyond::Delta) <==> names(*base)
+                && exists|i: int| 0 <= i < deltas@.len() && !names((#[trigger] deltas@[i]).1)
+        },
 ))]
 pub(super) fn each_fits<T, F: Fn(&T) -> bool>(base: &T, deltas: &[(Version, T)], fits: F) -> Result<(), Beyond> {
     if !fits(base) { return Err(Beyond::Base); }
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= deltas@.len(), names(*base),
+            at <= deltas@.len(), call_ensures(fits, (base,), true),
             forall|mask: &T| #[trigger] call_requires(fits, (mask,)),
-            forall|mask: &T, held: bool| #[trigger] call_ensures(fits, (mask,), held) ==> held == names(*mask),
-            forall|i: int| 0 <= i < at ==> names((#[trigger] deltas@[i]).1),
+            forall|i: int| 0 <= i < at ==> #[trigger] call_ensures(fits, (&deltas@[i].1,), true),
         decreases deltas@.len() - at,
     ))]
     while at < deltas.len() {
         if !fits(&deltas[at].1) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(!names(deltas@[at as int].1)); }
+            proof! {
+                assert(call_ensures(fits, (&deltas@[at as int].1,), false));
+                assert forall|names: Names<T>| #[trigger] reads_names(fits, names) implies
+                    !names(deltas@[at as int].1) by {}
+            }
             return Err(Beyond::Delta);
         }
         at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|names: Names<T>| #[trigger] reads_names(fits, names) implies
+            forall|i: int| 0 <= i < deltas@.len() ==> names((#[trigger] deltas@[i]).1) by {
+            assert forall|i: int| 0 <= i < deltas@.len() implies names((#[trigger] deltas@[i]).1) by {
+                assert(call_ensures(fits, (&deltas@[i].1,), true));
+            }
+        }
     }
     Ok(())
 }

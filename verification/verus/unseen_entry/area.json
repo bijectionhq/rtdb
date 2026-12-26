@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::unseen::oldest_generation": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+    "proof::unseen::newest_cap": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+    "proof::unseen::search_needed": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+    "proof::laws::no_hidden_entry_is_skipped": "verification/verus/unseen_entry/laws.rs",
     "proof::unseen::hidden": "rust/crates/erasure/src/passes/erasure/unseen.rs",
     "proof::unseen::may_hide": "rust/crates/erasure/src/passes/erasure/unseen.rs",
     "proof::laws::an_entry_that_a_root_shows_stays": "verification/verus/unseen_entry/laws.rs",
@@ -16,6 +20,57 @@
     "proof::laws::an_entry_past_the_valid_time_of_a_fork_goes": "verification/verus/unseen_entry/laws.rs"
   },
   "controls": {
+    "generation_absence_keeps_the_old_bound": {
+      "defect": "An unnumbered section can hide a version before the oldest known generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "        None => 0,",
+          "replace": "        None => oldest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "function": "oldest_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_restore_replaces_the_high_water_mark": {
+      "defect": "The last root visited can remove a higher version from consideration.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "if cap > newest { cap } else { newest }",
+          "replace": "cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "function": "newest_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retraction_requires_a_surviving_row": {
+      "defect": "An orphaned retraction is ignored in the absence of a matching data file.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "    files > 0 || roots > 0",
+          "replace": "    files > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "function": "search_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_section_with_a_hidden_entry_stays_closed": {
       "defect": "a section is not opened although it has an entry that goes",
       "mutate": [

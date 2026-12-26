@@ -3,6 +3,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Adding a section and a cap cannot exclude a hidden entry of an earlier root or of the new section.
+fn no_hidden_entry_is_skipped(
+    roots: &[Shown], oldest: u64, newest: u64, generation: Option<u64>, cap: u64, version: u64, starts: i64,
+)
+    requires
+        (oldest <= version && version <= newest)
+            || ((generation matches Some(at) ==> at <= version) && version <= cap),
+{
+    let first = unseen::oldest_generation(oldest, generation);
+    let last = unseen::newest_cap(newest, cap);
+    let keep = unseen::may_hide(roots, first, last);
+    let search = unseen::search_needed(0, roots.len());
+    let hidden = unseen::hidden(roots, version, starts);
+    assert(first <= version && version <= last);
+    assert(hidden ==> keep && search);
+}
+
 /// A row that some retained root shows stays findable: no erase takes its entry as one that nobody sees.
 fn an_entry_that_a_root_shows_stays(roots: &[Shown], version: u64, starts: i64, Ghost(root): Ghost<int>) -> (out: bool)
     requires 0 <= root < roots@.len(), roots@[root].shows(version, starts),

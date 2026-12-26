@@ -10,6 +10,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::labels_step::named": "rust/crates/value/src/labels/labels_step.rs",
+    "proof::sight::admits": "rust/crates/value/src/labels/sight.rs",
+    "proof::sight::sight": "rust/crates/value/src/labels/sight.rs",
+    "proof::sight::narrowed": "rust/crates/value/src/labels/sight.rs",
+    "proof::laws::narrowing_reveals_no_row": "verification/verus/decision_clearance/laws.rs",
     "proof::clearance::basis": "rust/crates/value/src/labels/clearance.rs",
     "proof::clearance::cleared": "rust/crates/value/src/labels/clearance.rs",
     "proof::laws::a_cleared_decision_tells_of_no_other_row": "verification/verus/decision_clearance/laws.rs",
@@ -21,6 +26,74 @@
     "proof::laws::a_request_says_truly": "verification/verus/decision_clearance/laws.rs"
   },
   "controls": {
+    "a_public_reader_sees_protected_rows": {
+      "defect": "A public-only read sees every row of a governed table.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "(Reader::Public, true) => Sight::Hidden,",
+          "replace": "(Reader::Public, true) => Sight::Whole,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "function": "sight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_label_admits_a_winner": {
+      "defect": "A scoped reader can read a row by holding an empty label.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "Sight::ByLabel => named && held,",
+          "replace": "Sight::ByLabel => held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scope_refusal_is_misreported_as_public": {
+      "defect": "A scoped reader asking for a label it lacks is told it has no read scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "find": "else { Narrowing::Outside }",
+          "replace": "else { Narrowing::Public }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/sight.rs",
+          "function": "narrowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_narrowing_inherits_unrestricted_rows": {
+      "defect": "The reduced reader is given whole-table access even where the original reader lacks the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_clearance/laws.rs",
+          "find": "sight(Reader::ByLabel, governed)",
+          "replace": "sight(Reader::Everything, governed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_clearance/laws.rs",
+          "function": "narrowing_reveals_no_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_open_observation_is_cleared": {
       "defect": "A decision over rows that nothing bounds is cleared, and its answer tells of a hidden row.",
       "mutate": [

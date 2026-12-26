@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_public_reader_sees_protected_rows",
+    "file": "rust/crates/value/src/labels/sight.rs",
+    "find": "Reader::Public => Sight::Hidden,",
+    "replace": "Reader::Public => Sight::Whole,",
+    "theorem": "link_sight_spec"
+  },
+  {
+    "name": "an_empty_label_admits_a_winner",
+    "file": "rust/crates/value/src/labels/sight.rs",
+    "find": "Sight::ByLabel => held && named,",
+    "replace": "Sight::ByLabel => held,",
+    "theorem": "link_admits_spec"
+  },
+  {
     "name": "emit_hidden_winner",
     "file": "rust/crates/fold-core/src/temporal/label_project.rs",
     "find": "ensures out == if can_read { Some(winner) } else { None },",

@@ -288,23 +288,23 @@ pub fn candidates(
     }
     let tree = crate::spatial_tree::PackedBoxes::new(&boxes, work)?;
     let hulls = tree.hulls(&times, work)?;
+    let visit = |index: usize| {
+        let motion = &motions[index];
+        time_step::Visit { index, group: motion.group, span: [motion.from, motion.to] }
+    };
     for (index, motion) in motions.iter().enumerate() {
         work.charge(8)?;
+        let left = visit(index);
         let bounds = crate::arcs::arc_bounds(motion.points[0], motion.points[1]);
         let (longitude_padding, latitude_padding) =
             metric.padding([0.0, bounds[1], 0.0, bounds[3]])?;
         for bbox in path_boxes(motion.points, longitude_padding, latitude_padding) {
             let exceeded = tree.search_filtered(
                 &bbox,
-                &mut |node| time_step::overlaps(hulls[node], [motion.from, motion.to]),
+                &mut |node| time_step::overlaps(hulls[node], left.span),
                 &mut |leaf| {
                     let other = owners[leaf];
-                    if time_step::fresh_pair(index, other, seen_from[other], motion.group, motions[other].group)
-                        && time_step::overlaps([motion.from, motion.to], [motions[other].from, motions[other].to]) {
-                        seen_from[other] = index;
-                        selected.push((index, other));
-                    }
-                    selected.len() > maximum
+                    time_step::record_pair(left, visit(other), &mut seen_from[other], &mut selected, maximum)
                 },
                 work,
             )?;
@@ -417,6 +417,7 @@ mod tests {
         ];
         let metric = Metric::LinearGeodesic { within_m: 1.0 };
         let mut work = GeometryWork::default();
+        assert!(candidates(&motions, &metric, 0, &mut GeometryWork::default()).is_err());
         assert_eq!(candidates(&motions, &metric, 1, &mut work)?, vec![(0, 1)]);
         let answer = refine(&motions[0], &motions[1], &metric, &mut work)?;
         assert_eq!((answer.from, answer.to), (0, 0));

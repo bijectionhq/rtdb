@@ -27,6 +27,8 @@
     "proof::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::time_step::fresh_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::time_step::record_pair": "rust/crates/geometry/src/encounters/time_step.rs",
+    "proof::laws::encounter_pair_budget": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::encounter_time_cover": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::laws::encounter_pair_once": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::admission_step::resource_char": "rust/crates/geometry/src/admission_step.rs",
@@ -82,6 +84,40 @@
     "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
   },
   "controls": {
+    "encounter_loses_the_visit_marker": {
+      "defect": "The stored visit marker names the target instead of the motion whose search reached it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "find": "*seen = left.index;",
+          "replace": "*seen = right.index;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/time_step.rs",
+          "function": "record_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "encounter_seam_hit_forgets_its_marker": {
+      "defect": "The repeated visit reads the previous marker and charges a second pair.",
+      "mutate": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "find": "    let again = record_pair(left, right,",
+          "replace": "    seen = prior;\n    let again = record_pair(left, right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "function": "encounter_pair_budget",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "encounter_epoch_origin": {
       "defect": "The relative time uses the end of the motion as its origin.",
       "mutate": [

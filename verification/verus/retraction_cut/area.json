@@ -21,8 +21,11 @@
   ],
   "required_functions": {
     "proof::row_masks::gathered": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::joined_rows": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::one_more_step": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::still_seen": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::record": "rust/crates/format/src/timeseries/row_masks.rs",
+    "proof::row_masks::remaining_rows": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::folded": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::each_fits": "rust/crates/format/src/timeseries/row_masks.rs",
     "proof::row_masks::within": "rust/crates/format/src/timeseries/row_masks.rs",
@@ -251,6 +254,23 @@
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
           "function": "take_through",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_same_version_merge_swaps_its_inputs": {
+      "defect": "The incoming mask replaces the held mask as the first argument of the merge. A commutative row union alone cannot distinguish the two.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "let joined = join(held, delta);",
+          "replace": "let joined = join(delta, held);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "function": "record",
+          "category": "assertion failed"
         }
       ]
     },

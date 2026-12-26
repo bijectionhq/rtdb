@@ -9139,6 +9139,11 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unseen_versions	shell	thin erasur
 rust/crates/erasure/src/passes/erasure/plan.rs	view_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	named	shell	Limits diagnostic output to 32 member identifiers without changing the wait set
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	require_nobody	shell	Reads the current members and maps clear_to_write to success or ERASE_MEMBER_UNRESOLVED
+rust/crates/erasure/src/passes/erasure/retractions.rs	add	shell	Folds section and backfill generations through oldest_generation and root caps through newest_cap, deduplicating identical views. ViewVersions appends only nonempty maps to the existential scan.
+rust/crates/erasure/src/passes/erasure/retractions.rs	of	shell	Looks up the exact table and file pair and borrows its retained views or an empty slice.
+rust/crates/erasure/src/passes/erasure/retractions.rs	on	shell	Collects each file with its SourceCuts::shared result and propagates any failed lookup.
+rust/crates/erasure/src/passes/erasure/retractions.rs	settled	shell	Retains each file exactly when may_hide accepts its views and accumulated bounds.
+rust/crates/erasure/src/passes/erasure/retractions.rs	tables	shell	Projects the table from every retained file key.
 rust/crates/erasure/src/passes/erasure/swap.rs	add_edit	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	advance	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels

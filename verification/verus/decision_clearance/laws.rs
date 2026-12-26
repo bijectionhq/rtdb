@@ -1,10 +1,28 @@
 // What a cleared decision can tell its caller (spec/trust.allium `DecisionClearance`).
 
 use crate::clearance::*;
+use crate::labels_step::named as label_named;
 use crate::places::*;
+use crate::sight::{Reader, admits, narrowed, sight};
 use vstd::prelude::*;
 
 verus! {
+
+/// Membership in a subset implies membership in its parent.
+/// A successful narrowing cannot make a hidden winner readable, even when its label is empty.
+pub fn narrowing_reveals_no_row(
+    reader: Reader, governed: bool, least: Option<usize>, subset: bool,
+    label: Option<usize>, requested: bool, held: bool,
+)
+    requires subset && requested ==> held,
+{
+    let decision = narrowed(reader, label_named(least), subset);
+    let valid = label_named(label);
+    let before = admits(sight(reader, governed), valid, held);
+    let after = admits(sight(Reader::ByLabel, governed), valid, requested);
+    assert(decision is Granted && after ==> before);
+    assert(governed && after ==> (label matches Some(len) && len > 0));
+}
 
 /// A row that an observation can match. Its key is its place and its id.
 pub struct Matched<L, I> {

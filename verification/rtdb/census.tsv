@@ -1290,7 +1290,7 @@ rust/crates/erasure/src/passes/erasure/plan/plan_step.rs	rust/crates/erasure	ker
 rust/crates/erasure/src/passes/erasure/plan/search_step.rs	rust/crates/erasure	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	erase_search
 rust/crates/erasure/src/passes/erasure/posting_wait.rs	rust/crates/erasure	kernel	5	0	0	0	0	3	0	2	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/retained.rs	rust/crates/erasure	kernel+test	9	4	2	0	0	0	0	0	3	0	6	0	final_receipt;retained_images
-rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	9	0	0	0	0	0	0	-
+rust/crates/erasure/src/passes/erasure/retractions.rs	rust/crates/erasure	kernel	11	0	0	2	0	3	0	6	0	0	0	0	-
 rust/crates/erasure/src/passes/erasure/searched_step.rs	rust/crates/erasure	kernel+test	15	10	0	0	0	0	0	0	4	1	10	0	unnamed_row
 rust/crates/erasure/src/passes/erasure/swap.rs	rust/crates/erasure	kernel+test	62	0	0	2	0	5	0	40	13	2	0	0	-
 rust/crates/erasure/src/passes/erasure/swap/floor.rs	rust/crates/erasure	kernel	3	3	0	0	0	0	0	0	0	0	3	0	swap_floor
@@ -1299,7 +1299,7 @@ rust/crates/erasure/src/passes/erasure/swap/send_run.rs	rust/crates/erasure	kern
 rust/crates/erasure/src/passes/erasure/swap/swap_step.rs	rust/crates/erasure	kernel	17	13	0	0	0	0	0	0	0	4	13	0	w12_csde_steps
 rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs	rust/crates/erasure	kernel	10	5	0	0	0	0	0	0	0	5	4	0	upload_discard_run
 rust/crates/erasure/src/passes/erasure/taken_step.rs	rust/crates/erasure	kernel+test	8	4	0	0	0	0	0	0	3	1	4	0	resolved_posting
-rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test	5	2	0	0	0	0	0	0	3	0	2	0	unseen_entry
+rust/crates/erasure/src/passes/erasure/unseen.rs	rust/crates/erasure	kernel+test	9	5	0	0	0	0	0	0	4	0	5	0	unseen_entry
 rust/crates/erasure/src/passes/erasure/upload_claim.rs	rust/crates/erasure	kernel	5	4	0	0	0	0	0	0	0	1	4	0	final_receipt;upload_claim
 rust/crates/erasure/src/passes/erasure/walks.rs	rust/crates/erasure	kernel+test	23	0	0	0	0	12	0	3	8	0	0	0	-
 rust/crates/erasure/src/passes/erasure/walks/walk_step.rs	rust/crates/erasure	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w19_c02_steps
@@ -1985,7 +1985,7 @@ rust/crates/format/src/timeseries/column_store.rs	rust/crates/format	kernel+test
 rust/crates/format/src/timeseries/column_values.rs	rust/crates/format	kernel+test	9	1	3	0	0	1	0	0	3	1	4	0	column_values
 rust/crates/format/src/timeseries/decode_charge.rs	rust/crates/format	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	decode_charge
 rust/crates/format/src/timeseries/int_step.rs	rust/crates/format	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	column_values;int_step
-rust/crates/format/src/timeseries/retraction_cut.rs	rust/crates/format	kernel+test	15	5	7	0	0	0	0	0	3	0	12	0	retraction_cut
+rust/crates/format/src/timeseries/retraction_cut.rs	rust/crates/format	kernel+test	16	5	7	0	0	0	0	0	4	0	12	0	retraction_cut
 rust/crates/format/src/timeseries/retraction_frame.rs	rust/crates/format	kernel+test	9	0	5	0	0	0	0	0	3	1	5	0	-
 rust/crates/format/src/timeseries/row_masks.rs	rust/crates/format	kernel+test	11	6	0	0	0	0	0	0	4	1	6	0	retraction_cut
 rust/crates/format/src/timeseries/series_step.rs	rust/crates/format	kernel	14	13	0	0	0	0	0	0	0	1	13	0	w9_ffcb_steps
@@ -2066,7 +2066,7 @@ rust/crates/geometry/src/centroid.rs	rust/crates/geometry	kernel+test	3	0	0	0	0	
 rust/crates/geometry/src/construction.rs	rust/crates/geometry	kernel+test	9	0	0	0	0	4	0	0	4	1	0	0	-
 rust/crates/geometry/src/encounters.rs	rust/crates/geometry	kernel+test	20	0	0	0	0	11	0	0	8	1	0	0	-
 rust/crates/geometry/src/encounters/geodesic.rs	rust/crates/geometry	kernel+test	12	0	0	0	0	7	0	0	5	0	0	0	-
-rust/crates/geometry/src/encounters/time_step.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w7_geometry_steps
+rust/crates/geometry/src/encounters/time_step.rs	rust/crates/geometry	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w7_geometry_steps
 rust/crates/geometry/src/exact.rs	rust/crates/geometry	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/geometry/src/float.rs	rust/crates/geometry	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	box_latitudes;box_sides;box_tree;cell_faces;cover_reach;exposed_pieces;pole_angles;polygon_regions;seam_cuts;shape_answers;spatial_candidates;topology_matrix
 rust/crates/geometry/src/generator.rs	rust/crates/geometry	kernel	64	0	0	1	0	14	0	44	0	5	0	0	-
@@ -4626,8 +4626,8 @@ rust/crates/value/src/keyed_index.rs	rust/crates/value	kernel+test	7	4	0	0	0	0	0
 rust/crates/value/src/keyed_step.rs	rust/crates/value	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w16_c04_steps;w19_c03_steps
 rust/crates/value/src/labels.rs	rust/crates/value	kernel+test	54	0	0	9	0	0	0	31	7	7	0	0	-
 rust/crates/value/src/labels/clearance.rs	rust/crates/value	kernel	3	2	0	0	0	0	0	0	0	1	2	0	decision_clearance
-rust/crates/value/src/labels/labels_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w15_c10_steps
-rust/crates/value/src/labels/sight.rs	rust/crates/value	kernel	6	0	0	0	0	3	0	0	0	3	0	0	-
+rust/crates/value/src/labels/labels_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	decision_clearance;w15_c10_steps
+rust/crates/value/src/labels/sight.rs	rust/crates/value	kernel	6	1	2	0	0	0	0	0	0	3	3	0	decision_clearance
 rust/crates/value/src/lapse.rs	rust/crates/value	kernel+test	37	0	0	9	0	1	0	14	13	0	0	0	-
 rust/crates/value/src/lapse/clock_step.rs	rust/crates/value	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w19_c02_steps
 rust/crates/value/src/lapse/deadline.rs	rust/crates/value	kernel	10	8	1	0	0	0	0	0	0	1	9	0	receipt_lifetime;segment_collection

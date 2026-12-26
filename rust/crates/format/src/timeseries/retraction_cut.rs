@@ -292,6 +292,31 @@ verus! {
         masked(false, stamps(deltas), naming(deltas, names), cut)
     }
 
+    pub open spec fn merges<T, J: FnOnce(T, T) -> T>(join: J, names: Names<T>) -> bool {
+        forall|held: T, more: T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
+            ==> names(joined) == (names(held) || names(more))
+    }
+
+    /// One insertion, or one replacement at the same version by the result of the merge.
+    /// Every other delta is retained unchanged, including those later than the new delta.
+    pub open spec fn recorded_at<T, J: FnOnce(T, T) -> T>(
+        before: Seq<(Version, T)>, after: Seq<(Version, T)>, version: Version, delta: T, join: J, at: int,
+    ) -> bool {
+        &&& 0 <= at <= before.len()
+        &&& (after == inserted(before, at, (version, delta)) || {
+            &&& at < before.len() && at < after.len()
+            &&& before[at].0 == version
+            &&& call_ensures(join, (before[at].1, delta), after[at].1)
+            &&& after == before.update(at, (version, after[at].1))
+        })
+    }
+
+    pub open spec fn recorded<T, J: FnOnce(T, T) -> T>(
+        before: Seq<(Version, T)>, after: Seq<(Version, T)>, version: Version, delta: T, join: J,
+    ) -> bool {
+        exists|at: int| #[trigger] recorded_at(before, after, version, delta, join, at)
+    }
+
     pub proof fn hides<T>(deltas: Seq<(Version, T)>, names: spec_fn(T) -> bool, cut: u64, i: int)
         requires 0 <= i < deltas.len(), names(deltas[i].1), deltas[i].0.0 <= cut,
         ensures hidden(deltas, names, cut),
@@ -425,15 +450,13 @@ impl<T> Deltas<T> {
     /// Records `delta` as committed at `committed_at`. A read from that version on finds its rows hidden too, and no earlier
     /// read does. `join` gives the rows of two deltas of one version.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        with Ghost(names): Ghost<Names<T>>
         requires
             old(self).well(),
             forall|held: T, more: T| #[trigger] call_requires(join, (held, more)),
-            forall|held: T, more: T, joined: T| #[trigger] call_ensures(join, (held, more), joined)
-                ==> names(joined) == (names(held) || names(more)),
         ensures
             final(self).well(),
-            forall|cut: u64| #[trigger] hidden(final(self).list(), names, cut)
+            recorded(old(self).list(), final(self).list(), committed_at, delta, join),
+            forall|names: Names<T>, cut: u64| merges(join, names) ==> #[trigger] hidden(final(self).list(), names, cut)
                 == (hidden(old(self).list(), names, cut) || (names(delta) && committed_at.0 <= cut)),
     ))]
     pub fn record<F: FnOnce(T, T) -> T>(&mut self, committed_at: Version, delta: T, join: F) {
@@ -451,11 +474,15 @@ impl<T> Deltas<T> {
                 proof! {
                     let place = at as int;
                     assert(self.held@ =~= before.update(place, (before[place].0, made)));
+                    assert(before[place].0 == committed_at);
+                    assert(self.held@[place].1 == made);
+                    assert(call_ensures(join, (before[place].1, delta), made));
+                    assert(recorded_at(before, self.held@, committed_at, delta, join, place));
                     assert forall|i: int, j: int| 0 <= i < j < self.held@.len()
                         implies (#[trigger] self.held@[i]).0.0 < (#[trigger] self.held@[j]).0.0 by {
                         assert(before[i].0.0 < before[j].0.0);
                     }
-                    assert forall|cut: u64| #[trigger] hidden(self.held@, names, cut)
+                    assert forall|names: Names<T>, cut: u64| merges(join, names) implies #[trigger] hidden(self.held@, names, cut)
                         == (hidden(before, names, cut) || (names(delta) && committed_at.0 <= cut)) by {
                         a_merged_delta_hides(before, place, made, delta, names, cut);
                     }
@@ -467,8 +494,9 @@ impl<T> Deltas<T> {
                 proof! {
                     let place = slot.seen as int;
                     assert(self.held@ =~= inserted(before, place, (committed_at, delta)));
+                    assert(recorded_at(before, self.held@, committed_at, delta, join, place));
                     inserted_ascends(before, place, (committed_at, delta));
-                    assert forall|cut: u64| #[trigger] hidden(self.held@, names, cut)
+                    assert forall|names: Names<T>, cut: u64| merges(join, names) implies #[trigger] hidden(self.held@, names, cut)
                         == (hidden(before, names, cut) || (names(delta) && committed_at.0 <= cut)) by {
                         an_inserted_delta_hides(before, place, (committed_at, delta), names, cut);
                     }
@@ -540,6 +568,19 @@ mod tests {
             assert!(masked_at(true, &deltas, Version(cut), |_| false));
             assert!(!masked_at(false, &deltas, Version(cut), |_| false));
         }
+    }
+
+    #[test]
+    fn a_merge_receives_the_held_mask_first_and_leaves_both_neighbors_alone() {
+        let mut deltas = Deltas::new();
+        assert!(deltas.push(Version(1), 1u8));
+        assert!(deltas.push(Version(3), 2));
+        assert!(deltas.push(Version(5), 4));
+        deltas.record(Version(3), 8, |held, more| {
+            assert_eq!((held, more), (2, 8));
+            held | more
+        });
+        assert_eq!(deltas.all(), [(Version(1), 1), (Version(3), 10), (Version(5), 4)]);
     }
 
     #[test]
