@@ -50,6 +50,27 @@ theorem link_parent_revocation_bound (own term revoked started observed now : Na
   have parent := ((link_joint_use own (lease.started + term) now).mp useNow).2
   exact KeyringLease.read_before_revocation_bounds_each_chunk opened ((link_running lease term now).mp parent)
 
+open scoped Classical in
+/-- A joint lease leaves an opening margin exactly when both independent leases do. -/
+theorem link_joint_margin (own opener now half : Nat) :
+    has_margin now (if opener_limits own opener then opener else own) half ↔
+      KeyringLease.hasMargin now own half ∧ KeyringLease.hasMargin now opener half := by
+  unfold has_margin opener_limits KeyringLease.hasMargin
+  split <;> omega
+
+/-- Every checked chunk of a completed attempt is within its opener's revocation bound. -/
+theorem link_complete_attempt_bound (term revoked started observed : Nat)
+    (lease : KeyringLease.Lease) (times sealed : List Nat)
+    (opened : KeyringLease.readHome revoked started observed = some lease)
+    (accepted : KeyringLease.sealChunks term lease times = some sealed)
+    (now : Nat) (member : now ∈ sealed) :
+    running now (lease.started + term) ∧ now < revoked + term := by
+  have live := (KeyringLease.complete_attempt_checks_every_chunk accepted).2 now member
+  exact ⟨(link_running lease term now).mpr live,
+    KeyringLease.read_before_revocation_bounds_each_chunk opened live⟩
+
+#print axioms link_joint_margin
+#print axioms link_complete_attempt_bound
 #print axioms link_covers_arrival
 #print axioms link_has_margin
 #print axioms link_parent_revocation_bound

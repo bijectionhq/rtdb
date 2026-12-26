@@ -1,5 +1,12 @@
 [
   {
+    "name": "ignore_joint_opening_margin",
+    "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "find": "-> bool { now + half < until }",
+    "replace": "-> bool { now < until }",
+    "theorem": "link_joint_margin"
+  },
+  {
     "name": "same_tick_arrival_retries",
     "file": "rust/crates/keys/src/keyrings/lease_step.rs",
     "find": "-> bool { asked <= finished }",
