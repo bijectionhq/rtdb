@@ -224,3 +224,44 @@ pub(super) fn restore_told(marker: u64, marker_time: Option<i64>, cap: u64, cap_
     };
     marker != 0 && one_time
 }
+
+/// Only an exact byte count may omit a reason. Missing bounds and unknown reason tags fail closed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (exact is Some && explained is Some && exact->0 != explained->0),
+))]
+pub(super) fn bound_fits(exact: Option<bool>, explained: Option<bool>) -> bool {
+    match (exact, explained) {
+        (Some(exact), Some(explained)) => exact != explained,
+        _ => false,
+    }
+}
+
+/// Both cuts belong to the named database and the observation covers the cut time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (id_bytes == 16 && head > 0 && own_floor && own_cut
+        && (cut is Some ==> order is Some && cut->0 <= order->0) && valid_bound),
+))]
+pub(super) fn footprint_fits(
+    id_bytes: usize, head: u64, own_floor: bool, own_cut: bool, order: Option<i64>, cut: Option<i64>, valid_bound: bool,
+) -> bool {
+    id_bytes == 16 && head != 0 && own_floor && own_cut && covers_time(order, cut) && valid_bound
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{bound_fits, footprint_fits};
+
+    #[test]
+    fn only_a_known_inexact_bound_needs_an_explanation() {
+        assert!(bound_fits(Some(true), Some(false)));
+        assert!(bound_fits(Some(false), Some(true)));
+        assert!(!bound_fits(Some(false), Some(false)));
+        assert!(!bound_fits(Some(true), Some(true)));
+        assert!(!bound_fits(None, Some(true)));
+        assert!(!bound_fits(Some(true), None));
+        assert!(footprint_fits(16, 1, true, true, Some(4), Some(4), true));
+        assert!(!footprint_fits(16, 1, false, true, Some(4), Some(4), true));
+        assert!(!footprint_fits(16, 1, true, true, Some(3), Some(4), true));
+        assert!(!footprint_fits(16, 1, true, true, None, None, false));
+    }
+}

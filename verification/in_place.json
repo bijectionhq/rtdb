@@ -1982,6 +1982,8 @@
         "rtdb_adapter_server::verbs::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+        "rtdb_adapter_server::verbs::directory::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::covers_time": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::entries_fit": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -2027,6 +2029,18 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "find": "Phase::Discover => 0,",
           "replace": "Phase::Discover => 1,"
+        },
+        "exact_bytes_explained": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::bound_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "=> exact != explained,",
+          "replace": "=> exact == explained,"
+        },
+        "foreign_floor": {
+          "function": "rtdb_adapter_server::verbs::directory::directory_step::footprint_fits",
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "head != 0 && own_floor && own_cut",
+          "replace": "head != 0 && own_cut"
         },
         "a_retired_cut_settles_unknown_use": {
           "function": "rtdb_adapter_server::data::publication_step::missing_receipt",

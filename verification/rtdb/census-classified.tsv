@@ -1807,6 +1807,7 @@ rust/crates/adapter-server/src/verbs.rs	write_at_bound	shell	thin verb dispatch 
 rust/crates/adapter-server/src/verbs.rs	writer_continuation	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs/directory.rs	anchor_of	shell	maps each anchor of the evidence to its case
 rust/crates/adapter-server/src/verbs/directory.rs	attach_recovery_coverage	shell	reads the latest certificate; verify_latest_cell_cut decides
+rust/crates/adapter-server/src/verbs/directory.rs	bound_told	shell	projects bound and reason tags for bound_fits
 rust/crates/adapter-server/src/verbs/directory.rs	challenge_answered	shell	compares the challenge with the one of the request
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_proof	shell	dispatches the page_proof verdict to the inheritance or Exact seal verifier
 rust/crates/adapter-server/src/verbs/directory.rs	change_page_stands	shell	place_fits and none_there decide; compares the database with the asked one
@@ -1816,6 +1817,7 @@ rust/crates/adapter-server/src/verbs/directory.rs	early_census	shell	head_stands
 rust/crates/adapter-server/src/verbs/directory.rs	floor_base	shell	compares the database with the restored one
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_entry_stands	shell	maps each outcome to its check
 rust/crates/adapter-server/src/verbs/directory.rs	footprint_reply	shell	pairs each answer with its query; footprint_entry_stands decides
+rust/crates/adapter-server/src/verbs/directory.rs	footprint_stands	shell	projects the database, cut and byte evidence for footprint_fits
 rust/crates/adapter-server/src/verbs/directory.rs	forked_head	shell	verify_fork_birth decides; compares the birth of the floor with the one of the head
 rust/crates/adapter-server/src/verbs/directory.rs	generation_stands	shell	generation_fits decides on the marker of the last restore
 rust/crates/adapter-server/src/verbs/directory.rs	head_answers	shell	refused_head, challenge_answered and observed_head decide

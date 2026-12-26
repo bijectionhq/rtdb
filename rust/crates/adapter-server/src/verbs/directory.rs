@@ -345,18 +345,18 @@ pub(crate) fn logical_census_reply(
 fn bound_told(footprint: &proto::RetainedFootprint) -> bool {
     use proto::{retained_footprint::BoundReason, work_bound::Bound};
     let bound = footprint.retained_bytes.as_ref().and_then(|bound| bound.bound.as_ref());
-    match (bound, BoundReason::try_from(footprint.bound_reason)) {
-        (Some(bound), Ok(reason)) => matches!(bound, Bound::Exact(_)) == (reason == BoundReason::Unspecified),
-        _ => false,
-    }
+    directory_step::bound_fits(
+        bound.map(|bound| matches!(bound, Bound::Exact(_))),
+        BoundReason::try_from(footprint.bound_reason).ok().map(|reason| reason != BoundReason::Unspecified),
+    )
 }
 
 fn footprint_stands(entry: &proto::RetainedFootprintEntry, footprint: &proto::RetainedFootprint) -> bool {
     let own = |cut: Option<&proto::Cut>| cut.is_some_and(|cut| cut.database_id == entry.database_id);
-    entry.database_id.len() == 16 && footprint.head_version != 0
-        && own(footprint.restorable_floor.as_ref()) && own(footprint.cut.as_ref())
-        && directory_step::covers_time(footprint.order_time_micros, footprint.cut.as_ref().and_then(|cut| cut.time_micros))
-        && bound_told(footprint)
+    directory_step::footprint_fits(
+        entry.database_id.len(), footprint.head_version, own(footprint.restorable_floor.as_ref()), own(footprint.cut.as_ref()),
+        footprint.order_time_micros, footprint.cut.as_ref().and_then(|cut| cut.time_micros), bound_told(footprint),
+    )
 }
 
 fn footprint_entry_stands(entry: &proto::RetainedFootprintEntry) -> bool {

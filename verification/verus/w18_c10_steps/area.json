@@ -29,6 +29,8 @@
     "proof::planning_step::names_database": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
     "proof::planning_step::all_said": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
     "proof::directory_step::exact_cut": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::anchoring": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -96,6 +98,40 @@
     "proof::laws::a_node_that_writes_also_reads": "verification/verus/w18_c10_steps/laws.rs"
   },
   "controls": {
+    "foreign_floor": {
+      "defect": "An observation covers another database\u2019s restore floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "head != 0 && own_floor && own_cut",
+          "replace": "head != 0 && own_cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "footprint_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_bytes_explained": {
+      "defect": "An exact count carries an excuse while an estimate omits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "find": "=> exact != explained,",
+          "replace": "=> exact == explained,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "function": "bound_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w18_c10_plan_identifier_fits": {
       "defect": "Takes a name of no bytes.",
       "mutate": [
