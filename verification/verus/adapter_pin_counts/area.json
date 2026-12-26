@@ -7,16 +7,53 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::pin_step::write_class": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::read_classes": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::named": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::ordered": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
     "proof::pin_step::size": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::laws::class_table_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
     "proof::laws::wire_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
     "proof::laws::register_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
     "proof::laws::holding_round_trip": "verification/verus/adapter_pin_counts/laws.rs"
   },
   "controls": {
+    "adapter_pin_counts_write_class": {
+      "defect": "Swaps live counts with budgets.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "count(budget), count(live)",
+          "replace": "count(live), count(budget)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "write_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_read_classes": {
+      "defect": "Reads durable occupancy into the system class.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "size(durable.2), size(system.2)",
+          "replace": "size(durable.2), size(durable.2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "read_classes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "adapter_pin_counts_count": {
       "defect": "Wraps an oversized count to zero.",
       "mutate": [
@@ -98,6 +135,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
           "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_class_table_round_trip": {
+      "defect": "Presents the system class before the durable class.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "find": "read_classes(read, durable, system, tags)",
+          "replace": "read_classes(read, system, durable, tags)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "function": "class_table_round_trip",
           "category": "postcondition not satisfied"
         }
       ]

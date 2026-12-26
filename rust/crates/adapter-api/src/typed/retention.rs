@@ -127,10 +127,11 @@ impl TryFrom<&WireHoldingPins> for HoldingPins {
 impl From<PinRegister> for WirePinRegister {
     fn from(register: PinRegister) -> Self {
         Self {
-            classes: CLASSES.into_iter().map(|class| PinRegisterClass {
-                pin_class: class.number(),
-                budget: count(register.limits.of(class)),
-                live: count(register.occupancy.of_class(class)),
+            classes: CLASSES.into_iter().map(|class| {
+                let (pin_class, budget, live) = pin_step::write_class(
+                    class.number(), register.limits.of(class), register.occupancy.of_class(class),
+                );
+                PinRegisterClass { pin_class, budget, live }
             }).collect(),
             accounts: register.accounts.into_iter().map(|account| PinRegisterAccount {
                 holder: account.holder.into(),
@@ -150,15 +151,14 @@ impl TryFrom<&WirePinRegister> for PinRegister {
     fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
         let malformed = || invalid_request_status("a pin register names each class once, in class order");
         let [read, durable, system] = register.classes.as_slice() else { return Err(malformed()) };
-        if !pin_step::ordered(
-            (read.pin_class, durable.pin_class, system.pin_class),
+        let counts = |class: &PinRegisterClass| (class.pin_class, class.budget, class.live);
+        let (limits, live) = pin_step::read_classes(
+            counts(read), counts(durable), counts(system),
             (PinClass::Read.number(), PinClass::Durable.number(), PinClass::System.number()),
-        ) {
-            return Err(malformed());
-        }
+        ).ok_or_else(malformed)?;
         Ok(Self {
-            limits: PinLimits { read: size(read.budget), durable: size(durable.budget), system: size(system.budget) },
-            occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live), system: size(system.live) },
+            limits: PinLimits { read: limits.0, durable: limits.1, system: limits.2 },
+            occupancy: PinOccupancy { read: live.0, durable: live.1, system: live.2 },
             accounts: register.accounts.iter().map(|account| PinAccountOccupancy {
                 holder: account.holder.to_vec(),
                 quota: account.quota,
@@ -235,6 +235,9 @@ mod tests {
             change(wire.holding.as_mut().unwrap());
             assert!(PinRegister::try_from(&wire).is_err());
         }
+        let mut duplicate = wire.clone();
+        duplicate.classes[2].pin_class = PinClass::Durable.number();
+        assert!(PinRegister::try_from(&duplicate).is_err());
         let mut swapped = wire.clone();
         swapped.classes.reverse();
         assert!(PinRegister::try_from(&swapped).is_err());

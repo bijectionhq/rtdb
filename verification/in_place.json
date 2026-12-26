@@ -160,6 +160,8 @@
         "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
         "rtdb_adapter_api::typed::reply_bytes::room_step::replacement": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::write_class": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::read_classes": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::retention::pin_step::named": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
@@ -269,6 +271,18 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
           "find": "signed.activation == held.activation && same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)",
           "replace": "same(&signed.scope, &held.scope) && same(&signed.subject, &held.subject)\n        && same(&signed.content, &held.content)"
+        },
+        "adapter_pin_counts_write_class": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::write_class",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "count(budget), count(live)",
+          "replace": "count(live), count(budget)"
+        },
+        "adapter_pin_counts_read_classes": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::read_classes",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "size(durable.2), size(system.2)",
+          "replace": "size(durable.2), size(durable.2)"
         },
         "adapter_pin_counts_count": {
           "function": "rtdb_adapter_api::typed::retention::pin_step::count",
