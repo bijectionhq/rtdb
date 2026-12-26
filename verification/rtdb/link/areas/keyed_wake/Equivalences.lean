@@ -42,6 +42,19 @@ theorem link_member_start_spec (retained : Bool) (consumed complete enrolledAt :
       · simp [startOf, member_start_spec, KeyedWake.memberStart, earlier, before,
           Nat.max_eq_left (Nat.le_of_not_lt before)]
 
+def namesOf : Names → KeyedWake.Names
+  | .Place => .place
+  | .Table => .table
+
+theorem link_series_edit_spec (prior : Option Names) (selected erased : Bool) :
+    (series_edit_spec prior selected erased).map namesOf =
+      KeyedWake.seriesEdit (prior.map namesOf) selected erased := by
+  cases prior <;> cases selected <;> cases erased <;> rfl
+
+theorem link_may_count_as_erased_spec (names : Names) :
+    may_count_as_erased_spec names ↔ KeyedWake.mayCountAsErased (namesOf names) = true := by
+  cases names <;> simp [may_count_as_erased_spec, KeyedWake.mayCountAsErased, namesOf]
+
 theorem link_enrolled (start frame : Nat) :
     enrolled start frame ↔ KeyedWake.enrolled start frame = true := by
   simp [enrolled, KeyedWake.enrolled]
@@ -59,6 +72,9 @@ theorem link_combined {H : Type} [Nonempty H] (held : Option H) (wake : Wake) :
   cases held <;> cases wake <;> rfl
 
 #print axioms link_enrolled
+#print axioms link_series_edit_spec
+#print axioms link_may_count_as_erased_spec
+#print axioms KeyedWake.selected_commit_requires_its_entry
 #print axioms link_quiet_checkpoint_spec
 #print axioms link_prior_progress_spec
 #print axioms KeyedWake.quiet_iff

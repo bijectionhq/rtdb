@@ -93,6 +93,39 @@ theorem checked_history_covers_recorded_progress {E : Type} {retained : Bool}
   obtain ⟨_, caught, covered, _⟩ := checked_history_is_enrolled checked
   exact ⟨caught, Nat.le_trans caught covered⟩
 
+inductive Names where
+  | place
+  | table
+  deriving DecidableEq
+
+/-- The strongest address still present among the edits of a retained series commit. -/
+def seriesEdit (prior : Option Names) (selected erased : Bool) : Option Names :=
+  if selected then some .place
+  else if erased && prior.isNone then some .table
+  else prior
+
+def mayCountAsErased : Names → Bool
+  | .place => false
+  | .table => true
+
+def observeEdit (prior : Option Names) (edit : Bool × Bool) : Option Names :=
+  seriesEdit prior edit.1 edit.2
+
+theorem selected_place_stays_named (later : List (Bool × Bool)) :
+    later.foldl observeEdit (some .place) = some .place := by
+  induction later with
+  | nil => rfl
+  | cons edit rest ih =>
+    have kept : observeEdit (some .place) edit = some .place := by
+      simp [observeEdit, seriesEdit]
+    rw [List.foldl_cons, kept, ih]
+
+theorem selected_commit_requires_its_entry (earlier later : List (Bool × Bool)) (erased : Bool) :
+    ((earlier ++ ((true, erased) :: later)).foldl observeEdit none).map mayCountAsErased = some false := by
+  rw [List.foldl_append, List.foldl_cons]
+  change (later.foldl observeEdit (some .place)).map mayCountAsErased = some false
+  simp [selected_place_stays_named, mayCountAsErased]
+
 def addressed (coordinate : Option Nat) (erase : Bool) : Option Wake :=
   match coordinate with
   | some h => some (.one h)

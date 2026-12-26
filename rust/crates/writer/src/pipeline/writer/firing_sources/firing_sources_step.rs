@@ -7,12 +7,59 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What a retained commit still says of the place that a reaction follows.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: keyed_wake
+pub(crate) enum Names {
+    Place,
+    /// An erase took the place from an edit, so the commit could be one of this place.
+    Table,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: keyed_wake = RTDB.Writer.KeyedWake.seriesEdit
+pub(crate) open spec fn series_edit_spec(prior: Option<Names>, selected: bool, erased: bool) -> Option<Names> {
+    if selected { Some(Names::Place) }
+    else {
+        match prior {
+            Some(known) => Some(known),
+            None => if erased { Some(Names::Table) } else { None },
+        }
+    }
+}
+
+// lean-link: keyed_wake = RTDB.Writer.KeyedWake.mayCountAsErased
+pub(crate) open spec fn may_count_as_erased_spec(names: Names) -> bool {
+    match names {
+        Names::Table => true,
+        Names::Place => false,
+    }
+}
+
 /// Two edits consume one place of one reaction.
 pub(super) open spec fn one_place(reaction: u128, place: Seq<u8>, other: u128, other_place: Seq<u8>) -> bool {
     reaction == other && place == other_place
 }
+}
+
+/// A selected edit always requires a read, irrespective of how many other edits lost their place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == series_edit_spec(prior, selected, erased)))]
+pub(super) fn series_edit(prior: Option<Names>, selected: bool, erased: bool) -> Option<Names> {
+    if selected { return Some(Names::Place); }
+    match prior {
+        Some(_) => prior,
+        None if erased => Some(Names::Table),
+        None => None,
+    }
+}
+
+/// When the committed entry is absent, only a table-only match may stand for an erased source.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_count_as_erased_spec(names)))]
+pub(super) fn may_count_as_erased(names: Names) -> bool {
+    matches!(names, Names::Table)
 }
 
 /// What an edit is beside those that a Submit already has.

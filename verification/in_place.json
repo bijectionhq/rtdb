@@ -121735,10 +121735,12 @@
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::is_change_of_place": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::is_row_of_source": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::is_unowed": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+        "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::may_count_as_erased": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::over_limit": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::past_head": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::repeat_of": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::same_place": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+        "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::series_edit": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::transaction_of": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
         "rtdb_writer::pipeline::writer::inquiry::answer": "rust/crates/writer/src/pipeline/writer/inquiry.rs",
         "rtdb_writer::pipeline::writer::leave::leave_step::begin": "rust/crates/writer/src/pipeline/writer/leave_step.rs",
@@ -123870,6 +123872,18 @@
           "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
           "find": "if last < commit { last } else { commit }",
           "replace": "if last < commit { commit } else { last }"
+        },
+        "an_erased_series_edit_disappears": {
+          "function": "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::series_edit",
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "None if erased => Some(Names::Table),",
+          "replace": "None if erased => None,"
+        },
+        "a_named_missing_entry_is_treated_as_erased": {
+          "function": "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::may_count_as_erased",
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "matches!(names, Names::Table)",
+          "replace": "matches!(names, Names::Place)"
         },
         "w16_c02_firing_event_ordinal": {
           "function": "rtdb_writer::pipeline::writer::firing_sources::firing_sources_step::event_ordinal",

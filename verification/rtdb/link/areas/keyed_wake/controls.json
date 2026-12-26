@@ -1,5 +1,19 @@
 [
   {
+    "name": "a_selected_place_is_hidden_by_an_erased_edit",
+    "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "find": "if selected { Some(Names::Place) }",
+    "replace": "if selected { Some(Names::Table) }",
+    "theorem": "link_series_edit_spec"
+  },
+  {
+    "name": "a_named_place_passes_without_its_committed_entry",
+    "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "find": "Names::Place => false,",
+    "replace": "Names::Place => true,",
+    "theorem": "link_may_count_as_erased_spec"
+  },
+  {
     "name": "a_pending_slot_claims_the_checkpoint_was_quiet",
     "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",
     "find": "if pending { Ok(None) } else { Ok(Some(root)) }",

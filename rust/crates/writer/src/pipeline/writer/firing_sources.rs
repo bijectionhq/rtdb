@@ -56,7 +56,7 @@ use super::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod firing_sources_step;
-use firing_sources_step::Repeat;
+use firing_sources_step::{Names, Repeat};
 
 /// The gate's answer for one fresh attempt of a typed Submit.
 pub(super) enum Gated {
@@ -217,7 +217,7 @@ impl WriterCore {
                     };
                     for (version, names) in commits {
                         let Some(transactions) = self.retained_transactions(version).await? else {
-                            if names == Names::Place { return Err(authority_unavailable()); }
+                            if !firing_sources_step::may_count_as_erased(names) { return Err(authority_unavailable()); }
                             // Nothing says any more whether the erased edit was of this place. It counts as an erased source
                             // of it, so no effect rests on it and the reaction goes on with an Advance that has none.
                             unnamed.push(GatedSource {
@@ -410,14 +410,6 @@ pub(super) fn place_commits<'a>(
     })
 }
 
-/// What a retained commit still says of the place that a reaction follows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Names {
-    Place,
-    /// An erase took the place from an edit of the commit, so it can be one of this place.
-    Table,
-}
-
 /// As [`series_commits`], at most `limit` of them. The caller reads the committed entry of each, also of one that names its
 /// table alone, so those count against the limit too.
 fn changed_series(
@@ -439,8 +431,12 @@ pub(super) fn series_commits<'a>(
     let erased = move |edit: &Edit| edit.names_no_series() && edit.table.table_ref() == *table;
     let retained = (after < through).then(|| series.events.range((Bound::Excluded(after), Bound::Included(through))));
     retained.into_iter().flatten().filter_map(move |(&version, edits)| {
-        if edits.iter().any(|(_, edit)| names(edit)) { return Some((version, Names::Place)); }
-        edits.iter().any(|(_, edit)| erased(edit)).then_some((version, Names::Table))
+        let mut found = None;
+        for (_, edit) in edits.iter() {
+            found = firing_sources_step::series_edit(found, names(edit), erased(edit));
+            if matches!(found, Some(Names::Place)) { break; }
+        }
+        found.map(|name| (version, name))
     })
 }
 
@@ -678,6 +674,20 @@ mod tests {
         assert_eq!(refused.kind, Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(LimitKind::RowCount)));
         let parts = [(0, limit / 2), (limit / 2, limit + 1)].map(|(after, through)| commits(&head, after, through).unwrap());
         assert_eq!(parts.concat(), (1..=limit + 1).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_named_edit_requires_the_commit_even_beside_an_erased_one() {
+        use firing_sources_step::{may_count_as_erased, series_edit};
+        assert_eq!(series_edit(None, false, false), None);
+        let erased = series_edit(None, false, true);
+        assert!(may_count_as_erased(erased.unwrap()));
+        assert_eq!(series_edit(erased, false, false), erased);
+        let named = series_edit(None, true, false);
+        for order in [series_edit(erased, true, false), series_edit(named, false, true), series_edit(None, true, true)] {
+            assert_eq!(order, Some(Names::Place));
+            assert!(!may_count_as_erased(order.unwrap()));
+        }
     }
 
     #[test]

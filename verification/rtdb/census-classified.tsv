@@ -38629,6 +38629,7 @@ rust/crates/writer/src/pipeline/writer/firing_sources.rs	refuse_owed_withdrawals
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	repeats	shell	certified: same_place decides; finds the edit of the place
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	require_signed	shell	the coverage of the head decides
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	retained_transactions	shell	passes the call on with its own arguments
+rust/crates/writer/src/pipeline/writer/firing_sources.rs	series_commits	shell	Visits retained edits of each commit over the requested interval and passes the selected place and erased table observations to series_edit until the terminal Place result.
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	states_loss	shell	finds an edit that states a loss
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	unadmitted	shell	builds one refusal
 rust/crates/writer/src/pipeline/writer/firing_sources.rs	unbound	shell	builds one refusal

@@ -64,6 +64,9 @@
     "proof::zone_step::instant_of": "rust/crates/value/src/zone/zone_step.rs",
     "proof::zone_step::day_start": "rust/crates/value/src/zone/zone_step.rs",
     "proof::firing_sources_step::over_limit": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::series_edit": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::firing_sources_step::may_count_as_erased": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+    "proof::laws::a_named_edit_requires_the_entry": "verification/verus/w16_c02_steps/laws.rs",
     "proof::firing_sources_step::past_head": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
     "proof::firing_sources_step::is_unowed": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
     "proof::firing_sources_step::repeat_of": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
@@ -97,6 +100,40 @@
     "proof::laws::a_lost_match_stays_lost": "verification/verus/w16_c02_steps/laws.rs"
   },
   "controls": {
+    "a_later_erase_hides_a_named_edit": {
+      "defect": "A table-only edit displaces a previously identified place.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "Some(_) => prior,",
+          "replace": "Some(_) => Some(Names::Table),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "series_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_source_is_treated_as_an_erasure": {
+      "defect": "A missing entry of a known place counts as an erased source instead of withholding the arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "find": "matches!(names, Names::Table)",
+          "replace": "matches!(names, Names::Place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs",
+          "function": "may_count_as_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_receipt_contributes_a_row": {
       "defect": "A count treats a receipt as an ordinary row.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/read_set_step.rs", "find": "if receipt { None } else { Some(iid) }", "replace": "Some(iid)"}],

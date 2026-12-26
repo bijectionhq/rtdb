@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A known place is terminal for this scan. An erased edit must not hide a matching edit in either order.
+fn a_named_edit_requires_the_entry(selected: bool, erased: bool) {
+    let first = firing_sources_step::series_edit(None, selected, erased);
+    let named = firing_sources_step::series_edit(first, true, false);
+    let last = firing_sources_step::series_edit(named, selected, erased);
+    assert(named == Some(firing_sources_step::Names::Place));
+    assert(last == named);
+    if let Some(name) = last {
+        let hidden = firing_sources_step::may_count_as_erased(name);
+        assert(!hidden);
+    }
+}
+
 /// Neither kind of count can fall back to the other address when its own is missing.
 fn missing_count_address(key: u64, name: u64) {
     let group = read_set_step::fold_source::<u64, u64>(true, None, Some(name));
