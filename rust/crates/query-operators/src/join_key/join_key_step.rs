@@ -83,6 +83,27 @@ pub(super) fn hash_bytes(rows: usize) -> Option<usize> {
     rows.checked_mul(4)
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HashPage<'a> {
+    Empty,
+    ByRow,
+    Project(&'a [usize]),
+}
+
+/// A nonempty page without equijoin keys still contributes one hash per row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Empty <==> rows == 0,
+    out is ByRow <==> (rows > 0 && positions@.len() == 0),
+    out is Project <==> (rows > 0 && positions@.len() > 0),
+    out matches HashPage::Project(order) ==> order@ == positions@,
+))]
+pub(super) fn hash_page(rows: usize, positions: &[usize]) -> HashPage<'_> {
+    if rows == 0 { HashPage::Empty }
+    else if positions.is_empty() { HashPage::ByRow }
+    else { HashPage::Project(positions) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == highest(left, right),
     out is None <==> (left is None && right is None),
@@ -152,6 +173,31 @@ pub(super) fn failure_cells(rows: usize, keys: usize) -> Option<usize> {
     rows.checked_mul(keys)
 }
 
+/// Only computed programs have slots in a failure mask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> width <= programs@.len(),
+    out matches Some((columns, keys)) ==> (
+        columns@ == programs@.subrange(0, width as int)
+        && keys@ == programs@.subrange(width as int, programs@.len() as int)
+    ),
+))]
+pub(super) fn split_programs<T>(programs: &[T], width: usize) -> Option<(&[T], &[T])> {
+    if width > programs.len() { None } else { Some(programs.split_at(width)) }
+}
+
+/// The gather has one page, with the original row numbers, even after earlier successes are omitted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match failure {
+        None => None,
+        Some(first) => Some(((0usize, row), first)),
+    },
+))]
+// lean-link: join_failures = RTDB.Query.Failures.failedRow
+pub(super) fn failed_row<E>(row: usize, failure: Option<E>) -> Option<((usize, usize), E)> {
+    let Some(error) = failure else { return None };
+    Some(((0, row), error))
+}
+
 /// Keep the earliest error for the row and mark every failing computed key independently.
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
     *final(first) == if *old(first) is None { Some(error) } else { *old(first) },
@@ -178,6 +224,26 @@ pub(super) fn row_cells(keys: usize) -> usize {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keyless_page_still_receives_row_numbers_and_projection_keeps_repeated_keys() {
+        assert_eq!(hash_page(0, &[7]), HashPage::Empty);
+        assert_eq!(hash_page(1, &[]), HashPage::ByRow);
+        assert_eq!(hash_page(2, &[2, 0, 2]), HashPage::Project(&[2, 0, 2]));
+    }
+
+    #[test]
+    fn retry_splits_at_the_original_width_and_keeps_source_row_numbers() {
+        let programs = [10, 11, 12, 13];
+        let (columns, keys) = split_programs(&programs, 2).unwrap();
+        assert_eq!(columns, &[10, 11]);
+        assert_eq!(keys, &[12, 13]);
+        assert!(split_programs(&programs, 4).unwrap().1.is_empty());
+        assert!(split_programs(&programs, 5).is_none());
+        let failures = [None, Some("first"), None, Some("second")];
+        let picks = failures.into_iter().enumerate().filter_map(|(row, error)| failed_row(row, error));
+        assert_eq!(picks.collect::<Vec<_>>(), [((0, 1), "first"), ((0, 3), "second")]);
+    }
 
     #[test]
     fn a_later_failed_key_marks_its_own_cell_and_keeps_the_first_error() {

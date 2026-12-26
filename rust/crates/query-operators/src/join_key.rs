@@ -18,7 +18,7 @@ use crate::keys::{KeyColumns, KeyHash, Key, KeyWork};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_key_step;
-use join_key_step::{KeyColumn, key_column, larger_id, layout_bytes, sum_of};
+use join_key_step::{HashPage, KeyColumn, key_column, larger_id, layout_bytes, sum_of};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], shape: BatchShape, hashing: KeyHash, context: &dyn KeyWork,
@@ -33,8 +33,12 @@ pub(crate) fn index_rows(
     let _hashes = context.memory().reserve(join_key_step::hash_bytes(rows).ok_or_else(size_error)?)?;
     let mut hashes = Vec::with_capacity(rows);
     for batch in batches {
-        if batch.len == 0 { continue; }
-        if !positions.is_empty() && let Some(keys) = KeyColumns::projection(batch, positions).bind_typed(context)? {
+        let keys = match join_key_step::hash_page(batch.len, positions) {
+            HashPage::Empty => continue,
+            HashPage::ByRow => None,
+            HashPage::Project(order) => KeyColumns::projection(batch, order).bind_typed(context)?,
+        };
+        if let Some(keys) = keys {
             let start = hashes.len();
             hashes.resize(sum_of(start, batch.len).ok_or_else(size_error)?, 0);
             let page = hashes.get_mut(start..).ok_or_else(|| crate::broken("A build page has no hashes"))?;
@@ -219,7 +223,8 @@ impl KeyedBatches {
     ) -> Result<(ColumnBatch, Option<FailedRows>)> {
         let context = &execution.context;
         let memory = context.memory();
-        let (columns, keys) = programs.split_at_checked(width).ok_or_else(|| crate::broken("A join side has fewer programs than columns"))?;
+        let (columns, keys) = join_key_step::split_programs(programs, width)
+            .ok_or_else(|| crate::broken("A join side has fewer programs than columns"))?;
         let mut keyed = project_batch(columns, 0, execution, batch)?;
         let mut failed = PaidVec::<(usize, usize)>::new(memory);
         let mut errors = PaidVec::new(memory);
@@ -251,9 +256,9 @@ impl KeyedBatches {
         }
         let mut of_failed = PaidVec::new(memory);
         for (row, (failure, failing)) in first_failures.into_iter().zip(failing.chunks_exact(row_width)).enumerate() {
-            if let Some(error) = failure {
+            if let Some((pick, error)) = join_key_step::failed_row(row, failure) {
                 for failed in failing { of_failed.push(*failed)?; }
-                failed.push((0, row))?;
+                failed.push(pick)?;
                 errors.push(error)?;
             }
         }

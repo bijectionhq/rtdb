@@ -297,6 +297,31 @@ theorem failed_key_and_residuals {condition keys residuals : List (Option Truth)
   · rintro ⟨left, right⟩ t ht
     exact (List.mem_append.mp ht).elim (left t) (right t)
 
+/-- Failed rows are gathered from a single page with their original coordinates and first errors. -/
+def failedRow {E : Type} (row : Nat) (failure : Option E) : Option ((Nat × Nat) × E) :=
+  failure.map fun first => ((0, row), first)
+
+theorem compact_failed_rows {E : Type} (rows : List (Nat × Option E)) (page row : Nat) (error : E) :
+    ((page, row), error) ∈ rows.filterMap (fun entry => failedRow entry.1 entry.2) ↔
+      page = 0 ∧ (row, some error) ∈ rows := by
+  constructor
+  · intro retained
+    obtain ⟨⟨source, failure⟩, included, kept⟩ := List.mem_filterMap.mp retained
+    cases failure with
+    | none => cases kept
+    | some first =>
+      change some ((0, source), first) = some ((page, row), error) at kept
+      obtain ⟨coordinate, rfl⟩ := Prod.mk.inj (Option.some.inj kept)
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj coordinate
+      exact ⟨rfl, included⟩
+  · rintro ⟨rfl, included⟩
+    exact List.mem_filterMap.mpr ⟨(row, some error), included, rfl⟩
+
+/-- Renumbering after a successful row would attribute the next error to that success. -/
+theorem compacting_does_not_renumber :
+    [(0, none), (1, some true)].filterMap (fun entry => failedRow entry.1 entry.2) ≠
+      [((0, 0), true)] := by decide
+
 /-- Only row-local failures of fallible key projections enter the retry path. -/
 def retryKeyRows (fallible localError : Bool) : Bool := fallible && localError
 
@@ -940,6 +965,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
 
 #print axioms failed_key_pair
 #print axioms failed_key_and_residuals
+#print axioms compact_failed_rows
+#print axioms compacting_does_not_renumber
 #print axioms retry_preserves_failure
 #print axioms empty_build_probe_error
 #print axioms discarding_a_residual_exposes_a_failure

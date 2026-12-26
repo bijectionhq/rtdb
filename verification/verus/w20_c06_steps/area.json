@@ -69,11 +69,14 @@
     "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::with_condition": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::hash_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::hash_page": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::larger_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::id_after": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::key_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::first_free_id": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::failure_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::split_programs": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "proof::join_key_step::failed_row": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::record_failure": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::row_cells": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::initial_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -225,6 +228,21 @@
         "function": "is_fence_answer",
         "category": "postcondition not satisfied"
       }]
+    },
+    "join_compaction_renumbers_failures": {
+      "defect": "The gather associates every error with the first source row.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "    Some(((0, row), error))", "replace": "    Some(((0, 0), error))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "failed_row", "category": "postcondition not satisfied"}]
+    },
+    "join_omits_keyless_rows": {
+      "defect": "The absence of equijoin keys drops a nonempty page from the hash index.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "else if positions.is_empty() { HashPage::ByRow }", "replace": "else if positions.is_empty() { HashPage::Empty }"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "hash_page", "category": "postcondition not satisfied"}]
+    },
+    "join_retries_input_columns": {
+      "defect": "The computed-key mask includes the original input columns.",
+      "mutate": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "find": "Some(programs.split_at(width))", "replace": "Some(programs.split_at(0))"}],
+      "expect": [{"file": "rust/crates/query-operators/src/join_key/join_key_step.rs", "function": "split_programs", "category": "postcondition not satisfied"}]
     },
     "last_key_replaces_first_failure": {
       "defect": "The last failing key overwrites the error from the first failing key in the row.",

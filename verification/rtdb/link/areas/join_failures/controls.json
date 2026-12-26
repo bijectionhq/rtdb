@@ -1,5 +1,12 @@
 [
   {
+    "name": "attribute_every_error_to_row_zero",
+    "file": "rust/crates/query-operators/src/join_key/join_key_step.rs",
+    "find": "Some(first) => Some(((0usize, row), first)),",
+    "replace": "Some(first) => Some(((0usize, 0usize), first)),",
+    "theorem": "link_failed_row"
+  },
+  {
     "name": "retry_global_errors",
     "file": "rust/crates/query-operators/src/batch_join_step.rs",
     "find": "out == (can_fail && row_error)",
