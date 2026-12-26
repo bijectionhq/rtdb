@@ -1,5 +1,33 @@
 [
   {
+    "name": "skip_only_peer",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (members > 1)",
+    "replace": "out == (members > 2)",
+    "theorem": "link_scan_peers"
+  },
+  {
+    "name": "absent_history_still_awaited",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "owners != None && owners != Some(0)",
+    "replace": "owners != None",
+    "theorem": "link_awaiting_member"
+  },
+  {
+    "name": "keys_expire_with_member",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "out == (any_awaiting_live || any_names_keys)",
+    "replace": "out == (any_awaiting_live)",
+    "theorem": "link_erase_status_is_pending"
+  },
+  {
+    "name": "target_oldest_key",
+    "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "find": "if prior < next { next } else { prior }",
+    "replace": "if prior > next { next } else { prior }",
+    "theorem": "link_latest_key_target"
+  },
+  {
     "name": "sole_history_owner_lost",
     "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "find": "out == (owners > 0)",

@@ -69,6 +69,25 @@ fn a_direct_child_has_one_retained_birth(owners: usize, parent: bool, at: u64, o
     assert(child == (active && parent && at == other));
 }
 
+fn settlement_does_not_release_retained_keys(owners: usize, keys: bool) {
+    let peers = purge_step::scan_peers(2);
+    let pending = purge_step::awaiting_member(Some(owners));
+    let settled = purge_step::awaiting_member(None);
+    let before = purge_step::erase_status_is_pending(pending, keys);
+    let after = purge_step::erase_status_is_pending(settled, keys);
+    assert(peers && !settled);
+    assert(before == (owners > 0 || keys));
+    assert(after == keys);
+}
+
+fn the_last_key_target_covers_both_erasures(prior: u64, next: u64, told: u64) {
+    let latest = purge_step::latest_key_target(prior, next);
+    let first = purge_step::release_key_expired(Some(prior), told);
+    let second = purge_step::release_key_expired(Some(next), told);
+    let both = purge_step::release_key_expired(Some(latest), told);
+    assert(both == (first && second));
+}
+
 fn an_absent_reading_has_no_restore_target(selected: Option<i64>) {
     let found = transition_step::same_reading(None, selected);
     assert(!found);

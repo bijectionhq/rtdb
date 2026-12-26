@@ -96242,6 +96242,7 @@
         "rtdb_typed_memory::memory::predecessor_step::unchanged_at_head_skips_history": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
         "rtdb_typed_memory::memory::predecessor_step::unique_slice_upper_bound": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
         "rtdb_typed_memory::memory::predecessor_step::unit_binding_closed_at_anchor": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
+        "rtdb_typed_memory::memory::purge_step::awaiting_member": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::cut_needs_payload_purge": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::detach_is_singleton": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -96250,6 +96251,7 @@
         "rtdb_typed_memory::memory::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::inherits_decision_step": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::latest_key_target": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::member_is_open": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::purge_settled_event_excluded": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -96260,6 +96262,7 @@
         "rtdb_typed_memory::memory::purge_step::reflect_skip_up_to_date": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
+        "rtdb_typed_memory::memory::purge_step::scan_peers": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::series_forget_flags": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
         "rtdb_typed_memory::memory::purge_step::shared_birth_min": "rust/crates/typed-memory/src/memory/purge_step.rs",
@@ -97803,6 +97806,24 @@
           "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
           "find": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    admits_unlabelled\n}",
           "replace": "pub fn unlabelled_write_admitted(admits_unlabelled: bool) -> bool {\n    true\n}"
+        },
+        "family_skip_only_child": {
+          "function": "rtdb_typed_memory::memory::purge_step::scan_peers",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "    members > 1\n",
+          "replace": "    members > 2\n"
+        },
+        "family_wait_for_dropped_child": {
+          "function": "rtdb_typed_memory::memory::purge_step::awaiting_member",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "Some(count) => history_retained(count)",
+          "replace": "Some(count) => true"
+        },
+        "family_ignore_later_keys": {
+          "function": "rtdb_typed_memory::memory::purge_step::latest_key_target",
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "if next > prior { next } else { prior }",
+          "replace": "if next < prior { next } else { prior }"
         },
         "family_history_lost_at_one_owner": {
           "function": "rtdb_typed_memory::memory::purge_step::history_retained",

@@ -290,15 +290,22 @@ fn an_open_fork_keeps_the_key_in_its_parent_and_loses_its_own() {
     apply(&mut db, 2, vec![named(ERASED[0], UNIT), put(3, KEPT, b"unit/kept")]);
     let mut fork = db.fork([2; 16], db.head, db.key, ForkShare::Branch(None)).unwrap();
     let id = erase(&mut db, 4);
+    assert!(db.has_pending_settlement());
+    assert_eq!(db.erasures.lock().unwrap().pending_members(), BTreeSet::from([fork.id]));
     fork.purge(Timestamp(5)).unwrap();
+    assert!(!db.has_pending_settlement());
+    assert!(db.erasures.lock().unwrap().pending_members().is_empty());
+    assert!(!purged(&db, &id));
     fork.reclaim(Version(fork.head)).unwrap();
     assert!(!names_the_row(&fork));
     assert_eq!(db.reclaim(Version(db.head)).unwrap().floor.basis.version(), Version(2));
     assert!(names_the_row(&db) && !purged(&db, &id));
+    assert_eq!(db.erasures.lock().unwrap().key_targets().get(&db.id), Some(&Version(db.head)));
 
     drop(fork);
     db.reclaim(Version(db.head)).unwrap();
     assert!(!names_the_row(&db) && purged(&db, &id));
+    assert!(db.erasures.lock().unwrap().key_targets().is_empty());
 }
 
 #[test]

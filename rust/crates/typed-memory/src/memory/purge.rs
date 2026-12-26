@@ -251,6 +251,15 @@ enum MemberPurge {
     Settled { observed: Timestamp, work: PurgeWork },
 }
 
+impl MemberPurge {
+    fn awaiting_live(&self) -> bool {
+        purge_step::awaiting_member(match self {
+            Self::Awaiting(history) => Some(history.strong_count()),
+            Self::Settled { .. } => None,
+        })
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct PurgeWork {
     snapshots: u64,
@@ -363,9 +372,9 @@ impl Family {
             for (&id, status) in &erase.members {
                 let MemberPurge::Settled { work, .. } = status else { continue };
                 let Some(at) = work.names_keys else { continue };
-                if self.members.get(&id).is_some_and(|member| member.lease.strong_count() > 0) {
+                if self.members.get(&id).is_some_and(|member| purge_step::history_retained(member.lease.strong_count())) {
                     let target = targets.entry(id.0).or_insert(at);
-                    *target = at.max(*target);
+                    *target = Version(purge_step::latest_key_target(target.0, at.0));
                 }
             }
         }
@@ -428,7 +437,7 @@ impl Family {
                 // Memory forks take a retained cut and have no witnessed wall-clock upper bound for birth.
                 return Some(AdoptionBirth { through, t_birth_hi: None, basis: BTreeMap::new() });
             }
-            if member.lease.strong_count() == 0 { return None; }
+            if !purge_step::history_retained(member.lease.strong_count()) { return None; }
         }
         None
     }
@@ -578,17 +587,16 @@ impl Family {
     }
 
     fn awaiting(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
-        self.erases.values().flat_map(|erase| erase.members.iter()).filter_map(|(id, status)| {
-            matches!(status, MemberPurge::Awaiting(history) if history.strong_count() > 0).then_some(id.0)
-        })
+        purge_step::scan_peers(self.members.len()).then_some(&self.erases).into_iter()
+            .flat_map(|erases| erases.values()).flat_map(|erase| &erase.members)
+            .filter_map(|(id, status)| status.awaiting_live().then_some(id.0))
     }
 
     pub(super) fn has_pending_members(&self) -> bool {
-        self.members.len() > 1 && self.awaiting().next().is_some()
+        self.awaiting().next().is_some()
     }
 
     pub(super) fn pending_members(&self) -> BTreeSet<[u8; 16]> {
-        if self.members.len() == 1 { return BTreeSet::new(); }
         self.awaiting().collect()
     }
 
@@ -788,7 +796,7 @@ impl Family {
         issuer_member.mask_cover = issuer_member.mask_cover.max(cover);
         issuer_member.closed_units.extend(units.iter().copied());
         issuer_member.purged_generations.join(&purged);
-        let members = self.members.iter().filter(|(id, member)| member.lease.strong_count() > 0
+        let members = self.members.iter().filter(|(id, member)| purge_step::history_retained(member.lease.strong_count())
             && self.lineage(**id).any(|(ancestor, _)| ancestor == issuer))
             .map(|(id, member)| (*id, MemberPurge::Awaiting(member.lease.clone()))).collect();
         self.epoch += 1;
@@ -921,7 +929,7 @@ impl MemoryDatabase {
     }
 
     fn erase_is_pending(family: &Family, issuer: DatabaseId, all_copies: &CommittedErase) -> bool {
-        let any_awaiting = all_copies.members.values().any(|m| matches!(m, MemberPurge::Awaiting(l) if l.strong_count() > 0));
+        let any_awaiting = all_copies.members.values().any(MemberPurge::awaiting_live);
         let any_keys = family.settled(issuer, all_copies).any(|(_, work)| work.names_keys.is_some());
         purge_step::erase_status_is_pending(any_awaiting, any_keys)
     }

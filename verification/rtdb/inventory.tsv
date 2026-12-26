@@ -20703,8 +20703,8 @@ rust/crates/typed-memory/src/memory/family/transition/transition_step.rs	w24_c01
 rust/crates/typed-memory/src/memory/family_step.rs	w24_c01_steps	verus	keep	r-w1-core	Split child refusals preserve reservation, source and filter precedence	design	active
 rust/crates/value/src/coord/line.rs	w24_c01_steps	verus	keep	r-w1-core	Versions of the selected restore cap and marker	design	active
 rust/crates/value/src/timestamp.rs	w24_c01_steps	verus	keep	r-w1-core	Timestamp representation carried by a restore link	design	active
-rust/crates/typed-memory/src/memory/purge.rs	w24_c01_steps	verus	keep	r-w1-core	Project registered roots and retained parent cuts for split, successor and checkpoint decisions	design	active
-rust/crates/typed-memory/src/memory/purge_step.rs	w24_c01_steps	verus	keep	r-w1-core	A sealed member cannot close again. Successors require a live lease and the exact parent birth cut	design	active
+rust/crates/typed-memory/src/memory/purge.rs	w24_c01_steps	verus	keep	r-w1-core	Project registered roots and retained parent cuts. Drive settlement and key collection from the same ledger as erase status	design	active
+rust/crates/typed-memory/src/memory/purge_step.rs	w24_c01_steps	verus	keep	r-w1-core	Require a live lease at the exact parent cut and forbid resealing. Keep outstanding keys beyond member settlement until the latest local resolution leaves the feed	design	active
 rust/crates/typed-memory/src/memory/pending.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	inferred	active
 rust/crates/typed-memory/src/memory/pending_step.rs	w24_c03_steps	verus	keep	r-w1-core	W24-C03: Pure decisions for pending deadline pages, read reservations, incarnation floors, leaving nodes, plan rewrites and Control registrations. (w24_c03_steps)	design	active
 rust/crates/typed/src/changes/transition.rs	w24_c19_steps	verus	keep	r-w1-core	W24-C19: Replay counters, resampling, retirement reachability, point transitions and ordered range scratch. (w24_c19_steps)	inferred	active

@@ -51,6 +51,13 @@
     "proof::purge_step::history_retained": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::registered_root": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::direct_child": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::scan_peers": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::awaiting_member": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::latest_key_target": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::erase_status_is_pending": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::purge_step::release_key_expired": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::laws::settlement_does_not_release_retained_keys": "verification/verus/w24_c01_steps/laws.rs",
+    "proof::laws::the_last_key_target_covers_both_erasures": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::a_direct_child_has_one_retained_birth": "verification/verus/w24_c01_steps/laws.rs",
     "proof::laws::an_absent_reading_has_no_restore_target": "verification/verus/w24_c01_steps/laws.rs",
     "proof::otlp_step::first_buckets_hold_no_more": "rust/crates/host/src/metric_export/otlp/otlp_step.rs",
@@ -65,6 +72,31 @@
     "proof::laws::an_archived_page_stays_archived": "verification/verus/w24_c01_steps/laws.rs"
   },
   "controls": {
+    "skip_two_member_ledger": {
+      "defect": "A lone child is never asked to settle.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    members > 1\n","replace":"    members > 2\n"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"scan_peers","category":"postcondition not satisfied"}]
+    },
+    "retire_all_awaiting": {
+      "defect": "A live descendant disappears from settlement.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"Some(count) => history_retained(count)","replace":"Some(count) => false"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"awaiting_member","category":"postcondition not satisfied"}]
+    },
+    "forget_newer_resolution": {
+      "defect": "The older local resolution is used for both retained keys.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"if next > prior { next } else { prior }","replace":"if next < prior { next } else { prior }"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"latest_key_target","category":"postcondition not satisfied"}]
+    },
+    "release_keys_on_last_settlement": {
+      "defect": "Settling the last peer releases a key still visible in the history.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    any_awaiting_live || any_names_keys\n","replace":"    any_awaiting_live\n"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"erase_status_is_pending","category":"postcondition not satisfied"}]
+    },
+    "release_at_current_position": {
+      "defect": "The first position still told no longer keeps its keys.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    match names_keys {\n        Some(at) => at < told,","replace":"    match names_keys {\n        Some(at) => at <= told,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","function":"release_key_expired","category":"postcondition not satisfied"}]
+    },
     "sole_owner_forgets_history": {
       "defect": "The last remaining owner vanishes from a detached family.",
       "mutate": [{"file":"rust/crates/typed-memory/src/memory/purge_step.rs","find":"    owners != 0","replace":"    owners > 1"}],

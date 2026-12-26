@@ -196,10 +196,39 @@ pub fn erase_deadline_origin(requested_at: Option<i64>, system_time: i64) -> i64
     }
 }
 
+/// A standalone issuer settles its copy in the issuing turn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (members > 1)))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.scanPeers
+pub fn scan_peers(members: usize) -> bool {
+    members > 1
+}
+
+/// Settled members have no outstanding lease. A forgotten fork has no owners left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (owners != None && owners != Some(0)),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.awaitingMember
+pub fn awaiting_member(owners: Option<usize>) -> bool {
+    match owners {
+        Some(count) => history_retained(count),
+        None => false,
+    }
+}
+
+/// A single history can owe keys at several resolution positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (if prior < next { next } else { prior }),
+))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.latestKeyTarget
+pub fn latest_key_target(prior: u64, next: u64) -> u64 {
+    if next > prior { next } else { prior }
+}
+
 /// Checks whether an erase remains `ErasureState::Pending` due to awaiting live members or retained keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (any_awaiting_live || any_names_keys),
+    ensures out == (any_awaiting_live || any_names_keys),
 ))]
+// lean-link: family_member = RTDB.Read.FamilyIntake.erasePending
 pub fn erase_status_is_pending(any_awaiting_live: bool, any_names_keys: bool) -> bool {
     any_awaiting_live || any_names_keys
 }

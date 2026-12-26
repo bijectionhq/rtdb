@@ -30693,6 +30693,8 @@ rust/crates/typed-memory/src/memory/purge.rs	adoption_birth	shell	thin memory pu
 rust/crates/typed-memory/src/memory/purge.rs	affected_cut_series	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	affected_cut_tables	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	apply_reflected_masks	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	awaiting	shell	scan_peers gates the ledger walk and awaiting_live selects each outstanding member
+rust/crates/typed-memory/src/memory/purge.rs	awaiting_live	shell	projects an optional weak lease count from MemberPurge for awaiting_member
 rust/crates/typed-memory/src/memory/purge.rs	build_table_hold_version	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	check_binding_issued	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	closed_units	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -30710,7 +30712,7 @@ rust/crates/typed-memory/src/memory/purge.rs	detach_snapshot	shell	thin memory p
 rust/crates/typed-memory/src/memory/purge.rs	edits	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	encode_full_snapshot	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	encode_snapshot	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
-rust/crates/typed-memory/src/memory/purge.rs	erase_is_pending	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	erase_is_pending	shell	collects live obligations and retained key names for erase_status_is_pending
 rust/crates/typed-memory/src/memory/purge.rs	erase_settled_totals	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	erase_status	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	erase_turn	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -30723,6 +30725,7 @@ rust/crates/typed-memory/src/memory/purge.rs	forget_before	shell	thin memory pur
 rust/crates/typed-memory/src/memory/purge.rs	has_in	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_member	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	has_open_ancestor	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	has_pending_members	shell	probes the same awaiting iterator used for settlement
 rust/crates/typed-memory/src/memory/purge.rs	has_purged_row	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	head_seen_versions	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	hold_series_feed_puts	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -30735,6 +30738,7 @@ rust/crates/typed-memory/src/memory/purge.rs	inherits_decision	shell	thin memory
 rust/crates/typed-memory/src/memory/purge.rs	is_duplicate_feed_winner	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	is_root	shell	projects presence and parentage from the directory for registered_root
 rust/crates/typed-memory/src/memory/purge.rs	join	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	key_targets	shell	scans settled key names and folds each retained history with history_retained and latest_key_target
 rust/crates/typed-memory/src/memory/purge.rs	latest	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	latest_pending	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	lineage	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
@@ -30745,6 +30749,7 @@ rust/crates/typed-memory/src/memory/purge.rs	newest_first	shell	thin memory purg
 rust/crates/typed-memory/src/memory/purge.rs	of	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	open	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	pending_inherited_erases	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	pending_members	shell	collects the awaiting iterator into distinct member identifiers
 rust/crates/typed-memory/src/memory/purge.rs	prepare_binding_probe	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	probe_bindings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	purge	shell	require_live decides; then settle_inherited settles under the lock; open callees: require_live (typed-memory/src/memory.rs), settle_inherited (this file)
@@ -30784,6 +30789,7 @@ rust/crates/typed-memory/src/memory/purge.rs	stage_inherited_reactions	shell	thi
 rust/crates/typed-memory/src/memory/purge.rs	standing	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	state_has_masked_armings	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	surviving_for_purge	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
+rust/crates/typed-memory/src/memory/purge.rs	terminal	shell	reads the optional recorded terminal cut by member identifier
 rust/crates/typed-memory/src/memory/purge.rs	unit_events	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step
 rust/crates/typed-memory/src/memory/purge.rs	unit_row_keys	shell	reads each requested unit prefix in key order and collects the rows decoded by seek::unit_row in a set
 rust/crates/typed-memory/src/memory/purge.rs	validate_probe_target	shell	thin memory purge shell delegating pure family/series/snapshot decisions to verified purge_step

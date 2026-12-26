@@ -189,6 +189,31 @@ theorem collection_names_one_member {held asked other : Nat} {sameLedger : Bool}
 
 def progressNeeded (pending : Bool) (targets : Nat) : Prop := pending = true ∨ 0 < targets
 
+def scanPeers (members : Nat) : Prop := 1 < members
+
+def awaitingMember (owners : Option Nat) : Prop := owners ≠ none ∧ owners ≠ some 0
+
+def erasePending (live keys : Bool) : Prop := live = true ∨ keys = true
+
+def latestKeyTarget (prior next : Nat) : Nat := max prior next
+
+/-- Collecting past the latest local resolution drops exactly the keys of both resolutions. -/
+theorem both_keys_released (prior next told : Nat) :
+    latestKeyTarget prior next < told ↔ prior < told ∧ next < told := by
+  unfold latestKeyTarget
+  omega
+
+theorem live_debt {members owners : Nat} (peer : scanPeers members) (keys : Bool) :
+    2 ≤ members ∧ (awaitingMember (some owners) ↔ retainedHistory owners) ∧
+      (erasePending (decide (owners ≠ 0)) keys ↔ retainedHistory owners ∨ keys = true) := by
+  refine ⟨peer, ?_, ?_⟩
+  · simp [awaitingMember, retainedHistory, Nat.pos_iff_ne_zero]
+  · simp [erasePending, retainedHistory, Nat.pos_iff_ne_zero]
+
+theorem keys_outlast_settlement (targets : Nat) :
+    erasePending false (decide (0 < targets)) ↔ progressNeeded false targets := by
+  simp [erasePending, progressNeeded]
+
 def settlementChanged (resolved : Nat) : Prop := resolved ≠ 0
 
 def collectionChanged (before moved retained : Bool) : Prop :=

@@ -3,6 +3,31 @@ import RTDB.Read.FamilyIntake
 
 namespace RTDB.Link.family_member
 
+theorem link_scan_peers (members : Nat) :
+    scan_peers members ↔ RTDB.Read.FamilyIntake.scanPeers members := by
+  simp [scan_peers, RTDB.Read.FamilyIntake.scanPeers]
+
+theorem link_awaiting_member (owners : Option Nat) :
+    awaiting_member owners ↔ RTDB.Read.FamilyIntake.awaitingMember owners := by
+  simp [awaiting_member, RTDB.Read.FamilyIntake.awaitingMember]
+
+theorem link_erase_status_is_pending (live keys : Bool) :
+    erase_status_is_pending live keys ↔ RTDB.Read.FamilyIntake.erasePending live keys := by
+  simp [erase_status_is_pending, RTDB.Read.FamilyIntake.erasePending]
+
+theorem link_latest_key_target (prior next : Nat) :
+    latest_key_target prior next = RTDB.Read.FamilyIntake.latestKeyTarget prior next := by
+  unfold latest_key_target RTDB.Read.FamilyIntake.latestKeyTarget
+  split <;> omega
+
+#print axioms link_scan_peers
+#print axioms link_awaiting_member
+#print axioms link_erase_status_is_pending
+#print axioms link_latest_key_target
+#print axioms RTDB.Read.FamilyIntake.both_keys_released
+#print axioms RTDB.Read.FamilyIntake.live_debt
+#print axioms RTDB.Read.FamilyIntake.keys_outlast_settlement
+
 theorem link_history_retained (owners : Nat) :
     history_retained owners ↔ RTDB.Read.FamilyIntake.retainedHistory owners := by
   simp [history_retained, RTDB.Read.FamilyIntake.retainedHistory]
