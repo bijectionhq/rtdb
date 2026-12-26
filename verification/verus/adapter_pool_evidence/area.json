@@ -1,6 +1,7 @@
 {
   "summary": "Pool evidence binds a signer scope, a placed read's cut and scan window, a member request, an inclusive skew-adjusted deadline, publication reply framing and the exact fields of each database end cause.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/fork_discard.rs",
     "rust/crates/adapter-api/src/evidence/clock_bounds.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/adapter-api/src/evidence/member_read.rs",
@@ -9,6 +10,10 @@
   ],
   "flags": ["--no-external-by-default"],
   "required_functions": {
+    "proof::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::route::destination": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+    "proof::laws::reservation_destination": "verification/verus/adapter_pool_evidence/laws.rs",
     "proof::pool_step::selection_cut": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::can_seal": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::pool_step::bound_queries": "rust/crates/adapter-api/src/evidence/pool_step.rs",
@@ -30,6 +35,57 @@
     "proof::pool_step::live": "rust/crates/adapter-api/src/evidence/pool_step.rs"
   },
   "controls": {
+    "fork_route_forget_query": {
+      "defect": "Refuse a reservation carrying a parent cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "Some(cut) => Some((cut, child, feed)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_route_foreign_database": {
+      "defect": "Route a database mismatch as though the fork query matched.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "    if !same_database { return None; }",
+          "replace": "    if same_database { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "destination",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_route_nameless_pool": {
+      "defect": "Accept a matched route to an empty pool name.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "if length == 0 { None } else { Some(pool) }",
+          "replace": "Some(pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "selection_missing_position": {
       "defect": "A selection treats an omitted position as the certified version.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/pool_step.rs", "find": "Some(version) == position", "replace": "(position.is_none() || Some(version) == position)"}],

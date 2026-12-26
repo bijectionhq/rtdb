@@ -111,6 +111,9 @@
         "rtdb_adapter_api::evidence::floors::floors_step::statement_items": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::time_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::version_row": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::destination": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::named": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+        "rtdb_adapter_api::evidence::fork_discard::route::query": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::complete": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::copy_digest": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
         "rtdb_adapter_api::evidence::member_read::member_read_step::digest_width": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
@@ -800,6 +803,27 @@
           "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
           "find": "if decoded.catalog != claimed.catalog || decoded.erasure != claimed.erasure {",
           "replace": "if decoded.catalog != claimed.catalog {"
+        },
+        "fork_route_foreign_database": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::destination",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "    if !same_database { return None; }",
+          "replace": "    if same_database { return None; }",
+          "defect": "Route a database mismatch as though the fork query matched."
+        },
+        "fork_route_forget_query": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::query",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "Some(cut) => Some((cut, child, feed)),",
+          "replace": "Some(_) => None,",
+          "defect": "Refuse a reservation carrying a parent cut."
+        },
+        "fork_route_nameless_pool": {
+          "function": "rtdb_adapter_api::evidence::fork_discard::route::named",
+          "file": "rust/crates/adapter-api/src/evidence/fork_discard/route.rs",
+          "find": "if length == 0 { None } else { Some(pool) }",
+          "replace": "Some(pool)",
+          "defect": "Accept a matched route to an empty pool name."
         },
         "relay_owner_overread": {
           "function": "rtdb_adapter_api::pool_relay::route_step::owner_feed",

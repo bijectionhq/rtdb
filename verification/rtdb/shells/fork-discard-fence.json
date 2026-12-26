@@ -5,6 +5,15 @@
         "rust/crates/adapter-api/src/evidence/fork_discard.rs"
       ],
       "require": {
+        "The reservation route carries the exact parent cut and child and feed under the parent database": "let \\(parent, child, feed\\) = route::query\\(self\\.parent_cut\\.as_ref\\(\\), &self\\.child_database_id, &self\\.feed_key\\)\\s*\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\)\\?;\\s*Ok\\(RouteRequest \\{\\s*database_id: parent\\.database_id\\.clone\\(\\),\\s*fork_reservation: Some\\(ForkReservationQuery \\{\\s*child_database_id: child\\.clone\\(\\),\\s*parent_cut: Some\\(parent\\.clone\\(\\)\\),\\s*feed_key: feed\\.clone\\(\\),",
+        "Fork reservation routing checks database and query identity, fallback generation, and pool name before delivery": "let asked = self\\.reservation_route\\(\\)\\?;\\s*let outcome = match reply\\.outcome \\{\\s*Some\\(Outcome::ForkReservation\\(route\\)\\) => route::Reply::Reservation \\{\\s*exact: route\\.query == asked\\.fork_reservation, pool: route\\.pool,\\s*\\},\\s*Some\\(Outcome::Route\\(route\\)\\) => route::Reply::Parent \\{ generation: route\\.route_generation, pool: route\\.pool \\},\\s*Some\\(Outcome::Refusal\\(refusal\\)\\) => route::Reply::Refused\\(refusal\\),\\s*None => route::Reply::Missing,\\s*\\};\\s*match route::destination\\(reply\\.database_id == asked\\.database_id, outcome\\) \\{\\s*None => Err\\(Invalid::Identity\\.anomaly\\(\\)\\),\\s*Some\\(Err\\(refusal\\)\\) => Ok\\(Err\\(refusal\\)\\),\\s*Some\\(Ok\\(pool\\)\\) => route::named\\(pool\\.len\\(\\), pool\\)\\.map\\(Ok\\)\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/fork_discard.rs"
+      ],
+      "require": {
         "the discard order is derived from the reservation's identity": "fn digests\\(&self\\) -> Digests \\{\\s*let reservation: \\[u8; 32\\] = Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork-reservation/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.cell\\.as_bytes\\(\\)\\)\\s*\\.chain_update\\(\\[0\\]\\)\\s*\\.chain_update\\(self\\.pool\\.as_bytes\\(\\)\\)\\s*\\.chain_update\\(\\[0\\]\\)\\s*\\.chain_update\\(self\\.child\\)\\s*\\.chain_update\\(self\\.feed_key\\)\\s*\\.chain_update\\(self\\.retry_key\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);\\s*let decision = Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork-discard/v1\\\\0\"\\)\\s*\\.chain_update\\(reservation\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);\\s*Digests \\{ reservation, decision \\}\\s*\\}",
         "the reservation binds the original fork retry key": "\\.chain_update\\(self\\.child\\)\\s*\\.chain_update\\(self\\.feed_key\\)\\s*\\.chain_update\\(self\\.retry_key\\)",
         "the receipt names the requested child in the reservation pool": "receipt\\.cell != self\\.cell \\|\\| receipt\\.pool != self\\.pool\\s*\\|\\| receipt\\.database_id\\.as_ref\\(\\) != self\\.child \\|\\| receipt\\.feed_key\\.as_ref\\(\\) != self\\.feed_key",

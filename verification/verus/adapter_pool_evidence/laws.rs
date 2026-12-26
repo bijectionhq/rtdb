@@ -2,9 +2,22 @@ use crate::pool_step::{
     EndCause, EndFields, binds_clock, bound_queries, can_seal, end_shape, read_end,
     scan_window, write_clock, write_end,
 };
+use crate::route::{self, Reply};
 use vstd::prelude::*;
 
 verus! {
+
+/// No database substitution can produce a destination, even for an exact fork match.
+fn reservation_destination(database: bool, exact: bool, pool: u64, length: usize) {
+    let reply = Reply::<u64, u64>::Reservation { exact, pool };
+    let routed = route::destination(database, reply);
+    assert(routed is Some <==> database && exact);
+    if let Some(Ok(name)) = routed {
+        let named = route::named(length, name);
+        assert(named is Some <==> length > 0);
+        assert(named matches Some(value) ==> value == pool);
+    }
+}
 
 /// A strict scan that passes sealing and opening uses exactly one fresh binding.
 fn strict_scan_binding(

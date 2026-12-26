@@ -180,6 +180,8 @@ rust/crates/adapter-api/src/evidence/floors.rs	verify_raise	shell	seal_binds of 
 rust/crates/adapter-api/src/evidence/floors.rs	verify_retained	shell	seal_binds of the verified floors_step decides once the signature stands
 rust/crates/adapter-api/src/evidence/floors.rs	write_statement	shell	writes the four fields of a statement; statement_items of the verified floors_step counts them
 rust/crates/adapter-api/src/evidence/fork_discard.rs	digests	shell	Hashes the original reservation coordinates and retry key under the reservation and decision domains.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
+rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_route	shell	Forwards parent, child and feed from the exact route query to the directory request.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	verify	shell	Checks the wire coordinates and both digests before delegating the unborn receipt to verify_unborn.
 rust/crates/adapter-api/src/evidence/member_read.rs	decode_cbor	shell	reads the scope and exact digest and checks the end of input
 rust/crates/adapter-api/src/evidence/member_read.rs	descendant_probe_digest	shell	hashes the domain and probe without the delegation

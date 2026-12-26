@@ -95,6 +95,19 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
+    def test_fork_reservation_route_preserves_its_request(self):
+        query = "The reservation route carries the exact parent cut and child and feed under the parent database"
+        reply = "Fork reservation routing checks database and query identity, fallback generation, and pool name before delivery"
+        for law, original, mutant in (
+            (query, "child_database_id: child.clone()", "child_database_id: feed.clone()"),
+            (query, "parent_cut: Some(parent.clone())", "parent_cut: None"),
+            (reply, "exact: route.query == asked.fork_reservation", "exact: true"),
+            (reply, "generation: route.route_generation", "generation: 1"),
+            (reply, "route::destination(reply.database_id == asked.database_id, outcome)", "route::destination(true, outcome)"),
+            (reply, "route::named(pool.len(), pool)", "route::named(1, pool)"),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
+
     def test_audit_row_and_struct_fields_have_distinct_scopes(self):
         values = "Typed audit values use their canonical writers and retain every list slot"
         typed = "A typed struct counts only the exact named members it emits"

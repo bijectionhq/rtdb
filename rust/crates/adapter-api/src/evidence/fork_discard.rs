@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 
 use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod route;
+
 /// Only an authorized replay identifies the child as ended. A loss can
 /// identify a successor before any shared prefix has been established.
 #[derive(Debug, PartialEq)]
@@ -46,13 +49,14 @@ impl ForkRequest {
     /// The directory read that recovers this fork's preparation pool. The
     /// order, including its original key and evidence, stays with the caller.
     pub fn reservation_route(&self) -> Result<RouteRequest> {
-        let parent = self.parent_cut.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
+        let (parent, child, feed) = route::query(self.parent_cut.as_ref(), &self.child_database_id, &self.feed_key)
+            .ok_or_else(|| Invalid::Malformed.anomaly())?;
         Ok(RouteRequest {
             database_id: parent.database_id.clone(),
             fork_reservation: Some(ForkReservationQuery {
-                child_database_id: self.child_database_id.clone(),
+                child_database_id: child.clone(),
                 parent_cut: Some(parent.clone()),
-                feed_key: self.feed_key.clone(),
+                feed_key: feed.clone(),
             }),
         })
     }
@@ -61,15 +65,19 @@ impl ForkRequest {
     /// A parent route on a miss is a destination only, never a fork decision.
     pub fn reservation_pool(&self, reply: RouteReply) -> Result<std::result::Result<String, crate::data::v1::Refusal>> {
         let asked = self.reservation_route()?;
-        if reply.database_id != asked.database_id { return Err(Invalid::Identity.anomaly()); }
-        let pool = match reply.outcome {
-            Some(Outcome::ForkReservation(route)) if route.query == asked.fork_reservation => route.pool,
-            Some(Outcome::Route(route)) if route.route_generation != 0 => route.pool,
-            Some(Outcome::Refusal(refusal)) => return Ok(Err(refusal)),
-            _ => return Err(Invalid::Identity.anomaly()),
+        let outcome = match reply.outcome {
+            Some(Outcome::ForkReservation(route)) => route::Reply::Reservation {
+                exact: route.query == asked.fork_reservation, pool: route.pool,
+            },
+            Some(Outcome::Route(route)) => route::Reply::Parent { generation: route.route_generation, pool: route.pool },
+            Some(Outcome::Refusal(refusal)) => route::Reply::Refused(refusal),
+            None => route::Reply::Missing,
         };
-        if pool.is_empty() { return Err(Invalid::Malformed.anomaly()); }
-        Ok(Ok(pool))
+        match route::destination(reply.database_id == asked.database_id, outcome) {
+            None => Err(Invalid::Identity.anomaly()),
+            Some(Err(refusal)) => Ok(Err(refusal)),
+            Some(Ok(pool)) => route::named(pool.len(), pool).map(Ok).ok_or_else(|| Invalid::Malformed.anomaly()),
+        }
     }
 }
 
@@ -190,6 +198,27 @@ mod tests {
         other = fork;
         other.feed_key = Bytes::from_static(b"another");
         assert!(other.reservation_pool(reply).is_err());
+    }
+
+    #[test]
+    fn a_parent_lookup_requires_a_named_generation_and_binds_the_refusal_to_its_database() {
+        let database_id = Bytes::from_static(&[1; 16]);
+        let mut fork = ForkRequest::default();
+        assert!(fork.reservation_route().is_err());
+        fork.parent_cut = Some(crate::data::v1::Cut { database_id: database_id.clone(), ..Default::default() });
+        let parent = |pool: &str, route_generation| RouteReply {
+            database_id: database_id.clone(),
+            outcome: Some(Outcome::Route(crate::cell::v1::DatabaseRoute { pool: pool.into(), route_generation })),
+        };
+        assert_eq!(fork.reservation_pool(parent("source", 1)).unwrap().unwrap(), "source");
+        assert!(fork.reservation_pool(parent("source", 0)).is_err());
+        assert!(fork.reservation_pool(parent("", 1)).is_err());
+        let mut reply = RouteReply { database_id: database_id.clone(), outcome: None };
+        assert!(fork.reservation_pool(reply.clone()).is_err());
+        reply.outcome = Some(Outcome::Refusal(Default::default()));
+        assert!(fork.reservation_pool(reply.clone()).unwrap().is_err());
+        reply.database_id = Bytes::from_static(&[2; 16]);
+        assert!(fork.reservation_pool(reply).is_err());
     }
 
     fn answer(order: Order<'_>) -> ForkDiscarded {
