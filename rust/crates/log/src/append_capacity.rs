@@ -144,7 +144,7 @@ impl AppendCapacity {
     pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
     /// The nanoseconds since this capacity was made.
-    fn now(&self) -> u64 { u64::try_from((self.clock.now() - self.origin).as_nanos()).unwrap_or(u64::MAX) }
+    fn now(&self) -> u64 { pacing::tick((self.clock.now() - self.origin).as_nanos()) }
 
     /// Current per-seat in-flight byte budget, initialized to [`MIN_INFLIGHT_BYTES`] and adapted by BDP.
     pub fn in_flight_byte_budget(&self) -> u64 { self.state.lock().pace.budget }
@@ -209,6 +209,21 @@ impl AppendCapacity {
 mod tests {
     use super::*;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    #[test]
+    fn one_failed_generation_backs_off_once_even_across_wrap() {
+        let mut pace = Pace::new(8, 1 << 20);
+        pace.generation = u64::MAX;
+        pace.budget = 5 * MIN_INFLIGHT_BYTES + 1;
+        let mut occupied = Occupied::default();
+        let claim = occupied.claim(&pace, 32, 1).unwrap();
+        pace.unknown(&claim);
+        assert_eq!((pace.generation, pace.budget), (0, 5 * MIN_INFLIGHT_BYTES / 2));
+        pace.unknown(&claim);
+        assert_eq!((pace.generation, pace.budget), (0, 5 * MIN_INFLIGHT_BYTES / 2));
+        assert_eq!(pacing::tick(u64::MAX as u128 - 1), u64::MAX - 1);
+        assert_eq!(pacing::tick(u64::MAX as u128 + 1), u64::MAX);
+    }
 
     #[test]
     fn small_batches_pipeline_immediately_within_byte_budget_up_to_hard_cap() {

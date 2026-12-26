@@ -78,6 +78,14 @@ pub(super) open spec fn more(held: u64, bytes: u64) -> u64 {
 
 pub(super) open spec fn less(held: int, bytes: int) -> int { if bytes < held { held - bytes } else { 0 } }
 
+pub(super) open spec fn next_generation(current: u64) -> u64 {
+    if current == u64::MAX { 0 } else { (current + 1) as u64 }
+}
+
+pub(super) open spec fn backoff(budget: u64) -> int {
+    if budget / 2 < 262_144 { 262_144 } else { budget / 2 }
+}
+
 impl Pace {
     pub(super) open spec fn within(self) -> bool { 262_144 <= self.budget <= self.ceiling }
 
@@ -89,6 +97,15 @@ impl Pace {
     /// `next` has the limits of `self`, so a claim made under the one is current under the other.
     pub(super) open spec fn same_limits(self, next: Pace) -> bool {
         self.budget == next.budget && self.probing == next.probing && self.generation == next.generation
+    }
+
+    /// Acknowledgement invalidates outstanding claims exactly when it changes the limits.
+    pub(super) open spec fn renewed(self, next: Pace) -> bool {
+        next.generation == if self.probing == next.probing && self.budget == next.budget {
+            self.generation
+        } else {
+            next_generation(self.generation)
+        }
     }
 }
 
@@ -128,6 +145,12 @@ pub(super) fn whole(x: u128, n: u128) -> u64 {
     out
 }
 
+/// Time since startup, capped at the last tick the sampling window can represent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if nanos as int > u64::MAX { u64::MAX as int } else { nanos as int },
+))]
+pub(super) fn tick(nanos: u128) -> u64 { whole(nanos, 1) }
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if a < b { b } else { a }))]
 fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
 
@@ -163,7 +186,11 @@ fn held_by_pipe(rate: u64, nanos: u64) -> u64 {
 }
 
 /// A quarter more than `bytes`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= bytes / 4, bytes <= u64::MAX / 5 ==> out == 5 * bytes / 4))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= bytes / 4,
+    bytes <= u64::MAX / 5 ==> out == 5 * bytes / 4,
+    bytes > u64::MAX / 5 ==> out == u64::MAX / 4,
+))]
 fn quarter_more(bytes: u64) -> u64 { bytes.saturating_mul(5) / 4 }
 
 /// The highest rate still believed after a round of rate `seen`.
@@ -239,6 +266,7 @@ impl Pace {
     /// The limits before any reply: `cap` groups, and the least bytes. `append` is the most that one append carries.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.within(), out.cap == cap, out.budget == 262_144, !out.probing, out.base is None, out.peak is None,
+        out.generation == 0, out.delivered == 0,
     ))]
     pub(super) fn new(cap: usize, append: usize) -> Self {
         let ceiling = larger((cap as u64).saturating_mul(append as u64), MIN_INFLIGHT_BYTES);
@@ -257,6 +285,7 @@ impl Pace {
     /// Moves the limits. Any change makes the claims before it stale.
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).probing == probing, final(self).budget == budget,
+        old(self).renewed(*final(self)),
         final(self).generation == old(self).generation <==> old(self).same_limits(*final(self)),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).delivered == old(self).delivered, final(self).peak == old(self).peak, final(self).base == old(self).base,
@@ -271,6 +300,7 @@ impl Pace {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).generation != old(self).generation,
+        final(self).generation == next_generation(old(self).generation),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).budget == old(self).budget, final(self).probing == old(self).probing,
         final(self).delivered == old(self).delivered, final(self).peak == old(self).peak, final(self).base == old(self).base,
@@ -282,6 +312,7 @@ impl Pace {
     /// Half the budget, and never less than the floor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out >= 262_144,
+        out == backoff(self.budget),
         self.within() ==> out <= self.budget,
         self.budget > 262_144 ==> out < self.budget,
     ))]
@@ -302,9 +333,13 @@ impl Pace {
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         old(self).within() ==> final(self).within(),
         final(self).cap == old(self).cap,
+        final(self).ceiling == old(self).ceiling, final(self).delivered == old(self).delivered,
+        final(self).base == old(self).base, final(self).peak == old(self).peak,
         claim.generation != old(self).generation ==> *final(self) == *old(self),
         claim.generation == old(self).generation ==> {
             &&& final(self).generation != claim.generation
+            &&& final(self).generation == next_generation(claim.generation)
+            &&& final(self).budget == backoff(old(self).budget)
             &&& !final(self).probing
             &&& old(self).within() ==> final(self).budget <= old(self).budget
             &&& old(self).budget > 262_144 ==> final(self).budget < old(self).budget
@@ -324,6 +359,7 @@ impl Pace {
         final(self).delivered == old(self).delivered,
         final(self).base == Some(Baseline { rtt, at: now }),
         !final(self).probing,
+        old(self).renewed(*final(self)),
         final(self).generation == old(self).generation <==> old(self).same_limits(*final(self)),
     ))]
     fn adopt(&mut self, rtt: u64, now: u64, peak: u64) {
@@ -338,6 +374,7 @@ impl Pace {
         old(self).within() ==> final(self).within(),
         final(self).cap == old(self).cap, final(self).ceiling == old(self).ceiling,
         final(self).delivered == more(old(self).delivered, claim.bytes),
+        old(self).renewed(*final(self)),
         elapsed == 0 || claim.generation != old(self).generation ==>
             old(self).same_limits(*final(self)) && final(self).base == old(self).base,
         final(self).generation == old(self).generation <==> old(self).same_limits(*final(self)),

@@ -1,6 +1,6 @@
 //! What a seat holds in flight is exactly the claims that did not end, in whatever order they end.
 
-use crate::pacing::{Claim, Occupied, Pace};
+use crate::pacing::{Claim, Occupied, Pace, backoff, next_generation, tick};
 use crate::samples::{live, Bucket};
 use vstd::prelude::*;
 
@@ -82,11 +82,24 @@ fn one_failed_round_shrinks_once(pace: &mut Pace, first: &Claim, second: &Claim)
         old(pace).within(),
         first.generation == old(pace).generation,
         second.generation == first.generation,
+    ensures
+        final(pace).budget == backoff(old(pace).budget),
+        final(pace).generation == next_generation(first.generation),
+        !final(pace).probing,
 {
     pace.unknown(first);
     let ghost after = *pace;
     pace.unknown(second);
     assert(pace.budget == after.budget && pace.generation == after.generation);
+}
+
+/// Even after the local clock saturates, the age of a pending claim cannot decrease.
+fn elapsed_never_retreats(claim: &Claim, early: u128, late: u128)
+    requires early <= late,
+{
+    let first = claim.elapsed(tick(early));
+    let last = claim.elapsed(tick(late));
+    assert(first <= last);
 }
 
 /// A second takes over the bucket of an earlier one only after the samples there stopped counting.

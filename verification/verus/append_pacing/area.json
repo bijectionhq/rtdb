@@ -11,6 +11,8 @@
   ],
   "required_functions": {
     "proof::pacing::whole": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::tick": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::laws::elapsed_never_retreats": "verification/verus/append_pacing/laws.rs",
     "proof::pacing::larger": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::rate": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::held_by_pipe": "rust/crates/log/src/append_capacity/pacing.rs",
@@ -47,6 +49,21 @@
     "proof::laws::none_is_negative": "verification/verus/append_pacing/laws.rs"
   },
   "controls": {
+    "sampling_clock_runs_slow": {
+      "defect": "Sample timestamps advance by only half the elapsed nanoseconds.",
+      "mutate": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "find": "{ whole(nanos, 1) }", "replace": "{ whole(nanos, 2) }"}],
+      "expect": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "function": "tick", "category": "postcondition not satisfied"}]
+    },
+    "failed_round_divides_by_three": {
+      "defect": "A failed round leaves less than half the budget even above the floor.",
+      "mutate": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "find": "larger(self.budget / 2, MIN_INFLIGHT_BYTES)", "replace": "larger(self.budget / 3, MIN_INFLIGHT_BYTES)"}],
+      "expect": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "function": "halved", "category": "postcondition not satisfied"}]
+    },
+    "last_generation_skips_zero": {
+      "defect": "Wrapping the generation skips its first value.",
+      "mutate": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "find": "if self.generation == u64::MAX { 0 }", "replace": "if self.generation == u64::MAX { 1 }"}],
+      "expect": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "function": "supersede", "category": "postcondition not satisfied"}]
+    },
     "a_full_seat_takes_one_more": {
       "defect": "A seat with every slot in use takes one more group.",
       "mutate": [

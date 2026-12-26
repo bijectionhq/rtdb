@@ -18182,6 +18182,13 @@ rust/crates/lineage/src/lineage_secrets.rs	unnamed_region	shell	constructs the m
 rust/crates/lineage/src/lineage_secrets.rs	write_birth	shell	selects root or inherited founder using starts_family
 rust/crates/lineage/src/lineage_secrets.rs	write_family	shell	commissions a new root or reopens its medium before publishing birth
 rust/crates/log-release/src/account.rs	covers	shell	delegates archive coverage check to verified account_step::covers
+rust/crates/log/src/append_capacity.rs	acknowledge	shell	records demand and passes one timestamp and the same claim to the totals, window and pacing steps under the state lock
+rust/crates/log/src/append_capacity.rs	claim	shell	takes both locks and wraps an admitted Occupied claim in the permit that owns it
+rust/crates/log/src/append_capacity.rs	demand	shell	reads RecentCounts for the current second under the state lock
+rust/crates/log/src/append_capacity.rs	drop	shell	releases the claim under the occupancy lock and notifies waiters
+rust/crates/log/src/append_capacity.rs	estimate	shell	wraps the sample window estimate for the clock reading and locked limits
+rust/crates/log/src/append_capacity.rs	new	shell	assembles the clock origin, default counts and empty window with the limits from Pace::new
+rust/crates/log/src/append_capacity.rs	now	shell	reads the monotonic duration since the origin and passes its nanoseconds to pacing::tick
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
 rust/crates/log/src/database_scope.rs	adopt_fork	shell	end_step::fenced decides; thin async I/O shell over log ports
 rust/crates/log/src/database_scope.rs	adopt_fork_with_deadlines	shell	end_step::fenced decides; thin async I/O shell over log ports
