@@ -37221,6 +37221,14 @@
         "rtdb_fold_persisted::expiry_entries::expiry_entries_step::visible_with": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
         "rtdb_fold_persisted::head::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs",
         "rtdb_fold_persisted::head::cold_input::judged_at": "rust/crates/fold-persisted/src/head/cold_input.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::holds_every_row": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::has_no_row": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::set_bytes": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::counted_at": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_mask": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::missing_time": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+        "rtdb_fold_persisted::head::rewritten::rewritten_step::oldest_lacking": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
         "rtdb_fold_persisted::head::head_step::birth_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::census_edit_version_advances": "rust/crates/fold-persisted/src/head/head_step.rs",
         "rtdb_fold_persisted::head::head_step::cold_archive_precheck_valid": "rust/crates/fold-persisted/src/head/head_step.rs",
@@ -44164,6 +44172,54 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
           "find": "read64(space, 24))",
           "replace": "read64(space, 23))"
+        },
+        "w26_rebuild_forgets_the_sources": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::holds_every_row",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if !closed { return Err(Shortfall::Sources); }",
+          "replace": "if false { return Err(Shortfall::Sources); }"
+        },
+        "w26_rebuild_walks_an_empty_segment": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::has_no_row",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "{ count == 0 }",
+          "replace": "{ false }"
+        },
+        "w26_rebuild_charges_a_sum": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::set_bytes",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "count.saturating_mul(stride)",
+          "replace": "count.saturating_add(stride)"
+        },
+        "w26_rebuild_ignores_written_rows": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::counted_at",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "Some(written) => written || erased",
+          "replace": "Some(written) => erased"
+        },
+        "w26_rebuild_skips_an_owed_lookup": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_file",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if owed { Some(lookup()) } else { None }",
+          "replace": "None"
+        },
+        "w26_rebuild_masks_a_hit": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::asks_mask",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "matches!(file, Some(false))",
+          "replace": "matches!(file, Some(true))"
+        },
+        "w26_rebuild_inverts_time_membership": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::missing_time",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if written { None } else { Some(at) }",
+          "replace": "if written { Some(at) } else { None }"
+        },
+        "w26_rebuild_misplaces_a_version": {
+          "function": "rtdb_fold_persisted::head::rewritten::rewritten_step::oldest_lacking",
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "Ok(counted_at(at, file, erased))",
+          "replace": "Ok(counted_at(0, file, erased))"
         },
         "w8_head_birth_census_ignores_deferred": {
           "function": "rtdb_fold_persisted::head::head_step::birth_census_matches",

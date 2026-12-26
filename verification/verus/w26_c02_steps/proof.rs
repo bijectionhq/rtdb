@@ -19,6 +19,9 @@ mod definition_step;
 #[path = "../../../rust/crates/query-operators/src/cross_step.rs"]
 mod cross_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/head/rewritten_step.rs"]
+mod rewritten_step;
+
 mod laws;
 
 fn main() {}

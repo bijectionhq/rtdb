@@ -1706,7 +1706,8 @@ rust/crates/fold-persisted/src/head.rs	rust/crates/fold-persisted	kernel+test	17
 rust/crates/fold-persisted/src/head/cold_input.rs	rust/crates/fold-persisted	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	cold_skip
 rust/crates/fold-persisted/src/head/frontier.rs	rust/crates/fold-persisted	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/fold-persisted/src/head/head_step.rs	rust/crates/fold-persisted	kernel	17	15	0	0	0	0	0	0	0	2	15	0	w8_ffc_steps
-rust/crates/fold-persisted/src/head/rewritten.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	1	0	2	0	0	0	0	-
+rust/crates/fold-persisted/src/head/rewritten.rs	rust/crates/fold-persisted	kernel	4	0	0	1	0	0	0	3	0	0	0	0	-
+rust/crates/fold-persisted/src/head/rewritten_step.rs	rust/crates/fold-persisted	kernel+test	11	8	0	0	0	0	0	0	2	1	8	0	root_cover;w26_c02_steps
 rust/crates/fold-persisted/src/head/row_lookup.rs	rust/crates/fold-persisted	kernel	25	0	0	0	0	0	0	24	0	1	0	0	-
 rust/crates/fold-persisted/src/head/row_lookup_step.rs	rust/crates/fold-persisted	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c03_steps
 rust/crates/fold-persisted/src/head/sketches.rs	rust/crates/fold-persisted	kernel	2	0	0	0	0	1	0	1	0	0	0	0	-

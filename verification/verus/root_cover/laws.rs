@@ -31,6 +31,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Link the header position and both kinds of evidence to the live row loss walk.
+fn a_rebuilt_row_is_lost_exactly_on_a_double_miss(
+    position: Option<i64>, cut: u64, written: bool, erased: bool,
+) {
+    let (at, owed) = crate::coverage::rebuild_row(position, cut);
+    let file = if owed { Some(written) } else { None };
+    let row = crate::rewritten_step::counted_at(at, file, erased);
+    let gap = crate::coverage::lacking(None, row.0, cut, row.1);
+    assert(gap == if owed && !written && !erased { Some(at) } else { None });
+    assert(position is None ==> at == 0 && owed);
+}
+
 pub ghost struct Table {
     pub live: ISet<nat>,
     pub held: ISet<nat>,

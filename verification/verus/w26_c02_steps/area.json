@@ -54,6 +54,142 @@
     "proof::laws::a_populated_product_has_a_right_witness_and_a_common_stride": "verification/verus/w26_c02_steps/laws.rs"
   },
   "controls": {
+    "w26_rebuild_ignores_the_file_count": {
+      "defect": "The account alone admits a short file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if !matches_count { return Err(Shortfall::File); }",
+          "replace": "if false { return Err(Shortfall::File); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "holds_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_skips_a_single_live_row": {
+      "defect": "The only row of a segment escapes the walk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "{ count == 0 }",
+          "replace": "{ count <= 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "has_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_reserves_only_one_entry": {
+      "defect": "The written set receives the budget for a single entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "count.saturating_mul(stride)",
+          "replace": "stride"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "set_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_drops_an_erase": {
+      "defect": "A missing version is reported lost even when the mask erased it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "Some(written) => written || erased",
+          "replace": "Some(written) => written"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "counted_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_looks_above_the_cut": {
+      "defect": "A version above the cut triggers a file lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if owed { Some(lookup()) } else { None }",
+          "replace": "Some(lookup())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "asks_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_reads_an_unneeded_mask": {
+      "defect": "An unclaimed version triggers a mask lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "matches!(file, Some(false))",
+          "replace": "!matches!(file, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "asks_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_forgets_a_missing_time": {
+      "defect": "The missing coordinate is reported as present.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "if written { None } else { Some(at) }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "missing_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_rebuild_hides_mask_failure": {
+      "defect": "The mask refusal is turned into a successful row lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "find": "Err(error) => return Err(error)",
+          "replace": "Err(error) => return Ok((at, true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/rewritten_step.rs",
+          "function": "oldest_lacking",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w26_c02_merge_erases": {
       "defect": "Treats an erase as a normal visit.",
       "mutate": [

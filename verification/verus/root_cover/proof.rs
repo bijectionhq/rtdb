@@ -24,6 +24,9 @@ mod page_statement;
 #[path = "../../../rust/crates/tx/src/transact/judged.rs"]
 mod judged;
 
+#[path = "../../../rust/crates/fold-persisted/src/head/rewritten_step.rs"]
+mod rewritten_step;
+
 mod laws;
 mod written;
 

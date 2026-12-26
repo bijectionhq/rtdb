@@ -12622,6 +12622,7 @@ rust/crates/fold-persisted/src/head.rs	without_masks	shell	makes the same change
 rust/crates/fold-persisted/src/head.rs	without_pending_sketches	shell	thin head-state wrapper delegating pure archive, census, and catalog-step decisions to head_step/cold_input/tail_sketches
 rust/crates/fold-persisted/src/head/frontier.rs	frontier	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/head/rewritten.rs	covered	shell	Projects batch time membership and the rebuild_gap of each live table into rebuilt for the same database and cut.
+rust/crates/fold-persisted/src/head/rewritten.rs	oldest_missing	shell	Reserves set_bytes, projects header positions through rebuild_row, and feeds the lazy file and mask observations from asks_file and oldest_lacking to oldest_lost.
 rust/crates/fold-persisted/src/head/rewritten.rs	wrote	shell	Reports refusals from rebuild_count and RebuildAccount::closes, collects batch positions from the batches table and stores oldest_missing under its table.
 rust/crates/fold-persisted/src/head/row_lookup.rs	admitted_deadline	shell	rescales the stored expiry and refuses one of another type
 rust/crates/fold-persisted/src/head/row_lookup.rs	capture_masked_rows	shell	walks the tables with an inherited erase; has_room and spent_after bound the evidence
