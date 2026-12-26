@@ -256,7 +256,10 @@
         "rtdb_adapter_api::typed::answer::answer_step::unwitnessed": "rust/crates/adapter-api/src/typed/answer_step.rs",
         "rtdb_adapter_api::typed::append::append_step::both": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::charge_row": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::condition_counter": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::conditionless": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::counted_within": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::counter_bindings": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::deadline_address": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::event_named": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::inline_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -266,9 +269,11 @@
         "rtdb_adapter_api::typed::append::append_step::operation_fits": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::permit_digest": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::publication_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::record_counts": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::scope_admitted": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::stage_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::submission_bytes": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+        "rtdb_adapter_api::typed::append::append_step::tuple_charge": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::append::append_step::units_fit": "rust/crates/adapter-api/src/typed/append/append_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::address_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::changes::changes_step::columns_complete": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -1509,6 +1514,13 @@
           "find": "let total = prior.saturating_add(row);",
           "replace": "let total = row;"
         },
+        "w14_c04_append_condition_binding": {
+          "function": "rtdb_adapter_api::typed::append::append_step::condition_counter",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "if bindings == 0 { None } else { Some(CounterFault::Binding) }",
+          "replace": "if bindings <= 1 { None } else { Some(CounterFault::Binding) }",
+          "defect": "Permit a condition counter to introduce a binding."
+        },
         "w14_c04_append_counted_within": {
           "function": "rtdb_adapter_api::typed::append::append_step::counted_within",
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
@@ -1526,6 +1538,20 @@
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "find": "    if bytes.len() != 16 {\n        return false;",
           "replace": "    if bytes.len() != 16 {\n        return true;"
+        },
+        "w14_c04_append_fallback_records": {
+          "function": "rtdb_adapter_api::typed::append::append_step::record_counts",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "primary.saturating_add(edits).saturating_add(fallback)",
+          "replace": "primary.saturating_add(edits)",
+          "defect": "Omit the fallback mutation arm."
+        },
+        "w14_c04_append_final_holders": {
+          "function": "rtdb_adapter_api::typed::append::append_step::tuple_charge",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "prior.saturating_add(held).saturating_add(final_count)",
+          "replace": "prior.saturating_add(held)",
+          "defect": "Leave the final holder population uncharged."
         },
         "w14_c04_append_inline_bytes": {
           "function": "rtdb_adapter_api::typed::append::append_step::inline_bytes",
@@ -1551,11 +1577,25 @@
           "find": "    units > 0 || generation_units > 0",
           "replace": "    units > 0"
         },
+        "w14_c04_append_observations": {
+          "function": "rtdb_adapter_api::typed::append::append_step::record_counts",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "(guards, writes.saturating_sub(observed))",
+          "replace": "(guards, writes)",
+          "defect": "Double charge observations as ordinary mutations."
+        },
         "w14_c04_append_operation_fits": {
           "function": "rtdb_adapter_api::typed::append::append_step::operation_fits",
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "find": "    bytes <= limit",
           "replace": "    bytes < limit"
+        },
+        "w14_c04_append_ordinary_binding": {
+          "function": "rtdb_adapter_api::typed::append::append_step::counter_bindings",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "if bindings.is_empty() { None } else { Some(bindings) }",
+          "replace": "Some(bindings)",
+          "defect": "Treat an empty add as a mandatory binding list."
         },
         "w14_c04_append_permit_digest": {
           "function": "rtdb_adapter_api::typed::append::append_step::permit_digest",
@@ -1592,6 +1632,13 @@
           "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
           "find": "    units <= limit",
           "replace": "    units < limit"
+        },
+        "w14_c04_append_unstaged": {
+          "function": "rtdb_adapter_api::typed::append::append_step::conditionless",
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    staged && fallback != 0",
+          "replace": "    fallback != 0",
+          "defect": "Accept a submission with a missing condition."
         },
         "w14_c07_certificate_anchor_matches": {
           "function": "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches",

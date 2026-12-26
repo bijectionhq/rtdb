@@ -528,6 +528,7 @@ rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_columnar	shell	cha
 rust/crates/adapter-api/src/typed/append.rs	charge_named_rows_with	shell	projects both arms and looks up each put's row for charge_row, leaving missing references to transaction lowering
 rust/crates/adapter-api/src/typed/append.rs	decode_rows	shell	decodes the rows and charges them
 rust/crates/adapter-api/src/typed/append.rs	decode_rows_columnar	shell	decodes the rows and charges them
+rust/crates/adapter-api/src/typed/append.rs	framing	shell	Projects wire group lengths into record_counts and tuple_charge, checks SubmitRecords and the byte envelope, and validates both arms using condition_counter and conditionless.
 rust/crates/adapter-api/src/typed/append.rs	guard	shell	charges each mutation or guard under the append budget
 rust/crates/adapter-api/src/typed/append.rs	inline	shell	lease_fits admits the attached width and inline_bytes reserves the attempt while the meter takes and restores the transient fields
 rust/crates/adapter-api/src/typed/append.rs	into_append	shell	copies the fields of one form to the other
@@ -548,6 +549,7 @@ rust/crates/adapter-api/src/typed/append.rs	submit_append_bytes	shell	sums answe
 rust/crates/adapter-api/src/typed/append.rs	table	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	unique	shell	refuses by name what append_step does not admit
 rust/crates/adapter-api/src/typed/append.rs	valid_edit	shell	refuses by name what append_step does not admit
+rust/crates/adapter-api/src/typed/append.rs	well_formed	shell	Dispatches mutation payloads to their typed validators and supplies counter_bindings, names_unit and ordered_bindings with the original references and ordinal.
 rust/crates/adapter-api/src/typed/changes.rs	admit_page	shell	Projects wire coordinates and event shapes to page_delivery and Window::admit, checks range marks and passes full encoded bytes and admitted deliveries to within_limits.
 rust/crates/adapter-api/src/typed/changes.rs	check_group	shell	may_be_split decides; asks the three shapes of each event
 rust/crates/adapter-api/src/typed/changes.rs	check_layout	shell	columns_complete decides; compares the type of each column

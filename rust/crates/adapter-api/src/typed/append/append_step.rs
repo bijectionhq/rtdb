@@ -187,3 +187,82 @@ pub(super) fn scope_admitted(width: usize, through: u64, tuples: usize) -> bool 
         width == 32 && through != 0
     }
 }
+
+/// Shared rows pay for the tuple itself and both holder populations.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == charged(prior as int + held + final_count),
+))]
+pub(super) fn tuple_charge(prior: usize, held: usize, final_count: usize) -> usize {
+    prior.saturating_add(held).saturating_add(final_count)
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ConditionCharge {
+    Guards(usize),
+    Mutations(usize),
+    Absent,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(super) open spec fn assertions(condition: ConditionCharge) -> int {
+    match condition { ConditionCharge::Guards(n) => n as int, _ => 0 }
+}
+
+pub(super) open spec fn edits(condition: ConditionCharge) -> int {
+    match condition { ConditionCharge::Mutations(n) => n as int, _ => 0 }
+}
+}
+
+/// An observation is carried as a mutation but charged only as a guard.
+/// Count both arms before removing observations, preserving saturation even for a malformed count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == charged(guards as int + assertions(condition) + observed + claims + globals),
+    out.1 == {
+        let total = charged(primary as int + edits(condition) + fallback);
+        if observed > total { 0 } else { total - observed }
+    },
+))]
+pub(super) fn record_counts(
+    guards: usize, condition: ConditionCharge, observed: usize, claims: usize, globals: usize,
+    primary: usize, fallback: usize,
+) -> (usize, usize) {
+    let (assertions, edits) = match condition {
+        ConditionCharge::Guards(count) => (count, 0),
+        ConditionCharge::Mutations(count) => (0, count),
+        ConditionCharge::Absent => (0, 0),
+    };
+    let guards = guards.saturating_add(assertions).saturating_add(observed).saturating_add(claims).saturating_add(globals);
+    let writes = primary.saturating_add(edits).saturating_add(fallback);
+    (guards, writes.saturating_sub(observed))
+}
+
+/// A staged fragment may carry edits for a condition sent in another part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (staged && fallback > 0),
+))]
+pub(super) fn conditionless(staged: bool, fallback: usize) -> bool {
+    staged && fallback != 0
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum CounterFault { Overflow, Binding }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Some(CounterFault::Overflow) <==> !refuses_overflow,
+    out == Some(CounterFault::Binding) <==> (refuses_overflow && bindings > 0),
+    out is None <==> (refuses_overflow && bindings == 0),
+))]
+pub(super) fn condition_counter(refuses_overflow: bool, bindings: usize) -> Option<CounterFault> {
+    if !refuses_overflow { return Some(CounterFault::Overflow); }
+    if bindings == 0 { None } else { Some(CounterFault::Binding) }
+}
+
+/// An ordinary add without bindings does not carry an ordered binding list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> bindings@.len() == 0,
+    out matches Some(list) ==> list == bindings,
+))]
+pub(super) fn counter_bindings<T>(bindings: &[T]) -> Option<&[T]> {
+    if bindings.is_empty() { None } else { Some(bindings) }
+}

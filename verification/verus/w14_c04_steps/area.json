@@ -18,6 +18,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::append_step::tuple_charge": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::record_counts": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::conditionless": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::condition_counter": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::append_step::counter_bindings": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+    "proof::laws::observations_move_between_both_arms_without_changing_the_charge": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::scoped_tuples_charge_each_side_once": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::zone_valid": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::face_valid": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::face_axis": "rust/crates/geometry/src/generator/generator_step.rs",
@@ -102,6 +109,108 @@
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
   },
   "controls": {
+    "w14_c04_append_final_holders": {
+      "defect": "Leave the final holder population uncharged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "prior.saturating_add(held).saturating_add(final_count)",
+          "replace": "prior.saturating_add(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "tuple_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_observations": {
+      "defect": "Double charge observations as ordinary mutations.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "(guards, writes.saturating_sub(observed))",
+          "replace": "(guards, writes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "record_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_fallback_records": {
+      "defect": "Omit the fallback mutation arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "primary.saturating_add(edits).saturating_add(fallback)",
+          "replace": "primary.saturating_add(edits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "record_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_unstaged": {
+      "defect": "Accept a submission with a missing condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "    staged && fallback != 0",
+          "replace": "    fallback != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "conditionless",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_condition_binding": {
+      "defect": "Permit a condition counter to introduce a binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "if bindings == 0 { None } else { Some(CounterFault::Binding) }",
+          "replace": "if bindings <= 1 { None } else { Some(CounterFault::Binding) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "condition_counter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c04_append_ordinary_binding": {
+      "defect": "Treat an empty add as a mandatory binding list.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "find": "if bindings.is_empty() { None } else { Some(bindings) }",
+          "replace": "Some(bindings)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/append/append_step.rs",
+          "function": "counter_bindings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "hold_capture_pending_edit_is_stable": {
       "defect": "The walk can proceed while a child edit is still pending.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs", "find": "Some(false) | None => None,", "replace": "Some(false) => None, None => Some(indexed),"}],

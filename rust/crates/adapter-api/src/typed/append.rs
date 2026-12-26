@@ -141,8 +141,8 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
         Some(Op::Delta(d)) => table(d.table.as_ref())?,
         Some(Op::Add(add)) => {
             bounded_add(add)?;
-            if !add.bindings.is_empty() {
-                ordered_bindings(&add.bindings, mutation_index)?;
+            if let Some(bindings) = append_step::counter_bindings(&add.bindings) {
+                ordered_bindings(bindings, mutation_index)?;
             }
         }
         Some(Op::Erase(erase)) => {
@@ -339,32 +339,25 @@ pub fn framing(
 ) -> Result<AppendUsage, AppendEnvelopeError> {
     use proto::alternative::Condition;
 
+    use append_step::{ConditionCharge, CounterFault};
+
     let alternative = request.alternative.as_ref();
-    let (condition_guards, condition_mutations) =
-        match alternative.and_then(|alt| alt.condition.as_ref()) {
-            Some(Condition::Guards(group)) => (group.guards.len(), 0),
-            Some(Condition::Adds(group)) => (0, group.adds.len()),
-            Some(Condition::RequireUnique(_)) => (0, 1),
-            Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
-            Some(Condition::ScopedUnique(condition)) => (0, condition.tuples.iter()
-                .fold(condition.tuples.len(), |cost, tuple| cost.saturating_add(tuple.holders.len()).saturating_add(tuple.final_holders.len()))),
-            Some(Condition::AdmittedBoundFit(fit)) => (0, fit.groups.len()),
-            None => (0, 0),
-        };
-    let observed = arm_observations(request).count();
-    let guard_count = request
-        .guards
-        .len()
-        .saturating_add(condition_guards)
-        .saturating_add(observed)
-        .saturating_add(request.fence_claims.len())
-        .saturating_add(request.expect_global.len());
-    let mutation_count = request
-        .mutations
-        .len()
-        .saturating_add(condition_mutations)
-        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()))
-        .saturating_sub(observed);
+    let charge = match alternative.and_then(|alt| alt.condition.as_ref()) {
+        Some(Condition::Guards(group)) => ConditionCharge::Guards(group.guards.len()),
+        Some(Condition::Adds(group)) => ConditionCharge::Mutations(group.adds.len()),
+        Some(Condition::RequireUnique(_)) => ConditionCharge::Mutations(1),
+        Some(Condition::RequireUniqueAll(group)) => ConditionCharge::Mutations(group.tuples.len()),
+        Some(Condition::ScopedUnique(condition)) => ConditionCharge::Mutations(
+            condition.tuples.iter().fold(condition.tuples.len(), |cost, tuple|
+                append_step::tuple_charge(cost, tuple.holders.len(), tuple.final_holders.len())),
+        ),
+        Some(Condition::AdmittedBoundFit(fit)) => ConditionCharge::Mutations(fit.groups.len()),
+        None => ConditionCharge::Absent,
+    };
+    let (guard_count, mutation_count) = append_step::record_counts(
+        request.guards.len(), charge, arm_observations(request).count(), request.fence_claims.len(), request.expect_global.len(),
+        request.mutations.len(), alternative.map_or(0, |alt| alt.on_false.len()),
+    );
     let records = SubmitRecords { guards: guard_count, mutations: mutation_count };
     if !records.fits() {
         return Err(AppendEnvelopeError::EnvelopeExceeded);
@@ -420,11 +413,14 @@ pub fn framing(
                 let mut cells = BTreeSet::new();
                 for add in &group.adds {
                     bounded_add(add)?;
-                    require(
-                        proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse),
-                        "a condition add refuses overflow",
-                    )?;
-                    require(add.bindings.is_empty(), "a condition add binds no unit")?;
+                    if let Some(fault) = append_step::condition_counter(
+                        proto::Overflow::try_from(add.overflow) == Ok(proto::Overflow::Refuse), add.bindings.len(),
+                    ) {
+                        return Err(invalid_request_status(match fault {
+                            CounterFault::Overflow => "a condition add refuses overflow",
+                            CounterFault::Binding => "a condition add binds no unit",
+                        }).into());
+                    }
                     let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
                     require(
                         cells.insert((named, &add.place, &add.id, &add.column)),
@@ -466,8 +462,7 @@ pub fn framing(
                     )?;
                 }
             }
-            None if matches!(source, AppendMode::PublicationPart)
-                && !alternative.on_false.is_empty() => {}
+            None if append_step::conditionless(matches!(source, AppendMode::PublicationPart), alternative.on_false.len()) => {}
             None => {
                 return Err(invalid_request_status("missing adapter alternative condition").into());
             }
@@ -729,6 +724,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn both_arms_charge_observations_once_and_only_parts_can_omit_a_condition() {
+        let observed = || proto::Mutation {
+            op: Some(proto::mutation::Op::Observe(proto::Guard {
+                guard: Some(proto::guard::Guard::Answer(Bytes::from_static(&[1]))),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let mut request = proto::SubmitRequest {
+            mutations: vec![observed()],
+            alternative: Some(proto::Alternative { condition: None, on_false: vec![observed()] }),
+            incarnation: Some(proto::submit_request::Incarnation::of(None)),
+            ..Default::default()
+        };
+        let usage = framing(&request, 0, AppendMode::PublicationPart).unwrap();
+        assert_eq!((usage.guards, usage.mutations), (2, 0));
+        assert!(matches!(framing(&request, 0, AppendMode::Submission), Err(AppendEnvelopeError::Malformed(_))));
+        request.alternative.as_mut().unwrap().on_false.clear();
+        assert!(matches!(framing(&request, 0, AppendMode::PublicationPart), Err(AppendEnvelopeError::Malformed(_))));
     }
 
     #[test]
