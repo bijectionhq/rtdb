@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The sealed reply gets a fresh transport check even if its groups fit the caller's budget.
+fn sealed_delivery_budget(count: usize, groups: usize, requested: usize, reply: usize, transport: usize)
+    requires count <= u32::MAX, groups <= requested, groups <= transport,
+{
+    let prepared = pages_step::delivery_budget(count, groups, requested, transport);
+    assert(prepared is Fits);
+    let sealed = pages_step::delivery_budget(count, reply, transport, transport);
+    assert(sealed is Fits <==> reply <= transport);
+    assert(sealed is TooLarge <==> reply > transport && count <= 1);
+    if let pages_step::DeliveryBudget::Retry(next) = sealed {
+        assert(0 < next < count && next <= u32::MAX);
+        assert(2 * next <= count < 2 * next + 2);
+    }
+}
+
 /// The order in which a page reads its tables does not change where it ends.
 proof fn a_page_end_ignores_the_order(held: Option<u64>, one: u64, other: u64)
     ensures

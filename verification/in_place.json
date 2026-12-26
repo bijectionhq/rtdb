@@ -3913,6 +3913,7 @@
         "rtdb_adapter_server::protocol::native::native_step::unit_limit": "rust/crates/adapter-server/src/protocol/native/native_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::cut_time": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_server::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::last_commit": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::names_one_key": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -6516,6 +6517,12 @@
           "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
           "find": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position > 0",
           "replace": "pub(super) fn cut_time(position: u64, micros: i64) -> Option<i64> {\n    if position >= 0"
+        },
+        "w15_c07_pages_delivery_budget": {
+          "function": "rtdb_adapter_server::protocol::pages::pages_step::delivery_budget",
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "DeliveryBudget::Retry(count / 2)",
+          "replace": "DeliveryBudget::Retry(count)"
         },
         "w15_c07_pages_earlier_restore": {
           "function": "rtdb_adapter_server::protocol::pages::pages_step::earlier_restore",

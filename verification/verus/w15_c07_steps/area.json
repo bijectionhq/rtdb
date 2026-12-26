@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::laws::sealed_delivery_budget": "verification/verus/w15_c07_steps/laws.rs",
     "proof::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::pages_step::refuses_latest": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -103,6 +105,16 @@
     "proof::laws::only_the_last_end_is_empty": "verification/verus/w15_c07_steps/laws.rs"
   },
   "controls": {
+    "retry_with_zero_resets_the_event_limit": {
+      "defect": "A singleton over budget retries with zero and reopens the entire window.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"if count > 1 && (bytes > requested || bytes > transport)","replace":"if count > 0 && (bytes > requested || bytes > transport)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
+    },
+    "singleton_exceeds_transport": {
+      "defect": "An indivisible event evades the hard ceiling when the client requested a larger reply.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"} else if bytes > transport {","replace":"} else if bytes > requested {"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"delivery_budget","category":"postcondition not satisfied"}]
+    },
     "w15_c07_pages_page_end": {
       "defect": "Keeps the later of two ends.",
       "mutate": [

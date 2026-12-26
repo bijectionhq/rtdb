@@ -1865,9 +1865,10 @@ class ProtocolsShellTests(ShellCase):
             ("events.chunk_by(same_delivery).take(remaining)", "events.chunk_by(same_delivery)"),
             ("remaining -= 1;\n            }\n            if end > 0", "remaining -= delivery.len();\n            }\n            if end > 0"),
             ("delivery_position(left) == delivery_position(right)", "delivery_position(left).0 == delivery_position(right).0"),
-            ("if count > 1 {\n                limit = count / 2;", "if count > 0 {\n                limit = count / 2;"),
-            ("if bytes > limits.byte_limit().min(transport_bytes)", "if false"),
-            ("if bytes > transport_bytes {", "if bytes > limits.byte_limit() {"),
+            ("limit = next;", "limit = count;"),
+            ("delivery_budget(count, bytes, limits.byte_limit(), transport_bytes)", "DeliveryBudget::Fits"),
+            ("limits.byte_limit(), transport_bytes)", "limits.byte_limit(), limits.byte_limit())"),
+            ("let event = prefix.first()", "let event = prefix.last()"),
             ("delivery_position(events.last().ok_or_else(internal)?)", "delivery_position(events.first().ok_or_else(internal)?)"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
@@ -1903,7 +1904,11 @@ class ProtocolsShellTests(ShellCase):
     def test_positioned_reply_charges_the_exact_sealed_envelope(self):
         self.check_rejected_replacements(
             "change-feed", "a positioned page sizes the sealed reply and retries a shorter prepared prefix",
-            "if changes_reply_bytes(&page, database) > MAX_GRPC_MESSAGE_BYTES {", ("if false {",),
+            "let bytes = changes_reply_bytes(&page, database);", ("let bytes = 0;",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "a positioned page sizes the sealed reply and retries a shorter prepared prefix",
+            "positioned.events = u32::try_from(next)", ("positioned.events = u32::try_from(count)",),
         )
 
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):

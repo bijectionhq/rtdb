@@ -35,6 +35,8 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages_step;
 
+use pages_step::{DeliveryBudget, delivery_budget};
+
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
 pub trait TypedChangeSource: Send + Sync {
@@ -443,12 +445,14 @@ async fn project_change_window<A>(
         };
         if let Some(positioned) = &mut limits {
             source.seal_positioned_page(&mut page).await?;
-            if changes_reply_bytes(&page, database) > MAX_GRPC_MESSAGE_BYTES {
-                if count > 1 {
-                    positioned.events = (count / 2) as u32;
+            let bytes = changes_reply_bytes(&page, database);
+            match delivery_budget(count, bytes, MAX_GRPC_MESSAGE_BYTES, MAX_GRPC_MESSAGE_BYTES) {
+                DeliveryBudget::Fits => {}
+                DeliveryBudget::Retry(next) => {
+                    positioned.events = u32::try_from(next).map_err(|_| Reason::Internal(proto::Empty {}))?;
                     continue;
                 }
-                return Err(oversized_row_page(&page));
+                DeliveryBudget::TooLarge => return Err(oversized_row_page(&page)),
             }
         }
         return Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)));
@@ -497,12 +501,13 @@ fn bounded_groups<'p>(
         let count = limit - remaining;
         let wire = encode_groups(prefix.iter().copied(), tables, projection)?;
         let bytes = wire.encoded_len();
-        if bytes > limits.byte_limit().min(transport_bytes) {
-            if count > 1 {
-                limit = count / 2;
+        match delivery_budget(count, bytes, limits.byte_limit(), transport_bytes) {
+            DeliveryBudget::Fits => {}
+            DeliveryBudget::Retry(next) => {
+                limit = next;
                 continue;
             }
-            if bytes > transport_bytes {
+            DeliveryBudget::TooLarge => {
                 let event = prefix.first().and_then(|(_, events)| events.first()).ok_or_else(internal)?;
                 let receipt = event.writer_receipt.as_ref().ok_or_else(internal)?;
                 return Err(row_item_bytes_refusal(receipt, event.interest, transport_bytes));
@@ -1519,6 +1524,18 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, Some(2));
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[test]
+    fn a_sealed_reply_must_shrink_again_even_after_its_groups_fit() {
+        assert_eq!(delivery_budget(5, 8, 8, 10), DeliveryBudget::Fits);
+        assert_eq!(delivery_budget(5, 9, 8, 10), DeliveryBudget::Retry(2));
+        assert_eq!(delivery_budget(5, 11, 10, 10), DeliveryBudget::Retry(2));
+        assert_eq!(delivery_budget(2, 11, 12, 10), DeliveryBudget::Retry(1));
+        assert_eq!(delivery_budget(1, 10, 8, 10), DeliveryBudget::Fits);
+        for count in [0, 1] {
+            assert_eq!(delivery_budget(count, 11, 12, 10), DeliveryBudget::TooLarge);
+        }
     }
 
     #[test]

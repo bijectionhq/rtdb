@@ -128,6 +128,34 @@ pub(super) fn last_commit(commits: usize, limit: usize) -> Option<usize> {
     }
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeliveryBudget {
+    Fits,
+    Retry(usize),
+    TooLarge,
+}
+
+/// A final indivisible delivery can exceed the requested size but never the transport ceiling.
+/// A retry must retain a positive count because zero requests the server maximum.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Fits <==> bytes <= transport && (count <= 1 || bytes <= requested),
+        out is TooLarge <==> bytes > transport && count <= 1,
+        out is Retry <==> count > 1 && (bytes > transport || bytes > requested),
+        out matches DeliveryBudget::Retry(next) ==> 0 < next < count && next == count / 2,
+))]
+pub(super) fn delivery_budget(count: usize, bytes: usize, requested: usize, transport: usize) -> DeliveryBudget {
+    if count > 1 && (bytes > requested || bytes > transport) {
+        DeliveryBudget::Retry(count / 2)
+    } else if bytes > transport {
+        DeliveryBudget::TooLarge
+    } else {
+        DeliveryBudget::Fits
+    }
+}
+
 /// The time of a cut. The empty prefix has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
