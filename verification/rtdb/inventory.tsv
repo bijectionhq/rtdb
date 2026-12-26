@@ -6097,6 +6097,7 @@ rust/crates/sql-syntax/src/date_time_field.rs	protocol_parser_steps	verus	keep	r
 rust/crates/sql-syntax/src/diagnostic.rs	w7_db_cell_sql_steps	verus	keep	r-w4-query	Furthest failure payloads in encounter order, tied expectations given the membership result, detail precedence and least enclosing byte span (w7_db_cell_sql_steps)	design	active
 rust/crates/sql-syntax/src/infix.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 rust/crates/sql-syntax/src/lexer.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes. (w17_c05_steps)	inferred	active
+rust/crates/sql-syntax/src/lexer/lexer_step.rs	sql_ident	verus	keep	r-w4-query	The lexer and qualified-name reader agree on simple spellings and diverge exactly at non-ASCII continuations of SQL words	design	active
 rust/crates/sql-syntax/src/lexer/lexer_step.rs	w17_c05_steps	verus	keep	r-w1-core	W17-C05: Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes. (w17_c05_steps)	design	active
 rust/crates/sql-syntax/src/parser.rs	sql_infix	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active
 rust/crates/sql-syntax/src/parser.rs	sql_precedence	verus	keep	r-w4-query	RTDB.Query.Precedence power, binds, binds_right_iff, binds_left_iff, left_associative, binds_top (link sql_precedence)	design	active
@@ -18273,6 +18274,8 @@ verification/verus/sql_calls/proof.rs	-	verus	keep	r-w4-query	Mount the scalar i
 verification/verus/sql_calls/proof.rs	sql_calls	verus	keep	r-w4-query	Mount the scalar identities used by the binder (sql_calls).	design	active
 verification/verus/sql_ident/area.json	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/area.json	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
+verification/verus/sql_ident/laws.rs	-	verus	keep	r-w4-query	Word boundaries and the round trip of simple spellings between the lexer and identifier reader	design	active
+verification/verus/sql_ident/laws.rs	sql_ident	verus	keep	r-w4-query	Word boundaries and the round trip of simple spellings between the lexer and identifier reader	design	active
 verification/verus/sql_ident/proof.rs	-	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_ident/proof.rs	sql_ident	verus	keep	r-w4-query	sql_ident round_trip and simple_reads_back: quoted and unquoted parts read back (Verus sql_ident)	design	active
 verification/verus/sql_infix/area.json	-	verus	keep	r-w4-query	SQL infix symbols determine precedence, operand coercion, regex flags, JSON path shape and result conversion (sql_infix)	design	active

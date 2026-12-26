@@ -3886,7 +3886,7 @@ rust/crates/sql-syntax/src/date_time_field.rs	rust/crates/sql-syntax	kernel	1	0	
 rust/crates/sql-syntax/src/diagnostic.rs	rust/crates/sql-syntax	kernel+test	23	0	0	7	0	0	0	9	4	3	0	0	-
 rust/crates/sql-syntax/src/infix.rs	rust/crates/sql-syntax	kernel+test	5	2	0	0	0	0	0	0	1	2	2	0	sql_infix
 rust/crates/sql-syntax/src/lexer.rs	rust/crates/sql-syntax	kernel+test	37	0	0	5	0	0	0	27	4	1	0	0	-
-rust/crates/sql-syntax/src/lexer/lexer_step.rs	rust/crates/sql-syntax	kernel	18	16	0	0	0	0	0	0	0	2	16	0	w17_c05_steps
+rust/crates/sql-syntax/src/lexer/lexer_step.rs	rust/crates/sql-syntax	kernel	18	16	0	0	0	0	0	0	0	2	16	0	sql_ident;w17_c05_steps
 rust/crates/sql-syntax/src/parser.rs	rust/crates/sql-syntax	kernel+test	231	0	0	3	0	0	0	217	10	1	0	0	-
 rust/crates/sql-syntax/src/parser/query.rs	rust/crates/sql-syntax	kernel	55	0	0	0	0	0	0	55	0	0	0	0	-
 rust/crates/sql-syntax/src/parser/query/query_step.rs	rust/crates/sql-syntax	kernel	17	16	0	0	0	0	0	0	0	1	16	0	w14_c07_steps

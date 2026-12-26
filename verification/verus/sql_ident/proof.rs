@@ -13,4 +13,9 @@ mod lexicon;
 #[path = "../../../rust/crates/sql-ident/src/qualified.rs"]
 mod qualified;
 
+#[path = "../../../rust/crates/sql-syntax/src/lexer/lexer_step.rs"]
+mod lexer_step;
+
+mod laws;
+
 fn main() {}

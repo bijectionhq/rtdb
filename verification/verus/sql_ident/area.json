@@ -13,9 +13,17 @@
     "--verify-module",
     "lexicon",
     "--verify-module",
-    "qualified"
+    "qualified",
+    "--verify-module",
+    "lexer_step",
+    "--verify-module",
+    "laws"
   ],
   "required_functions": {
+    "proof::lexer_step::word_end": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+    "proof::lexer_step::lead": "rust/crates/sql-syntax/src/lexer/lexer_step.rs",
+    "proof::laws::word_boundaries": "verification/verus/sql_ident/laws.rs",
+    "proof::laws::printed_part": "verification/verus/sql_ident/laws.rs",
     "proof::production::quote": "rust/crates/sql-ident/src/quoting.rs",
     "proof::production::read_quoted": "rust/crates/sql-ident/src/quoting.rs",
     "proof::production::round_trip": "rust/crates/sql-ident/src/quoting.rs",
@@ -45,6 +53,40 @@
     "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
+    "qualified_reader_stops_at_non_ascii": {
+      "defect": "A qualified name is claimed to stop at the ASCII token boundary even when a non-ASCII character follows.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_ident/laws.rs",
+          "find": "    (token, part)\n}",
+          "replace": "    (token, token)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_ident/laws.rs",
+          "function": "word_boundaries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dollar_separates_name_parts": {
+      "defect": "A dollar is treated as a part separator even though it continues the identifier.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_ident/laws.rs",
+          "find": "cut == text@.len() || text@[cut as int] == 46,",
+          "replace": "cut == text@.len() || text@[cut as int] == 36,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_ident/laws.rs",
+          "function": "printed_part",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "quote_keeps_single_quotes": {
       "defect": "A quote inside the identifier is written once, so reading stops early.",
       "mutate": [
