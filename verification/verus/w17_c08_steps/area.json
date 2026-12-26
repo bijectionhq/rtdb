@@ -47,6 +47,7 @@
     "proof::calendar_step::signed_year": "rust/crates/value/src/calendar/calendar_step.rs",
     "proof::calendar_step::form_of": "rust/crates/value/src/calendar/calendar_step.rs",
     "proof::calendar_step::is_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
+    "proof::calendar_step::read_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
     "proof::calendar_step::fraction_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
     "proof::calendar_step::is_clock": "rust/crates/value/src/calendar/calendar_step.rs",
     "proof::calendar_step::clock_nanos": "rust/crates/value/src/calendar/calendar_step.rs",
@@ -596,6 +597,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "leading_zeroes_lose_their_places": {
+      "defect": "The clock treats the significant digits as nanoseconds regardless of their width.",
+      "mutate": [{"file":"rust/crates/value/src/calendar/calendar_step.rs","find":"Some(fraction_nanos(number_of(digits), digits.len()) as u32)","replace":"Some(number_of(digits) as u32)"}],
+      "expect": [{"file":"rust/crates/value/src/calendar/calendar_step.rs","function":"read_fraction","category":"postcondition not satisfied"}]
     },
     "w17_c08_calendar_is_fraction": {
       "defect": "Takes letters for a fraction of a second.",

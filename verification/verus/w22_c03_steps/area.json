@@ -46,6 +46,8 @@
     "proof::iso_step::is_supported": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::has_date_widths": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::admits_sign": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::date_fields": "rust/crates/value/src/instant_text/iso_step.rs",
+    "proof::iso_step::clock_second": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::year_in_cycle": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::is_numeric_offset": "rust/crates/value/src/instant_text/iso_step.rs",
     "proof::iso_step::settled_second": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -560,6 +562,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "month_takes_a_letter": {
+      "defect": "A date accepts non-numeric month bytes.",
+      "mutate": [{"file":"rust/crates/value/src/instant_text/iso_step.rs","find":" && calendar_step::all_digits(month)","replace":""}],
+      "expect": [{"file":"rust/crates/value/src/instant_text/iso_step.rs","function":"date_fields","category":"postcondition not satisfied"}]
+    },
+    "midnight_ignores_the_fraction": {
+      "defect": "A nonzero fraction at the end of day still carries to the next date.",
+      "mutate": [{"file":"rust/crates/value/src/instant_text/iso_step.rs","find":"!is_clock(hour, minute, settled, nanos)","replace":"!is_clock(hour, minute, settled, 0)"}],
+      "expect": [{"file":"rust/crates/value/src/instant_text/iso_step.rs","function":"clock_second","category":"postcondition not satisfied"}]
     },
     "w22_c03_iso_admits_sign": {
       "defect": "Admits a plus sign before four digits.",

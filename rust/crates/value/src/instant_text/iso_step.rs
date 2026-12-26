@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
+use crate::calendar::calendar_step;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -95,6 +96,26 @@ pub(super) fn admits_sign(first: Option<u8>, digits: usize, zero: bool) -> bool 
     }
 }
 
+/// The caller removes one leading sign from the year and passes its original first byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> {
+    &&& day@.len() == 2 && month@.len() == 2 && 4 <= digits@.len() <= 10
+    &&& calendar_step::digits_only(day@) && calendar_step::digits_only(month@)
+    &&& calendar_step::digits_only(digits@)
+    &&& if first == Some(43u8) {
+        digits@.len() > 4
+    } else if first == Some(45u8) {
+        !(forall|i: int| 0 <= i < digits@.len() ==> #[trigger] digits@[i] == 48)
+    } else {
+        digits@.len() == 4
+    }
+}))]
+pub(super) fn date_fields(day: &[u8], month: &[u8], first: Option<u8>, digits: &[u8]) -> bool {
+    has_date_widths(day.len(), month.len(), digits.len())
+        && calendar_step::all_digits(day) && calendar_step::all_digits(month)
+        && calendar_step::all_digits(digits)
+        && admits_sign(first, digits.len(), calendar_step::all_zeros(digits))
+}
+
 /// A year as whole cycles and a year of the same sign within one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.0 * 10_000 + out.1 == year,
@@ -141,6 +162,19 @@ pub(super) fn is_clock(hour: u32, minute: u32, second: u32, nanos: u32) -> bool 
 ))]
 pub(super) fn second_of_day(hour: u32, minute: u32, second: u32) -> u32 {
     hour * 3600 + minute * 60 + second
+}
+
+/// Only an exact end-of-day midnight carries. Only a terminal leap second is folded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures ({
+    let s = if hour == 23 && minute == 59 && second == 60 { 59int } else { second as int };
+    &&& (out is Some) == (nanos < 1_000_000_000 && on_clock(hour as int, minute as int, s, nanos as int))
+    &&& out matches Some(t) ==> t == since_midnight(hour as int, minute as int, s) && t <= 86_400
+    &&& out == Some(86_400u32) <==> (hour == 24 && minute == 0 && second == 0 && nanos == 0)
+})))]
+pub(super) fn clock_second(hour: u32, minute: u32, second: u32, nanos: u32) -> Option<u32> {
+    let settled = settled_second(hour, minute, second);
+    if !is_within_second(nanos) || !is_clock(hour, minute, settled, nanos) { return None; }
+    Some(second_of_day(hour, minute, settled))
 }
 
 /// The seconds from the Unix epoch to a second of a local day whose clock is `offset` seconds east of UTC.

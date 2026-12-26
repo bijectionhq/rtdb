@@ -8,6 +8,11 @@ mod objects_step;
 mod basis_step;
 #[path = "../../../rust/crates/typed/src/procedure_step.rs"]
 mod procedure_step;
+#[path = "../../../rust/crates/value/src/calendar/calendar_step.rs"]
+pub(crate) mod calendar_step;
+mod calendar {
+    pub(crate) use crate::calendar_step;
+}
 #[path = "../../../rust/crates/value/src/instant_text/iso_step.rs"]
 mod iso_step;
 #[path = "../../../rust/crates/log/src/parked_root/rewind_step.rs"]

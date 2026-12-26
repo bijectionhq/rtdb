@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/value/src/calendar.rs"],
+      "require": {
+        "only a decimal point introduces a fraction and absence means zero": "pub\\(crate\\) fn clock_fraction\\(rest: &\\[u8\\]\\) -> Option<u32> \\{\\s*match rest \\{\\s*\\[\\] => Some\\(0\\),\\s*\\[b'\\.', digits @ \\.\\.\\] => calendar_step::read_fraction\\(digits\\),\\s*_ => None,\\s*\\}\\s*\\}",
+        "local clocks preserve the fraction through second validation": "\\(two_digits\\(h1, h2\\), two_digits\\(m1, m2\\), two_digits\\(s1, s2\\), clock_fraction\\(rest\\)\\.ok_or_else\\(bad\\)\\?\\)\\s*\\}\\s*_ => return Err\\(bad\\(\\)\\),\\s*\\};\\s*let \\(Some\\(hour\\), Some\\(minute\\), Some\\(second\\)\\) = \\(hour, minute, second\\) else \\{ return Err\\(bad\\(\\)\\); \\};\\s*if !calendar_step::is_clock\\(hour, minute, second\\) \\{ return Err\\(bad\\(\\)\\); \\}\\s*Ok\\(calendar_step::clock_nanos\\(hour, minute, second, u64::from\\(nanos\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/instant_text.rs"],
+      "require": {
+        "the year loses at most one sign and retains its original first byte": "fn is_date\\(day: &str, month: &str, year: &str\\) -> bool \\{\\s*let digits = year\\.strip_prefix\\(\\['\\+', '-'\\]\\)\\.unwrap_or\\(year\\);\\s*iso_step::date_fields\\(day\\.as_bytes\\(\\), month\\.as_bytes\\(\\), year\\.bytes\\(\\)\\.next\\(\\), digits\\.as_bytes\\(\\)\\)\\s*\\}",
+        "instant clocks validate all three pairs and return the checked second and fraction": "fn parse_clock\\(clock: &\\[u8\\]\\) -> Result<\\(u32, u32\\)> \\{\\s*let &\\[h1, h2, b':', m1, m2, b':', s1, s2, ref rest @ \\.\\.\\] = clock else \\{ return Err\\(invalid\\(\\)\\); \\};\\s*let pair = \\|tens, ones\\| two_digits\\(tens, ones\\)\\.ok_or_else\\(invalid\\);\\s*let \\(hour, minute, second\\) = \\(pair\\(h1, h2\\)\\?, pair\\(m1, m2\\)\\?, pair\\(s1, s2\\)\\?\\);\\s*let nanos = clock_fraction\\(rest\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let second = iso_step::clock_second\\(hour, minute, second, nanos\\)\\.ok_or_else\\(invalid\\)\\?;\\s*Ok\\(\\(second, nanos\\)\\)\\s*\\}"
+      }
+    }
+  ]
+}

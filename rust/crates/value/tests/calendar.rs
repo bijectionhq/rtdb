@@ -1,6 +1,26 @@
 use rtdb_value::{calendar::{CivilDate as Date, CivilDateTime as DateTime, MAX_EPOCH_DAY, MIN_EPOCH_DAY, NANOS_PER_DAY}, zone::{FixedOffset, ZoneId, TZDB_SHA256, TZDB_VERSION}, instant_text::Instant};
 
 #[test]
+fn instant_and_local_clocks_agree_on_fraction_width_and_leading_zeroes() {
+    use rtdb_value::calendar::parse_iso_local_time;
+
+    for (suffix, nanos) in [("", 0), (".", 0), (".1", 100_000_000), (".000001", 1000), (".000000001", 1), (".999999999", 999_999_999)] {
+        let clock = format!("00:00:00{suffix}");
+        assert_eq!(parse_iso_local_time(&clock).unwrap(), nanos);
+        assert_eq!(u64::from(Instant::parse_iso(&format!("1970-01-01T{clock}Z")).unwrap().nanos()), nanos);
+    }
+    for clock in ["00:00:00.1234567890", "00:00:00.1x", "00:00:00,1", "24:00:00.000000001", "23:58:60"] {
+        assert!(parse_iso_local_time(clock).is_err());
+        assert!(Instant::parse_iso(&format!("1970-01-01T{clock}Z")).is_err());
+    }
+    assert_eq!(Instant::parse_iso("1970-01-01T24:00:00.000Z").unwrap().seconds(), 86_400);
+    assert_eq!(Instant::parse_iso("1970-01-01T23:59:60Z").unwrap().seconds(), 86_399);
+    for date in ["-0000-01-01", "+1970-01-01", "1970-0a-01", "1970-01-+1"] {
+        assert!(Instant::parse_iso(&format!("{date}T00:00:00Z")).is_err());
+    }
+}
+
+#[test]
 fn calendar_serde_uses_validated_iso_dates_and_retains_wide_admission_values() {
     let date = Date::from_ymd(280_000,2,29).unwrap();
     assert_eq!(serde_json::to_string(&date).unwrap(),"\"+280000-02-29\"");

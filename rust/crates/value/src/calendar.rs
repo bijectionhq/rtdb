@@ -7,7 +7,7 @@ use crate::error::{Anomaly, Result};
 pub mod age;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod calendar_step;
+pub(crate) mod calendar_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
 use calendar_step::YearForm;
@@ -231,11 +231,11 @@ pub(crate) fn two_digits(tens: u8, ones: u8) -> Option<u32> {
     Some((tens - b'0') as u32 * 10 + (ones - b'0') as u32)
 }
 
-/// The digits of a fraction of a second, at most nine, from what follows the seconds: nothing, or a point and the digits.
-pub(crate) fn clock_fraction(rest: &[u8]) -> Option<&[u8]> {
+/// The nanoseconds after the seconds field, with an absent fraction denoting zero.
+pub(crate) fn clock_fraction(rest: &[u8]) -> Option<u32> {
     match rest {
-        [] => Some(rest),
-        [b'.', digits @ ..] if calendar_step::is_fraction(digits) => Some(digits),
+        [] => Some(0),
+        [b'.', digits @ ..] => calendar_step::read_fraction(digits),
         _ => None,
     }
 }
@@ -245,8 +245,8 @@ pub(crate) fn clock_fraction(rest: &[u8]) -> Option<&[u8]> {
 /// Values outside one day, offsets and leap seconds return an error.
 pub fn parse_iso_local_time(text: &str) -> Result<u64> {
     let bad = || Anomaly::from_code(crate::errors::INVALID_TIME, "Invalid ISO local time");
-    let (hour, minute, second, fraction) = match text.as_bytes() {
-        &[h1, h2, b':', m1, m2] => (two_digits(h1, h2), two_digits(m1, m2), Some(0), b"".as_slice()),
+    let (hour, minute, second, nanos) = match text.as_bytes() {
+        &[h1, h2, b':', m1, m2] => (two_digits(h1, h2), two_digits(m1, m2), Some(0), 0),
         &[h1, h2, b':', m1, m2, b':', s1, s2, ref rest @ ..] => {
             (two_digits(h1, h2), two_digits(m1, m2), two_digits(s1, s2), clock_fraction(rest).ok_or_else(bad)?)
         }
@@ -254,6 +254,5 @@ pub fn parse_iso_local_time(text: &str) -> Result<u64> {
     };
     let (Some(hour), Some(minute), Some(second)) = (hour, minute, second) else { return Err(bad()); };
     if !calendar_step::is_clock(hour, minute, second) { return Err(bad()); }
-    let nanos = calendar_step::fraction_nanos(calendar_step::number_of(fraction), fraction.len());
-    Ok(calendar_step::clock_nanos(hour, minute, second, nanos))
+    Ok(calendar_step::clock_nanos(hour, minute, second, u64::from(nanos)))
 }

@@ -7757,6 +7757,7 @@ rust/crates/value/src/calendar.rs	civil_date	verus	keep	r-w1-core	A Gregorian da
 rust/crates/value/src/calendar.rs	w17_c08_steps	verus	keep	r-w1-core	W17-C08: Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars. (w17_c08_steps)	inferred	active
 rust/crates/value/src/calendar/age.rs	age	verus	keep	r-w1-core	AGE: a month counts once reached, and months, days and clock make the end.	design	active
 rust/crates/value/src/calendar/calendar_step.rs	w17_c08_steps	verus	keep	r-w1-core	W17-C08: Pure decisions for change pages, read tokens, filter cells, civil dates and clocks, the rows of trie leaves, and the arguments of search scalars. (w17_c08_steps)	design	active
+rust/crates/value/src/calendar/calendar_step.rs	w22_c03_steps	verus	keep	r-w1-core	ISO instant fields reuse Gregorian byte and fraction validation (w22_c03_steps)	design	active
 rust/crates/value/src/calendar/civil_date.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 rust/crates/value/src/calendar/civil_date.rs	cast_table	verus	keep	r-w4-query	A cast that the plan takes to refuse nothing refuses no value of its source type (cast_table)	design	active
 rust/crates/value/src/calendar/civil_date.rs	civil_date	verus	keep	r-w1-core	A Gregorian date and its day number undo each other over the whole calendar (no Lean statement)	design	active
@@ -10994,6 +10995,7 @@ verification/rtdb/shells/inherited-fold.json	-	shell	retire	s3e	GONE-WITH-MECHAN
 verification/rtdb/shells/inherited-restore.json	-	shell	keep	eg-multi-route	a committed owned floor precedes inherited evidence and parked Exact lookup [rtdb-cell, rtdb-writer, rtdb-log, rtdb-adapter-server, rtdb-tx, rtdb-fold-persisted, rtdb-history]	design	active
 verification/rtdb/shells/interval-cut.json	-	shell	keep	r-w4-query	One interval has one result in a qualifier, as an interval and as a text (interval_cut)	design	active
 verification/rtdb/shells/invisible-name.json	-	shell	keep	eg-w8-access	Pgwire checks installation through the admitted session [rtdb-pgwire]	design	active
+verification/rtdb/shells/iso-clocks.json	-	shell	keep	r-w1-core	Local and instant clock readers preserve the admitted fraction and field order	design	active
 verification/rtdb/shells/issued-bounds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/judged-totals.json	-	shell	keep	r-w4-query	A sum of decimals or durations is judged at its total (decimal_total)	design	active
 verification/rtdb/shells/k12-refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 K12 re-freezes after the member's own decision refuses [rtdb-writer, rtdb-fold-core]	design	active

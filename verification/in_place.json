@@ -86702,6 +86702,7 @@
         "rtdb_value::calendar::calendar_step::is_year": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::nano_at": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::number_of": "rust/crates/value/src/calendar/calendar_step.rs",
+        "rtdb_value::calendar::calendar_step::read_fraction": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::second_at": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::sign_of": "rust/crates/value/src/calendar/calendar_step.rs",
         "rtdb_value::calendar::calendar_step::signed_year": "rust/crates/value/src/calendar/calendar_step.rs",
@@ -87339,6 +87340,8 @@
         "rtdb_value::instant_text::instant::Instant::seconds": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::instant_text::instant::Instant::whole": "rust/crates/value/src/instant_text/instant.rs",
         "rtdb_value::instant_text::iso_step::admits_sign": "rust/crates/value/src/instant_text/iso_step.rs",
+        "rtdb_value::instant_text::iso_step::clock_second": "rust/crates/value/src/instant_text/iso_step.rs",
+        "rtdb_value::instant_text::iso_step::date_fields": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::civil_parts": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::epoch_second": "rust/crates/value/src/instant_text/iso_step.rs",
         "rtdb_value::instant_text::iso_step::full_year": "rust/crates/value/src/instant_text/iso_step.rs",
@@ -91014,6 +91017,12 @@
           "find": "hour <= 23 && minute <= 59 && second <= 59",
           "replace": "hour <= 23 && minute <= 59 && second <= 60"
         },
+        "leading_zeroes_lose_their_places": {
+          "function": "rtdb_value::calendar::calendar_step::read_fraction",
+          "file": "rust/crates/value/src/calendar/calendar_step.rs",
+          "find": "Some(fraction_nanos(number_of(digits), digits.len()) as u32)",
+          "replace": "Some(number_of(digits) as u32)"
+        },
         "w17_c08_calendar_is_fraction": {
           "function": "rtdb_value::calendar::calendar_step::is_fraction",
           "file": "rust/crates/value/src/calendar/calendar_step.rs",
@@ -91730,6 +91739,18 @@
           "file": "rust/crates/value/src/diagnostics_step.rs",
           "find": "    fields == if tagged { 3 } else { 2 }\n",
           "replace": "    fields == 2\n"
+        },
+        "month_takes_a_letter": {
+          "function": "rtdb_value::instant_text::iso_step::date_fields",
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": " && calendar_step::all_digits(month)",
+          "replace": ""
+        },
+        "midnight_ignores_the_fraction": {
+          "function": "rtdb_value::instant_text::iso_step::clock_second",
+          "file": "rust/crates/value/src/instant_text/iso_step.rs",
+          "find": "!is_clock(hour, minute, settled, nanos)",
+          "replace": "!is_clock(hour, minute, settled, 0)"
         },
         "w22_c03_iso_admits_sign": {
           "function": "rtdb_value::instant_text::iso_step::admits_sign",

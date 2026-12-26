@@ -33153,7 +33153,7 @@ rust/crates/value/src/aligned.rs	rows	shell	Iterates validated directory indices
 rust/crates/value/src/aligned.rs	try_build	shell	Writes fields and offsets using checked layout steps and seals the exact row count
 rust/crates/value/src/aligned.rs	word	shell	Borrows one four-byte chunk and decodes the little-endian word
 rust/crates/value/src/aligned.rs	write_entry	shell	Copies the four wire offsets to the selected directory entry
-rust/crates/value/src/calendar.rs	clock_fraction	shell	is_fraction decides on the digits after the point
+rust/crates/value/src/calendar.rs	clock_fraction	shell	iso-clocks checks the optional point and passes all digits to read_fraction
 rust/crates/value/src/calendar.rs	deserialize	shell	parse_iso decides
 rust/crates/value/src/calendar.rs	fmt	shell	form_of decides how the year is written
 rust/crates/value/src/calendar.rs	from_epoch_second	shell	within_second decides; from_epoch_day bounds the day
@@ -33278,12 +33278,10 @@ rust/crates/value/src/id.rs	validate	shell	certified: declarable decides; words 
 rust/crates/value/src/id.rs	validate_catalog	shell	certified: declarable_in_catalog decides; words the refusal
 rust/crates/value/src/instant_text.rs	as_micros	shell	hands both parts of an instant to Timestamp::from_epoch_parts
 rust/crates/value/src/instant_text.rs	exact_ticks	shell	names the refusal of exact_ticks over iso_step::since_epoch
-rust/crates/value/src/instant_text.rs	fraction_nanos	shell	folds the digits of a fraction, which calendar_step::is_fraction admitted
 rust/crates/value/src/instant_text.rs	invalid	shell	names the refusal of an instant's text
-rust/crates/value/src/instant_text.rs	is_date	shell	measures the fields of a date; iso_step::has_date_widths and admits_sign decide
-rust/crates/value/src/instant_text.rs	is_number	shell	asks each byte whether it is a digit
+rust/crates/value/src/instant_text.rs	is_date	shell	iso-clocks binds the stripped year and the original first byte to date_fields
 rust/crates/value/src/instant_text.rs	new	shell	refuses nanoseconds for which iso_step::is_within_second does not stand
-rust/crates/value/src/instant_text.rs	parse_clock	shell	splits a clock; iso_step::settled_second and is_clock decide
+rust/crates/value/src/instant_text.rs	parse_clock	shell	iso-clocks checks pair order, fractional nanoseconds and forwarding to clock_second
 rust/crates/value/src/instant_text.rs	parse_date	shell	splits a date; iso_step::year_in_cycle and CivilDate::from_ymd decide
 rust/crates/value/src/instant_text.rs	parse_iso	shell	splits a text into date, clock and offset; iso_step::epoch_second and in_cycle give the second
 rust/crates/value/src/instant_text.rs	parse_offset	shell	reads Z or the offset that iso_step::is_numeric_offset admits

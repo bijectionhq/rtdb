@@ -28,9 +28,9 @@ pub(super) enum YearForm {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn digit(byte: u8) -> bool { 48 <= byte && byte <= 57 }
+pub(crate) open spec fn digit(byte: u8) -> bool { 48 <= byte && byte <= 57 }
 
-pub(super) open spec fn digits_only(bytes: Seq<u8>) -> bool { forall|i: int| 0 <= i < bytes.len() ==> digit(#[trigger] bytes[i]) }
+pub(crate) open spec fn digits_only(bytes: Seq<u8>) -> bool { forall|i: int| 0 <= i < bytes.len() ==> digit(#[trigger] bytes[i]) }
 
 /// The number that decimal digits write, the first one the greatest.
 pub(super) open spec fn written(digits: Seq<u8>) -> int
@@ -93,7 +93,7 @@ pub(super) fn sign_of(first: Option<u8>) -> Sign {
 
 /// Whether each byte is an ASCII digit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> digits_only(bytes@)))]
-pub(super) fn all_digits(bytes: &[u8]) -> bool {
+pub(crate) fn all_digits(bytes: &[u8]) -> bool {
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -114,7 +114,7 @@ pub(super) fn all_digits(bytes: &[u8]) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < bytes@.len() ==> #[trigger] bytes@[i] == 48,
 ))]
-pub(super) fn all_zeros(bytes: &[u8]) -> bool {
+pub(crate) fn all_zeros(bytes: &[u8]) -> bool {
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -211,6 +211,16 @@ pub(super) fn form_of(year: i32) -> YearForm {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> digits_only(digits@) && digits@.len() <= 9))]
 pub(super) fn is_fraction(digits: &[u8]) -> bool {
     digits.len() <= 9 && all_digits(digits)
+}
+
+/// Both local and offset clocks read the same decimal fraction, including leading zeroes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (digits_only(digits@) && digits@.len() <= 9),
+    out matches Some(nanos) ==> nanos == shifted(written(digits@), 9 - digits@.len()) && nanos < 1_000_000_000,
+))]
+pub(super) fn read_fraction(digits: &[u8]) -> Option<u32> {
+    if !is_fraction(digits) { return None; }
+    Some(fraction_nanos(number_of(digits), digits.len()) as u32)
 }
 
 /// The nanoseconds that a fraction of `digits` digits writes with `number`.

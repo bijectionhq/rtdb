@@ -96,13 +96,8 @@ fn parse_date(text: &str) -> Result<(i64, CivilDate)> {
 
 fn is_date(day: &str, month: &str, year: &str) -> bool {
     let digits = year.strip_prefix(['+', '-']).unwrap_or(year);
-    let zero = digits.bytes().all(|byte| byte == b'0');
-    is_number(day) && is_number(month) && is_number(digits)
-        && iso_step::has_date_widths(day.len(), month.len(), digits.len())
-        && iso_step::admits_sign(year.bytes().next(), digits.len(), zero)
+    iso_step::date_fields(day.as_bytes(), month.as_bytes(), year.bytes().next(), digits.as_bytes())
 }
-
-fn is_number(text: &str) -> bool { text.bytes().all(|byte| byte.is_ascii_digit()) }
 
 fn parse_offset(text: &str) -> Result<FixedOffset> {
     match text {
@@ -118,13 +113,7 @@ fn parse_clock(clock: &[u8]) -> Result<(u32, u32)> {
     let &[h1, h2, b':', m1, m2, b':', s1, s2, ref rest @ ..] = clock else { return Err(invalid()); };
     let pair = |tens, ones| two_digits(tens, ones).ok_or_else(invalid);
     let (hour, minute, second) = (pair(h1, h2)?, pair(m1, m2)?, pair(s1, s2)?);
-    let nanos = fraction_nanos(clock_fraction(rest).ok_or_else(invalid)?);
-    let second = iso_step::settled_second(hour, minute, second);
-    if !iso_step::is_clock(hour, minute, second, nanos) { return Err(invalid()); }
-    Ok((iso_step::second_of_day(hour, minute, second), nanos))
-}
-
-/// The nanoseconds that at most nine digits of a fraction name.
-fn fraction_nanos(digits: &[u8]) -> u32 {
-    digits.iter().fold(0u32, |value, byte| value * 10 + u32::from(byte - b'0')) * 10u32.pow(9 - digits.len() as u32)
+    let nanos = clock_fraction(rest).ok_or_else(invalid)?;
+    let second = iso_step::clock_second(hour, minute, second, nanos).ok_or_else(invalid)?;
+    Ok((second, nanos))
 }
