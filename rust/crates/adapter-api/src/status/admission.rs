@@ -7,7 +7,7 @@ use tonic::Status;
 
 use crate::data::v1 as data_wire;
 use super::verdict::{Exchange, decides_the_fork, error_decides_the_fork, key_is_closed};
-use step::{ErrorView, ReplyView, Route, status_route, whole_status};
+use step::{ErrorView, ReplyView, Route};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
@@ -161,28 +161,18 @@ fn select_route(
         step::Priority::Metadata => Route::PreExchange,
         step::Priority::Detail => Route::ReplyEffect,
         step::Priority::Unanswered => Route::Unanswered,
-        step::Priority::Inspect => whole_route(status, read, error, reply),
+        step::Priority::Inspect => step::inspected_route(
+            status.metadata().get_all_bin(ERROR_HEADER).iter().count(),
+            !status.details().is_empty(), error.map(error_view), reply.map(reply_view), read,
+        ),
     }
-}
-
-fn whole_route(
-    status: &Status, read: bool, error: Option<&error_wire::Error>, reply: Option<&data_wire::Refusal>,
-) -> Route {
-    let metadata = status.metadata().get_all_bin(ERROR_HEADER).iter().count();
-    if !whole_status(metadata, error.is_some(), !status.details().is_empty(), reply.is_some()) {
-        return Route::Unanswered;
-    }
-    let body = reply.and_then(|reply| reply.reason.as_ref()).is_some_and(decides_the_fork);
-    if step::fork_body(body, error.map(error_decides_the_fork)) {
-        return Route::Body;
-    }
-    status_route(error.map(error_view), reply.map(reply_view), read)
 }
 
 fn error_view(error: &error_wire::Error) -> ErrorView {
     use error_wire::{ErrorKind as Kind, OutcomeEffect as Effect};
 
     ErrorView {
+        decides_fork: error_decides_the_fork(error),
         retry_unverifiable: error.kind == Kind::ConflictRetryUnverifiable as i32,
         not_applied: error_effect(error) == Effect::NotApplied as i32,
         may_have_applied: error_effect(error) == Effect::MayHaveApplied as i32,
@@ -211,6 +201,7 @@ fn reply_view(reply: &data_wire::Refusal) -> ReplyView {
     use data_wire::refusal::Reason;
 
     ReplyView {
+        decides_fork: reply.reason.as_ref().is_some_and(decides_the_fork),
         retry_unverifiable: matches!(&reply.reason, Some(Reason::RetryUnverifiable(_))),
         not_applied: reply.effect == data_wire::refusal::Effect::NotApplied as i32,
         unavailable: matches!(&reply.reason, Some(Reason::Unavailable(_))),
@@ -229,11 +220,11 @@ fn ingress_error(status: &Status) -> Option<error_wire::Error> {
             continue;
         }
         let Ok(error) = error_wire::Error::decode(bytes.as_ref()) else { continue };
-        // Expiry removes resend authority even in a malformed multi-status.
-        if key_is_closed(&error) {
-            return Some(error);
+        let closed = key_is_closed(&error);
+        match step::select_header(first, error, closed) {
+            step::Header::Closed(value) => return Some(value),
+            step::Header::Keep(value) => first = Some(value),
         }
-        first.get_or_insert(error);
     }
     first
 }

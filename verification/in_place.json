@@ -236,11 +236,13 @@
         "rtdb_adapter_api::pool_relay::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::status::admission::step::effect": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::fork_body": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::inspected_route": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::key_failure": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::may_settle": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::metadata_only": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::priority": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::select_header": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::admission::step::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -2574,6 +2576,20 @@
           "find": "{ None } else { Some(revision) }",
           "replace": "{ Some(0) } else { Some(revision) }",
           "defect": "States the revision zero."
+        },
+        "status_admission_skip_closed_header": {
+          "function": "rtdb_adapter_api::status::admission::step::select_header",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "return Header::Closed(next);",
+          "replace": "return Header::Keep(next);",
+          "defect": "A closed key no longer terminates header admission."
+        },
+        "status_admission_skip_wholeness": {
+          "function": "rtdb_adapter_api::status::admission::step::inspected_route",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "if !whole_status(count, error.is_some(), detail, reply.is_some()) {",
+          "replace": "if read && !whole_status(count, error.is_some(), detail, reply.is_some()) {",
+          "defect": "An incomplete status may settle a write."
         },
         "status_admission_whole_status": {
           "function": "rtdb_adapter_api::status::admission::step::whole_status",

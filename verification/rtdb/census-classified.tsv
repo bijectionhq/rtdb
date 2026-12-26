@@ -335,6 +335,15 @@ rust/crates/adapter-api/src/status.rs	edep_refusal	shell	Encodes the unsupported
 rust/crates/adapter-api/src/status.rs	field_refused	shell	forwards the field diagnostic to invalid_request_status
 rust/crates/adapter-api/src/status.rs	invalid_request_status	shell	encodes an invalid request with a definite effect before admission
 rust/crates/adapter-api/src/status.rs	unread_field_status	shell	copies the unread message and field number into the invalid request details
+rust/crates/adapter-api/src/status/admission.rs	admit	shell	Decodes the metadata and refusal separately and forwards the observed operation to select_route.
+rust/crates/adapter-api/src/status/admission.rs	error_effect	shell	Reads the nested protobuf diagnostic effect or its unspecified discriminant.
+rust/crates/adapter-api/src/status/admission.rs	error_view	shell	Projects metadata tags and the optional feature into the typed ErrorView, including metadata_only and error_decides_the_fork.
+rust/crates/adapter-api/src/status/admission.rs	ingress_error	shell	Decodes each raw binary header after checking its fields. select_header chooses the retained value and determines when to stop.
+rust/crates/adapter-api/src/status/admission.rs	into_hint	shell	Pairs the decoded detail with its optional metadata without settling a decision.
+rust/crates/adapter-api/src/status/admission.rs	predicate	shell	Returns the borrowed metadata only for the invalid predicate wire tag.
+rust/crates/adapter-api/src/status/admission.rs	reply_view	shell	Projects the refusal reason and its own effect into the typed ReplyView for inspected_route.
+rust/crates/adapter-api/src/status/admission.rs	retired_cut	shell	Reads the retired cut discriminant from the optional wire error.
+rust/crates/adapter-api/src/status/admission.rs	select_route	shell	Projects the key and deadline tags to priority and supplies raw counts and decoded views only for inspected_route.
 rust/crates/adapter-api/src/status/anomaly.rs	absent_database	shell	lists the leaves that mean an absent database
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal

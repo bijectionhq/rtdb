@@ -90,10 +90,16 @@ fn status_routes_admit_the_effect_before_the_reason() {
     use super::step::{ErrorView, ReplyView, Route, status_route};
 
     let error = ErrorView {
+        decides_fork: false,
         retry_unverifiable: false, not_applied: false, may_have_applied: true, unavailable: true, key_missing: false,
         cut_undone: false, cut_retired: false, metadata_only: false, names_root_version: false,
     };
-    let reply = ReplyView { retry_unverifiable: false, not_applied: true, unavailable: true, key_missing: false, undone: false, cut_retired: false };
+    let reply = ReplyView { decides_fork: false, retry_unverifiable: false, not_applied: true, unavailable: true, key_missing: false, undone: false, cut_retired: false };
+    let fork = ReplyView { decides_fork: true, not_applied: false, ..reply };
+    assert_eq!(super::step::inspected_route(0, true, None, Some(fork), false), Route::Body);
+    assert_eq!(super::step::inspected_route(1, true, None, Some(fork), false), Route::Unanswered);
+    assert_eq!(super::step::inspected_route(1, true, Some(error), Some(fork), false), Route::PreExchange);
+    assert_eq!(super::step::inspected_route(2, true, Some(ErrorView { decides_fork: true, ..error }), Some(fork), false), Route::Unanswered);
     let settled = ErrorView { not_applied: true, may_have_applied: false, unavailable: false, ..error };
     assert_eq!(status_route(Some(ErrorView { retry_unverifiable: true, ..error }), Some(reply), true), Route::RetryUnverifiable);
     assert_eq!(status_route(Some(error), None, true), Route::Unavailable);

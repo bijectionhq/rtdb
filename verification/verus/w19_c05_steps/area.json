@@ -30,6 +30,8 @@
     "proof::verdict_step::project": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::verdict_step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
     "proof::status_admission::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::inspected_route": "rust/crates/adapter-api/src/status/admission/step.rs",
+    "proof::status_admission::select_header": "rust/crates/adapter-api/src/status/admission/step.rs",
     "proof::status_admission::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
     "proof::status_admission::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
     "proof::status_admission::may_settle": "rust/crates/adapter-api/src/status/admission/step.rs",
@@ -120,6 +122,16 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "replace_first_header": {
+      "defect": "A second ordinary header silently supplants the first.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"Some(value) => Header::Keep(value),","replace":"Some(_) => Header::Keep(next),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"select_header","category":"postcondition not satisfied"}]
+    },
+    "ignore_conflicting_fork_metadata": {
+      "defect": "A terminal fork detail decides despite unrelated metadata.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"if fork_body(body, metadata) {","replace":"if fork_body(body, None) {"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","function":"inspected_route","category":"postcondition not satisfied"}]
+    },
     "ignore_status_header_multiplicity": {
       "defect": "A repeated metadata header disappears after the first decode.",
       "mutate": [{"file":"rust/crates/adapter-api/src/status/admission/step.rs","find":"count == (if error { 1 } else { 0 }) && detail == reply","replace":"(count > 0) == error && detail == reply"}],

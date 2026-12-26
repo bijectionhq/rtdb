@@ -142,6 +142,7 @@ pub(super) open spec fn status_route_spec(error: Option<ErrorView>, reply: Optio
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct ErrorView {
+    pub decides_fork: bool,
     pub retry_unverifiable: bool,
     /// The intrinsic effect is NotApplied.
     pub not_applied: bool,
@@ -161,6 +162,7 @@ pub(super) struct ErrorView {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct ReplyView {
+    pub decides_fork: bool,
     pub retry_unverifiable: bool,
     pub not_applied: bool,
     pub unavailable: bool,
@@ -202,6 +204,53 @@ pub(super) enum Route {
 ))]
 pub(super) fn whole_status(count: usize, error: bool, detail: bool, reply: bool) -> bool {
     count == (if error { 1 } else { 0 }) && detail == reply
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Header<T> {
+    Keep(T),
+    Closed(T),
+}
+
+/// Keep the first decoded header unless a later one removes resend authority.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if closed { Header::Closed(next) } else {
+        Header::Keep(match first { Some(value) => value, None => next })
+    },
+))]
+pub(super) fn select_header<T>(first: Option<T>, next: T, closed: bool) -> Header<T> {
+    if closed {
+        return Header::Closed(next);
+    }
+    match first {
+        Some(value) => Header::Keep(value),
+        None => Header::Keep(next),
+    }
+}
+
+/// A lost header or detail blocks both fork settlement and ordinary effect admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !whole_status_spec(count, error is Some, detail, reply is Some) {
+        Route::Unanswered
+    } else if (reply matches Some(r) && r.decides_fork)
+        && (error is None || (error matches Some(e) && e.decides_fork)) {
+        Route::Body
+    } else {
+        status_route_spec(error, reply, read)
+    },
+))]
+pub(super) fn inspected_route(
+    count: usize, detail: bool, error: Option<ErrorView>, reply: Option<ReplyView>, read: bool,
+) -> Route {
+    if !whole_status(count, error.is_some(), detail, reply.is_some()) {
+        return Route::Unanswered;
+    }
+    let body = match reply { Some(view) => view.decides_fork, None => false };
+    let metadata = match error { Some(view) => Some(view.decides_fork), None => None };
+    if fork_body(body, metadata) {
+        return Route::Body;
+    }
+    status_route(error, reply, read)
 }
 
 /// Retry-unverifiable evidence wins. An unsettled metadata effect leaves the
@@ -346,11 +395,13 @@ fn unsettled_write_never_takes_the_detail(error: ErrorView, reply: Option<ReplyV
 
 fn missing_key_is_decisive_only_for_the_read() {
     let absent = ErrorView {
+        decides_fork: false,
         retry_unverifiable: false, not_applied: false, may_have_applied: true,
         unavailable: false, key_missing: true, cut_undone: false, cut_retired: false,
         metadata_only: false, names_root_version: false,
     };
     let detail = ReplyView {
+        decides_fork: false,
         retry_unverifiable: false, not_applied: true, unavailable: false,
         key_missing: true, undone: false, cut_retired: false,
     };

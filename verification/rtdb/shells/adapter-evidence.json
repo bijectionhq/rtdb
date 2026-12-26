@@ -1,6 +1,17 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/status/admission.rs"],
+      "require": {
+        "status routes use the decoded header and detail of this operation": "let error = ingress_error\\(status\\);\\s*let reply = super::decode_refusal\\(status\\)\\.ok\\(\\)\\.flatten\\(\\);\\s*let route = select_route\\(status, operation == Operation::Read, error\\.as_ref\\(\\), reply\\.as_ref\\(\\)\\);",
+        "metadata order follows key closure after checking protobuf fields": "(?s)for value in status\\.metadata\\(\\)\\.get_all_bin\\(ERROR_HEADER\\)\\.iter\\(\\).*?check_reply_fields::<error_wire::Error>\\(&bytes\\)\\.is_err\\(\\).*?let Ok\\(error\\) = error_wire::Error::decode\\(bytes\\.as_ref\\(\\)\\) else \\{ continue \\};\\s*let closed = key_is_closed\\(&error\\);\\s*match step::select_header\\(first, error, closed\\) \\{\\s*step::Header::Closed\\(value\\) => return Some\\(value\\),\\s*step::Header::Keep\\(value\\) => first = Some\\(value\\),",
+        "closed keys act before inspecting the original number of headers and presence of detail": "match step::priority\\(error\\.is_some_and\\(key_is_closed\\), closed, read, deadline\\) \\{\\s*step::Priority::Metadata => Route::PreExchange,\\s*step::Priority::Detail => Route::ReplyEffect,\\s*step::Priority::Unanswered => Route::Unanswered,\\s*step::Priority::Inspect => step::inspected_route\\(\\s*status\\.metadata\\(\\)\\.get_all_bin\\(ERROR_HEADER\\)\\.iter\\(\\)\\.count\\(\\),\\s*!status\\.details\\(\\)\\.is_empty\\(\\), error\\.map\\(error_view\\), reply\\.map\\(reply_view\\), read,",
+        "the metadata view uses the metadata fork and effect": "(?s)decides_fork: error_decides_the_fork\\(error\\),.*?not_applied: error_effect\\(error\\) == Effect::NotApplied as i32,\\s*may_have_applied: error_effect\\(error\\) == Effect::MayHaveApplied as i32,.*?metadata_only: step::metadata_only\\(error\\.feature\\.is_some\\(\\),",
+        "the detail view uses the detail fork and effect": "(?s)decides_fork: reply\\.reason\\.as_ref\\(\\)\\.is_some_and\\(decides_the_fork\\),.*?not_applied: reply\\.effect == data_wire::refusal::Effect::NotApplied as i32,",
+        "missing diagnostics supply an unspecified effect": "error\\.diagnostics\\.as_ref\\(\\)\\.map_or\\(error_wire::OutcomeEffect::Unspecified as i32, \\|diagnostics\\| diagnostics\\.effect\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/adapter-api/src/evidence/purge.rs"
       ],
