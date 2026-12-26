@@ -5,6 +5,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::conditional::conditional_value": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::conditional::Adds::new": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::conditional::Adds::judge": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::conditional::Adds::hold": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::conditional::Adds::cells": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::conditional::base": "rust/crates/typed/src/judge/conditional.rs",
+    "proof::failed_adds_keep_reading": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::created_cells_cannot_disagree_on_units": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::bounded_add::checked": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::bounded_add::counter_put": "rust/crates/typed/src/judge/bounded_add.rs",
     "proof::selected_puts": "verification/verus/sql_resolution_candidate/proof.rs",
@@ -21,6 +29,36 @@
     "proof::the_stamp_is_the_last_commit_that_moved_the_counter": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
+    "restart_after_a_failed_cell": {
+      "defect": "A later successful cell revives a failed condition.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "if before && cell.accepted &&", "replace": "if cell.accepted &&"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "conditional_value", "category": "postcondition not satisfied"}]
+    },
+    "empty_condition_is_failed": {
+      "defect": "An empty prefix starts failed.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "Self { cells: Vec::new(), hold: true }", "replace": "Self { cells: Vec::new(), hold: false }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
+    "successful_step_loses_its_value": {
+      "defect": "The condition records the step but suppresses its write.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "        next\n    }", "replace": "        None\n    }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "judge", "category": "postcondition not satisfied"}]
+    },
+    "a_refused_condition_holds": {
+      "defect": "The caller sees a successful condition after a failure.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "-> bool { self.hold }", "replace": "-> bool { true }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "hold", "category": "postcondition not satisfied"}]
+    },
+    "guest_loses_its_inputs": {
+      "defect": "A guest receives no observations.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "{ self.cells.as_slice() }", "replace": "{ &[] }"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "cells", "category": "postcondition not satisfied"}]
+    },
+    "created_cells_can_disagree_on_units": {
+      "defect": "Two adds creating a row choose different units.",
+      "mutate": [{"file": "rust/crates/typed/src/judge/conditional.rs", "find": "Some(alike) => if live || alike {", "replace": "Some(alike) => if true {"}],
+      "expect": [{"file": "rust/crates/typed/src/judge/conditional.rs", "function": "base", "category": "postcondition not satisfied"}]
+    },
     "no_bounded_sum_is_made": {
       "defect": "a sum within its bounds is refused",
       "mutate": [
@@ -211,6 +249,7 @@
     }
   },
   "caller_sources": [
+    "rust/crates/typed/src/judge.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ]
 }

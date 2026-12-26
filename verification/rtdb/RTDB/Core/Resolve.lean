@@ -251,6 +251,38 @@ theorem bounded_add_exact (spec : BoundedAdd) (current result : Int64) :
   · simp [allowed]
     exact fun lower upper _ => allowed ⟨lower, upper⟩
 
+/-- A condition uses each cell's opening value, even if an earlier cell wrote the same row. -/
+def BoundedAdd.writesCell (spec : BoundedAdd) (current : Int64) (before live unexpired accepted : Bool) : Prop :=
+  before = true ∧ (∃ next, spec.apply current = some next) ∧ (live = true ∨ unexpired = true) ∧ accepted = true
+
+theorem conditional_write_is_bounded {spec : BoundedAdd} {current : Int64} {before live unexpired accepted : Bool}
+    (written : spec.writesCell current before live unexpired accepted) :
+    before = true ∧ ∃ next, spec.apply current = some next ∧
+      spec.min.toInt ≤ next.toInt ∧ next.toInt ≤ spec.max.toInt := by
+  obtain ⟨prior, ⟨next, applied⟩, _⟩ := written
+  obtain ⟨lo, hi, same⟩ := (bounded_add_exact spec current next).mp applied
+  refine ⟨prior, next, applied, ?_⟩
+  rw [same]
+  exact ⟨lo, hi⟩
+
+inductive BoundedAdd.Base where
+  | written
+  | opening
+  | created
+
+/-- A written image of a newly created row must agree on units.
+An opening that is already live retains its own units. -/
+def BoundedAdd.editBase (live : Bool) (written : Option Bool) : Option BoundedAdd.Base :=
+  match written with
+  | some alike => if live || alike then some .written else none
+  | none => if live then some .opening else some .created
+
+theorem creation_conflict_only (live : Bool) (written : Option Bool) :
+    BoundedAdd.editBase live written = none ↔ live = false ∧ written = some false := by
+  cases written with
+  | none => cases live <;> simp [BoundedAdd.editBase]
+  | some alike => cases live <;> cases alike <;> simp [BoundedAdd.editBase]
+
 def saturatingDelta (current requested minimum maximum : Int) : Int :=
   if 0 < requested then min requested (max 0 (maximum - current))
   else max requested (min 0 (minimum - current))

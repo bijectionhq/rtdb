@@ -7097,6 +7097,7 @@ rust/crates/typed/src/judge.rs	expiry_step	verus	keep	r-w1-core	spec/erasure.all
 rust/crates/typed/src/judge.rs	hold_cover	verus	keep	r-w1-core	RTDB.Erase.HeldCopy.under: an erase under a hold copies exactly the versions that the hold is on [spec/erasure.allium] (hold_cover)	inferred	active
 rust/crates/typed/src/judge.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
 rust/crates/typed/src/judge.rs	open_units	verus	keep	r-w7-erase	RTDB.Erase.ClosedUnits.barred: no write is admitted under a unit that its batch or an earlier erase closes [spec/erasure.allium ErasedUnitsStayClosed; rtdb-typed erase, judge]	inferred	active
+rust/crates/typed/src/judge.rs	sql_resolution_candidate	verus	keep	r-w1-core	Conditional adds project the opening values, expiry, procedure verdict and accumulated output units	design	active
 rust/crates/typed/src/judge.rs	submit_order	verus	keep	r-w1-core	Materialization passes apply condition outcomes and binding decisions for the selected arm	design	active
 rust/crates/typed/src/judge.rs	typed_fold_core_steps	verus	keep	r-w1-core	TYPED-FOLD-CORE-STEPS-1..8: pure verified erasure-mask, filter-admission, maintained-relational, and judge decision steps (typed_fold_core_steps)	inferred	active
 rust/crates/typed/src/judge.rs	unmet_condition	verus	keep	r-w1-core	Whether any row can meet a condition	inferred	active
@@ -7121,6 +7122,7 @@ rust/crates/typed/src/judge/bounds/movement.rs	w22_c05_steps	verus	keep	r-w1-cor
 rust/crates/typed/src/judge/bounds/prefix.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the first refusable crossing over ordered debits [P11]	design	active
 rust/crates/typed/src/judge/bounds/rows.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of a bound's opening row, each row's quantity and its group [P11]	design	active
 rust/crates/typed/src/judge/bounds/verdict.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the joint answer of a commit's bounds, its earliest crossing and the netting of a credit [P11]	design	active
+rust/crates/typed/src/judge/conditional.rs	sql_resolution_candidate	verus	keep	r-w1-core	Only a successful prefix writes the bounded value and a failed prefix still records every observed cell	design	active
 rust/crates/typed/src/judge/decision_step.rs	typed_fold_core_steps	verus	keep	r-w1-core	TYPED-FOLD-CORE-STEPS-1..8: pure verified erasure-mask, filter-admission, maintained-relational, and judge decision steps (typed_fold_core_steps)	design	active
 rust/crates/typed/src/judge/evidence.rs	adapter_submit_judge	verus	keep	r-w1-core	Guard evidence through the predecessor, disclosure strictly after the basis, and consistent holder counts across every key	design	active
 rust/crates/typed/src/judge/fence.rs	fence_claims	verus	keep	r-w1-core	whether every fence claim of a submission stands	inferred	active

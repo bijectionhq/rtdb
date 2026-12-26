@@ -2,9 +2,28 @@
 
 #[path = "../../../rust/crates/typed/src/judge/bounded_add.rs"]
 mod bounded_add;
+#[path = "../../../rust/crates/typed/src/judge/conditional.rs"]
+mod conditional;
 use vstd::prelude::*;
 
 verus! {
+fn failed_adds_keep_reading(first: conditional::CellAdd, second: conditional::CellAdd) {
+    let mut adds = conditional::Adds::new();
+    let initial = adds.judge(first);
+    let later = adds.judge(second);
+    let holds = adds.hold();
+    let observed = adds.cells();
+    assert(observed@.len() == 2 && observed@[0] == first && observed@[1] == second);
+    assert(initial is None ==> later is None && !holds);
+    assert(holds == (later is Some));
+}
+
+fn created_cells_cannot_disagree_on_units() {
+    let conflict = conditional::base(false, Some(false));
+    let reused = conditional::base(true, Some(false));
+    assert(conflict is None && reused == Some(conditional::Base::Written));
+}
+
 fn bounded_add_projects(current: i64, delta: i64, minimum: i64, maximum: i64) -> (result: Option<i64>)
     ensures result.is_some() == bounded_add::counter_sum_is_bounded(current, delta, minimum, maximum),
 {

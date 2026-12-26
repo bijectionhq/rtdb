@@ -16,6 +16,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: sql_resolution_candidate
 pub(super) struct CellAdd {
     pub previous: i64,
     pub delta: i64,
@@ -33,6 +34,7 @@ pub(super) struct CellAdd {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: sql_resolution_candidate
 pub(super) enum Base {
     /// The one that an earlier add of the condition wrote.
     Written,
@@ -49,10 +51,22 @@ pub(super) struct Adds {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn holds(cell: CellAdd) -> bool {
+// lean-link: sql_resolution_candidate = RTDB.Core.Resolve.BoundedAdd.writesCell
+pub(super) open spec fn allows_step(before: bool, cell: CellAdd) -> bool {
+    &&& before
     &&& counter_sum_is_bounded(cell.previous, cell.delta, cell.min, cell.max)
     &&& cell.live || cell.unexpired
     &&& cell.accepted
+}
+
+pub(super) open spec fn holds(cell: CellAdd) -> bool { allows_step(true, cell) }
+
+// lean-link: sql_resolution_candidate = RTDB.Core.Resolve.BoundedAdd.editBase
+pub(super) open spec fn base_spec(live: bool, written: Option<bool>) -> Option<Base> {
+    if !live && written == Some(false) { None }
+    else if written is Some { Some(Base::Written) }
+    else if live { Some(Base::Opening) }
+    else { Some(Base::Created) }
 }
 
 pub(super) open spec fn all_hold(cells: Seq<CellAdd>) -> bool {
@@ -67,6 +81,18 @@ impl Adds {
 
 }
 
+/// The cell contributes its checked sum only while the whole prefix is still writable.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some == allows_step(before, cell),
+    out matches Some(next) ==> next as int == cell.previous as int + cell.delta as int,
+))]
+pub(super) fn conditional_value(before: bool, cell: CellAdd) -> Option<i64> {
+    match checked(cell.previous, cell.delta, cell.min, cell.max) {
+        Some(next) if before && cell.accepted && (cell.live || cell.unexpired) => Some(next),
+        _ => None,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Adds {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.wf(), out@.len() == 0))]
@@ -78,15 +104,13 @@ impl Adds {
         ensures
             final(self).wf(),
             final(self)@ == old(self)@.push(cell),
+            out is Some == allows_step(all_hold(old(self)@), cell),
             out is Some == all_hold(final(self)@),
             out matches Some(next) ==> next as int == cell.previous as int + cell.delta as int,
     ))]
     pub(super) fn judge(&mut self, cell: CellAdd) -> Option<i64> {
         let before = self.hold;
-        let next = match checked(cell.previous, cell.delta, cell.min, cell.max) {
-            Some(next) if before && cell.accepted && (cell.live || cell.unexpired) => Some(next),
-            _ => None,
-        };
+        let next = conditional_value(before, cell);
         self.cells.push(cell);
         self.hold = next.is_some();
         #[cfg(verus_keep_ghost)]
@@ -118,7 +142,7 @@ impl Adds {
 
 /// The image that an add edits. `written` says of the image that an earlier add wrote whether it has the units with which this
 /// add creates the row. Adds that create one row with different units are refused.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == base_spec(live, written), match out {
     None => !live && written == Some(false),
     Some(Base::Written) => written is Some && (live || written->0),
     Some(Base::Opening) => written is None && live,
@@ -139,16 +163,18 @@ mod tests {
     #[test]
     fn one_failed_add_ends_the_writes_and_a_live_row_needs_no_new_end() {
         let cell = |delta, live, unexpired, accepted| CellAdd { previous: 5, delta, min: 0, max: 9, live, unexpired, accepted };
-        for (refused, after) in [
-            (cell(5, true, true, true), 1), (cell(1, false, false, true), 1), (cell(1, true, true, false), 1),
+        for refused in [
+            cell(5, true, true, true), cell(1, false, false, true), cell(1, true, true, false),
         ] {
             let mut adds = Adds::new();
             assert_eq!((adds.judge(cell(4, true, false, true)), adds.hold()), (Some(9), true));
             assert_eq!((adds.judge(refused), adds.judge(cell(1, true, true, true))), (None, None));
             assert!(!adds.hold());
-            assert_eq!(adds.cells().len(), 2 + after);
+            assert_eq!(adds.cells(), &[cell(4, true, false, true), refused, cell(1, true, true, true)]);
         }
         assert!(Adds::new().hold());
+        assert_eq!(conditional_value(false, cell(1, true, true, true)), None);
+        assert_eq!(conditional_value(true, cell(4, false, true, true)), Some(9));
     }
 
     /// Unrun.

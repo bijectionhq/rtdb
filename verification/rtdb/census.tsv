@@ -4523,7 +4523,7 @@ rust/crates/typed/src/judge/bounds/prefix.rs	rust/crates/typed	kernel+test	9	5	0
 rust/crates/typed/src/judge/bounds/rows.rs	rust/crates/typed	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	adapter_submit_judge
 rust/crates/typed/src/judge/bounds/shifts.rs	rust/crates/typed	kernel+test	4	0	0	1	0	2	0	0	1	0	0	0	-
 rust/crates/typed/src/judge/bounds/verdict.rs	rust/crates/typed	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	adapter_submit_judge
-rust/crates/typed/src/judge/conditional.rs	rust/crates/typed	kernel+test	8	0	0	2	0	3	0	0	2	1	0	0	-
+rust/crates/typed/src/judge/conditional.rs	rust/crates/typed	kernel+test	9	1	5	0	0	0	0	0	2	1	6	0	sql_resolution_candidate
 rust/crates/typed/src/judge/decision_step.rs	rust/crates/typed	kernel	35	24	0	0	0	0	0	0	0	11	24	0	typed_fold_core_steps
 rust/crates/typed/src/judge/evidence.rs	rust/crates/typed	kernel+test	5	1	2	0	0	0	0	0	2	0	3	0	adapter_submit_judge
 rust/crates/typed/src/judge/fence.rs	rust/crates/typed	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-

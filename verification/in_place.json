@@ -87129,6 +87129,7 @@
         "rtdb_typed::judge::conditional::Adds::judge": "rust/crates/typed/src/judge/conditional.rs",
         "rtdb_typed::judge::conditional::Adds::new": "rust/crates/typed/src/judge/conditional.rs",
         "rtdb_typed::judge::conditional::base": "rust/crates/typed/src/judge/conditional.rs",
+        "rtdb_typed::judge::conditional::conditional_value": "rust/crates/typed/src/judge/conditional.rs",
         "rtdb_typed::judge::decision_step::checked_add_verdict": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::counter_value_verdict": "rust/crates/typed/src/judge/decision_step.rs",
         "rtdb_typed::judge::decision_step::folded_expiry_write_included": "rust/crates/typed/src/judge/decision_step.rs",
@@ -88722,10 +88723,16 @@
           "replace": "fn may_edit(does: Does, registered: bool, advanced: bool) -> bool {\n    match does {\n        Does::Registers => !registered,"
         },
         "a_condition_holds_with_an_expired_row": {
-          "function": "rtdb_typed::judge::conditional::Adds::judge",
+          "function": "rtdb_typed::judge::conditional::conditional_value",
           "file": "rust/crates/typed/src/judge/conditional.rs",
           "find": "if before && cell.accepted && (cell.live || cell.unexpired) => Some(next)",
           "replace": "if before && cell.accepted => Some(next)"
+        },
+        "a_condition_restarts_after_a_failed_cell": {
+          "function": "rtdb_typed::judge::conditional::Adds::judge",
+          "file": "rust/crates/typed/src/judge/conditional.rs",
+          "find": "let next = conditional_value(before, cell);",
+          "replace": "let next = conditional_value(true, cell);"
         },
         "a_condition_starts_out_failed": {
           "function": "rtdb_typed::judge::conditional::Adds::new",
