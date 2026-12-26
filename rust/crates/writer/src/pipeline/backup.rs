@@ -134,9 +134,15 @@ impl Forks<'_> {
     }
 
     async fn pin_from(
-        &mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
+        &mut self, name: &str, time: Timestamp, expires: Timestamp, feed: Option<(u64, Timestamp)>, class: PinClass, terms: rtdb_history::history_pin::PinTerms,
     ) -> Result<HistoryPinState> {
         Box::pin(async move {
+            // A shorter renewal may have to record a new release. Preserve
+            // the held expiry in the record but bound admission by the request.
+            let (after, requested) = match feed {
+                Some((cursor, until)) => (Some(cursor), until),
+                None => (None, expires),
+            };
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
             // A feed hold's cursor was checked against the current log cut by its caller.
@@ -179,7 +185,9 @@ impl Forks<'_> {
                 })?;
                 let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
                 let expires = pinned.pin(name).ok_or_else(|| expiry_refusal(expires, meta.index().witnessed_lower()))?.expires;
-                let before = meta.placement_stands_until(name, expires, terms.settling);
+                let lower = meta.index().witnessed_lower();
+                if rtdb_value::lapse::lapsed(requested, lower) { return Err(expiry_refusal(requested, lower)); }
+                let before = meta.placement_stands_until(name, requested, terms.settling);
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                     name: name.to_owned(), time: time.0, expires: expires.0, after: after.map(rtdb_value::coord::Version),
                     original_at: original_at.map(rtdb_value::coord::Version),
@@ -194,7 +202,7 @@ impl Forks<'_> {
                         let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
                         let judged = meta.index().witnessed_lower();
                         if backup_step::is_judged_again_in_vain(newest.map(|lower| lower.as_micros()), judged.map(|lower| lower.as_micros())) {
-                            return Err(if backup_step::is_expiry(before.0, expires.0) { expiry_refusal(expires, newest) } else { late });
+                            return Err(if backup_step::is_expiry(before.0, requested.0) { expiry_refusal(requested, newest) } else { late });
                         }
                     }
                     appended => {
@@ -288,7 +296,7 @@ impl Forks<'_> {
         rtdb_history::history_pin::require_feed_owner(name, existing, terms)?;
         let held = match existing {
             Some(held) => match feed_renewal(name, held, after, until, class, terms, witnessed)? {
-                Some(expires) => self.pin_from(name, held.time, expires, Some(after), class, terms).await?,
+                Some(expires) => self.pin_from(name, held.time, expires, Some((after, until)), class, terms).await?,
                 None => {
                     // An earlier call set the hold, so a head that cannot be read does not say that nothing holds.
                     let next = self.database.head_under_next_witness().map_err(Anomaly::with_prior_use_unknown)?;
@@ -301,13 +309,14 @@ impl Forks<'_> {
                         });
                     }
                     let lower = next.index().witnessed_lower();
+                    rtdb_history::history_pin::check_arm(terms.settling, lower)?;
                     if rtdb_value::lapse::lapsed(until, lower) { return Err(expiry_refusal(until, lower)); }
                     held
                 }
             },
             None => {
                 let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
-                self.pin_from(name, time, until, Some(after), class, terms).await?
+                self.pin_from(name, time, until, Some((after, until)), class, terms).await?
             }
         };
         // The pin is held, by this call or an earlier one, whatever stops its answer.

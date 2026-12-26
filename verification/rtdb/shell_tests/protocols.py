@@ -694,8 +694,8 @@ class ProtocolsShellTests(ShellCase):
     def test_feed_hold_renewal_cannot_ignore_the_requested_deadline(self):
         self.check_rejected_replacements(
             "change-feed", "a later feed hold deadline is passed to the pin append",
-            "self.pin_from(name, held.time, expires, Some(after), class, terms).await?,",
-            ("self.pin_from(name, held.time, held.expires, Some(after), class, terms).await?,", "",),
+            "self.pin_from(name, held.time, expires, Some((after, until)), class, terms).await?,",
+            ("self.pin_from(name, held.time, held.expires, Some((after, until)), class, terms).await?,", "",),
         )
 
     def test_feed_renewal_must_select_the_later_requested_expiry(self):

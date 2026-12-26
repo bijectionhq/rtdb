@@ -1802,6 +1802,10 @@ mod tests {
             assert_eq!(fold_pin("held", pin, &live, DEFAULT_PIN_LIMITS, None).unwrap_err().code, CONFLICT);
             let terms = PinTerms { account: None, ..terms };
             assert_eq!(feed_renewal("held", held, 2, Timestamp(20), held.class, terms, None).unwrap(), Some(held.expires));
+            // The new arming preserves expiry 30 but may only be ordered before 20.
+            let requested = Timestamp(20);
+            assert_eq!(placement_stands_until(requested, Some(held), [release.fence]), requested);
+            assert_eq!(feed_renewal("held", held, 2, requested, held.class, terms, at_least(requested)).unwrap_err().code, PIN_EXPIRY);
             let armed = HistoryPinState { account: None, settling: Some(release), ..held };
             assert_eq!(fold_pin("held", armed, &live, DEFAULT_PIN_LIMITS, None).unwrap(), HistoryPinState { account, ..armed });
         }

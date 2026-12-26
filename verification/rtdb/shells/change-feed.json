@@ -288,7 +288,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "a later feed hold deadline is passed to the pin append": "pub\\s*async\\s*fn\\s*pin_feed\\([\\s\\S]*?match\\s*feed_renewal\\(name,\\s*held,\\s*after,\\s*until,\\s*class,\\s*terms,\\s*witnessed\\)\\?\\s*\\{\\s*Some\\(expires\\)\\s*=>\\s*self\\.pin_from\\(name,\\s*held\\.time,\\s*expires,\\s*Some\\(after\\),\\s*class,\\s*terms\\)\\.await\\?,"
+        "a later feed hold deadline is passed to the pin append": "pub\\s*async\\s*fn\\s*pin_feed\\([\\s\\S]*?match\\s*feed_renewal\\(name,\\s*held,\\s*after,\\s*until,\\s*class,\\s*terms,\\s*witnessed\\)\\?\\s*\\{\\s*Some\\(expires\\)\\s*=>\\s*self\\.pin_from\\(name,\\s*held\\.time,\\s*expires,\\s*Some\\(\\(after,\\s*until\\)\\),\\s*class,\\s*terms\\)\\.await\\?,"
       }
     },
     {
