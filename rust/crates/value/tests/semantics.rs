@@ -106,11 +106,14 @@ fn temporal_intervals_are_half_open_and_epoch_parts_use_floor_division() {
     assert!(!interval.contains(Timestamp(20)));
     assert!(!interval.intersects(Interval::from_micros(20, 30).unwrap()));
     assert!(!interval.intersects(Interval::from_micros(15, 15).unwrap()));
-    assert!(Interval::from_micros(20, 10).is_err());
+    assert_eq!(Interval::from_micros(20, 10).unwrap_err().code.name, "rtdb.value/invalid-temporal-range");
+    assert_eq!(Interval::between(Timestamp(10), Timestamp(19)).unwrap(), interval);
+    assert!(Interval::between(Timestamp(10), Timestamp(9)).unwrap().is_empty());
+    assert_eq!(Interval::between(Timestamp::MIN, Timestamp::MAX).unwrap(), Interval::ALL);
     assert_eq!(Timestamp(-1).epoch_parts(), (-1, 999_999_000));
     assert_eq!(Timestamp::from_epoch_parts(-1, 999_999_000).unwrap(), Timestamp(-1));
     assert_eq!(Timestamp::from_epoch_parts(i64::MIN, 0).unwrap_err().code.name, "rtdb.value/time-overflow");
-    assert!(Interval::at(Timestamp::MAX).is_err());
+    assert_eq!(Interval::at(Timestamp::MAX).unwrap_err().code.name, "rtdb.value/time-overflow");
 }
 
 #[test]

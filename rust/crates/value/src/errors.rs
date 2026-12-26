@@ -41,7 +41,8 @@ pub const INVALID_POOL_NAME: Code = Code { name: "rtdb/invalid-pool-name", kind:
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_ROOT_ID: Code = Code { name: "rtdb/invalid-root-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_TABLE_REF: Code = Code::new("rtdb.value/invalid-table-ref", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TEMPORAL_RANGE: Code = Code::new("rtdb.value/invalid-temporal-range", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_TEMPORAL_RANGE: Code = Code { name: "rtdb.value/invalid-temporal-range", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_TIME: Code = Code { name: "rtdb.value/invalid-time", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
@@ -63,7 +64,8 @@ pub const QUERY_EXECUTION_FAILED: Code = Code::new(
 );
 pub const RUN_END_TYPE: Code = Code::new("rtdb.value/unsupported-run-end-type", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TEMPORAL_TEXT: Code = Code::new("rtdb.format/temporal-text", Kind::Incorrect(IncorrectKind::Invalid));
-pub const TIMED_LOG_CUTOFF: Code = Code::new("rtdb.owned/timed-log-cutoff", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const TIMED_LOG_CUTOFF: Code = Code { name: "rtdb.owned/timed-log-cutoff", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const TIME_OVERFLOW: Code = Code { name: "rtdb.value/time-overflow", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const TRIE_ROW: Code = Code::new("rtdb/trie-row", Kind::Incorrect(IncorrectKind::Invalid));
