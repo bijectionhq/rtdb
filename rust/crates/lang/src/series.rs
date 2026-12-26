@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 
 use crate::{EvalContext, errors::{self, overflow}, series_members::{
-    CalendarStep, Direction, MAX_ITEMS, Uncounted, advances, calendar_step, direction, member_at, member_count,
+    CalendarStep, Direction, Uncounted, advances, calendar_step, carry_nanos, direction, growth, member_at, member_count,
 }};
 
 fn mismatch() -> Anomaly {
@@ -344,14 +344,10 @@ impl TemporalSeries {
                     } else {
                         second
                     };
-                    let nano = nano + stride.nanos.rem_euclid(1_000_000_000);
-                    let next = (
-                        stepped
-                            .checked_add(stride.nanos.div_euclid(1_000_000_000))
-                            .and_then(|second| second.checked_add(nano / 1_000_000_000))
-                            .ok_or_else(overflow)?,
-                        nano % 1_000_000_000,
-                    );
+                    let next = stepped
+                        .checked_add(stride.nanos.div_euclid(1_000_000_000))
+                        .and_then(|second| carry_nanos(second, nano, stride.nanos.rem_euclid(1_000_000_000)))
+                        .ok_or_else(overflow)?;
                     if !advances(self.direction, *current, next) {
                         return Err(mismatch());
                     }
@@ -403,7 +399,7 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
         Series::Temporal(mut series) => {
             while let Some(value) = series.next_value(context.allocation)? {
                 if values.len() == values.capacity() {
-                    let additional = values.capacity().max(16).min(MAX_ITEMS - values.len());
+                    let additional = growth(values.len());
                     context.reserve(
                         additional
                             .checked_mul(size_of::<Value>())

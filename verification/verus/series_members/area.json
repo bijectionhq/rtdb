@@ -1,5 +1,5 @@
 {
-  "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping.",
+  "summary": "GENERATE_SERIES over integers has exactly the members that a walk from the start by the step meets before the end, with the end where it is inclusive and stepped on. A step of zero and more members than INTEGER counts are refused, and each member is computed without wrapping. Temporal series reserve at most the remaining list capacity and preserve subsecond time through carries.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs"
   ],
@@ -13,7 +13,9 @@
     "proof::series_members::member_count": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::member_at": "rust/crates/lang/src/series_members.rs",
     "proof::laws::a_member_lies_between_the_ends": "verification/verus/series_members/laws.rs",
-    "proof::laws::the_end_is_the_only_difference": "verification/verus/series_members/laws.rs"
+    "proof::laws::the_end_is_the_only_difference": "verification/verus/series_members/laws.rs",
+    "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
     "skip_months": {
@@ -148,6 +150,40 @@
         {
           "file": "rust/crates/lang/src/series_members.rs",
           "function": "member_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "growth_boundary": {
+      "defect": "Request fewer than sixteen slots for the first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if used < 16 { 16 } else { used }",
+          "replace": "if used < 16 { 15 } else { used }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "carry_nanos_boundary": {
+      "defect": "Drop the second carried from the fractional part.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "Some((second + 1, sum - 1_000_000_000))",
+          "replace": "Some((second, sum - 1_000_000_000))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "function": "carry_nanos",
           "category": "postcondition not satisfied"
         }
       ]

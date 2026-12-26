@@ -72,6 +72,40 @@ pub(crate) fn calendar_step(
     CalendarStep::Emit { count: emitted + 1, last }
 }
 
+/// At a full buffer, double capacity with a minimum increment of sixteen, capped by the list limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    used >= 0x7fff_ffff ==> out == 0,
+    used < 0x7fff_ffff ==> 0 < out && used + out <= 0x7fff_ffff,
+    used < 0x7fff_ffff ==> out == if used < 16 { 16 }
+        else if 2 * used <= 0x7fff_ffff { used } else { 0x7fff_ffff - used },
+))]
+pub(crate) fn growth(used: usize) -> usize {
+    if used >= MAX_ITEMS { return 0; }
+    let left = MAX_ITEMS - used;
+    let wanted = if used < 16 { 16 } else { used };
+    if wanted < left { wanted } else { left }
+}
+
+/// Add the nonnegative remainder of the stride after applying its whole seconds.
+/// The preceding whole-second addition has already been checked for overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= nano < 1_000_000_000, 0 <= remainder < 1_000_000_000,
+    ensures
+        out is None <==> (second == i64::MAX && nano + remainder >= 1_000_000_000),
+        out matches Some(point) ==> 0 <= point.1 < 1_000_000_000
+            && point.0 * 1_000_000_000 + point.1 == second * 1_000_000_000 + nano + remainder,
+))]
+pub(crate) fn carry_nanos(second: i64, nano: i64, remainder: i64) -> Option<(i64, i64)> {
+    let sum = nano + remainder;
+    if sum < 1_000_000_000 {
+        Some((second, sum))
+    } else if second == i64::MAX {
+        None
+    } else {
+        Some((second + 1, sum - 1_000_000_000))
+    }
+}
+
 /// Why a series has no count.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -159,6 +193,17 @@ pub fn member_at(start: i64, step: i64, index: u32) -> i64 {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_stops_at_the_list_limit_and_carries_stop_at_the_last_second() {
+        assert_eq!(growth(0), 16);
+        assert_eq!(growth(17), 17);
+        assert_eq!(growth(MAX_ITEMS - 1), 1);
+        assert_eq!(growth(MAX_ITEMS), 0);
+        assert_eq!(carry_nanos(-1, 1, 999_999_999), Some((0, 0)));
+        assert_eq!(carry_nanos(i64::MAX, 0, 999_999_999), Some((i64::MAX, 999_999_999)));
+        assert_eq!(carry_nanos(i64::MAX, 1, 999_999_999), None);
+    }
 
     #[test]
     fn calendar_progress_uses_subseconds_and_stops_before_charging_another_row() {

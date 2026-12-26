@@ -33671,6 +33671,8 @@
         "rtdb_lang::privilege_words::gives": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::privilege_words::without_a_write_only_reading_is_held": "rust/crates/lang/src/privilege_words.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
+        "rtdb_lang::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::growth": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::member_at": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::direction": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::advances": "rust/crates/lang/src/series_members.rs",
@@ -33817,6 +33819,18 @@
           "file": "rust/crates/lang/src/overload_choice.rs",
           "find": "        Some((held, _)) => Some(held),\n        None => None,",
           "replace": "        Some((held, _)) => Some(held),\n        None => if fits.len() > 0 { Some(0) } else { None },"
+        },
+        "series_members_carry_nanos": {
+          "function": "rtdb_lang::series_members::carry_nanos",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "Some((second + 1, sum - 1_000_000_000))",
+          "replace": "Some((second, sum - 1_000_000_000))"
+        },
+        "series_members_growth": {
+          "function": "rtdb_lang::series_members::growth",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "if used < 16 { 16 } else { used }",
+          "replace": "if used < 16 { 15 } else { used }"
         },
         "series_members_direction": {
           "function": "rtdb_lang::series_members::direction",
