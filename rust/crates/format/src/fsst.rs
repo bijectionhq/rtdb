@@ -20,10 +20,9 @@ pub struct FsstSymbolTable {
 }
 
 impl FsstSymbolTable {
-    /// Count overlapping candidates in a bounded sample. Break score ties
-    /// by symbol contents, independently of the hash seed and iteration order.
-    #[allow(clippy::indexing_slicing, reason = "The table of lengths has a place for every byte.")]
-    pub fn train(rows: &[impl AsRef<[u8]>]) -> Self {
+    /// Count overlapping candidates in a bounded sample.
+    #[allow(clippy::indexing_slicing, reason = "sample_size never exceeds the length of the row.")]
+    fn sample_counts(rows: &[impl AsRef<[u8]>]) -> HashMap<Symbol, usize> {
         let mut counts = HashMap::<Symbol, usize>::new();
         let mut budget = fsst_step::SAMPLE;
         for row in rows {
@@ -37,6 +36,12 @@ impl FsstSymbolTable {
             budget = fsst_step::unspent(budget, sample.len());
             if budget == 0 { break; }
         }
+        counts
+    }
+
+    /// Break score ties by symbol contents, independently of the hash seed and iteration order.
+    pub fn train(rows: &[impl AsRef<[u8]>]) -> Self {
+        let counts = Self::sample_counts(rows);
         let mut ranked: Vec<_> = counts.into_iter()
             .filter_map(|(s, n)| fsst_step::score(&s, n).map(|points| (points, s))).collect();
         ranked.sort_unstable_by(|a, b| b.cmp(a));
@@ -45,8 +50,7 @@ impl FsstSymbolTable {
         let mut codes = HashMap::new();
         for (code, &symbol) in (0..ESC).zip(&symbols) {
             codes.insert(symbol, code);
-            let bytes = symbol.slice();
-            lengths[bytes[0] as usize] |= 1 << (bytes.len() - 1);
+            fsst_step::register(&mut lengths, &symbol);
         }
         Self { symbols, codes, lengths }
     }
@@ -115,10 +119,10 @@ impl FsstStringColumn {
         let table = FsstSymbolTable::train(rows);
         let mut offsets = Vec::with_capacity(rows.len() + 1);
         let mut data = Vec::new();
-        offsets.push(0);
+        fsst_step::mark(&mut offsets, &data);
         for row in rows {
             table.append(row.as_ref(), &mut data);
-            offsets.push(data.len());
+            fsst_step::mark(&mut offsets, &data);
         }
         Self { table, offsets, data }
     }
@@ -146,6 +150,23 @@ impl FsstStringColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn training_preserves_all_widths_and_empty_rows_keep_their_own_boundaries() {
+        let mut masks = [0u8; 256];
+        for width in [1, WIDTH, 3, 1] {
+            let (symbol, _) = Symbol::take(&[255; WIDTH], 0, width).unwrap();
+            fsst_step::register(&mut masks, &symbol);
+        }
+        assert_eq!(masks[255], 0b1000_0101);
+        assert!(masks[..255].iter().all(|&mask| mask == 0));
+        let rows: &[&[u8]] = &[b"", b"abcdefgh", b"", b"", b"abcdefgh", b"\xff", b""];
+        let column = FsstStringColumn::new(rows);
+        for (index, row) in rows.iter().enumerate() {
+            assert_eq!(column.decode(index).as_deref(), Some(*row));
+        }
+        assert_eq!(column.decode(rows.len()), None);
+    }
 
     #[test]
     fn training_stops_mid_row_and_probe_retries_only_shorter_lengths() {

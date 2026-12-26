@@ -17,6 +17,34 @@ fn comparing_a_sampled_prefix_never_exceeds_either_bound(row: &[u8], literal: &[
     (size, fsst_step::unspent(budget, size))
 }
 
+/// A second registration for the same initial byte preserves the earlier candidates.
+fn registration_keeps_earlier_widths(lengths: &mut [u8; 256], symbol: &stream::Symbol) {
+    let bytes = symbol.slice();
+    let at = bytes[0] as usize;
+    let prior = lengths[at];
+    fsst_step::register(lengths, symbol);
+    let next = lengths[at];
+    let bit = (bytes.len() - 1) as u8;
+    proof {
+        assert(next == (prior | (1u8 << bit)));
+        assert((next & prior) == prior && (next & (1u8 << bit)) != 0u8) by (bit_vector)
+            requires bit < 8, next == (prior | (1u8 << bit));
+    }
+}
+
+/// M59. A row is bounded by the two recorded ends even when either neighbor or the row itself is empty.
+fn adjacent_marks_recover_row(mut data: Vec<u8>, body: &[u8], following: &[u8]) {
+    let mut offsets = Vec::<usize>::new();
+    let start = data.len();
+    fsst_step::mark(&mut offsets, data.as_slice());
+    data.extend_from_slice(body);
+    fsst_step::mark(&mut offsets, data.as_slice());
+    data.extend_from_slice(following);
+    assert(data@.subrange(start as int, start + body@.len()) =~= body@);
+    let selected = stream::row(data.as_slice(), offsets.as_slice(), 0);
+    assert(selected matches Some(bytes) && bytes@ == body@);
+}
+
 proof fn a_peer_chunk_consumes_only_the_outstanding_span(at: u64, length: u64, limit: u64)
     requires at < length, limit > 0,
     ensures

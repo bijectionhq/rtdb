@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/format/src/fsst.rs"
+      ],
+      "require": {
+        "FSST training spends a single sample budget on overlapping candidates": "let mut budget = fsst_step::SAMPLE;\\s*for row in rows \\{\\s*let bytes = row\\.as_ref\\(\\);\\s*let sample = &bytes\\[\\.\\.fsst_step::sample_size\\(bytes\\.len\\(\\), budget\\)\\];\\s*for start in 0\\.\\.sample\\.len\\(\\) \\{\\s*for \\(symbol, _\\) in \\(1\\.\\.=WIDTH\\)\\.map_while\\(\\|len\\| Symbol::take\\(sample, start, len\\)\\) \\{\\s*\\*counts\\.entry\\(symbol\\)\\.or_default\\(\\) \\+= 1;\\s*\\}\\s*\\}\\s*budget = fsst_step::unspent\\(budget, sample\\.len\\(\\)\\);",
+        "FSST reserves the escape tag and registers every ranked symbol": "fsst_step::score\\(&s, n\\)\\.map\\(\\|points\\| \\(points, s\\)\\)\\)\\.collect\\(\\);\\s*ranked\\.sort_unstable_by\\(\\|a, b\\| b\\.cmp\\(a\\)\\);\\s*let symbols: Vec<_> = ranked\\.into_iter\\(\\)\\.take\\(ESC as usize\\)\\.map\\(\\|\\(_, s\\)\\| s\\)\\.collect\\(\\);[\\s\\S]*?for \\(code, &symbol\\) in \\(0\\.\\.ESC\\)\\.zip\\(&symbols\\) \\{\\s*codes\\.insert\\(symbol, code\\);\\s*fsst_step::register\\(&mut lengths, &symbol\\);",
+        "FSST marks both ends of each row under one dictionary": "let table = FsstSymbolTable::train\\(rows\\);[\\s\\S]*?let mut data = Vec::new\\(\\);\\s*fsst_step::mark\\(&mut offsets, &data\\);\\s*for row in rows \\{\\s*table\\.append\\(row\\.as_ref\\(\\), &mut data\\);\\s*fsst_step::mark\\(&mut offsets, &data\\);\\s*\\}\\s*Self \\{ table, offsets, data \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed-memory/src/durable/local/family.rs"
       ],
       "require": {

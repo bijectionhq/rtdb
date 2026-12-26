@@ -2093,9 +2093,9 @@ rust/crates/format/src/float_xor/bit_stream.rs	rust/crates/format	kernel+test	11
 rust/crates/format/src/float_xor/value_stream.rs	rust/crates/format	kernel+test	8	5	0	0	0	0	0	0	2	1	5	0	xor_window
 rust/crates/format/src/float_xor/window_step.rs	rust/crates/format	kernel	8	7	0	0	0	0	0	0	0	1	7	0	xor_window
 rust/crates/format/src/frame_step.rs	rust/crates/format	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	event_page
-rust/crates/format/src/fsst.rs	rust/crates/format	kernel+test	17	0	0	2	0	3	0	7	5	0	0	0	-
+rust/crates/format/src/fsst.rs	rust/crates/format	kernel+test	19	0	0	2	0	1	0	10	6	0	0	0	-
 rust/crates/format/src/fsst/stream.rs	rust/crates/format	kernel+test	12	8	0	0	0	0	0	0	3	1	8	0	fsst_stream;w20_c14_steps
-rust/crates/format/src/fsst_step.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w20_c14_steps
+rust/crates/format/src/fsst_step.rs	rust/crates/format	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w20_c14_steps
 rust/crates/format/src/held.rs	rust/crates/format	kernel+test	3	0	0	0	0	0	0	1	2	0	0	0	-
 rust/crates/format/src/held/bounds.rs	rust/crates/format	kernel	3	1	0	0	0	0	0	0	0	2	1	0	kind_summary
 rust/crates/format/src/hll.rs	rust/crates/format	kernel+test	27	0	0	2	0	0	0	21	4	0	0	0	-

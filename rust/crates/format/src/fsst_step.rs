@@ -49,6 +49,29 @@ pub(super) fn score(symbol: &Symbol, count: usize) -> Option<usize> {
     savings.checked_mul(count - 1)
 }
 
+/// Register exactly the new symbol width under its first byte, retaining every earlier candidate.
+#[allow(clippy::indexing_slicing, reason = "The symbol is non-empty and every byte indexes the length table.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    1 <= symbol.contents().len() <= WIDTH,
+    final(lengths)@ == old(lengths)@.update(symbol.contents()[0] as int,
+        old(lengths)@[symbol.contents()[0] as int] | (1u8 << ((symbol.contents().len() - 1) as u8))),
+))]
+pub(super) fn register(lengths: &mut [u8; 256], symbol: &Symbol) {
+    let bytes = symbol.slice();
+    let first = bytes[0] as usize;
+    let bit = (bytes.len() - 1) as u8;
+    let prior = lengths[first];
+    lengths[first] = prior | (1u8 << bit);
+}
+
+/// Mark the next row boundary at the end of the bytes already written.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(offsets)@ == old(offsets)@.push(data@.len() as usize),
+))]
+pub(super) fn mark(offsets: &mut Vec<usize>, data: &[u8]) {
+    offsets.push(data.len());
+}
+
 /// Remove only the highest set bit. A failed dictionary probe retries strictly shorter lengths.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> mask == 0,

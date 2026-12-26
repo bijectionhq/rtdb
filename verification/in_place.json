@@ -42399,6 +42399,8 @@
         "rtdb_format::float_xor::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
         "rtdb_format::fsst::fsst_step::longest": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::mark": "rust/crates/format/src/fsst_step.rs",
+        "rtdb_format::fsst::fsst_step::register": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::sample_size": "rust/crates/format/src/fsst_step.rs",
         "rtdb_format::fsst::fsst_step::score": "rust/crates/format/src/fsst_step.rs",
@@ -44034,6 +44036,18 @@
           "file": "rust/crates/format/src/timeseries/column.rs",
           "find": "Self::Float64(_) => return false,",
           "replace": "Self::Float64(_) => return true,"
+        },
+        "fsst_registration_cancels_repeated_width": {
+          "function": "rtdb_format::fsst::fsst_step::register",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "lengths[first] = prior | (1u8 << bit);",
+          "replace": "lengths[first] = prior ^ (1u8 << bit);"
+        },
+        "fsst_row_offset_is_constant": {
+          "function": "rtdb_format::fsst::fsst_step::mark",
+          "file": "rust/crates/format/src/fsst_step.rs",
+          "find": "offsets.push(data.len());",
+          "replace": "offsets.push(1usize);"
         },
         "fsst_double_counts_first_symbol": {
           "function": "rtdb_format::fsst::fsst_step::score",

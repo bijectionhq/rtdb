@@ -16,6 +16,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::fsst_step::register": "rust/crates/format/src/fsst_step.rs",
+    "proof::fsst_step::mark": "rust/crates/format/src/fsst_step.rs",
+    "proof::laws::registration_keeps_earlier_widths": "verification/verus/w20_c14_steps/laws.rs",
+    "proof::laws::adjacent_marks_recover_row": "verification/verus/w20_c14_steps/laws.rs",
     "proof::fsst_step::sample_size": "rust/crates/format/src/fsst_step.rs",
     "proof::fsst_step::unspent": "rust/crates/format/src/fsst_step.rs",
     "proof::fsst_step::repeated": "rust/crates/format/src/fsst_step.rs",
@@ -78,6 +82,26 @@
     "proof::laws::advancing_a_fence_never_restores_a_retired_cut": "verification/verus/w20_c14_steps/laws.rs"
   },
   "controls": {
+    "fsst_erases_prior_widths": {
+      "defect": "A later symbol hides shorter probes with the same initial byte.",
+      "mutate": [{"file":"rust/crates/format/src/fsst_step.rs","find":"lengths[first] = prior | (1u8 << bit);","replace":"lengths[first] = 1u8 << bit;"}],
+      "expect": [{"file":"rust/crates/format/src/fsst_step.rs","function":"register","category":"postcondition not satisfied"}]
+    },
+    "fsst_zero_boundary": {
+      "defect": "Each boundary points to the first row.",
+      "mutate": [{"file":"rust/crates/format/src/fsst_step.rs","find":"offsets.push(data.len());","replace":"offsets.push(0);"}],
+      "expect": [{"file":"rust/crates/format/src/fsst_step.rs","function":"mark","category":"postcondition not satisfied"}]
+    },
+    "fsst_probe_uses_unregistered_mask": {
+      "defect": "The next probe ignores registration.",
+      "mutate": [{"file":"verification/verus/w20_c14_steps/laws.rs","find":"let next = lengths[at];","replace":"let next = prior;"}],
+      "expect": [{"file":"verification/verus/w20_c14_steps/laws.rs","function":"registration_keeps_earlier_widths","category":"assertion failed"}]
+    },
+    "fsst_row_reads_successor": {
+      "defect": "The decoder looks past the recorded pair of boundaries.",
+      "mutate": [{"file":"verification/verus/w20_c14_steps/laws.rs","find":"stream::row(data.as_slice(), offsets.as_slice(), 0)","replace":"stream::row(data.as_slice(), offsets.as_slice(), 1)"}],
+      "expect": [{"file":"verification/verus/w20_c14_steps/laws.rs","function":"adjacent_marks_recover_row","category":"assertion failed"}]
+    },
     "w20_c14_fsst_sample": {
       "defect": "Trains past the remaining budget.",
       "mutate": [

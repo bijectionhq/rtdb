@@ -15047,6 +15047,9 @@ rust/crates/format/src/fsst.rs	compress	shell	Allocates a buffer and passes the 
 rust/crates/format/src/fsst.rs	decode	shell	passes the selected encoded row to the dictionary decoder
 rust/crates/format/src/fsst.rs	decompress	shell	collects the slices emitted by visit and propagates invalid input
 rust/crates/format/src/fsst.rs	matches	shell	passes the selected row to the dictionary comparison and propagates invalid input
+rust/crates/format/src/fsst.rs	new	shell	creates a single dictionary and records each byte boundary with mark before reading spans with row
+rust/crates/format/src/fsst.rs	sample_counts	shell	counts each overlapping Symbol::take candidate across the sample_size and unspent budget
+rust/crates/format/src/fsst.rs	train	shell	sorts by descending score and symbol, assigning slots below ESC to exactly the registered symbols
 rust/crates/format/src/fsst.rs	visit	shell	walks the tails returned by stream::read and emits each literal or referenced dictionary slice
 rust/crates/format/src/held.rs	may_meet	shell	Maps each Held variant and compares the page endpoints with opposite query limits through PartialOrd, preserving open ends and unordered results for overlaps.
 rust/crates/format/src/hll.rs	admit_fields	shell	gives each new name a sketch, and notes the last child of a name

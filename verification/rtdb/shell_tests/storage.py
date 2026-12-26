@@ -997,6 +997,19 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("format-tags", law, original, (mutant,))
 
+    def test_fsst_dictionary_tags_and_offsets(self):
+        for law, original, mutant in (
+            ("FSST training spends a single sample budget on overlapping candidates",
+             "fsst_step::unspent(budget, sample.len())", "fsst_step::SAMPLE"),
+            ("FSST reserves the escape tag and registers every ranked symbol",
+             "take(ESC as usize)", "take(256)"),
+            ("FSST reserves the escape tag and registers every ranked symbol",
+             "b.cmp(a)", "a.cmp(b)"),
+            ("FSST marks both ends of each row under one dictionary",
+             "table.append(row.as_ref(), &mut data);", "table.append(&[], &mut data);"),
+        ):
+            self.check_rejected_replacements("format-tags", law, original, (mutant,))
+
     def test_projected_event_layout_mutants(self):
         for law, original, mutant in (
             ("the put schema and selection follow the same identity and name choices",
