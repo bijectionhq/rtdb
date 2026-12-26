@@ -2420,13 +2420,11 @@ rust/crates/blob/src/store.rs	stage	shell	the shared store passes the call on to
 rust/crates/blob/src/store.rs	transfer_fork	shell	the default refuses as unsupported; the shared store passes the call on to the store it holds
 rust/crates/budget/src/arena.rs	add	shell	chunk_after and counted decide; keeps the chunk
 rust/crates/budget/src/arena.rs	alloc	shell	places the value and tracks its drop
-rust/crates/budget/src/arena.rs	alloc_layout	shell	try_alloc and chunk_for decide; an empty value takes no memory
 rust/crates/budget/src/arena.rs	alloc_slice_copy	shell	copies the elements of a slice
 rust/crates/budget/src/arena.rs	alloc_str	shell	copies the bytes of a string
 rust/crates/budget/src/arena.rs	arena_budget_exceeded	shell	words the refusal
 rust/crates/budget/src/arena.rs	arena_overflow	shell	words the refusal
 rust/crates/budget/src/arena.rs	bump	shell	try_alloc of the newest chunk
-rust/crates/budget/src/arena.rs	chunk_for	shell	needed, wanted and may_shrink decide
 rust/crates/budget/src/arena.rs	drop	shell	returns the memory once
 rust/crates/budget/src/arena.rs	drop_in_place_erased	shell	drops one value in place
 rust/crates/budget/src/arena.rs	from_scope	shell	an arena on the credit of the scope
@@ -7838,19 +7836,10 @@ rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bu
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
 rust/crates/deploy/src/secret.rs	get	shell	one lookup
 rust/crates/domain/src/admission.rs	recorded	shell	from_recorded_structure and require_realm decide; open callees: from_recorded_structure (this file), require_realm (this file)
-rust/crates/domain/src/names.rs	admitted	shell	constructs the typed name or its specific refusal after validation
-rust/crates/domain/src/names.rs	all_digits	shell	evaluates the alphabet run and length for the requested name form
-rust/crates/domain/src/names.rs	all_hex	shell	evaluates the alphabet run and length for the requested name form
 rust/crates/domain/src/names.rs	fmt	shell	writes the name or the id through its own formatter
-rust/crates/domain/src/names.rs	holds	shell	walks the selected alphabet using name_validation_step cursor bounds and byte access
-rust/crates/domain/src/names.rs	is_reserved_pool	shell	combines service pool and keeper name checks
-rust/crates/domain/src/names.rs	is_zone_id	shell	validates zone size and composes the letter, number and zone marker checks
 rust/crates/domain/src/names.rs	new	shell	names_node of names_step.rs decides; builds the refusal or wraps the id
 rust/crates/domain/src/names.rs	parse	shell	validates zone size and composes the letter, number and zone marker checks
-rust/crates/domain/src/names.rs	run	shell	walks the selected alphabet using name_validation_step cursor bounds and byte access
 rust/crates/domain/src/names.rs	try_from	shell	gives back what `admitted` or `new` answers for the text or the id
-rust/crates/domain/src/names.rs	valid_root_id	shell	evaluates the alphabet run and length for the requested name form
-rust/crates/domain/src/names.rs	valid_segment	shell	evaluates the alphabet run and length for the requested name form
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
 rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
@@ -14011,33 +14000,15 @@ rust/crates/geometry/src/lib.rs	write_array	shell	writes a JSON array via `write
 rust/crates/geometry/src/lib.rs	write_number	shell	writes a JSON number token
 rust/crates/geometry/src/lib.rs	write_object	shell	writes a JSON object via `write_value`
 rust/crates/geometry/src/lib.rs	write_value	shell	writes one `serde_json::Value` in canonical JS JSON format
-rust/crates/geometry/src/offset.rs	adjust	shell	Measures the one-sided error and applies the bounded station refinement from offset_step
 rust/crates/geometry/src/offset.rs	bound_refusal	shell	Constructs the typed geometry refusal
-rust/crates/geometry/src/offset.rs	buffer	shell	Checks the requested distance and assembles components using offset_step sampling bounds
-rust/crates/geometry/src/offset.rs	buffer_turn	shell	Checks the requested distance and assembles components using offset_step sampling bounds
-rust/crates/geometry/src/offset.rs	deviation	shell	Measures the one-sided error and applies the bounded station refinement from offset_step
-rust/crates/geometry/src/offset.rs	dissolve	shell	Reassembles the exposed rings and checks crossing rounding with offset_step
 rust/crates/geometry/src/offset.rs	distance	shell	Dispatches the coordinate frame to its metric primitive
-rust/crates/geometry/src/offset.rs	edge_stadium	shell	Builds offset vertices using the charged cap and station counts from offset_step
 rust/crates/geometry/src/offset.rs	line	shell	Maps consecutive edges using the sample and depth decisions of offset_step
 rust/crates/geometry/src/offset.rs	mapped_collection	shell	Dispatches geometry members to the point or line mapper in input order
-rust/crates/geometry/src/offset.rs	mapped_edge	shell	Maps consecutive edges using the sample and depth decisions of offset_step
 rust/crates/geometry/src/offset.rs	mapped_lines	shell	Dispatches geometry members to the point or line mapper in input order
 rust/crates/geometry/src/offset.rs	mapped_points	shell	Dispatches geometry members to the point or line mapper in input order
-rust/crates/geometry/src/offset.rs	measure	shell	Samples chord endpoints and interior distances against the work budget
-rust/crates/geometry/src/offset.rs	new	shell	Computes the sampling parameters for the selected side and frame
-rust/crates/geometry/src/offset.rs	offset	shell	Dispatches the coordinate frame to its metric primitive
-rust/crates/geometry/src/offset.rs	parse	shell	Translates the side vocabulary for geometry expressions
 rust/crates/geometry/src/offset.rs	parts	shell	Reads coordinate arrays from the geometry value
-rust/crates/geometry/src/offset.rs	pieces	shell	Enumerates points and consecutive positions of lines and rings
-rust/crates/geometry/src/offset.rs	position	shell	Reads coordinate arrays from the geometry value
 rust/crates/geometry/src/offset.rs	positions	shell	Reads coordinate arrays from the geometry value
-rust/crates/geometry/src/offset.rs	reexpress	shell	Checks ground frames and the measured map error around the JSON traversal
 rust/crates/geometry/src/offset.rs	refused	shell	Constructs the typed geometry refusal
-rust/crates/geometry/src/offset.rs	settle	shell	Measures the one-sided error and applies the bounded station refinement from offset_step
-rust/crates/geometry/src/offset.rs	stadium	shell	Builds offset vertices using the charged cap and station counts from offset_step
-rust/crates/geometry/src/offset.rs	towards	shell	Dispatches the coordinate frame to its metric primitive
-rust/crates/geometry/src/offset.rs	walk	shell	Dispatches geometry members to the point or line mapper in input order
 rust/crates/geometry/src/overlay.rs	assemble	shell	the only kind of parts, or a collection of all kinds
 rust/crates/geometry/src/overlay.rs	assembled	shell	has_no_bound and is_lost of the verified overlay_step refuse; the parts are built in their order
 rust/crates/geometry/src/overlay.rs	chains	shell	appends a piece to the last chain where their vertices meet, or starts another chain
@@ -30420,21 +30391,12 @@ rust/crates/value/src/tzdb.rs	byte	shell	reads a single byte and translates the 
 rust/crates/value/src/tzdb.rs	checked_local_transition	shell	translates local_allowed into the decoder error
 rust/crates/value/src/tzdb.rs	checked_offset	shell	translates offset_allowed into the decoder error
 rust/crates/value/src/tzdb.rs	counted	shell	checks the reader length with exceeds
-rust/crates/value/src/tzdb.rs	decode	shell	reads the header, version strings and records and delegates zone and alias decoding
-rust/crates/value/src/tzdb.rs	decode_rules	shell	assembles the two transition lists and recurring rules under the fixed rule
-rust/crates/value/src/tzdb.rs	epoch_second	shell	reads an extended timestamp or passes the three octets to compact_epoch
 rust/crates/value/src/tzdb.rs	int	shell	interprets the big-endian word as a signed integer
 rust/crates/value/src/tzdb.rs	long	shell	interprets the big-endian word as a signed long
-rust/crates/value/src/tzdb.rs	offset	shell	reads an extended offset or checks the decoded quarter hours
 rust/crates/value/src/tzdb.rs	read_aliases	shell	reads alias pairs and rejects the pairs outside alias_valid
-rust/crates/value/src/tzdb.rs	read_zones	shell	reads successive mappings and checks rule indices and duplicate insertions
 rust/crates/value/src/tzdb.rs	refused	shell	renders the byte reader error as a TZDB diagnostic
-rust/crates/value/src/tzdb.rs	rule	shell	unpacks the recurring rule fields and delegates calendar, clock and offset checks
 rust/crates/value/src/tzdb.rs	short	shell	widens a big-endian length and translates the read error
-rust/crates/value/src/tzdb.rs	text	shell	uses graphic for the identifier bytes before UTF-8 conversion
-rust/crates/value/src/tzdb.rs	transition_clock	shell	selects the explicit or compact clock and applies in_day
 rust/crates/value/src/tzdb.rs	transitions	shell	reads transition times in order and pairs them with checked offsets
-rust/crates/value/src/tzdb.rs	wall_offset	shell	reads or expands a daylight offset and checks its range
 rust/crates/value/src/unit_digest.rs	attached	shell	reads the listed units; unit_digest_step::carried decides what the cell says of its row
 rust/crates/value/src/unit_digest.rs	cell	shell	maps the reserved prefix to Home and any other to its cell
 rust/crates/value/src/unit_digest.rs	from_iter	shell	records each purged generation unit
