@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bucket_step::schedule_allowed": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::epoch_at": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
     "proof::bucket_step::term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
@@ -19,6 +20,23 @@
     "proof::laws::an_expired_bucket_stays_expired": "verification/verus/recovery_bucket/laws.rs"
   },
   "controls": {
+    "a_schedule_ignores_its_width": {
+      "defect": "A window shorter than the interval between buckets leaves a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "term(0, width, window).is_some()",
+          "replace": "term(0, window, window).is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "function": "schedule_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_bucket_is_used_at_its_expiry": {
       "defect": "A bucket is used at the instant at which its keys may go.",
       "mutate": [

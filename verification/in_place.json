@@ -32037,6 +32037,7 @@
         "rtdb_keys::family_head::recovery::bucket_step::admission": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::epoch_at": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::generation_numbers": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+        "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::start_of": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::bucket_step::term": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
         "rtdb_keys::family_head::recovery::cell::cell_step::birth_certified": "rust/crates/keys/src/family_head/recovery/cell/cell_step.rs",
@@ -32227,6 +32228,12 @@
         "rtdb_keys::pool_lineage::envelope::read": "rust/crates/keys/src/pool_lineage/envelope.rs"
       },
       "controls": {
+        "recovery_schedule_repeats_region": {
+          "function": "rtdb_keys::family_head::recovery::bucket_step::schedule_allowed",
+          "file": "rust/crates/keys/src/family_head/recovery/bucket_step.rs",
+          "find": "second_len != 0 && !same_region && term",
+          "replace": "second_len != 0 && term"
+        },
         "lease_step_same_tick_retries": {
           "function": "rtdb_keys::keyrings::lease_step::shares_attempt",
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",

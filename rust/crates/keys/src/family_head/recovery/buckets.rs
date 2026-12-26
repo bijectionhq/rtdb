@@ -64,10 +64,10 @@ pub struct BucketSchedule {
 impl BucketSchedule {
     pub fn new(domain: StorageDomain, class: String, window: Window, regions: [String; 2]) -> Result<Self> {
         let [first, second] = &regions;
-        if class.is_empty() || first.is_empty() || second.is_empty() || first == second
-            || window.window_micros < window.width_micros
-            || i64::try_from(window.window_micros.get()).is_err()
-        {
+        if !bucket_step::schedule_allowed(
+            class.len(), first.len(), second.len(), first == second,
+            window.width_micros.get(), window.window_micros.get(),
+        ) {
             return Err(fault("A recovery bucket schedule needs a class, two distinct regions and a window at least its width"));
         }
         let mut regions = regions;
@@ -215,6 +215,17 @@ mod tests {
         assert_eq!(generation_name(generation).series, KeySeries::RecoveryBuckets);
         assert_ne!(generation_name(generation).space, catalog);
         assert_ne!(generation_name(generation).space, generation_name(Generation { database: Uuid::from_u128(2), number: 1 }).space);
+    }
+
+    #[test]
+    fn a_schedule_accepts_the_last_representable_window() {
+        let schedule = |micros| BucketSchedule::new(
+            StorageDomain::new("d").unwrap(), "c".into(),
+            Window { width_micros: NonZeroU64::MIN, window_micros: NonZeroU64::new(micros).unwrap() },
+            ["b".into(), "a".into()],
+        );
+        assert!(schedule(i64::MAX as u64).is_ok());
+        assert!(schedule(i64::MAX as u64 + 1).is_err());
     }
 
     #[test]

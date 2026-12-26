@@ -68,6 +68,17 @@ pub(super) fn start_of(epoch: u64, width: u64) -> Option<i64> {
     if start > i64::MAX as u128 { None } else { Some(start as i64) }
 }
 
+/// A schedule needs two distinct named regions and a representable first bucket.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (class_len > 0 && first_len > 0 && second_len > 0 && !same_region
+        && width <= window && window <= i64::MAX),
+))]
+pub(super) fn schedule_allowed(
+    class_len: usize, first_len: usize, second_len: usize, same_region: bool, width: u64, window: u64,
+) -> bool {
+    class_len != 0 && first_len != 0 && second_len != 0 && !same_region && term(0, width, window).is_some()
+}
+
 /// The times of a bucket that starts at `start`, `None` for a policy whose window is shorter than its width or for times
 /// past the range of the clock.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
