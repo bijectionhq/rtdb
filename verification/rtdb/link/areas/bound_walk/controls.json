@@ -1,0 +1,30 @@
+[
+  {
+    "name": "unarmed_writer_walks",
+    "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "find": "{ armed && writer }",
+    "replace": "{ writer }",
+    "theorem": "link_allowed"
+  },
+  {
+    "name": "the_reserved_slot_is_spent",
+    "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "find": "{ read + 1 < limit }",
+    "replace": "{ read < limit }",
+    "theorem": "link_room"
+  },
+  {
+    "name": "a_full_page_moves_to_the_next_ledger",
+    "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "find": "if requested == rows { last } else { None }",
+    "replace": "if requested > rows { last } else { None }",
+    "theorem": "link_cursor"
+  },
+  {
+    "name": "an_unread_ledger_loses_its_marker",
+    "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+    "find": "{ visited == ledgers }",
+    "replace": "{ visited <= ledgers }",
+    "theorem": "link_complete"
+  }
+]

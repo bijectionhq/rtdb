@@ -21,15 +21,34 @@ pub(crate) enum Walked {
     Over,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: bound_walk = RTDB.Writer.BoundWalk.allowed
+pub open spec fn allowed(armed: bool, writer: bool) -> bool { armed && writer }
+
+// lean-link: bound_walk = RTDB.Writer.BoundWalk.room
+pub open spec fn room(read: usize, limit: usize) -> bool { read + 1 < limit }
+
+// lean-link: bound_walk = RTDB.Writer.BoundWalk.cursor
+pub open spec fn cursor<K>(last: Option<K>, rows: usize, requested: usize) -> Option<K> {
+    if requested == rows { last } else { None }
+}
+
+// lean-link: bound_walk = RTDB.Writer.BoundWalk.complete
+pub open spec fn complete(visited: usize, ledgers: usize) -> bool { visited == ledgers }
+
+}
+
 /// Only an armed walk on a writer asks for admission.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (armed && writer)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> allowed(armed, writer)))]
 pub(crate) fn may_walk(armed: bool, writer: bool) -> bool {
     armed && writer
 }
 
 /// A sweep reserves one row for the generation end, including when a page spans several ledgers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> read + 1 < limit,
+    out is Some <==> room(read, limit),
     out matches Some(wanted) ==> wanted > 0 && read + wanted + 1 == limit,
 ))]
 pub(crate) fn page_room(read: usize, limit: usize) -> Option<usize> {
@@ -37,13 +56,13 @@ pub(crate) fn page_room(read: usize, limit: usize) -> Option<usize> {
 }
 
 /// A full page must be resumed after its last key, even if every row on the page was deleted.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if rows == requested { last } else { None }))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == cursor(last, rows, requested)))]
 pub(crate) fn resume<K>(last: Option<K>, rows: usize, requested: usize) -> Option<K> {
     if rows == requested { last } else { None }
 }
 
 /// A sweep may remove the end row only together with the last rows of the last ledger.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (visited == ledgers)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> complete(visited, ledgers)))]
 pub(crate) fn remove_end(visited: usize, ledgers: usize) -> bool {
     visited == ledgers
 }

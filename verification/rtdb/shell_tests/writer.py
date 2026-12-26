@@ -10,6 +10,21 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
+    def test_bound_walk_charges_every_key_and_removes_the_end_last(self):
+        for law, original, mutant in (
+            ("the sweep counts each key and resumes a full page on its own ledger",
+             "read += keys.len();", "read += keys.iter().filter(|(_, live)| *live).count();"),
+            ("the sweep counts each key and resumes a full page on its own ledger",
+             "resume(keys.last(), keys.len(), wanted)", "resume(keys.last(), keys.len(), SWEEP_PAGE_SIZE)"),
+            ("the sweep counts each key and resumes a full page on its own ledger",
+             "walk.from = after(last)", "walk.from.clear()"),
+            ("only the complete walk removes the generation end",
+             "walk_step::remove_end(walk.table, ledgers.len())", "true"),
+            ("only the complete walk removes the generation end",
+             "if complete { rows.push", "if !complete { rows.push"),
+        ):
+            self.check_rejected_replacements("bound-walk", law, original, (mutant,))
+
     def test_exact_before_fence_mutants(self):
         shell = "exact-before-fence"
         for law, original, mutant in (
