@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/geometry/src/lib.rs",
     "rust/crates/geometry/src/operations.rs",
+    "rust/crates/geometry/src/union.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/trajectory/simplify.rs"
@@ -20,9 +21,17 @@
     "--verify-module",
     "time_step",
     "--verify-module",
+    "contributions",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
+    "proof::laws::union_duplicate_then_retract": "verification/verus/w7_geometry_steps/laws.rs",
+    "proof::laws::union_component_batches": "verification/verus/w7_geometry_steps/laws.rs",
     "proof::time_step::offsets": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::time_step::intersection": "rust/crates/geometry/src/encounters/time_step.rs",
     "proof::time_step::overlaps": "rust/crates/geometry/src/encounters/time_step.rs",
@@ -84,6 +93,108 @@
     "proof::laws::consecutive_ring_edges_are_adjacent": "verification/verus/w7_geometry_steps/laws.rs"
   },
   "controls": {
+    "union_doubles_first_leaf": {
+      "defect": "A first contribution starts at two and survives its only retraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "        Self(1)",
+          "replace": "        Self(2)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "function": "one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_discards_combined_count": {
+      "defect": "A successful merge keeps the old multiplicity.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "Some(total) => Some(Self(total)),",
+          "replace": "Some(_) => Some(self),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "function": "combined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_removes_a_survivor": {
+      "defect": "The penultimate retraction discards a surviving contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "if self.0 == 1 { None }",
+          "replace": "if self.0 <= 2 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "function": "retracted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_omits_collection_component": {
+      "defect": "Leaves consume the last slot needed for their parent collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "added < limit - retained",
+          "replace": "added <= limit - retained"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "function": "components_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "union_retracts_from_the_wrong_partition": {
+      "defect": "The law retracts the added contribution in isolation.",
+      "mutate": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "find": "let after = total.retracted();",
+          "replace": "let after = one.retracted();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "function": "union_duplicate_then_retract",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "union_forgets_first_batch": {
+      "defect": "The second insertion has the whole original allowance available.",
+      "mutate": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "find": "let rest = components_fit(retained + first, second, limit);",
+          "replace": "let rest = components_fit(retained, second, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_geometry_steps/laws.rs",
+          "function": "union_component_batches",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "encounter_loses_the_visit_marker": {
       "defect": "The stored visit marker names the target instead of the motion whose search reached it.",
       "mutate": [

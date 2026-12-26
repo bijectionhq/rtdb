@@ -9,6 +9,9 @@ mod arc_step;
 #[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
 mod time_step;
 
+#[path = "../../../rust/crates/geometry/src/union/contributions.rs"]
+mod contributions;
+
 mod laws;
 
 fn main() {}

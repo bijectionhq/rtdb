@@ -3,10 +3,37 @@ use crate::admission_step::{
     wkb_max_bytes, work_release, work_take,
 };
 use crate::arc_step::{ortho_axis_slot, ring_edges_adjacent, ring_next_vertex, shift_clamp};
+use crate::contributions::{Contributions, components_fit};
 use crate::time_step::{Visit, eligible, fresh_pair, intersection, offsets, overlaps, record_pair};
 use vstd::prelude::*;
 
 verus! {
+
+/// An admitted duplicate followed by a retraction leaves exactly the previous count.
+fn union_duplicate_then_retract(before: Contributions) {
+    let one = Contributions::one();
+    let gone = one.retracted();
+    assert(gone is None);
+    if let Some(total) = before.combined(one) {
+        let after = total.retracted();
+        assert(after is Some);
+        let survivor = after.unwrap();
+        assert(survivor.count() == before.count());
+    }
+}
+
+/// Staging two sets of fresh leaves has the same limit as inserting their union at once.
+fn union_component_batches(retained: usize, first: usize, second: usize, limit: usize)
+    requires retained < limit, first + second <= usize::MAX,
+{
+    let together = components_fit(retained, first + second, limit);
+    if components_fit(retained, first, limit) {
+        let rest = components_fit(retained + first, second, limit);
+        assert(rest == together);
+    } else {
+        assert(!together);
+    }
+}
 
 /// Any common instant survives pruning by every hull enclosing the second motion.
 /// The endpoints used for refinement are inside both motions, including a singleton contact.

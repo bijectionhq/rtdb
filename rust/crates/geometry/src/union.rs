@@ -3,6 +3,10 @@
 //! independent of row order, partitioning and nested collection structure.
 use std::collections::BTreeMap;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod contributions;
+use contributions::{Contributions, components_fit};
+
 use crate::{
     Coords,
     Geometry,
@@ -44,7 +48,7 @@ fn insert(
     work.allocate(bytes)?;
     let key = value.wkb();
     if !members.contains_key(&key) {
-        if members.len() >= LARGE.ring_coordinates.saturating_sub(1) {
+        if !components_fit(members.len(), 1, LARGE.ring_coordinates) {
             return Err(LARGE.over("union component bound".into(), TierBound::Components));
         }
         work.allocate_retained(value.retained_bytes().saturating_add(96))?;
@@ -58,7 +62,7 @@ fn insert(
 /// retracting one duplicate must not remove another row's contribution.
 pub struct State {
     space: GeometrySpace,
-    members: BTreeMap<Vec<u8>, (Geometry, u64)>,
+    members: BTreeMap<Vec<u8>, (Geometry, Contributions)>,
 }
 
 impl State {
@@ -79,7 +83,7 @@ impl State {
     pub fn add(&mut self, value: Geometry, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
         let mut leaves = BTreeMap::new();
         insert(value, &self.space, &mut leaves, work)?;
-        self.add_members(leaves.into_iter().map(|(key, value)| (key, value, 1)), work)
+        self.add_members(leaves, |value| (value, Contributions::one()), work)
     }
 
     pub fn retract(
@@ -107,9 +111,11 @@ impl State {
                         "Union retraction has no retained contribution",
                     ));
                 };
-                *count -= 1;
-                if *count == 0 {
-                    self.members.remove(&key);
+                match count.retracted() {
+                    Some(rest) => *count = rest,
+                    None => {
+                        self.members.remove(&key);
+                    }
                 }
             }
             Ok(())
@@ -122,18 +128,13 @@ impl State {
                 "Union states require the same coordinate space",
             ));
         }
-        self.add_members(
-            other
-                .members
-                .into_iter()
-                .map(|(key, (value, count))| (key, value, count)),
-            work,
-        )
+        self.add_members(other.members, std::convert::identity, work)
     }
 
-    fn add_members(
+    fn add_members<T>(
         &mut self,
-        members: impl ExactSizeIterator<Item = (Vec<u8>, Geometry, u64)>,
+        members: BTreeMap<Vec<u8>, T>,
+        contribution: impl Fn(T) -> (Geometry, Contributions),
         work: &mut GeometryWork,
     ) -> Result<(), GeometryRefusal> {
         // Reserve before collecting, including transient duplicate keys. The
@@ -141,19 +142,24 @@ impl State {
         work.allocate(
             members
                 .len()
-                .saturating_mul(std::mem::size_of::<(Vec<u8>, Geometry, u64)>()),
+                .saturating_mul(std::mem::size_of::<(Vec<u8>, Geometry, Contributions)>()),
         )?;
-        let members = members.collect::<Vec<_>>();
+        let mut members = members
+            .into_iter()
+            .map(|(key, member)| {
+                let (value, count) = contribution(member);
+                (key, value, count)
+            })
+            .collect::<Vec<_>>();
         let mut added = 0usize;
-        for (key, value, count) in &members {
+        for (key, value, count) in &mut members {
             work.charge(
                 key.len()
                     .saturating_mul(self.members.len().max(1).ilog2() as usize + 2),
             )?;
-            if let Some((_, retained)) = self.members.get(key) {
-                if retained.checked_add(*count).is_none() {
-                    return Err(crate::invalid("Union contribution count exceeds u64"));
-                }
+            if let Some((_, retained)) = self.members.get(key.as_slice()) {
+                *count = retained.combined(*count)
+                    .ok_or_else(|| crate::invalid("Union contribution count exceeds u64"))?;
             } else {
                 added += 1;
                 work.allocate_retained(
@@ -163,18 +169,13 @@ impl State {
                 )?;
             }
         }
-        if added
-            > LARGE
-                .ring_coordinates
-                .saturating_sub(1)
-                .saturating_sub(self.members.len())
-        {
+        if !components_fit(self.members.len(), added, LARGE.ring_coordinates) {
             return Err(LARGE.over("union component bound".into(), TierBound::Components));
         }
         for (key, value, count) in members {
             self.members
                 .entry(key)
-                .and_modify(|(_, retained)| *retained += count)
+                .and_modify(|(_, retained)| *retained = count)
                 .or_insert((value, count));
         }
         Ok(())
@@ -266,12 +267,34 @@ mod tests {
         assert!(state
             .add(b, &mut GeometryWork::with_limits(0, 1_000_000))
             .is_err());
-        let mut overflowing = State::new(space.clone())?;
-        overflowing.members.insert(a.wkb(), (a.clone(), u64::MAX));
-        assert!(state.merge(overflowing, &mut work).is_err());
-        // Neither the absent retraction, refused addition nor overflowing
-        // partition merge removed or incremented the surviving contribution.
         state.retract(a, &mut work)?;
+        assert!(state.finish(&mut work)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn overflow_on_the_second_union_leaf_cannot_increment_the_first() -> anyhow::Result<()> {
+        let space = GeometrySpace::wgs84_xy();
+        let point = |x| Geometry::new(Kind::Point, Coords::Point([x, 0.]), space.clone());
+        let mut leaves = [point(1.), point(2.)];
+        leaves.sort_by_key(Geometry::wkb);
+        let [first, second] = leaves;
+        let mut work = GeometryWork::default();
+        let mut state = State::new(space.clone())?;
+        state.add(first.clone(), &mut work)?;
+        state.add(second.clone(), &mut work)?;
+        let mut overflowing = State::new(space)?;
+        overflowing.add(first.clone(), &mut work)?;
+        let one = Contributions::one();
+        let mut maximum = one;
+        for _ in 1..64 {
+            maximum = maximum.combined(maximum).unwrap().combined(one).unwrap();
+        }
+        assert!(maximum.combined(one).is_none());
+        overflowing.members.insert(second.wkb(), (second.clone(), maximum));
+        assert!(state.merge(overflowing, &mut work).is_err());
+        state.retract(first, &mut work)?;
+        state.retract(second, &mut work)?;
         assert!(state.finish(&mut work)?.is_empty());
         Ok(())
     }

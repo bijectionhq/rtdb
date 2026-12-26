@@ -33090,6 +33090,10 @@
         "rtdb_geometry::topology::topology_step::ring_pair": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::topology::topology_step::shares_edge": "rust/crates/geometry/src/topology/topology_step.rs",
         "rtdb_geometry::topology::topology_step::trim_closing_vertex": "rust/crates/geometry/src/topology/topology_step.rs",
+        "rtdb_geometry::union::contributions::Contributions::combined": "rust/crates/geometry/src/union/contributions.rs",
+        "rtdb_geometry::union::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
+        "rtdb_geometry::union::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
+        "rtdb_geometry::union::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::wkb::wkb_step::admits_kind": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::bare_part": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::body_of": "rust/crates/geometry/src/wkb_step.rs",
@@ -33167,6 +33171,30 @@
           "file": "rust/crates/geometry/src/admission_step.rs",
           "find": "if above > slots { Some(slots) }",
           "replace": "if above > slots { Some(above) }"
+        },
+        "union_doubles_first_leaf": {
+          "function": "rtdb_geometry::union::contributions::Contributions::one",
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "        Self(1)",
+          "replace": "        Self(2)"
+        },
+        "union_discards_combined_count": {
+          "function": "rtdb_geometry::union::contributions::Contributions::combined",
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "Some(total) => Some(Self(total)),",
+          "replace": "Some(_) => Some(self),"
+        },
+        "union_removes_a_survivor": {
+          "function": "rtdb_geometry::union::contributions::Contributions::retracted",
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "if self.0 == 1 { None }",
+          "replace": "if self.0 <= 2 { None }"
+        },
+        "union_omits_collection_component": {
+          "function": "rtdb_geometry::union::contributions::components_fit",
+          "file": "rust/crates/geometry/src/union/contributions.rs",
+          "find": "added < limit - retained",
+          "replace": "added <= limit - retained"
         },
         "encounter_early_start": {
           "function": "rtdb_geometry::encounters::time_step::intersection",

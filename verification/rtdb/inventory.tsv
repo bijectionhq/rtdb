@@ -3405,6 +3405,8 @@ rust/crates/geometry/src/topology/sectors.rs	angular_sectors	verus	keep	r-w4-que
 rust/crates/geometry/src/topology/topology_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
 rust/crates/geometry/src/trajectory/simplify.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	inferred	active
 rust/crates/geometry/src/trajectory/simplify.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	inferred	active
+rust/crates/geometry/src/union.rs	w7_geometry_steps	verus	keep	r-w4-query	Union stages the checked multiplicity of every canonical leaf before retaining any change (w7_geometry_steps)	inferred	active
+rust/crates/geometry/src/union/contributions.rs	w7_geometry_steps	verus	keep	r-w4-query	Only the last contributor removes a union leaf and the collection counts against the bound (w7_geometry_steps)	design	active
 rust/crates/geometry/src/wkb.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	inferred	active
 rust/crates/geometry/src/wkb_step.rs	w16_c04_steps	verus	keep	r-w1-core	W16-C04: Pure decisions for WKB layouts, births, keyed searches, witnessed times, native calls and restores. (w16_c04_steps)	design	active
 rust/crates/grpc/src/arrow.rs	w19_c17_steps	verus	keep	r-w1-core	W19-C17: Flight allocations, refusal tracking, receipt attachments, renewal jitter, blob admission and regional partner recovery. (w19_c17_steps)	inferred	active
