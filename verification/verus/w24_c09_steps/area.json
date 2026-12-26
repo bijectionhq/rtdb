@@ -18,6 +18,7 @@
     "proof::dispatch_step::is_spent": "rust/crates/cell-membership/src/dispatch_step.rs",
     "proof::submit_refusal_step::ordinal": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
     "proof::submit_refusal_step::named": "rust/crates/adapter-api/src/typed/submit_refusal_step.rs",
+    "proof::laws::refusal_ordinal_round_trip": "verification/verus/w24_c09_steps/laws.rs",
     "proof::store_admission_step::generation_of": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::is_admitted": "rust/crates/cell/src/store_admission_step.rs",
     "proof::store_admission_step::append_ceiling": "rust/crates/cell/src/store_admission_step.rs",
@@ -41,6 +42,11 @@
     "proof::laws::an_unrouted_refusal_has_no_bound": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "request_ordinal_claims_missing_history": {
+      "defect": "A malformed request whose ordinal cannot fit is mistaken for lost history.",
+      "mutate": [{"file":"verification/verus/w24_c09_steps/laws.rs","find":"let request = submit_refusal_step::named(index, Unnamed::Request);","replace":"let request = submit_refusal_step::named(index, Unnamed::History);"}],
+      "expect": [{"file":"verification/verus/w24_c09_steps/laws.rs","function":"refusal_ordinal_round_trip","category":"assertion failed"}]
+    },
     "direct_refusal_needs_a_window": {
       "defect": "A direct refusal without a custody bound is treated as a failed relay.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"if !routed { return PageRoute::Direct(cutoff); }","replace":"if !routed && cutoff.is_some() { return PageRoute::Direct(cutoff); }"}],

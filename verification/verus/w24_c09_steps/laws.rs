@@ -1,9 +1,26 @@
 //! Composition laws for the decisions used by the five production callers.
 
 use crate::{call_step, relation_types_step, store_admission_step, submit_refusal_step};
+use crate::submit_refusal_step::{Named, Unnamed};
 use vstd::prelude::*;
 
 verus! {
+
+/// An encodable refusal always names its actual operation, irrespective of how a missing ordinal is reported.
+fn refusal_ordinal_round_trip(index: usize) {
+    let history = submit_refusal_step::named(index, Unnamed::History);
+    let request = submit_refusal_step::named(index, Unnamed::Request);
+    match submit_refusal_step::ordinal(index) {
+        Some(at) => {
+            assert(at as int == index as int);
+            assert(history == Named::At(at) && request == Named::At(at));
+        },
+        None => {
+            assert(index as int > u32::MAX as int);
+            assert(history is History && request is Request);
+        },
+    }
+}
 
 /// A refusal starts without custody. A direct refusal keeps that absence.
 /// A relay cannot send that same refusal without obtaining the answer window.

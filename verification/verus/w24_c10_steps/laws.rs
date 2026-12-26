@@ -1,9 +1,26 @@
 //! Laws over the steps of gossip answers, derived tags and family reads.
 
 use crate::{call_step, codec_step, gossip_step, history_step};
+use crate::contribution_step;
 use vstd::prelude::*;
 
 verus! {
+
+/// Splitting a run preserves every slot in order and leaves no gap at the cut.
+fn split_guard_ordinals(first: usize, guards: &[u32])
+    requires 2 <= guards@.len(), first + guards@.len() <= usize::MAX,
+{
+    let (left, right) = contribution_step::halves(guards);
+    assert(left@ + right@ =~= guards@);
+    assert(0 < left@.len() && 0 < right@.len());
+    let next = contribution_step::behind(first, left.len());
+    let last_left = contribution_step::last_ordinal(first, left.len());
+    let last_right = contribution_step::last_ordinal(next, right.len());
+    let last = contribution_step::last_ordinal(first, guards.len());
+    assert(last_left is Some && last_right is Some);
+    assert(last_left matches Some(index) ==> index as int + 1 == next);
+    assert(last_right == last);
+}
 
 /// A read over the suffix and an explicit read at its head select the same definition history.
 fn an_explicit_head_cut_agrees_with_a_suffix_read(head: u64, own: Option<u64>, untimed: u64) {

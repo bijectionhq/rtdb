@@ -22,6 +22,7 @@
     "proof::contribution_step::halves": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
     "proof::contribution_step::behind": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
     "proof::contribution_step::last_ordinal": "rust/crates/adapter-api/src/typed/publication/contribution_step.rs",
+    "proof::laws::split_guard_ordinals": "verification/verus/w24_c10_steps/laws.rs",
     "proof::derive_step::variant_tag": "rust/crates/codec-derive/src/derive_step.rs",
     "proof::history_step::read_cut": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
     "proof::history_step::written_at": "rust/crates/fold-persisted/src/typed_columns/history_step.rs",
@@ -38,6 +39,11 @@
     "proof::laws::continuations_only_lower_the_charge": "verification/verus/w24_c10_steps/laws.rs"
   },
   "controls": {
+    "guard_split_restarts_at_first": {
+      "defect": "The second part starts with the first part's ordinal, duplicating guards at the split.",
+      "mutate": [{"file":"verification/verus/w24_c10_steps/laws.rs","find":"let next = contribution_step::behind(first, left.len());","replace":"let next = contribution_step::behind(first, 0);"}],
+      "expect": [{"file":"verification/verus/w24_c10_steps/laws.rs","function":"split_guard_ordinals","category":"assertion failed"}]
+    },
     "family_without_a_router": {
       "defect": "An unconfigured family service accepts a scan.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"Some((_, false)) | None => None,","replace":"Some((selected, false)) => Some(selected), None => None,"}],

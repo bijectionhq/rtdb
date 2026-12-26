@@ -562,7 +562,6 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	short_receipt	shell	gives the
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
 rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	continuation decides; words the refusal
-rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	one wire form for each column
 rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
 rust/crates/adapter-api/src/typed/encode.rs	compare_to_wire	shell	one wire form for each operator
 rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the parts of a component
@@ -572,19 +571,13 @@ rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each a
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
-rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two bounds
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
-rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each value
 rust/crates/adapter-api/src/typed/encode.rs	nearest_left_to_wire	shell	gives each ranked shape to the variant of the same name; refuses any other shape
-rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	one wire form for each nearness
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
-rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	maps each order key
 rust/crates/adapter-api/src/typed/encode.rs	place_set_to_wire	shell	one wire form for each membership selector
-rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	maps the parts of a predicate
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
-rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	one wire form for each projection
 rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	packs all, expiry or column names into the corresponding projection oneof
 rust/crates/adapter-api/src/typed/encode.rs	rank_to_wire	shell	one wire form for each ranking
 rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fields of a registry
@@ -592,7 +585,6 @@ rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	maps the par
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
 rust/crates/adapter-api/src/typed/encode.rs	side_to_wire	shell	one wire form for each side
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	staged_form decides; builds the message of that form
-rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	one wire form for each selection of valid time
 rust/crates/adapter-api/src/typed/encode.rs	valid_select_to_wire	shell	packs each valid time selector into the corresponding oneof with explicit range start
 rust/crates/adapter-api/src/typed/epochs.rs	cut_from_wire	shell	told reads the named cut and cut_time validates its timestamp, then maps the typed refusal to tonic
 rust/crates/adapter-api/src/typed/epochs.rs	expectation	shell	transposes optional protobuf entries through DomainName::new, read_bucket and EpochExpectation::new
