@@ -832,8 +832,8 @@ An unfiltered child carries the full applicable chain, including through a secon
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
 A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
 
-The embedded image formats are `RTDBTMEM` 17 for materialized snapshots and `RTDBTFUL` 17 for full snapshots.
-Both images authenticate the root's writer discipline at capture time. An unclaimed root can still join either kind of directory.
+The embedded image formats are `RTDBTMEM` 18 for materialized snapshots and `RTDBTFUL` 18 for full snapshots.
+Both images authenticate the root's writer discipline and the registered member's checkpoint at capture time. An unclaimed root can still join either kind of directory.
 A registered root requires a registered writer even after a detached copy, checkpoint rotation or WAL replay.
 Individual images carry no live directory lease. Rebinding requires the original discipline and a fresh lease.
 Installation recovery requires a registered image. Independent recovery accepts standalone or unclaimed roots.
@@ -920,7 +920,7 @@ Reopening rebuilds the key index and pending timers and rejects conflicting or p
 The host matches installation terms, including name and audience, against its own receipt.
 Use `Families::replay_fork` to read native standing from the very same publication.
 
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 13 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 14 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
 Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
@@ -928,15 +928,28 @@ The directory owns the exact timed parent cut of each fork and copy kept by Rest
 A kept copy inherits the prior head, even when Restore rewinds the writer.
 Use `Families::restore` and `Families::drop_member` for standalone directories.
 Raw restores and drops require a standalone engine without a live directory lease.
-For `ManagedFamilies`, lend the authoritative engine and writer register together through `LifecycleWriter::from_standing`.
+For `ManagedFamilies`, keep the host's suspension and resume receipts in a
+[writer register](../../rust/crates/typed-memory/src/memory/family/register.rs).
+A new member starts at serving epoch one. Each registered image records its
+epoch, suspension status and a commitment to its receipt state. Receipt
+serialization must be stable across machines and reopenings.
+After opening the directory, use `WriterRegister::bind` once for each live member.
+A copy or decode preserves the checkpoint and loses the live link. Even a
+byte-identical register cannot displace an existing binding. A different
+opening of the same bytes gets a separate membership and register version.
+
+Lend the authoritative engine and writer register together through `LifecycleWriter::from_standing`.
 The host authenticates the order, supplies creation custody and compares its own whole suspension receipt.
 RTDB checks the database, ordered epoch and held register under that loan.
 `restore_registered` publishes a fresh serving epoch with a rewind. A copy at the head preserves the suspension, even at the last epoch.
 `drop_registered` checks the disposal statement against the recorded parent and the fence taken from the register.
 A hold read on the target must reach that fence. The standalone custody exemption and parent retirement do not imply a hold read.
 `fork_registered` takes the same active loan as a seal. Settling an existing reservation keeps its separate authority.
-The embedding owns the register and must publish its new contents alongside the directory and host receipts.
-The API cannot authenticate a register fabricated by the embedding. Invalidating a failed journal handle creates no retirement record.
+The embedding publishes the receipt state alongside the directory and host evidence.
+RTDB checks the binding and rotates it on suspension, resume and rewind. The
+host remains responsible for the truth of a receipt at issuance. A checkpoint
+does not establish that the backing medium returned the newest generation.
+Invalidating a failed journal handle creates no retirement record.
 The host uses `Families::listed_under` for family walks.
 The directory records the optional feed key at Create or Fork and computes the filter commitment from the actual selection and child key.
 Attach preserves these facts.
@@ -977,7 +990,13 @@ It inspects a detached copy without publishing a generation.
 A standalone transaction uses `FamilyState::create_root`, `fork`, `restore`, `retire`, `submit`, `reclaim` and `progress`.
 These operations keep the member roster and the family's intake positions together.
 `reclaim_window` asks the engine to select the target under a retention policy before applying the ordinary holds and family clamps.
-Integrating hosts use `Families::transact` or `Families::control` with their own projections under their exclusive lock.
+Under the host's exclusive lock, obtain a `WritePermit` from the member's
+active register and pass it to `transact_registered` or `control_registered`.
+The native transaction checks the member before routing the retry and checks
+the authority again at fresh execution. An admitted retained answer needs
+no new decision position. A control grant ends with its callback. Inherited
+settlement has separate authority and cannot submit an application order.
+The unregistered `transact` and `control` entry points belong to standalone families.
 Returning an error discards the detached candidate.
 An application that has ordered a refusal or a lost response must commit the decision and return that response as a value.
 Independent snapshots carry no live leases into the writer.
@@ -999,7 +1018,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v12` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v13` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.
