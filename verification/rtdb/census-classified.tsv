@@ -12822,6 +12822,10 @@ rust/crates/format/src/alp.rs	run_extent	shell	folds the integers of a run in ei
 rust/crates/format/src/alp.rs	scan	shell	rows_from and page_part decide; visits each page that a range meets
 rust/crates/format/src/alp.rs	scan_decimal	shell	walks the runs and the exceptions of one decimal page
 rust/crates/format/src/alp.rs	selected	shell	appends each run of a range
+rust/crates/format/src/basis.rs	decode_tx_basis	shell	Wraps the decoded transaction identifiers as TxId in each database entry.
+rust/crates/format/src/basis.rs	encode	shell	Base64-encodes the prost bytes and attaches the supplied token prefix.
+rust/crates/format/src/basis.rs	encode_tx_basis	shell	Projects each database and its transaction identifiers into the transaction basis message.
+rust/crates/format/src/basis.rs	invalid	shell	Renders the supplied basis error with the invalid-basis code.
 rust/crates/format/src/batch.rs	admission_at	shell	batch_step decides
 rust/crates/format/src/batch.rs	admissions	shell	batch_step decides
 rust/crates/format/src/batch.rs	admit	shell	batch_step decides
@@ -12963,6 +12967,9 @@ rust/crates/format/src/batch.rs	with_same_schema	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_write_admissions	shell	batch_step decides
 rust/crates/format/src/batch/columns.rs	add_copy_bound	shell	maps the common spill_column_cell_bound refusal to the event allocation error
 rust/crates/format/src/batch/columns.rs	schema_bound	shell	maps copy_schema_bytes overflow on the Arrow field size to the event allocation error
+rust/crates/format/src/batch/layout.rs	has_put_leg	shell	Extracts Arrow union tags and leg kinds for page_rules::has_put_leg and reports the resulting fault.
+rust/crates/format/src/batch/layout.rs	of	shell	Collects field descriptors from Arrow and delegates placement and put-leg validation to places and has_put_leg.
+rust/crates/format/src/batch/layout.rs	refusal	shell	Renders the layout fault and its column as an event data anomaly.
 rust/crates/format/src/batch/selected.rs	as_it_lies	shell	reusable_packed_child decides over the one span
 rust/crates/format/src/batch/selected.rs	build_primitive	shell	copies each value in its order
 rust/crates/format/src/batch/selected.rs	compatible_kind	shell	cells_meet decides over the two kinds
@@ -13164,6 +13171,8 @@ rust/crates/format/src/derived.rs	serialize	shell	writes the text or number of t
 rust/crates/format/src/derived.rs	validate_name	shell	names::names_index decides; words the refusal
 rust/crates/format/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
 rust/crates/format/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
+rust/crates/format/src/dod.rs	misread	shell	Wraps the timestamp decoder's reason as damage.
+rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.
 rust/crates/format/src/entity_history.rs	append	shell	reserves and writes each range chosen by range_end
 rust/crates/format/src/entity_history.rs	batch_block	shell	returns the sole record block after single_batch
 rust/crates/format/src/entity_history.rs	binary	shell	borrows or copies a typed history cell or column
@@ -13196,6 +13205,8 @@ rust/crates/format/src/entity_history.rs	verify	shell	checks the declared length
 rust/crates/format/src/entity_history.rs	write	shell	updates digest and byte count for accepted sink writes
 rust/crates/format/src/entity_history.rs	write_range	shell	writes the rows-only IPC batch and publishes its tiled directory entry
 rust/crates/format/src/entity_history.rs	wrong_layout	shell	translates the caller's failure into the corresponding typed anomaly or wording
+rust/crates/format/src/errors.rs	because	shell	Renders the error for says.
+rust/crates/format/src/errors.rs	says	shell	Combines the stored damage code and the caller's wording.
 rust/crates/format/src/event.rs	admission_bytes	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_key	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
 rust/crates/format/src/event.rs	change_event_order_prefix	shell	thin event-model wrapper delegating pure phase, byte-bound, and evidence decisions to event_step/stored_op/unit_set
@@ -13272,6 +13283,7 @@ rust/crates/format/src/event_file.rs	schema	shell	passes the question to the rea
 rust/crates/format/src/event_file.rs	sniff_reader_format	shell	lacks_bytes and filled_after gather the prefix; detect_format decides
 rust/crates/format/src/event_file.rs	unknown_format	shell	names the refusal of an unknown format
 rust/crates/format/src/float_xor.rs	decode	shell	converts read_values output to IEEE floats using from_bits and maps errors
+rust/crates/format/src/float_xor.rs	misread	shell	Renders a float stream decoding fault using its reason and the XOR stream code.
 rust/crates/format/src/fsst.rs	compare	shell	passes all decoded pieces to stream::advance and stream::finished while visit checks the remaining tokens
 rust/crates/format/src/fsst.rs	compress	shell	Allocates a buffer and passes the input to append.
 rust/crates/format/src/fsst.rs	decode	shell	passes the selected encoded row to the dictionary decoder
@@ -13298,6 +13310,13 @@ rust/crates/format/src/hll.rs	into_columns	shell	takes the bytes of each sketch
 rust/crates/format/src/hll.rs	invalid	shell	words a refusal
 rust/crates/format/src/hll.rs	new	shell	sketch_length decides which sizes there are; reserves nothing for a fold that begins
 rust/crates/format/src/hll.rs	put_leg	shell	finds the leg by its name
+rust/crates/format/src/ipc.rs	block_root	shell	Passes the range selected by block_header to Arrow's message parser.
+rust/crates/format/src/ipc.rs	buffer_of	shell	Borrows one supplied Arrow buffer index and reports a missing buffer.
+rust/crates/format/src/ipc.rs	child_of	shell	Borrows one supplied Arrow child index and reports a missing child.
+rust/crates/format/src/ipc.rs	fmt	shell	Renders the footer reader's TailFault without inspecting the input.
+rust/crates/format/src/ipc.rs	invalid	shell	Attaches the Arrow error code to supplied diagnostic text.
+rust/crates/format/src/ipc.rs	read_error	shell	Passes the I/O error and the Arrow diagnostic constructor to errors::unread.
+rust/crates/format/src/ipc.rs	within	shell	Borrows the requested slice with get and maps an absent range to the Arrow error.
 rust/crates/format/src/ipc/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/format/src/ipc/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
@@ -13413,6 +13432,7 @@ rust/crates/format/src/ipc/canonical.rs	write_with_last_byte	shell	thin canonica
 rust/crates/format/src/ipc/copy_input.rs	add	shell	Maps the checked allocation sum through the same COPY refusal.
 rust/crates/format/src/ipc/copy_input.rs	read_error	shell	Renders an I/O or metadata error in the COPY read variant.
 rust/crates/format/src/ipc/copy_input.rs	summed	shell	Maps a missing checked bound to the COPY allocation refusal.
+rust/crates/format/src/ipc/copy_stream.rs	parts	shell	Borrows the encoded prefix, metadata, padding and data of the already framed message.
 rust/crates/format/src/ipc/decoded_schema.rs	adapt	shell	enters schema adaptation with zones retained
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_batch	shell	rebuilds the batch only when schema adaptation returned a new schema
 rust/crates/format/src/ipc/decoded_schema.rs	adapt_container	shell	rebuilds list, map and run containers with adapted children
@@ -13499,6 +13519,9 @@ rust/crates/format/src/ipc/funded.rs	with_reservation	shell	passes the call on w
 rust/crates/format/src/ipc/funded.rs	with_reserved_suffix	shell	funded_step::covers decides; slices the bytes
 rust/crates/format/src/ipc/funded.rs	write	shell	funded_step::frame_end decides the frame of a digest; hashes or holds the bytes, and the buffered output appends them
 rust/crates/format/src/ipc/funded.rs	write_stream	shell	reserves the schema, then passes the call on to the stream writer
+rust/crates/format/src/ipc/pages.rs	invalid	shell	Formats an existing Arrow page error with the page layout code.
+rust/crates/format/src/ipc/pages.rs	layout	shell	Delegates the layout to arrow_pages and attaches the Arrow file diagnostic.
+rust/crates/format/src/ipc/pages.rs	read_at	shell	Seeks to the supplied offset and reads exactly the supplied byte count.
 rust/crates/format/src/ipc/projection.rs	append	shell	copies the descriptors of one span and refuses a batch that has none
 rust/crates/format/src/ipc/projection.rs	arrow_reads	shell	layout_step::arrow_projects decides; also asks that the message has the parts that the reader of Arrow needs
 rust/crates/format/src/ipc/projection.rs	check_buffers	shell	decoded_buffer_span decides; keeps the first refusal of a buffer
@@ -13708,6 +13731,7 @@ rust/crates/format/src/ipc_decimal.rs	invalid_schema	shell	converts an Arrow sch
 rust/crates/format/src/ipc_decimal.rs	patch_error	shell	translates each patch::Fault into its decimal metadata diagnostic
 rust/crates/format/src/ipc_decimal.rs	patch_message	shell	Opens the Arrow schema and passes the computed decimal patches to apply.
 rust/crates/format/src/ipc_decimal.rs	visit	shell	Traverses the Arrow schema in postorder and forwards each field to the visitor.
+rust/crates/format/src/log_record/reservation.rs	encode	shell	Serializes the reservation returned by wire::encode with prost.
 rust/crates/format/src/metadata.rs	adopt_node_children	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	align_statistics	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	any_field	shell	metadata_step decides
@@ -13863,6 +13887,8 @@ rust/crates/format/src/metadata.rs	write_recency_branch	shell	metadata_step deci
 rust/crates/format/src/metadata.rs	write_run_index	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_slot_overlay	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	write_to	shell	metadata_step decides
+rust/crates/format/src/metadata/iid_path.rs	path_range	shell	Wraps the bounds from path_bounds in Iid and maps failure to path_too_long.
+rust/crates/format/src/metadata/iid_path.rs	path_too_long	shell	Constructs the typed trie path length refusal.
 rust/crates/format/src/ordered_index_key.rs	borrowed	shell	Projects each owned atom to its matching borrowed variant.
 rust/crates/format/src/ordered_index_key.rs	format_error	shell	Wraps display text in an ordered-key anomaly.
 rust/crates/format/src/ordered_index_key.rs	owned	shell	Copies borrowed text and bytes into the matching owned atom.
@@ -13931,6 +13957,9 @@ rust/crates/format/src/parquet/mod.rs	invalid	shell	wraps a writer failure with 
 rust/crates/format/src/parquet/mod.rs	scoped	shell	saves and restores the thread-local writer policy around the run
 rust/crates/format/src/parquet/mod.rs	with_cold_writes	shell	projects the workload to a bulk seed for plain_run and scopes the chosen encoding
 rust/crates/format/src/parquet/mod.rs	with_fast_zstd	shell	scopes the fast level supplied by zstd_level
+rust/crates/format/src/parquet/pages.rs	invalid	shell	Formats an existing Parquet page error with the page layout code.
+rust/crates/format/src/parquet/pages.rs	layout	shell	Delegates the layout to parquet_pages and attaches the Parquet file diagnostic.
+rust/crates/format/src/parquet/pages.rs	read_at	shell	Seeks to the supplied offset and reads exactly the supplied byte count.
 rust/crates/format/src/parquet/read.rs	as_ref	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
 rust/crates/format/src/parquet/read.rs	collect_physical_batch	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
 rust/crates/format/src/parquet/read.rs	decode_bound	shell	thin Parquet chunk/row-group reader wrapper delegating pure seek/range bounds, tail-offset, and allocation-bound steps to read_step/tail
@@ -14105,6 +14134,7 @@ rust/crates/format/src/segment_bitmap.rs	encode_into	shell	appends chunk gaps, h
 rust/crates/format/src/segment_bitmap.rs	extend	shell	inserts each supplied identifier
 rust/crates/format/src/segment_bitmap.rs	from_iter	shell	builds a bitmap by extending an empty set
 rust/crates/format/src/segment_bitmap.rs	intersects	shell	tests whether the intersection has any chunks
+rust/crates/format/src/segment_bitmap.rs	is_empty	shell	Forwards the empty-slice query to the held chunks.
 rust/crates/format/src/segment_bitmap.rs	iter	shell	expands chunk words and maps each bit to a segment identifier
 rust/crates/format/src/segment_bitmap.rs	len	shell	sums literal populations and verified fill sizes
 rust/crates/format/src/segment_bitmap.rs	malformed	shell	translates a wire defect to the bitmap refusal
