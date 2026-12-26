@@ -1968,6 +1968,7 @@
         "rtdb_adapter_server::protocol::status::status_step::status_after_handoff_rechecks": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::relay_absent": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::remote_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -2097,6 +2098,18 @@
           "file": "rust/crates/adapter-server/src/data/publication_step.rs",
           "find": "    prior_use_unknown && cut_retired",
           "replace": "    cut_retired"
+        },
+        "mask_relay_denial": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::relay_absent",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "(probe && denied) ||",
+          "replace": "denied ||"
+        },
+        "erase_typed_relay_status": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::relay_absent",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "(unimplemented && (probe || details == 0))",
+          "replace": "unimplemented"
         },
         "a_delegation_replaces_the_client": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::client_member",

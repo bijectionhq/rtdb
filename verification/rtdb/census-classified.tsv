@@ -1420,6 +1420,13 @@ rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ing
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
+rust/crates/adapter-server/src/ingress/family.rs	data_client	shell	configures the shared message limit on the tonic client
+rust/crates/adapter-server/src/ingress/family.rs	fence_family_answer	shell	passes the sampled witness to RelayAnswer and spends its admission on the stream fence
+rust/crates/adapter-server/src/ingress/family.rs	forward_member_answer	shell	reads the relay witness, calls fence_family_answer and writes the response metadata
+rust/crates/adapter-server/src/ingress/family.rs	negotiated	shell	maps the exchange verdict of relay_absent to unsupported or preserves the status
+rust/crates/adapter-server/src/ingress/family.rs	relay_absent	shell	projects tonic code and detail length into ingress_step::relay_absent
+rust/crates/adapter-server/src/ingress/family.rs	require_client_member	shell	projects delegation and route presence into client_member and maps refusal
+rust/crates/adapter-server/src/ingress/family.rs	unavailable	shell	encodes the incomplete family exchange anomaly as a not-applied status
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/protocol/decode/cell.rs	census_register	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields
 rust/crates/adapter-server/src/protocol/decode/cell.rs	decode	shell	thin cell-wire decoder delegating pure validation and boundary checks to cell_step/order_step/fields

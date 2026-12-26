@@ -27,8 +27,17 @@ fn unavailable() -> Status {
     status_from_anomaly(rtdb_database::errors::incomplete_family_member("The family scan exchange is incomplete"), RefusalEffect::NotApplied)
 }
 
+fn relay_absent(status: &Status, probe: bool) -> bool {
+    ingress_step::relay_absent(
+        probe,
+        status.code() == tonic::Code::PermissionDenied,
+        status.code() == tonic::Code::Unimplemented,
+        status.details().len(),
+    )
+}
+
 fn negotiated(status: Status) -> Status {
-    if status.code() == tonic::Code::Unimplemented && status.details().is_empty() {
+    if relay_absent(&status, false) {
         return unsupported_status(
             FAMILY_RELAY_FEATURE,
             "The pool does not serve the family member relay",
@@ -299,11 +308,7 @@ async fn require_family_relay(
     let capabilities = peer
         .family_relay_capabilities(probe)
         .await
-        .map_err(|status| match status.code() {
-            // An older path router refuses the cross-pool origin before dispatch.
-            tonic::Code::PermissionDenied | tonic::Code::Unimplemented => absent(),
-            _ => status,
-        })?
+        .map_err(|status| if relay_absent(&status, true) { absent() } else { status })?
         .into_inner();
     if !capabilities
         .features
@@ -330,6 +335,18 @@ fn require_client_member(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_probe_masks_a_router_denial_or_a_detailed_unimplemented_status() {
+        let detailed = Status::with_details(tonic::Code::Unimplemented, "typed", bytes::Bytes::from_static(b"detail"));
+        for status in [Status::permission_denied("private"), detailed] {
+            assert!(relay_absent(&status, true));
+            assert!(!relay_absent(&status, false));
+            assert_eq!(negotiated(status.clone()).details(), status.details());
+        }
+        assert!(relay_absent(&Status::unimplemented("missing"), false));
+        assert!(!relay_absent(&Status::unavailable("lost"), true));
+    }
 
     #[test]
     fn ingress_refuses_pool_delegation_on_both_member_exchanges() {

@@ -192,7 +192,7 @@ rust/crates/adapter-server/src/data/service/unary.rs	rust/crates/adapter-server	
 rust/crates/adapter-server/src/data/writer_step.rs	rust/crates/adapter-server	kernel+test	11	5	0	0	0	0	0	0	2	4	5	0	writer_access
 rust/crates/adapter-server/src/dispatch.rs	rust/crates/adapter-server	kernel	11	0	0	1	0	0	1	9	0	0	0	0	-
 rust/crates/adapter-server/src/ingress.rs	rust/crates/adapter-server	kernel+test	25	0	0	0	0	10	1	7	7	0	0	0	-
-rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	13	0	0	0	0	12	0	0	1	0	0	0	-
+rust/crates/adapter-server/src/ingress/family.rs	rust/crates/adapter-server	kernel+test	15	0	0	0	0	6	0	7	2	0	0	0	-
 rust/crates/adapter-server/src/lib.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/adapter-server/src/protocol/change_feed.rs	rust/crates/adapter-server	kernel	14	0	0	2	0	10	0	0	0	2	0	0	-
 rust/crates/adapter-server/src/protocol/charge.rs	rust/crates/adapter-server	kernel	1	0	0	0	0	1	0	0	0	0	0	0	-
@@ -251,7 +251,7 @@ rust/crates/adapter-server/src/protocol/status/status_step.rs	rust/crates/adapte
 rust/crates/adapter-server/src/protocol/status/tests.rs	rust/crates/adapter-server	test	25	0	0	0	0	0	0	0	25	0	0	0	-
 rust/crates/adapter-server/src/protocol/status/write.rs	rust/crates/adapter-server	kernel+test	24	0	0	6	0	15	0	0	3	0	0	0	-
 rust/crates/adapter-server/src/protocol/verb.rs	rust/crates/adapter-server	kernel+test	8	0	0	5	0	2	0	0	1	0	0	0	-
-rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	16	9	0	0	0	0	0	0	3	4	9	0	ingress_route
+rust/crates/adapter-server/src/protocol/verb/ingress_step.rs	rust/crates/adapter-server	kernel+test	17	10	0	0	0	0	0	0	3	4	10	0	ingress_route
 rust/crates/adapter-server/src/protocol/verb/table.rs	rust/crates/adapter-server	kernel	8	6	0	0	0	0	0	0	0	2	6	0	ingress_route;refusal_effect;writer_access
 rust/crates/adapter-server/src/protocol/watch.rs	rust/crates/adapter-server	kernel	4	0	0	1	0	3	0	0	0	0	0	0	-
 rust/crates/adapter-server/src/status_tests.rs	rust/crates/adapter-server	test	3	0	0	0	0	0	0	0	3	0	0	0	-
