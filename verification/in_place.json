@@ -4311,6 +4311,7 @@
         "rtdb_adapter_server::protocol::pages::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::prefix_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_server::protocol::pages::pages_step::take_delivery": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::refuses_latest": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::states_transition": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_server::protocol::pages::pages_step::tellable": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -7130,6 +7131,12 @@
           "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
           "find": "    match requested {\n        Some(cut) => cut > seen",
           "replace": "    match requested {\n        Some(cut) => cut >= seen"
+        },
+        "w15_c07_pages_take_delivery": {
+          "function": "rtdb_adapter_server::protocol::pages::pages_step::take_delivery",
+          "file": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+          "find": "Some((shown + fragments, remaining - 1))",
+          "replace": "Some((shown + fragments, remaining))"
         },
         "w15_c07_pages_prefix_end": {
           "function": "rtdb_adapter_server::protocol::pages::pages_step::prefix_end",

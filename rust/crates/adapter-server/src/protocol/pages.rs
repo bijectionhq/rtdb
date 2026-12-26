@@ -493,8 +493,8 @@ fn bounded_groups<'p>(
             if remaining == 0 { break; }
             let mut end = 0;
             for delivery in events.chunk_by(same_delivery).take(remaining) {
-                end += delivery.len();
-                remaining -= 1;
+                (end, remaining) = pages_step::take_delivery(end, remaining, delivery.len(), events.len())
+                    .ok_or_else(internal)?;
             }
             if end > 0 { prefix.push((Version(at), events.split_at(end).0)); }
         }
@@ -1523,6 +1523,33 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, Some(2));
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[test]
+    fn a_fragmented_delivery_spends_one_slot_without_crossing_the_group() {
+        use pages_step::take_delivery;
+        assert_eq!(take_delivery(1, 1, 3, 4), Some((4, 0)));
+        assert_eq!(take_delivery(1, 0, 3, 4), None);
+        assert_eq!(take_delivery(1, 1, 0, 4), None);
+        assert_eq!(take_delivery(1, 1, 4, 4), None);
+        assert_eq!(take_delivery(usize::MAX, 1, 1, usize::MAX), None);
+    }
+
+    #[test]
+    fn every_access_path_round_trips_through_the_refusal_work_decoder() {
+        use prost::Message as _;
+        use rtdb_typed::read::AccessPath::*;
+        use typed_wire::work::validate_wire_refusal_query_work;
+
+        for path in [
+            NoAccess, PlaceSeek, PrimaryKeySeek, OrderedIndexSeek, UnitsSeek, WholeTable,
+            Text, VectorExact, VectorApproximate, Spatial, Fuse, Total,
+        ] {
+            let work = proto::QueryWork { access: access_to_wire(path) as i32, ..Default::default() };
+            let decoded = proto::QueryWork::decode(work.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(validate_wire_refusal_query_work(&decoded).unwrap(), path);
+        }
+        assert!(validate_wire_refusal_query_work(&proto::QueryWork::default()).is_err());
     }
 
     #[test]

@@ -2018,7 +2018,9 @@ class ProtocolsShellTests(ShellCase):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (
             ("events.chunk_by(same_delivery).take(remaining)", "events.chunk_by(same_delivery)"),
-            ("remaining -= 1;\n            }\n            if end > 0", "remaining -= delivery.len();\n            }\n            if end > 0"),
+            ("pages_step::take_delivery(end, remaining, delivery.len(), events.len())",
+             "pages_step::take_delivery(end, remaining, 1, events.len())"),
+            ("(end, remaining) = pages_step::take_delivery", "(end, _) = pages_step::take_delivery"),
             ("delivery_position(left) == delivery_position(right)", "delivery_position(left).0 == delivery_position(right).0"),
             ("limit = next;", "limit = count;"),
             ("delivery_budget(count, bytes, limits.byte_limit(), transport_bytes)", "DeliveryBudget::Fits"),

@@ -2198,11 +2198,13 @@ rust/crates/adapter-server/src/protocol/native.rs	refused_submit	shell	converts 
 rust/crates/adapter-server/src/protocol/native.rs	removal_units	shell	converts between native submit fields and the typed transaction representation
 rust/crates/adapter-server/src/protocol/native.rs	required_rights	shell	collects access requirements for both branches and the common guards
 rust/crates/adapter-server/src/protocol/native.rs	submit	shell	decodes the wire envelope and preserves its typed budget errors
+rust/crates/adapter-server/src/protocol/pages.rs	access_to_wire	shell	exhaustive typed AccessPath to protobuf namesake, round-tripped through the adapter API work decoder
 rust/crates/adapter-server/src/protocol/pages.rs	aligned_read_page	shell	refuses a columnar answer and passes any other on to the aligned page
 rust/crates/adapter-server/src/protocol/pages.rs	answer_to_wire	shell	picks the columnar or the row encoder
 rust/crates/adapter-server/src/protocol/pages.rs	answers_section_rows	shell	matches the variant of the answer
 rust/crates/adapter-server/src/protocol/pages.rs	attach	shell	writes the opened end into the page
 rust/crates/adapter-server/src/protocol/pages.rs	birth_cut_evidence	shell	builds the birth anchor
+rust/crates/adapter-server/src/protocol/pages.rs	bounded_groups	shell	orders and encodes whole deliveries using take_delivery for fragment spans, delivery_budget for retries and prefix_end for the resume cursor
 rust/crates/adapter-server/src/protocol/pages.rs	bounded_read_page	shell	compares the encoded length with the ceiling and refuses
 rust/crates/adapter-server/src/protocol/pages.rs	changes_reply_bytes	shell	adds the encoded lengths of the page and the database
 rust/crates/adapter-server/src/protocol/pages.rs	cursor_expired	shell	maps the end and the missed restores to their wire variants

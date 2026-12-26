@@ -19,6 +19,8 @@
     "proof::pages_step::delivery_budget": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::laws::sealed_delivery_budget": "verification/verus/w15_c07_steps/laws.rs",
     "proof::pages_step::prefix_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::take_delivery": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
+    "proof::laws::fragment_cursor": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::retry_end": "verification/verus/w15_c07_steps/laws.rs",
     "proof::pages_step::page_end": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
     "proof::pages_step::past_seen": "rust/crates/adapter-server/src/protocol/pages/pages_step.rs",
@@ -107,6 +109,16 @@
     "proof::laws::only_the_last_end_is_empty": "verification/verus/w15_c07_steps/laws.rs"
   },
   "controls": {
+    "fragment_costs_no_event": {
+      "defect": "A complete fragmented delivery leaves the event budget available for another delivery.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"Some((shown + fragments, remaining - 1))","replace":"Some((shown + fragments, remaining))"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
+    },
+    "drop_last_fragment": {
+      "defect": "The last fragment that exactly fills the group is refused.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"fragments > held - shown","replace":"fragments >= held - shown"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","function":"take_delivery","category":"postcondition not satisfied"}]
+    },
     "retry_loses_the_partial_commit": {
       "defect": "A partial commit advertises the complete commit and skips the remaining deliveries.",
       "mutate": [{"file":"rust/crates/adapter-server/src/protocol/pages/pages_step.rs","find":"Some((last.at, Some(delivery)))","replace":"Some((last.at, None))"}],

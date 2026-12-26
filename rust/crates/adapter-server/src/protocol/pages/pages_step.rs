@@ -156,6 +156,18 @@ pub(super) fn delivery_budget(count: usize, bytes: usize, requested: usize, tran
     }
 }
 
+/// The prefix is measured in fragments, but a complete delivery spends just one event.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> remaining > 0 && fragments > 0 && shown + fragments <= held,
+    out matches Some((end, left)) ==> end == shown + fragments && end <= held && left + 1 == remaining,
+))]
+pub(super) fn take_delivery(shown: usize, remaining: usize, fragments: usize, held: usize) -> Option<(usize, usize)> {
+    if remaining == 0 || fragments == 0 || shown > held || fragments > held - shown {
+        return None;
+    }
+    Some((shown + fragments, remaining - 1))
+}
+
 /// The last nonempty group selected by a positioned page, in fragments.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Tail<D> {

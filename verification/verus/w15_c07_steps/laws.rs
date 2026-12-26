@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A split commit requires a cursor after the last fragment, even if it spent only one slot.
+fn fragment_cursor(shown: usize, fragments: usize, held: usize, at: u64, through: u64, key: u64) {
+    let prefix = pages_step::take_delivery(shown, 1, fragments, held);
+    if let Some((end, left)) = prefix {
+        assert(left == 0 && shown < end);
+        let tail = pages_step::Tail { at, shown: end, held, delivery: Some(key) };
+        let resume = pages_step::prefix_end(1, 2, through, Some(tail));
+        assert(resume == Some((at, if end < held { Some(key) } else { None })));
+        let more = pages_step::take_delivery(end, left, 1, held);
+        assert(more is None);
+    }
+}
+
 /// The sealed reply gets a fresh transport check even if its groups fit the caller's budget.
 fn sealed_delivery_budget(count: usize, groups: usize, requested: usize, reply: usize, transport: usize)
     requires count <= u32::MAX, groups <= requested, groups <= transport,
