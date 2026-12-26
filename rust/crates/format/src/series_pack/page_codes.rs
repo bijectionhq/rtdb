@@ -120,19 +120,24 @@ pub(crate) fn width_of(high: u64) -> u8 {
     requires rows@.len() <= 128,
     ensures
         coded(rows@, out.0, out.1@),
+        rows@.len() < 2 ==> out.0 == 0,
+        rows@.len() <= 2 ==> out.2 == 0,
         out.2 <= 64,
         forall|k: int| 0 <= k < 128 ==> narrow(#[trigger] out.1@[k], out.2 as int),
 ))]
 pub(crate) fn code_rows(rows: &[i64]) -> (i64, [u64; ROWS], u8) {
     let mut codes = [0u64; ROWS];
-    if rows.len() < 2 { return (0, codes, width_of(0)); }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert((0u64 >> 0u64) == 0u64) by (bit_vector); }
+    if rows.len() < 2 { return (0, codes, 0); }
     let delta = rows[1].wrapping_sub(rows[0]);
+    if rows.len() == 2 { return (delta, codes, 0); }
     let mut before = delta;
     let mut high = 0u64;
     let mut at = 2usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            2 <= at <= rows@.len() <= 128,
+            2 <= at <= rows@.len() <= 128, rows@.len() > 2,
             gap(rows@, 1) == delta, gap(rows@, at - 1) == before,
             forall|k: int| 0 <= k < at - 2 ==>
                 gap(rows@, k + 2) == wrapped(gap(rows@, k + 1) + varint::decoded_signed(#[trigger] codes@[k])),

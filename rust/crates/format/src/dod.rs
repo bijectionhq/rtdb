@@ -1,7 +1,7 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{ROWS, begin, code_rows, open, pack, seal, unpacked},
+    series_pack::{ROWS, begin, open, seal, unpacked},
     timeseries::damaged,
 };
 use rtdb_value::error::{Anomaly, Result};
@@ -9,11 +9,11 @@ use rtdb_value::error::{Anomaly, Result};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory;
-use directory::{Entry, Misread, read_directory, rows_at, write_directory};
+use directory::{Misread, read_directory, rows_at, write_directory};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
-use page::read_page;
+use page::{read_page, write_page};
 
 const MAGIC: &[u8; 4] = b"DOD1";
 const _: () = assert!(directory::ROWS == ROWS);
@@ -26,12 +26,7 @@ impl DodBlock {
         let mut entries = Vec::with_capacity(timestamps.len().div_ceil(ROWS));
         let mut data = Vec::new();
         for page in timestamps.chunks(ROWS) {
-            let Some(&first) = page.first() else { continue };
-            let (delta, codes, width) = code_rows(page);
-            let max = page.iter().copied().fold(first, i64::max);
-            // Pages are byte aligned, so offsets use byte units.
-            entries.push(Entry { first, max, offset: data.len() as u64, delta, width });
-            pack(&mut data, &codes, page.len().saturating_sub(2), width);
+            entries.push(write_page(&mut data, page));
         }
         write_directory(&mut out, timestamps.is_sorted(), &entries, &data);
         seal(out)
@@ -51,14 +46,11 @@ pub(crate) fn scan(bytes: &[u8], outer: Option<(usize, i64, i64)>) -> Result<Vec
     let length = input.len();
     let mut out = Vec::new();
     let mut last = None;
-    let mut initial = 0;
+    let initial = directory.first().map_or(0, |entry| entry.first);
     for (i, entry) in directory.iter().enumerate() {
         let n = rows_at(count, i);
         if !entry.stands(n, (length - input.len()) as u64, ordered, last) {
             return Err(damaged("Inconsistent timestamp directory"));
-        }
-        if i == 0 {
-            initial = entry.first;
         }
         last = Some(entry.max);
         let page = read_page(&mut input, entry, n, ordered).map_err(misread_page)?;

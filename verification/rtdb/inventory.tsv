@@ -3238,10 +3238,10 @@ rust/crates/format/src/diagnostic.rs	w21_c16_steps	verus	keep	r-w1-core	A diagno
 rust/crates/format/src/diagnostic/charges.rs	w21_c16_steps	verus	keep	r-w1-core	A diagnostic funds its header, every context key, reserved JSON slots, nested values, retained wire image and codec scratch	design	active
 rust/crates/format/src/dod.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	inferred	active
 rust/crates/format/src/dod.rs	page_codes	verus	keep	r-w1-core	Codes of a series page (no Lean rule): a page of timestamps and an integer of a decimal page read back as written, and the stored width holds every code (page_codes)	inferred	active
-rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/dod.rs	stamp_page	verus	keep	r-w1-core	M59 timestamp page emission and readback with the exact directory entry, packed row count and untouched suffix (stamp_page)	design	active
 rust/crates/format/src/dod/directory.rs	dod_directory	verus	keep	r-w1-core	whether the directory of a timestamp stream says what its pages hold	design	active
 rust/crates/format/src/dod/directory.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
-rust/crates/format/src/dod/page.rs	stamp_page	verus	keep	r-w1-core	The rows of a page of a timestamp stream are what its directory says (stamp_page)	design	active
+rust/crates/format/src/dod/page.rs	stamp_page	verus	keep	r-w1-core	M59 timestamp page emission and readback with the exact directory entry, packed row count and untouched suffix (stamp_page)	design	active
 rust/crates/format/src/entity_history.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	inferred	active
 rust/crates/format/src/entity_history.rs	byte_fields	verus	keep	r-w1-core	Fixed-width field reader (no Lean rule): a field is read from untrusted bytes whole or not at all, and the bytes after it are left exactly (byte_fields)	inferred	active
 rust/crates/format/src/entity_history.rs	file_block	verus	keep	r-w1-core	Arrow file block (no Lean rule): a block that a footer states has its metadata and then its body inside the region kept for blocks (file_block)	inferred	active
@@ -11288,7 +11288,7 @@ verification/rtdb/shells/default-writer.json	-	shell	keep	r-w1-log-link	uncommit
 verification/rtdb/shells/deletion-sites.json	-	shell	keep	r-w3-reclaim	the modules that delete an object, a key, a record or a log segment or trim the deadline index are the listed ones, and no trim passes the newest registered root [spec/history.allium; dev/architecture/reclamation.md]	design	active
 verification/rtdb/shells/derived-read-footprint.json	-	shell	keep	r-shard-xact	complete groups require a covered ordered plan and every prefix, single-log witnesses require a stationary predecessor [rtdb-typed, rtdb-index, rtdb-tx, rtdb-adapter-server, rtdb-database, rtdb-unit-store, rtdb-typed-memory]	design	active
 verification/rtdb/shells/diagnostic-forms.json	-	shell	keep	r-w1-core	EDN formatting, Transit type tags and diagnostic output forwarding [rtdb-value]	design	active
-verification/rtdb/shells/directory-sections.json	-	shell	keep	r-w1-core	A stored page directory is written and read through the judged sections (directory_sections)	design	active
+verification/rtdb/shells/directory-sections.json	-	shell	keep	r-w1-core	Stored page directories use the checked sections and timestamp streams use the actual page offsets, restart rows and extent (directory_sections, stamp_page)	design	active
 verification/rtdb/shells/disposal-tombstone.json	-	shell	keep	r-w3-reclaim	Only a tombstoned sweep grants destruction [rtdb-reclaim, rtdb-cell, rtdb-erasure, rtdb-unit-store, rtdb-log]	design	active
 verification/rtdb/shells/distance-rings.json	-	shell	keep	r-w4-query	a distance read widens until its lookahead is within the ring or the ring is the radius, and each ring is the cover less what was sought [rtdb-typed]	design	active
 verification/rtdb/shells/dprime-after-cutover-reads-kinded-only.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/format/src/dod.rs"],
+      "require": {
+        "the timestamp directory records every nonempty chunk and its actual order": "let mut out = begin\\(MAGIC, timestamps\\.len\\(\\) as u64\\);\\s*let mut entries = Vec::with_capacity\\(timestamps\\.len\\(\\)\\.div_ceil\\(ROWS\\)\\);\\s*let mut data = Vec::new\\(\\);\\s*for page in timestamps\\.chunks\\(ROWS\\) \\{\\s*entries\\.push\\(write_page\\(&mut data, page\\)\\);\\s*\\}\\s*write_directory\\(&mut out, timestamps\\.is_sorted\\(\\), &entries, &data\\);\\s*seal\\(out\\)",
+        "each timestamp page starts at the consumed byte count and follows the preceding maximum": "(?s)let \\(count, input\\) = open\\(bytes, MAGIC\\)\\?;\\s*let \\(ordered, directory, mut input\\) = read_directory\\(input, count\\.div_ceil\\(ROWS\\)\\)\\.map_err\\(misread\\)\\?;\\s*if !directory::accepts_order\\(ordered, outer\\) \\{\\s*return Err\\(misread\\(Misread::Order\\)\\);\\s*\\}\\s*let length = input\\.len\\(\\);\\s*let mut out = Vec::new\\(\\);\\s*let mut last = None;\\s*let initial = directory\\.first\\(\\)\\.map_or\\(0, \\|entry\\| entry\\.first\\);\\s*for \\(i, entry\\) in directory\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let n = rows_at\\(count, i\\);\\s*if !entry\\.stands\\(n, \\(length - input\\.len\\(\\)\\) as u64, ordered, last\\) \\{\\s*return Err\\([^;]+;\\s*\\}\\s*last = Some\\(entry\\.max\\);\\s*let page = read_page\\(&mut input, entry, n, ordered\\)\\.map_err\\(misread_page\\)\\?;",
+        "timestamp scans retain exactly the requested rows and check the remaining extent": "out\\.extend_from_slice\\(page\\.get\\(\\.\\.n\\)\\.ok_or_else\\([^;]+;\\s*\\}\\s*if !directory::covers_extent\\(input\\.len\\(\\), outer, count, initial, last\\) \\{\\s*return Err\\([^;]+;\\s*\\}\\s*Ok\\(out\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/format/src/page_directory.rs"
       ],

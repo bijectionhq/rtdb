@@ -1043,6 +1043,21 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("directory-sections", law, original, (mutant,))
 
+    def test_a_timestamp_directory_delimits_each_page(self):
+        for law, original, mutant in (
+            ("the timestamp directory records every nonempty chunk and its actual order",
+             "timestamps.chunks(ROWS)", "timestamps.chunks(ROWS - 1)"),
+            ("the timestamp directory records every nonempty chunk and its actual order",
+             "timestamps.is_sorted(), &entries", "true, &entries"),
+            ("each timestamp page starts at the consumed byte count and follows the preceding maximum",
+             "entry.stands(n, (length - input.len()) as u64, ordered, last)", "entry.stands(n, entry.offset, ordered, last)"),
+            ("each timestamp page starts at the consumed byte count and follows the preceding maximum",
+             "last = Some(entry.max);", "last = Some(entry.first);"),
+            ("timestamp scans retain exactly the requested rows and check the remaining extent",
+             "directory::covers_extent(input.len(), outer, count, initial, last)", "directory::covers_extent(0, outer, count, initial, last)"),
+        ):
+            self.check_rejected_replacements("directory-sections", law, original, (mutant,))
+
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
             ("a gathered cell names its own source and row, and is refused outside of it",

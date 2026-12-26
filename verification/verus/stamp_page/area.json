@@ -1,5 +1,5 @@
 {
-  "summary": "One page of a timestamp stream. Its rows are those of the codes in front of the cursor, and are what the entry says: its first and its greatest timestamp, ascending in an ordered stream. How the pages are joined is read off the caller.",
+  "summary": "M59 for a timestamp page. The writer emits the exact first and greatest timestamp, delta, width, byte offset and packed codes. The reader recovers all rows and leaves the next page untouched. An ordered stream additionally requires ascending timestamps.",
   "caller_sources": [
     "rust/crates/format/src/dod.rs"
   ],
@@ -7,9 +7,34 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::stamp_readback": "verification/verus/stamp_page/proof.rs",
+    "proof::page_codes::a_page_has_one_reading": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::code_rows": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::rows_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::code_frame::one_reading_of_codes": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::pack": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::code_frame::unpack": "rust/crates/format/src/series_pack/code_frame.rs",
+    "proof::directory::Entry::stands": "rust/crates/format/src/dod/directory.rs",
+    "proof::page::write_page": "rust/crates/format/src/dod/page.rs",
+    "proof::page::read_written": "rust/crates/format/src/dod/page.rs",
     "proof::page::read_page": "rust/crates/format/src/dod/page.rs"
   },
   "controls": {
+    "a_later_page_points_to_the_start": {
+      "defect": "The entry of a later page points to the first code of the stream.",
+      "mutate": [{"file":"rust/crates/format/src/dod/page.rs","find":"offset: data.len() as u64","replace":"offset: 0"}],
+      "expect": [{"file":"rust/crates/format/src/dod/page.rs","function":"write_page","category":"postcondition not satisfied"}]
+    },
+    "the_writer_omits_one_code": {
+      "defect": "The packed bytes omit the last timestamp after the two restart rows.",
+      "mutate": [{"file":"rust/crates/format/src/dod/page.rs","find":"pack(data, &codes, count, width);","replace":"pack(data, &codes, count.saturating_sub(1), width);"}],
+      "expect": [{"file":"rust/crates/format/src/dod/page.rs","function":"write_page","category":"assertion failed"}]
+    },
+    "one_row_is_refused": {
+      "defect": "The reader rejects a singleton restart page with no packed codes.",
+      "mutate": [{"file":"rust/crates/format/src/dod/page.rs","find":"if rows == 0 || rows > ROWS","replace":"if rows <= 1 || rows > ROWS"}],
+      "expect": [{"file":"rust/crates/format/src/dod/page.rs","function":"read_page","category":"postcondition not satisfied"}]
+    },
     "rows_are_not_held_against_their_entry": {
       "defect": "Rows are given out that are not what the directory says of them.",
       "mutate": [

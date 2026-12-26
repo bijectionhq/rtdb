@@ -39546,6 +39546,8 @@
         "rtdb_format::dod::directory::same_entry": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::directory::write_directory": "rust/crates/format/src/dod/directory.rs",
         "rtdb_format::dod::page::read_page": "rust/crates/format/src/dod/page.rs",
+        "rtdb_format::dod::page::read_written": "rust/crates/format/src/dod/page.rs",
+        "rtdb_format::dod::page::write_page": "rust/crates/format/src/dod/page.rs",
         "rtdb_format::entity_history::directory::HistoryRange::at": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRange::put": "rust/crates/format/src/entity_history/directory.rs",
         "rtdb_format::entity_history::directory::HistoryRange::range": "rust/crates/format/src/entity_history/directory.rs",
@@ -41168,6 +41170,24 @@
           "file": "rust/crates/format/src/fsst/stream.rs",
           "find": "let n = if prefix && literal.len() < piece.len()",
           "replace": "let n = if literal.len() < piece.len()"
+        },
+        "timestamp_offset_starts_again": {
+          "function": "rtdb_format::dod::page::write_page",
+          "file": "rust/crates/format/src/dod/page.rs",
+          "find": "offset: data.len() as u64",
+          "replace": "offset: 0"
+        },
+        "a_timestamp_pair_is_refused": {
+          "function": "rtdb_format::dod::page::read_page",
+          "file": "rust/crates/format/src/dod/page.rs",
+          "find": "if rows == 0 || rows > ROWS",
+          "replace": "if rows <= 2 || rows > ROWS"
+        },
+        "a_short_timestamp_page_claims_a_code_width": {
+          "function": "rtdb_format::series_pack::page_codes::code_rows",
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if rows.len() == 2 { return (delta, codes, 0); }",
+          "replace": "if rows.len() == 2 { return (delta, codes, 1); }"
         },
         "extra_timestamp_byte": {
           "function": "rtdb_format::dod::directory::covers_extent",

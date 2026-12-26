@@ -19,9 +19,9 @@ mod page_codes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod stream;
 #[cfg(verus_keep_ghost)]
-pub(crate) use code_frame::packs;
+pub(crate) use code_frame::{all_narrow, one_reading_of_codes, packs};
 #[cfg(verus_keep_ghost)]
-pub(crate) use page_codes::{coded, gap, wrapped};
+pub(crate) use page_codes::{a_page_has_one_reading, coded, gap, wrapped};
 pub(crate) use code_frame::{Misread as Unpacked, pack, unpack};
 pub(crate) use page_codes::{ROWS, above, apart_of, code_rows, exceptions_of, raised, rows_of, run_end, width_of};
 use stream::{CHECK, read_envelope};

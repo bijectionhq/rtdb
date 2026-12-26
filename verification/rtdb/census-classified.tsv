@@ -14512,8 +14512,10 @@ rust/crates/format/src/diagnostic.rs	eq	shell	delegates equality to the two reta
 rust/crates/format/src/diagnostic.rs	from_json	shell	reserves the reading and retained charges around Serde and a copy of the input bytes
 rust/crates/format/src/diagnostic.rs	json	shell	projects Serde storage and capacities into node and folds child and key charges over the borrowed containers
 rust/crates/format/src/diagnostic.rs	new	shell	reserves the native retained charge and attaches it to the diagnostic
+rust/crates/format/src/dod.rs	encode	shell	gives each nonempty chunk of at most ROWS to write_page and serializes the entries and code bytes in stream order
 rust/crates/format/src/dod.rs	misread	shell	Wraps the timestamp decoder's reason as damage.
 rust/crates/format/src/dod.rs	misread_page	shell	Renders the page decoder's code or row-count fault.
+rust/crates/format/src/dod.rs	scan	shell	opens the envelope and directory, passes the consumed offset and previous maximum to stands, appends the checked row slice and delegates the final boundary to covers_extent
 rust/crates/format/src/entity_history.rs	append	shell	reserves and writes each range chosen by range_end
 rust/crates/format/src/entity_history.rs	batch_block	shell	returns the sole record block after single_batch
 rust/crates/format/src/entity_history.rs	binary	shell	borrows or copies a typed history cell or column

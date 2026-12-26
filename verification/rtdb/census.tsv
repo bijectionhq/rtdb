@@ -2031,9 +2031,9 @@ rust/crates/format/src/derived/derived_step.rs	rust/crates/format	kernel	6	6	0	0
 rust/crates/format/src/derived/names.rs	rust/crates/format	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w16_c10_steps
 rust/crates/format/src/diagnostic.rs	rust/crates/format	kernel+test	11	0	0	1	0	0	0	6	4	0	0	0	-
 rust/crates/format/src/diagnostic/charges.rs	rust/crates/format	kernel+test	10	7	0	0	0	0	0	0	2	1	7	0	w21_c16_steps
-rust/crates/format/src/dod.rs	rust/crates/format	kernel+test	9	0	0	1	0	2	0	2	4	0	0	0	-
+rust/crates/format/src/dod.rs	rust/crates/format	kernel+test	9	0	0	1	0	0	0	4	4	0	0	0	-
 rust/crates/format/src/dod/directory.rs	rust/crates/format	kernel+test	12	8	0	0	0	0	0	0	3	1	8	0	dod_directory;stamp_page
-rust/crates/format/src/dod/page.rs	rust/crates/format	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	stamp_page
+rust/crates/format/src/dod/page.rs	rust/crates/format	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	stamp_page
 rust/crates/format/src/entity_history.rs	rust/crates/format	kernel+test	40	0	0	1	0	0	0	32	7	0	0	0	-
 rust/crates/format/src/entity_history/directory.rs	rust/crates/format	kernel	12	9	1	1	0	0	0	0	0	1	10	0	history_directory
 rust/crates/format/src/entity_history/entity_history_step.rs	rust/crates/format	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w13_c05_steps
