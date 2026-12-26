@@ -43,4 +43,18 @@ fn a_skipped_suffix_cannot_attach_sleep(index: usize, selected_later: bool) {
     assert(answer is Null);
 }
 
+/// Of the catalog constants, only PG_GET_EXPR accepts two arguments and also a bare reference.
+fn only_a_bare_form_takes_two_arguments(name: crate::expression_step::CatalogName) {
+    let two = crate::expression_step::arity_ok(name, Some(2));
+    let bare = crate::expression_step::arity_ok(name, None);
+    assert(two ==> (bare && name is GetExpr));
+}
+
+/// Adding the optional third argument keeps every accepted two-argument call.
+fn an_optional_argument_takes_nothing_away(name: crate::expression_step::CatalogName) {
+    let two = crate::expression_step::arity_ok(name, Some(2));
+    let three = crate::expression_step::arity_ok(name, Some(3));
+    assert(two ==> three);
+}
+
 }

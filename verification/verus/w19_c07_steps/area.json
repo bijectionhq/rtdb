@@ -89,6 +89,142 @@
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs"
   },
   "controls": {
+    "sql_quoted_bare_name": {
+      "defect": "Treat a quoted column as a bare scalar name.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "!quoted && if catalog { parts <= 2 } else { parts == 1 }",
+          "replace": "if catalog { parts <= 2 } else { parts == 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "bare_name_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_indexdef_two_arguments": {
+      "defect": "Admit the two-argument hole between the legal PG_GET_INDEXDEF forms.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "matches!(count, Some(1) | Some(3))",
+          "replace": "matches!(count, Some(1) | Some(2) | Some(3))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "arity_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_userbyid_noncolumn": {
+      "defect": "Return the current user for an arbitrary noncolumn expression.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "CatalogName::UserById => CatalogAnswer::Invalid,",
+          "replace": "CatalogName::UserById => CatalogAnswer::User,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "constant_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_empty_precision": {
+      "defect": "Accept an empty precision as an unsigned literal.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    at != 0\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "precision_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_qualified_hidden_builtin": {
+      "defect": "Expose a hidden builtin through a schema qualifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Visibility::Hidden => false,",
+          "replace": "Visibility::Hidden => parts == 2,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "name_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_scalar_ordering": {
+      "defect": "Accept an ORDER BY modifier on an ordinary scalar call.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    over || filter || within_group || quantified || ordered\n",
+          "replace": "    over || filter || within_group || quantified\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "is_modified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_bare_form_reversed": {
+      "defect": "Require every bare catalog form to take two arguments.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "assert(two ==> (bare && name is GetExpr));",
+          "replace": "assert(bare ==> two);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "only_a_bare_form_takes_two_arguments",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "sql_optional_argument_reversed": {
+      "defect": "Allow stripping the third argument of every three-argument catalog call.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "find": "assert(two ==> three);",
+          "replace": "assert(three ==> two);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c07_steps/laws.rs",
+          "function": "an_optional_argument_takes_nothing_away",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "sql_shape_runs_element": {
       "defect": "Ask for an element value when inspecting an array bound.",
       "mutate": [

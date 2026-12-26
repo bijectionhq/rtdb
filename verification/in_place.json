@@ -52922,7 +52922,13 @@
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::expression::expression_step::argument_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::argument_rule": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::arity_ok": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::bare_name_ok": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::constant_written": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::element_demand": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::is_modified": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::name_allowed": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::precision_ok": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::result_demand": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::sleep_answer": "rust/crates/sql/src/expression/expression_step.rs",
         "rtdb_sql::expression::expression_step::still_reaches": "rust/crates/sql/src/expression/expression_step.rs",
@@ -53010,6 +53016,42 @@
         "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs"
       },
       "controls": {
+        "sql_quoted_bare_name": {
+          "function": "rtdb_sql::expression::expression_step::bare_name_ok",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "!quoted && if catalog { parts <= 2 } else { parts == 1 }",
+          "replace": "if catalog { parts <= 2 } else { parts == 1 }"
+        },
+        "sql_indexdef_two_arguments": {
+          "function": "rtdb_sql::expression::expression_step::arity_ok",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "matches!(count, Some(1) | Some(3))",
+          "replace": "matches!(count, Some(1) | Some(2) | Some(3))"
+        },
+        "sql_userbyid_noncolumn": {
+          "function": "rtdb_sql::expression::expression_step::constant_written",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "CatalogName::UserById => CatalogAnswer::Invalid,",
+          "replace": "CatalogName::UserById => CatalogAnswer::User,"
+        },
+        "sql_empty_precision": {
+          "function": "rtdb_sql::expression::expression_step::precision_ok",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    at != 0\n",
+          "replace": "    true\n"
+        },
+        "sql_qualified_hidden_builtin": {
+          "function": "rtdb_sql::expression::expression_step::name_allowed",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Visibility::Hidden => false,",
+          "replace": "Visibility::Hidden => parts == 2,"
+        },
+        "sql_scalar_ordering": {
+          "function": "rtdb_sql::expression::expression_step::is_modified",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "    over || filter || within_group || quantified || ordered\n",
+          "replace": "    over || filter || within_group || quantified\n"
+        },
         "sql_shape_runs_element": {
           "function": "rtdb_sql::expression::expression_step::element_demand",
           "file": "rust/crates/sql/src/expression/expression_step.rs",

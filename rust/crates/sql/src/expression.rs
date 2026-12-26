@@ -23,7 +23,7 @@ use crate::subquery::{ExpressionAttachment, ExpressionInput, ExpressionScope, Su
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
-use expression_step::{self as step, ArgumentUse, EffectDemand, SleepAnswer};
+use expression_step::{self as step, ArgumentUse, CatalogAnswer, CatalogName, EffectDemand, SleepAnswer, Visibility};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReplacementKey {
@@ -522,7 +522,7 @@ impl ExpressionBinder<'_, '_> {
                 if aggregate_function(&raw_name).is_some() || percentile_kind(&raw_name).is_some() {
                     return Err(error("Aggregates are not allowed in this context"));
                 }
-                if over.is_some() || filter.is_some() || !within_group.is_empty() || distinct.is_some() || !order_by.is_empty() {
+                if step::is_modified(over.is_some(), filter.is_some(), !within_group.is_empty(), distinct.is_some(), !order_by.is_empty()) {
                     return Err(grammar_rejected("A scalar function modifier"));
                 }
                 let _ = null_treatment;
@@ -1103,66 +1103,48 @@ fn sum_type(output: LogicalType) -> LogicalType {
 }
 
 pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<B> {
-    if name.quoted {
-        return None;
-    }
-    let function = name.text.to_ascii_lowercase();
-    match function.as_str() {
-        "current_catalog" | "current_database" if parts <= 2 => Some(B::CurrentDatabase),
-        "current_user" if parts <= 2 => Some(B::CurrentUser),
-        "current_schema" if parts <= 2 => Some(B::CurrentSchema),
-        "current_timestamp" | "now" if parts == 1 => Some(B::CurrentTimestamp),
-        "current_date" if parts == 1 => Some(B::CurrentDate),
-        "current_time" if parts == 1 => Some(B::CurrentTime),
-        "current_timezone" if parts == 1 => Some(B::CurrentTimezone),
-        "localtimestamp" | "local_timestamp" if parts == 1 => Some(B::LocalTimestamp),
-        "localtime" | "local_time" if parts == 1 => Some(B::LocalTime),
-        "localdate" | "local_date" if parts == 1 => Some(B::LocalDate),
-        "snapshot_token" if parts == 1 => Some(B::SnapshotToken),
-        _ => None,
-    }
+    let (function, catalog) = match name.text.to_ascii_lowercase().as_str() {
+        "current_catalog" | "current_database" => (B::CurrentDatabase, true),
+        "current_user" => (B::CurrentUser, true),
+        "current_schema" => (B::CurrentSchema, true),
+        "current_timestamp" | "now" => (B::CurrentTimestamp, false),
+        "current_date" => (B::CurrentDate, false),
+        "current_time" => (B::CurrentTime, false),
+        "current_timezone" => (B::CurrentTimezone, false),
+        "localtimestamp" | "local_timestamp" => (B::LocalTimestamp, false),
+        "localtime" | "local_time" => (B::LocalTime, false),
+        "localdate" | "local_date" => (B::LocalDate, false),
+        "snapshot_token" => (B::SnapshotToken, false),
+        _ => return None,
+    };
+    step::bare_name_ok(name.quoted, parts, catalog).then_some(function)
 }
 
 fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg]>) -> Result<Option<Expr>> {
     let [.., last] = names else {
         return Ok(None);
     };
-    if names.len() > 2 || last.quoted {
-        return Ok(None);
-    }
     let name = last.normalized();
-    let expressions = args.map(|args| {
-        args.iter()
-            .map(|arg| match arg {
-                ast::CallArg::Expr(expr) => Some(expr),
-                ast::CallArg::Wildcard => None,
-            })
-            .collect::<Option<Vec<_>>>()
-    });
-    let count = match &expressions {
-        None => None,
-        Some(Some(expressions)) => Some(expressions.len()),
-        Some(None) => return Err(error(format!("Invalid arguments to {name}"))),
+    let function = match name.as_str() {
+        "pg_get_userbyid" => CatalogName::UserById,
+        "pg_get_indexdef" => CatalogName::IndexDef,
+        "pg_get_expr" => CatalogName::GetExpr,
+        // Advisory locks cannot be taken here, so none is left to give up.
+        "pg_advisory_unlock_all" => CatalogName::UnlockAll,
+        "_pg_expandarray" => CatalogName::ExpandArray,
+        _ => CatalogName::Other,
     };
-    let column = || {
-        matches!(
-            expressions.as_ref().and_then(Option::as_deref),
-            Some([ast::Expr { kind: ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_), .. }])
-        )
-    };
-    let (value, valid) = match name.as_str() {
-        "pg_get_userbyid" if count.is_some() => (Value::Utf8("rtdb".into()), column()),
-        "pg_get_indexdef" if count.is_some() => (Value::Null, matches!(count, Some(1 | 3))),
-        "pg_get_expr" => (Value::Null, matches!(count, None | Some(2 | 3))),
-        // Advisory locks cannot be taken here, so none is left to give up. Poolers ask for it between two users.
-        "pg_advisory_unlock_all" if count.is_some() => (Value::Null, count == Some(0)),
-        "_pg_expandarray" => (Value::Null, matches!(count, None | Some(1))),
-        _ => return Ok(None),
-    };
-    if !valid {
-        return Err(error(format!("Invalid arguments to {name}")));
+    let wildcard = args.is_some_and(|args| args.iter().any(|arg| matches!(arg, ast::CallArg::Wildcard)));
+    let column = matches!(
+        args,
+        Some([ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_), .. })])
+    );
+    match step::constant_written(function, last.quoted, names.len(), args.map(<[_]>::len), wildcard, column) {
+        CatalogAnswer::Unresolved => Ok(None),
+        CatalogAnswer::Invalid => Err(error(format!("Invalid arguments to {name}"))),
+        CatalogAnswer::User => Ok(Some(Expr::Literal(Value::Utf8("rtdb".into())))),
+        CatalogAnswer::Null => Ok(Some(Expr::Literal(Value::Null))),
     }
-    Ok(Some(Expr::Literal(value)))
 }
 
 fn reject_array_concat(left: &LogicalType, right: &LogicalType) -> Result<()> {
@@ -1234,27 +1216,16 @@ impl ScalarName {
     fn validate_arity(&self, count: usize) -> Result<()> {
         let name = self.spelling();
         match self {
-            Self::Series(_) => {
-                if accepts_arity(ScalarArity::TwoOrThree, count) {
-                    Ok(())
-                } else {
-                    Err(error(format!("Function {name} requires two or three arguments")))
-                }
+            Self::Series(_) if !accepts_arity(ScalarArity::TwoOrThree, count) => {
+                Err(error(format!("Function {name} requires two or three arguments")))
             }
-            Self::PgSleep | Self::PgSleepFor => {
-                if accepts_arity(ScalarArity::Unary, count) {
-                    Ok(())
-                } else {
-                    Err(error(format!("Function {name} requires one argument")))
-                }
+            Self::PgSleep | Self::PgSleepFor if !accepts_arity(ScalarArity::Unary, count) => {
+                Err(error(format!("Function {name} requires one argument")))
             }
+            Self::Series(_) | Self::PgSleep | Self::PgSleepFor => Ok(()),
             Self::Builtin(id) => match id {
-                B::RangeBins => {
-                    if accepts_arity(ScalarArity::TwoOrThree, count) {
-                        Ok(())
-                    } else {
-                        Err(error("RANGE_BINS requires a stride, period and optional origin"))
-                    }
+                B::RangeBins if !accepts_arity(ScalarArity::TwoOrThree, count) => {
+                    Err(error("RANGE_BINS requires a stride, period and optional origin"))
                 }
                 B::RegexpReplace if !accepts_arity(ScalarArity::RegexpReplace, count) => {
                     Err(grammar_rejected("REGEXP_REPLACE argument count"))
@@ -1299,8 +1270,8 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
         match catalog.resolve(&spelling) {
             Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::Range)) if !last.quoted => ScalarName::Series(Series::Range),
             Some(rtdb_lang::Resolved::Table(rtdb_lang::TableFnId::GenerateSeries)) if !last.quoted => ScalarName::Series(Series::GenerateSeries),
-            Some(rtdb_lang::Resolved::Scalar(id)) if !id.is_bitwise() => {
-                if matches!(id,
+            Some(rtdb_lang::Resolved::Scalar(id)) => {
+                let visibility = match id {
                     B::CurrentUser | B::Like | B::Ilike | B::LikeRegex
                     | B::Double | B::MetaDouble | B::DistinctFrom | B::Compare | B::CompareNullsFirst
                     | B::CompareNullsLast | B::GetField | B::IsTrue | B::IsFalse | B::Sleep | B::Random
@@ -1308,14 +1279,17 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
                     | B::PeriodPrecedes | B::PeriodStrictlyPrecedes | B::PeriodImmediatelyPrecedes
                     | B::PeriodSucceeds | B::PeriodStrictlySucceeds | B::PeriodImmediatelySucceeds
                     | B::PeriodLeads | B::PeriodStrictlyLeads | B::PeriodImmediatelyLeads
-                    | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags
-                ) || (last.quoted && (matches!(id, B::Coalesce | B::CurrentSchema | B::Length) || uri_component(id)))
-                    || (names.len() == 2 && !matches!(id,
-                        B::Version | B::CurrentSchema | B::CurrentSchemas | B::CurrentDatabase
-                        | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod
-                        | B::FormatType | B::ColDescription | B::PgIndexamHasProperty
-                    ))
-                {
+                    | B::PeriodLags | B::PeriodStrictlyLags | B::PeriodImmediatelyLags => Visibility::Hidden,
+                    id if id.is_bitwise() => Visibility::Hidden,
+                    B::Coalesce | B::Length => Visibility::Plain,
+                    id if uri_component(id) => Visibility::Plain,
+                    B::CurrentSchema => Visibility::Unquoted,
+                    B::Version | B::CurrentSchemas | B::CurrentDatabase
+                    | B::Abs | B::Log10 | B::Sinh | B::Cosh | B::Tanh | B::Mod
+                    | B::FormatType | B::ColDescription | B::PgIndexamHasProperty => Visibility::Public,
+                    _ => Visibility::Unqualified,
+                };
+                if !step::name_allowed(visibility, last.quoted, names.len()) {
                     return Err(unknown());
                 }
                 ScalarName::Builtin(id)
@@ -1338,7 +1312,7 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     let is_precision = |e: &ast::Expr| {
         matches!(
             &e.kind,
-            ast::ExprKind::Literal(ast::Literal::Number(text)) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+            ast::ExprKind::Literal(ast::Literal::Number(text)) if step::precision_ok(text.as_bytes())
         )
     };
     match name {
