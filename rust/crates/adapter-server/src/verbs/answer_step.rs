@@ -34,30 +34,6 @@ pub(super) fn handoff_fits(named: Option<u64>, observed: u64, claimed: u64) -> b
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cut > cursor)))]
 pub(super) fn pin_fits(cursor: u64, cut: u64) -> bool { cut > cursor }
 
-/// Where a raise of the history floor went.
-#[derive(Clone, Copy)]
-pub(super) struct Raise {
-    /// The floor that the answer says was asked for.
-    pub(super) requested: u64,
-    pub(super) raised_to: u64,
-    /// The cut of the holder that kept the floor lower.
-    pub(super) clamp: Option<u64>,
-}
-
-/// Whether the raise answers the one to `asked`. It goes to what was asked, or to the clamp that lies below it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (raise.requested == asked && (match raise.clamp {
-        None => raise.raised_to == asked,
-        Some(clamp) => clamp < asked && raise.raised_to == clamp,
-    })),
-))]
-pub(super) fn raise_fits(asked: u64, raise: Raise) -> bool {
-    raise.requested == asked && match raise.clamp {
-        None => raise.raised_to == asked,
-        Some(clamp) => clamp < asked && raise.raised_to == clamp,
-    }
-}
-
 /// What a page of a feed does to the cursor of its reader.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -201,11 +177,5 @@ mod tests {
         assert_eq!(progress(7, 7, Reach::Whole, false), Progress::Advances);
         assert_eq!(progress(7, 8, Reach::Part, false), Progress::Advances);
         assert_eq!(progress(7, 7, Reach::Reaches, true), Progress::Stays);
-    }
-
-    #[test]
-    fn a_clamp_at_the_asked_floor_is_no_clamp() {
-        assert!(!raise_fits(9, Raise { requested: 9, raised_to: 9, clamp: Some(9) }));
-        assert!(raise_fits(9, Raise { requested: 9, raised_to: 4, clamp: Some(4) }));
     }
 }

@@ -1793,7 +1793,6 @@ rust/crates/adapter-server/src/verbs/directory.rs	inherited_registry	shell	verif
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_birth	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_changes_page	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_floor	shell	builds one refusal
-rust/crates/adapter-server/src/verbs/directory.rs	invalid_floors	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	invalid_head	shell	builds one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	log_cut_stands	shell	log_cut_told decides; compares the database with the asked one
 rust/crates/adapter-server/src/verbs/directory.rs	logical_census_batch_reply	shell	pairs each answer with its query; logical_census_reply decides
@@ -1809,7 +1808,6 @@ rust/crates/adapter-server/src/verbs/directory.rs	release_scope	shell	the releas
 rust/crates/adapter-server/src/verbs/directory.rs	require_census	shell	maps a verdict to one refusal
 rust/crates/adapter-server/src/verbs/directory.rs	restore_chain_reply	shell	verify_restore_chain_reply decides
 rust/crates/adapter-server/src/verbs/directory.rs	restore_marks	shell	own_cut and restore_told decide
-rust/crates/adapter-server/src/verbs/directory.rs	retired_by	shell	retires and opens_before decide
 rust/crates/adapter-server/src/verbs/directory.rs	scoped_cell	shell	takes the cell of the first served scope
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_change_page	shell	change_page_stands, owner_page and change_page_proof decide
 rust/crates/adapter-server/src/verbs/directory.rs	sealed_read_page	shell	exact_cut and anchoring decide; the verifiers of the seal and of the birth follow

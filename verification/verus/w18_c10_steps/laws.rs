@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{allocation_step, codec_step, directory_step, node_step, planning_step, query_step};
+use crate::{admission_step, allocation_step, codec_step, directory_step, node_step, planning_step, query_step};
 use vstd::prelude::*;
 
 verus! {
@@ -32,7 +32,7 @@ proof fn a_head_never_moves_and_stands(expected: Option<u64>, head: u64)
 
 /// Down the list of retired incarnations each one opened before the one above it.
 proof fn incarnations_open_in_order(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>, opened: Option<u64>)
-    requires directory_step::retired(newer, marker, cap, version), directory_step::opened_before(opened, marker),
+    requires admission_step::retired(newer, marker, cap, version), admission_step::opened_before(opened, marker),
     ensures newer is Some, opened is Some ==> opened->0 < newer->0,
 {
 }

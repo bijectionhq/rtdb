@@ -6,6 +6,8 @@
 //! No new key signs it.
 
 use bytes::Bytes;
+use rtdb_history::history_pin::{FloorClamp, FloorHolder, HoldingPins, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, RaisedFloor};
+use rtdb_wire::told::cut::Named;
 use rtdb_crypto::cbor::Reader;
 use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
@@ -18,8 +20,134 @@ use crate::data::v1 as proto;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floors_step;
 use floors_step::Opening;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod admission_step;
 
 const FLOORS_SEAL: Code = Code::new("rtdb.adapter/floors-seal", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// A floor paired with its opening home LSN (absent at birth) and retirement cap in database versions.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IncarnationFloor {
+    pub opened: Option<u64>,
+    pub floor: u64,
+    pub retired_cap: Option<u64>,
+}
+
+/// The inventory in one head observation. Signature and signer selection are separate from structural admission.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Inventory {
+    pub own: Named,
+    pub live: IncarnationFloor,
+    pub retired: Vec<IncarnationFloor>,
+    pub targets: Vec<[u8; 16]>,
+}
+
+/// The admission floor and the prefix already collected.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Retained {
+    pub floor: Named,
+    pub collected_before: u64,
+}
+
+fn malformed() -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid floor evidence for this database and request")
+}
+
+fn own_cut(database: &[u8], cut: Option<&proto::Cut>) -> Result<Named> {
+    let named = cut.ok_or_else(malformed)?.told().map_err(|_| malformed())?;
+    if named.database.as_slice() != database || (named.position == 0 && named.time_micros.is_some()) {
+        return Err(malformed());
+    }
+    Ok(named)
+}
+
+fn opening(entry: &proto::IncarnationFloor) -> Result<Option<u64>> {
+    use proto::incarnation::Opened;
+    match entry.incarnation.as_ref().and_then(|inc| inc.opened.as_ref()) {
+        Some(Opened::Birth(_)) => Ok(None),
+        Some(Opened::RestoredAt(marker)) if *marker != 0 => Ok(Some(*marker)),
+        _ => Err(malformed()),
+    }
+}
+
+/// Admit one newest-first chain. Home log positions order openings, while cap and floor
+/// comparisons use only database versions. The head's annex version is neither of those.
+pub fn admit_inventory(database: &[u8], floors: &proto::RestorableFloors) -> Result<Inventory> {
+    let own = own_cut(database, floors.database_floor.as_ref())?;
+    if floors.incarnations.len() > MAX_INCARNATIONS || floors.targets.len() > MAX_RESTORE_TARGETS {
+        return Err(malformed());
+    }
+    let (first, rest) = floors.incarnations.split_first().ok_or_else(malformed)?;
+    let live = IncarnationFloor {
+        opened: opening(first)?, floor: own_cut(database, first.floor.as_ref())?.position, retired_cap: None,
+    };
+    if first.retired.is_some() || live.floor > own.position || (floors.targets.is_empty() && live.floor != own.position) {
+        return Err(malformed());
+    }
+    let mut newer = live.opened;
+    let mut newer_version = None;
+    let mut retired = Vec::with_capacity(rest.len());
+    for entry in rest {
+        let retirement = entry.retired.as_ref().ok_or_else(malformed)?;
+        let cap = own_cut(database, retirement.cap.as_ref())?.position;
+        let opened = opening(entry)?;
+        let version = retirement.marker_version.unwrap_or(retirement.marker);
+        let floor = own_cut(database, entry.floor.as_ref())?.position;
+        // The lowest promotable birth lowers every incarnation by the same bound.
+        if !admission_step::retires(newer, retirement.marker, cap, retirement.marker_version)
+            || !admission_step::opens_before(opened, retirement.marker)
+            || newer_version.is_some_and(|newer| version >= newer)
+            || floor != live.floor.min(cap)
+        {
+            return Err(malformed());
+        }
+        retired.push(IncarnationFloor { opened, floor, retired_cap: Some(cap) });
+        newer = opened;
+        newer_version = Some(version);
+    }
+    let mut targets = Vec::with_capacity(floors.targets.len());
+    for target in &floors.targets {
+        let id: [u8; 16] = target.as_ref().try_into().map_err(|_| malformed())?;
+        if id == [0; 16] || id == own.database || targets.last().is_some_and(|previous| previous >= &id) {
+            return Err(malformed());
+        }
+        targets.push(id);
+    }
+    Ok(Inventory { own, live, retired, targets })
+}
+
+/// The collection receipt never certifies history at or above the retained cut.
+pub fn admit_retained(database: &[u8], retained: &proto::RetainedFloor) -> Result<Retained> {
+    let floor = own_cut(database, retained.floor.as_ref())?;
+    if retained.collected_before > floor.position { return Err(malformed()); }
+    Ok(Retained { floor, collected_before: retained.collected_before })
+}
+
+fn admit_clamp(clamp: &proto::FloorClamp) -> Result<FloorClamp> {
+    let holder = match proto::FloorHolder::try_from(clamp.holder).map_err(|_| malformed())? {
+        proto::FloorHolder::Unspecified => return Err(malformed()),
+        proto::FloorHolder::Hold => FloorHolder::Hold,
+        proto::FloorHolder::ScopedHold => FloorHolder::ScopedHold,
+        proto::FloorHolder::PinnedCut => FloorHolder::PinnedCut,
+        proto::FloorHolder::ForkBirth => FloorHolder::ForkBirth,
+        proto::FloorHolder::TieGroup => FloorHolder::TieGroup,
+    };
+    if let Some(pins) = &clamp.pins {
+        if holder != FloorHolder::Hold || HoldingPins::try_from(pins).is_err() { return Err(malformed()); }
+    }
+    Ok(FloorClamp { holder, at: clamp.at })
+}
+
+/// Bind a raise to its database and ask. A repeat can report a floor already above the ask.
+pub fn admit_raise(database: &[u8], asked: u64, raised: &proto::RaisedFloor) -> Result<RaisedFloor<Named>> {
+    let floor = own_cut(database, raised.floor.as_ref())?;
+    let clamp = raised.clamp.as_ref().map(admit_clamp).transpose()?;
+    let raise = admission_step::Raise {
+        requested: raised.requested, raised_to: raised.raised_to, clamp: clamp.map(|clamp| clamp.at),
+    };
+    if !admission_step::raise_fits(asked, raise) || raised.raised_to > floor.position { return Err(malformed()); }
+    Ok(RaisedFloor { floor, clamp })
+}
 
 /// What the pool signer signs for a database's restorable floors.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -320,6 +448,57 @@ mod tests {
             targets: vec![Bytes::from_static(&[1; 16])],
             seal: Bytes::new(),
         }
+    }
+
+    #[test]
+    fn an_authentic_inventory_must_still_form_one_restore_chain_for_this_database() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let database = [7; 16];
+        let mut valid = floors();
+        valid.incarnations[1].retired.as_mut().unwrap().marker_version = Some(35);
+        let admitted = admit_inventory(&database, &valid).unwrap();
+        assert_eq!(admitted.live.opened, Some(50));
+        assert_eq!(admitted.retired[0].retired_cap, Some(30));
+        assert!(admit_inventory(&[8; 16], &valid).is_err());
+        let rejected = |change: fn(&mut proto::RestorableFloors)| {
+            let mut bad = valid.clone();
+            change(&mut bad);
+            seal(&mut bad, "cell", "pool", &signer).unwrap();
+            verify(&bad, &signer.slot()).unwrap();
+            assert!(admit_inventory(&database, &bad).is_err());
+        };
+        rejected(|bad| bad.incarnations.clear());
+        rejected(|bad| bad.incarnations[1].retired.as_mut().unwrap().marker = 51);
+        rejected(|bad| bad.incarnations[1].retired.as_mut().unwrap().marker_version = Some(30));
+        rejected(|bad| bad.incarnations[1].floor = cut(26));
+        rejected(|bad| bad.incarnations[1].floor = cut(24));
+        rejected(|bad| bad.incarnations[1].retired.as_mut().unwrap().cap = cut(22));
+        rejected(|bad| bad.incarnations[1].retired = None);
+        rejected(|bad| bad.incarnations[0].floor.as_mut().unwrap().position = None);
+        rejected(|bad| bad.targets.push(bad.targets[0].clone()));
+        rejected(|bad| bad.targets.push(Bytes::from_static(&[7; 16])));
+        rejected(|bad| bad.targets[0] = Bytes::from_static(&[0; 16]));
+        rejected(|bad| bad.targets[0] = Bytes::from_static(&[1; 15]));
+        rejected(|bad| bad.incarnations.resize(MAX_INCARNATIONS + 1, bad.incarnations[1].clone()));
+    }
+
+    #[test]
+    fn a_retained_prefix_and_a_raise_are_bounded_by_the_floor_in_force() {
+        let db = [7; 16];
+        let mut retained = proto::RetainedFloor { floor: cut(10), collected_before: 10, seal: Bytes::new() };
+        assert_eq!(admit_retained(&db, &retained).unwrap().collected_before, 10);
+        assert!(admit_retained(&[8; 16], &retained).is_err());
+        retained.collected_before = 11;
+        assert!(admit_retained(&db, &retained).is_err());
+        let mut receipt = raised();
+        assert_eq!(admit_raise(&db, 40, &receipt).unwrap().clamp, Some(FloorClamp { holder: FloorHolder::Hold, at: 30 }));
+        assert!(admit_raise(&db, 39, &receipt).is_err());
+        receipt.floor = cut(29);
+        assert!(admit_raise(&db, 40, &receipt).is_err());
+        receipt.floor = cut(50);
+        receipt.clamp = None;
+        receipt.raised_to = 40;
+        assert_eq!(admit_raise(&db, 40, &receipt).unwrap().floor.position, 50, "repeat below the floor");
     }
 
     #[test]

@@ -453,8 +453,9 @@ class ProtocolsShellTests(ShellCase):
              "at_bound(bound, Some(request.database), || raise(request.floor))",
              ("at_bound(bound, Some(bound), || raise(request.floor))", "at_bound(bound, Some(request.database), || raise(Version(0)))")),
             ("raise floor reply binds its requested cut, bounds and database",
-             "answer(raise_fits(request.floor.0, raise),",
-             ("answer(true,", "answer(raise_fits(raised.requested, raise),")),
+             "floors::admit_raise(&request.database.0, request.floor.0, raised)",
+             ("floors::admit_raise(&[0; 16], request.floor.0, raised)",
+              "floors::admit_raise(&request.database.0, raised.requested, raised)")),
         ):
             self.check_rejected_replacements("adapter-controls", law, original, mutants)
 

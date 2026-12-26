@@ -320,6 +320,11 @@ pub struct PinRegister {
     pub holding: Option<HoldingPins>,
 }
 
+/// The most promotable descendants one answer covers.
+pub const MAX_RESTORE_TARGETS: usize = 1024;
+/// The most writer incarnations one answer lists.
+pub const MAX_INCARNATIONS: usize = 1024;
+
 /// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FloorHolder {

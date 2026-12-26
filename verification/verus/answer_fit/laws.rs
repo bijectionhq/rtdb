@@ -1,7 +1,8 @@
 use vstd::prelude::*;
 
 use crate::acknowledge_step::{covered, Reach};
-use crate::answer_step::{completes, handoff_fits, proceed, progress, raise_fits, restore_meets, rose, Met, Next, Raise};
+use crate::admission_step::{Raise, raise_fits};
+use crate::answer_step::{completes, handoff_fits, proceed, progress, restore_meets, rose, Met, Next};
 
 verus! {
 

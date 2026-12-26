@@ -1505,7 +1505,7 @@ fn restored_floors(database: u64, live: u64, retired: u64) -> proto::RestorableF
                 floor: Some(cut(retired)),
             },
         ],
-        targets: vec![],
+        targets: if live < database { vec![Bytes::from_static(&[8; 16])] } else { Vec::new() },
         seal: Bytes::new(),
     }
 }

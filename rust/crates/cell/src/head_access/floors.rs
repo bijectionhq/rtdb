@@ -26,10 +26,7 @@ use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
 
 use super::*;
 
-/// The most promotable descendants one answer covers.
-pub const MAX_RESTORE_TARGETS: usize = 1024;
-/// The most writer incarnations one answer lists.
-pub const MAX_INCARNATIONS: usize = 1024;
+pub use rtdb_history::history_pin::{MAX_INCARNATIONS, MAX_RESTORE_TARGETS};
 
 const PAGE_RESTORES: usize = 64;
 

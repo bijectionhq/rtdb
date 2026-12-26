@@ -11,7 +11,6 @@ use crate::protocol::{
 };
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
-use super::answer_step::{Raise, raise_fits};
 use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
@@ -226,17 +225,6 @@ pub(crate) fn change_page<A>(
 /// A raise's answer: it goes no higher than it asked, a clamp lies below the ask and is where it went, and the floor in
 /// force is the database's.
 pub(crate) fn raised_floor(request: DecodedRaiseFloor, raised: &proto::RaisedFloor) -> Result<(), Status> {
-    let answer = |valid: bool, message: &'static str| {
-        valid.then_some(()).ok_or_else(|| internal_status(message, RefusalEffect::MayHaveApplied))
-    };
-    let raise = Raise { requested: raised.requested, raised_to: raised.raised_to, clamp: raised.clamp.as_ref().map(|clamp| clamp.at) };
-    answer(raise_fits(request.floor.0, raise), "a raise went neither where it was asked to nor to its clamp")?;
-    answer(raised.clamp.as_ref().is_none_or(|clamp| {
-        proto::FloorHolder::try_from(clamp.holder).is_ok_and(|holder| holder != proto::FloorHolder::Unspecified)
-    }), "a clamp names no holder")?;
-    answer(raised.clamp.as_ref().and_then(|clamp| clamp.pins.as_ref().map(|pins| (clamp.holder, pins))).is_none_or(|(holder, pins)| {
-        holder == proto::FloorHolder::Hold as i32 && rtdb_history::history_pin::HoldingPins::try_from(pins).is_ok()
-    }), "a clamp names pins that do not hold it")?;
-    answer(raised.floor.as_ref().is_some_and(|floor| floor.database_id.as_ref() == request.database.0),
-        "a raise did not name the database's floor in force")
+    rtdb_adapter_api::evidence::floors::admit_raise(&request.database.0, request.floor.0, raised)
+        .map(|_| ()).map_err(|_| internal_status("invalid adapter raised floor", RefusalEffect::MayHaveApplied))
 }

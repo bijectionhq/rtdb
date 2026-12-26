@@ -13,6 +13,8 @@ mod codec_step;
 #[path = "../../../rust/crates/columnar/src/read_allocation/allocation_step.rs"]
 mod allocation_step;
 
+#[path = "../../../rust/crates/adapter-api/src/evidence/floors/admission_step.rs"]
+mod admission_step;
 mod laws;
 
 fn main() {}

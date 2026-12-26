@@ -237,53 +237,13 @@ pub(crate) fn restore_chain_reply(
 }
 
 pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::RetainedFloor) -> Result<(), Status> {
-    if own_cut(retained.floor.as_ref(), database_id).is_some_and(|floor| retained.collected_before <= floor.position) {
-        Ok(())
-    } else {
-        Err(internal("invalid adapter retained floor"))
-    }
+    rtdb_adapter_api::evidence::floors::admit_retained(database_id, retained)
+        .map(|_| ()).map_err(|_| internal("invalid adapter retained floor"))
 }
 
-fn invalid_floors() -> Status { internal("invalid adapter restorable floors") }
-
-/// The marker of the restore that opened an incarnation, or none of one that a birth opened. Its floor lies at or below the
-/// one of the database.
-fn opened_by(entry: &proto::IncarnationFloor, database_id: &[u8], database: u64) -> Result<Option<u64>, Status> {
-    use proto::incarnation::Opened;
-    let floor = own_cut(entry.floor.as_ref(), database_id).ok_or_else(invalid_floors)?;
-    if floor.position > database { return Err(invalid_floors()); }
-    match entry.incarnation.as_ref().and_then(|incarnation| incarnation.opened.as_ref()) {
-        Some(Opened::Birth(_)) => Ok(None),
-        Some(Opened::RestoredAt(marker)) if *marker > 0 => Ok(Some(*marker)),
-        _ => Err(invalid_floors()),
-    }
-}
-
-/// What opened a retired incarnation, where `newer` opened the one before it in the list.
-fn retired_by(entry: &proto::IncarnationFloor, newer: Option<u64>, database_id: &[u8], database: u64) -> Result<Option<u64>, Status> {
-    let retirement = entry.retired.as_ref().ok_or_else(invalid_floors)?;
-    let cap = own_cut(retirement.cap.as_ref(), database_id).ok_or_else(invalid_floors)?;
-    if !directory_step::retires(newer, retirement.marker, cap.position, retirement.marker_version) { return Err(invalid_floors()); }
-    let opened = opened_by(entry, database_id, database)?;
-    if directory_step::opens_before(opened, retirement.marker) { Ok(opened) } else { Err(invalid_floors()) }
-}
-
-/// The floors are well formed for `database_id`: every cut names it, the live incarnation comes first and only
-/// first, every retired one names the restore that retired it, whose marker opened the incarnation before it in the
-/// list and lies above both its cap and the retired incarnation's own opening, no floor lies above the database's own,
-/// and the promotable targets are other databases' ids, ascending.
 pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::RestorableFloors) -> Result<(), Status> {
-    let database = own_cut(floors.database_floor.as_ref(), database_id).ok_or_else(invalid_floors)?.position;
-    let (live, retired) = floors.incarnations.split_first().ok_or_else(invalid_floors)?;
-    if live.retired.is_some() { return Err(invalid_floors()); }
-    let newest = opened_by(live, database_id, database)?;
-    retired.iter().try_fold(newest, |newer, entry| retired_by(entry, newer, database_id, database))?;
-    if !floors.targets.iter().is_sorted_by(|before, after| before < after)
-        || floors.targets.iter().any(|target| target.len() != 16 || target.as_ref() == database_id)
-    {
-        return Err(invalid_floors());
-    }
-    Ok(())
+    rtdb_adapter_api::evidence::floors::admit_inventory(database_id, floors)
+        .map(|_| ()).map_err(|_| internal("invalid adapter restorable floors"))
 }
 
 pub(crate) fn logical_census_batch_reply(

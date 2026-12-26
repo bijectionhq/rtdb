@@ -749,17 +749,13 @@ impl Runner for Adapter {
         let Some(wire::raise_floor_reply::Outcome::Raised(raised)) = reply.outcome else {
             return Err(format!("floor raise was refused: {reply:?}").into());
         };
-        let clamp = raised.clamp.ok_or("raise should be clamped")?;
-        let floor = raised.floor.ok_or("raise lacks its resulting floor")?.told().map_err(|refused| refused.to_string())?;
-        let holders = [wire::FloorHolder::ForkBirth as i32, wire::FloorHolder::Hold as i32];
-        if raised.requested != through
-            || !holders.contains(&clamp.holder)
-            || clamp.at != raised.raised_to
-            || floor.position != raised.raised_to
-        {
+        use rtdb_history::history_pin::FloorHolder;
+        let answer = rtdb_adapter_api::evidence::floors::admit_raise(&self.target.id, through, &raised)?;
+        let clamp = answer.clamp.ok_or("raise should be clamped")?;
+        if !matches!(clamp.holder, FloorHolder::ForkBirth | FloorHolder::Hold) || answer.floor.position != clamp.at {
             return Err("floor was not clamped by a fork birth or hold".into());
         }
-        Ok(floor.position)
+        Ok(answer.floor.position)
     }
 
     async fn fork(&mut self, at: u64) -> Result<()> {

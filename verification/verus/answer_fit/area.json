@@ -1,6 +1,7 @@
 {
   "summary": "What an answer of a port must say to be the answer to the question of its caller: the restore that a cursor meets, the epoch that a handoff claims, the cut of a pin, the end of a raise, and the page that a feed may deliver. An answer that does not fit is an error of the server and leaves as no answer.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/floors.rs",
     "rust/crates/adapter-server/src/verbs/acknowledge_step.rs",
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/verbs/data.rs"
@@ -14,7 +15,7 @@
     "proof::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::handoff_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-    "proof::answer_step::raise_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+    "proof::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::answer_step::progress": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::completes": "rust/crates/adapter-server/src/verbs/answer_step.rs",
     "proof::answer_step::rose": "rust/crates/adapter-server/src/verbs/answer_step.rs",
@@ -101,14 +102,14 @@
       "defect": "A raise that stopped below the asked floor names no holder.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "        None => raise.raised_to == asked,\n        Some(clamp) => clamp < asked && raise.raised_to == clamp,\n    }\n}",
           "replace": "        None => raise.raised_to <= asked,\n        Some(clamp) => clamp < asked && raise.raised_to == clamp,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "function": "raise_fits",
           "category": "postcondition not satisfied"
         }
@@ -118,14 +119,14 @@
       "defect": "The answer to another raise is given to this one.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "    raise.requested == asked && match raise.clamp {",
           "replace": "    match raise.clamp {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/answer_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "function": "raise_fits",
           "category": "postcondition not satisfied"
         }

@@ -59,15 +59,6 @@ pub open spec fn early(final_at: Option<i64>, as_of: i64) -> bool {
     final_at is Some && as_of < final_at->0
 }
 
-/// The incarnation that the restore at `marker` retired: the restore opened the newer one, and lies above its cap.
-pub open spec fn retired(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>) -> bool {
-    newer == Some(marker) && cap < (if version is Some { version->0 } else { marker })
-}
-
-/// An incarnation that a birth or a restore before `marker` opened.
-pub open spec fn opened_before(opened: Option<u64>, marker: u64) -> bool {
-    opened is Some ==> opened->0 < marker
-}
 
 }
 
@@ -131,28 +122,6 @@ pub(super) fn within_window(position: u64, after: u64, window: u64) -> bool {
 ))]
 pub(super) fn is_new_pin(timed: bool, digest: usize, same: bool) -> bool {
     timed && digest == 32 && !same
-}
-
-/// Whether the restore at `marker` retired this incarnation. A marker without its own version stands at itself.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> retired(newer, marker, cap, version)))]
-pub(super) fn retires(newer: Option<u64>, marker: u64, cap: u64, version: Option<u64>) -> bool {
-    let above = match version {
-        Some(version) => version,
-        None => marker,
-    };
-    match newer {
-        Some(opened) => opened == marker && cap < above,
-        None => false,
-    }
-}
-
-/// Whether an incarnation opened before the restore that retired it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> opened_before(opened, marker)))]
-pub(super) fn opens_before(opened: Option<u64>, marker: u64) -> bool {
-    match opened {
-        Some(opened) => opened < marker,
-        None => true,
-    }
 }
 
 /// Whether a head is another than the expected one.

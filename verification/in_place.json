@@ -30,6 +30,9 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::raise_fits": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+        "rtdb_adapter_api::evidence::floors::admission_step::retires": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::is_statement": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::length_word": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
         "rtdb_adapter_api::evidence::floors::floors_step::opening_part": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
@@ -1273,6 +1276,18 @@
           "find": "    reaction && !in_lane\n",
           "replace": "    reaction\n"
         },
+        "w18_c10_dir_retires": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::retires",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "=> opened == marker && cap < above,",
+          "replace": "=> opened == marker && cap <= above,"
+        },
+        "w18_c10_dir_opens_before": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::opens_before",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "=> opened < marker,",
+          "replace": "=> opened <= marker,"
+        },
         "w18_c10_plan_all_said": {
           "function": "rtdb_adapter_api::typed::planning::planning_step::all_said",
           "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
@@ -1814,7 +1829,6 @@
         "rtdb_adapter_server::verbs::answer_step::pin_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::proceed": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::progress": "rust/crates/adapter-server/src/verbs/answer_step.rs",
-        "rtdb_adapter_server::verbs::answer_step::raise_fits": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::restore_meets": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::answer_step::rose": "rust/crates/adapter-server/src/verbs/answer_step.rs",
         "rtdb_adapter_server::verbs::change_step::moves_on": "rust/crates/adapter-server/src/verbs/change_step.rs",
@@ -1833,10 +1847,8 @@
         "rtdb_adapter_server::verbs::directory::directory_step::is_new_pin": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::log_cut_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::none_there": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::opens_before": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::restore_told": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-        "rtdb_adapter_server::verbs::directory::directory_step::retires": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::directory::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
         "rtdb_adapter_server::verbs::submitted_step::told": "rust/crates/adapter-server/src/verbs/submitted_step.rs",
         "rtdb_adapter_server::verbs::verbs_step::authority_chain_within_limit": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -3608,12 +3620,6 @@
           "find": "    true\n}",
           "replace": "    false\n}"
         },
-        "w18_c10_dir_opens_before": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::opens_before",
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "=> opened < marker,",
-          "replace": "=> opened <= marker,"
-        },
         "w18_c10_dir_place_fits": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::place_fits",
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -3625,12 +3631,6 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "    marker != 0 && one_time\n",
           "replace": "    one_time\n"
-        },
-        "w18_c10_dir_retires": {
-          "function": "rtdb_adapter_server::verbs::directory::directory_step::retires",
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-          "find": "=> opened == marker && cap < above,",
-          "replace": "=> opened == marker && cap <= above,"
         },
         "w18_c10_dir_within_window": {
           "function": "rtdb_adapter_server::verbs::directory::directory_step::within_window",

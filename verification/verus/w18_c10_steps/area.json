@@ -1,6 +1,7 @@
 {
   "summary": "Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/floors.rs",
     "rust/crates/adapter-api/src/typed/planning.rs",
     "rust/crates/adapter-server/src/verbs/directory.rs",
     "rust/crates/session/src/node_runtime.rs",
@@ -32,8 +33,8 @@
     "proof::directory_step::place_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::within_window": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::is_new_pin": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::retires": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
-    "proof::directory_step::opens_before": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+    "proof::admission_step::retires": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+    "proof::admission_step::opens_before": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
     "proof::directory_step::head_moved": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::head_stands": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::is_early": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -371,14 +372,14 @@
       "defect": "Lets a restore keep its own marker.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "=> opened == marker && cap < above,",
           "replace": "=> opened == marker && cap <= above,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "function": "retires",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +389,14 @@
       "defect": "Lets an incarnation retire itself.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "find": "=> opened < marker,",
           "replace": "=> opened <= marker,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
           "function": "opens_before",
           "category": "postcondition not satisfied"
         }
