@@ -372,7 +372,7 @@ pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Res
 pub(crate) fn cardinality(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
     match prepare(arguments, context.allocation)? {
         Series::Null => Ok(Value::Null),
-        Series::Integer(series) => Ok(Value::I32(series.row_count() as i32)),
+        Series::Integer(series) => Ok(Value::I32(series.cardinality())),
         Series::Temporal(_) => Err(mismatch()),
     }
 }
@@ -385,7 +385,7 @@ pub(crate) fn nth(arguments: &[Value], context: &EvalContext<'_>) -> Result<Valu
             Value::Null | Value::Undefined => Ok(Value::Null),
             value => {
                 let index = rtdb_value::numeric::integer(value).ok_or_else(mismatch)?;
-                Ok(crate::places::element_index(index, 0, series.row_count()).map_or(Value::Null, |index| Value::I64(series.at(index))))
+                Ok(series.lookup(index).map_or(Value::Null, Value::I64))
             }
         },
         Series::Temporal(_) => Err(mismatch()),

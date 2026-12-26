@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::places::element_index": "rust/crates/lang/src/places.rs",
+    "proof::series_members::IntegerSeries::cardinality": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::IntegerSeries::lookup": "rust/crates/lang/src/series_members.rs",
+    "proof::laws::cardinality_bounds_lookup": "verification/verus/series_members/laws.rs",
     "proof::series_members::clock_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::direction": "rust/crates/lang/src/series_members.rs",
     "proof::series_members::advances": "rust/crates/lang/src/series_members.rs",
@@ -23,6 +27,52 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "series_sql_count_loses_a_member": {
+      "defect": "Report half the number of members to CARDINALITY.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "        self.len as i32\n",
+        "replace": "        (self.len / 2) as i32\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "cardinality",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_lookup_counts_from_one": {
+      "defect": "Use a SQL array base instead of the zero-based NTH subscript.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "find": "element_index(subscript, 0, self.row_count())",
+        "replace": "element_index(subscript, 1, self.row_count())"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/series_members.rs",
+        "function": "lookup",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "series_count_and_contract_lose_the_tail": {
+      "defect": "Both the SQL count and its contract report half the members that NTH can access.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "        self.len as i32\n",
+          "replace": "        (self.len / 2) as i32\n"
+        },
+        {
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "ensures 0 <= out, out as int == self.length(),",
+          "replace": "ensures 0 <= out, out as int == self.length() / 2,"
+        }
+      ],
+      "expect": [{
+        "file": "verification/verus/series_members/laws.rs",
+        "function": "cardinality_bounds_lookup",
+        "category": "assertion failed"
+      }]
+    },
     "clock_ignores_calendar": {
       "defect": "Apply the clock component to the original second and discard the calendar move.",
       "mutate": [{

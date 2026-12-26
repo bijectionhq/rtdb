@@ -85,9 +85,9 @@ pub fn field_index(field: i128, count: usize) -> Option<usize> {
 }
 
 /// The index in a list of `count` elements that `subscript` names, where the first element has the number `base`.
+/// The lower-bound check precedes subtraction, so this also accepts subscripts outside the range of integer cells.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        cell(subscript as int),
         0 <= base <= 1,
     ensures
         out matches Some(index) ==> index < count && base + index == subscript,
@@ -149,6 +149,8 @@ mod tests {
             [None, Some(0), Some(1), Some(2), None, Some(0), Some(1), Some(2), None]);
         assert_eq!([0, 1, 3, 4].map(|at| element_index(at, 1, 3)), [None, Some(0), Some(2), None]);
         assert_eq!([-1, 0, 2, 3].map(|at| element_index(at, 0, 3)), [None, Some(0), Some(2), None]);
+        assert_eq!(element_index(i128::MIN, 1, usize::MAX), None);
+        assert_eq!(element_index(i128::MAX, 0, usize::MAX), None);
         assert_eq!([overlaid(1, 0), overlaid(3, 2), overlaid(3, -5)], [(0, 0), (2, 4), (2, 0)]);
         assert_eq!([4, 3, 0, -2].map(|count| trimmed_length(3, count)), [Err(Untrimmed::PastTheStart), Ok(0), Ok(3), Ok(5)]);
         assert_eq!(trimmed_length(usize::MAX, -1), Err(Untrimmed::TooLong));

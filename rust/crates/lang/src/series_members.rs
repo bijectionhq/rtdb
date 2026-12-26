@@ -304,6 +304,29 @@ impl IntegerSeries {
         self.len as usize
     }
 
+    /// A successful construction has already checked the SQL INTEGER limit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures 0 <= out, out as int == self.length(),
+    ))]
+    pub(crate) fn cardinality(self) -> i32 {
+        self.len as i32
+    }
+
+    /// The scalar subscript reads the same member as the materialized list, without constructing it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out is Some <==> (0 <= subscript < self.length()),
+            out matches Some(value) ==> value == self.number(subscript as int),
+    ))]
+    pub(crate) fn lookup(self, subscript: i128) -> Option<i64> {
+        match crate::places::element_index(subscript, 0, self.row_count()) {
+            Some(index) => Some(self.at(index)),
+            None => None,
+        }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(), index < self.length(),
         ensures out == self.number(index as int),
@@ -319,6 +342,24 @@ impl IntegerSeries {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_descending_series_ends_at_its_cardinality() {
+        let series = IntegerSeries::new(9, -3, -4, true).unwrap();
+        assert_eq!(series.cardinality(), 4);
+        assert_eq!(series.lookup(0), Some(9));
+        assert_eq!(series.lookup(3), Some(-3));
+        for index in [i128::MIN, -1, 4, i128::MAX] {
+            assert_eq!(series.lookup(index), None);
+        }
+        let empty = IntegerSeries::new(1, 1, 1, false).unwrap();
+        assert_eq!(empty.cardinality(), 0);
+        assert_eq!(empty.lookup(0), None);
+        let full = IntegerSeries::new(0, i64::from(i32::MAX), 1, false).unwrap();
+        assert_eq!(full.cardinality(), i32::MAX);
+        assert_eq!(full.lookup(i128::from(i32::MAX) - 1), Some(i64::from(i32::MAX) - 1));
+        assert_eq!(full.lookup(i128::from(i32::MAX)), None);
+    }
 
     #[test]
     fn elapsed_time_can_undo_calendar_progress() {

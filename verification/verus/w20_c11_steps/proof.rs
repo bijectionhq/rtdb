@@ -10,6 +10,8 @@ pub mod logical { pub use crate::time_unit::TimeUnit; }
 mod date_shift;
 #[path = "../../../rust/crates/lang/src/series_args_step.rs"]
 mod series_args_step;
+#[path = "../../../rust/crates/lang/src/places.rs"]
+mod places;
 #[path = "../../../rust/crates/lang/src/series_members.rs"]
 mod series_members;
 #[path = "../../../rust/crates/lang/src/series_step.rs"]

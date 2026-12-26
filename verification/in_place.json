@@ -46387,6 +46387,8 @@
         "rtdb_lang::series_args_step::null_series": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
         "rtdb_lang::series_members::IntegerSeries::at": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::IntegerSeries::cardinality": "rust/crates/lang/src/series_members.rs",
+        "rtdb_lang::series_members::IntegerSeries::lookup": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::new": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::IntegerSeries::row_count": "rust/crates/lang/src/series_members.rs",
         "rtdb_lang::series_members::advances": "rust/crates/lang/src/series_members.rs",
@@ -47052,6 +47054,18 @@
           "file": "rust/crates/lang/src/series_members.rs",
           "find": "Err(why) => return Err(why),",
           "replace": "Err(why) => return Err(Uncounted::TooMany),"
+        },
+        "series_members_cardinality": {
+          "function": "rtdb_lang::series_members::IntegerSeries::cardinality",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "        self.len as i32\n",
+          "replace": "        (self.len / 2) as i32\n"
+        },
+        "series_members_lookup": {
+          "function": "rtdb_lang::series_members::IntegerSeries::lookup",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "element_index(subscript, 0, self.row_count())",
+          "replace": "element_index(subscript, 1, self.row_count())"
         },
         "series_members_row_count": {
           "function": "rtdb_lang::series_members::IntegerSeries::row_count",
