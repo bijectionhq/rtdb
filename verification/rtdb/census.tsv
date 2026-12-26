@@ -3596,7 +3596,7 @@ rust/crates/sql/tests/lateral.rs	rust/crates/sql	test	36	0	0	0	0	0	0	0	36	0	0	0	
 rust/crates/sql/tests/like_calls.rs	rust/crates/sql	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/sql/tests/like_regex.rs	rust/crates/sql	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/sql/tests/math_catalogue.rs	rust/crates/sql	test	10	0	0	0	0	0	0	0	10	0	0	0	-
-rust/crates/sql/tests/meaning.rs	rust/crates/sql	test	8	0	0	0	0	0	0	0	8	0	0	0	-
+rust/crates/sql/tests/meaning.rs	rust/crates/sql	test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/sql/tests/missing_names.rs	rust/crates/sql	test	8	0	0	0	0	0	0	0	8	0	0	0	-
 rust/crates/sql/tests/negative_literals.rs	rust/crates/sql	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/sql/tests/nest.rs	rust/crates/sql	test	7	0	0	0	0	0	0	0	7	0	0	0	-

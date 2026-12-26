@@ -91,3 +91,16 @@ async fn an_answer_does_not_depend_on_what_is_spilled() {
         materialized_spill_rows: 1, materialized_memory_bytes: 1, ..Default::default() }).await;
     assert!(spilled >= 200, "only {spilled} queries spilled");
 }
+
+#[tokio::test]
+async fn count_of_an_unordered_union_page_is_fixed_across_batch_sizes() {
+    let union = "SELECT x FROM (VALUES (0), (1), (1)) a(x) WHERE x <> 0
+                 UNION ALL SELECT x FROM (VALUES (2), (0), (2)) b(x) WHERE x <> 0";
+    for (bounds, count) in [("", 4), ("LIMIT 0", 0), ("LIMIT 2 OFFSET 1", 2), ("LIMIT 3 OFFSET 3", 1), ("OFFSET 5", 0)] {
+        let sql = format!("SELECT COUNT(*) FROM ({union} {bounds}) q");
+        for batch_rows in [1, 2, 8] {
+            let (rows, _) = answer(&sql, QueryOptions { batch_rows, ..Default::default() }).await.unwrap();
+            assert_eq!(rows, [vec![Some(count)]], "{sql} at batch size {batch_rows}");
+        }
+    }
+}

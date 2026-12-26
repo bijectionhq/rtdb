@@ -870,6 +870,14 @@ theorem count_after_rewrites {q : Logical Nat} {n : Nat} (size : FixedSize q n) 
   obtain ⟨input, allowed, result⟩ := the_executed_plan_answers_the_query _ plan sound rewritten
   exact result.trans (congrArg (fun k => [k]) (size input allowed))
 
+/-- The unordered UNION ALL exercised by the SQL meaning test keeps both copies of each passing row. -/
+theorem count_paged_union (offset : Nat) (fetch : Option Nat) :
+    let p : Nat → Truth := fun n => some (n != 0)
+    let q : Logical Nat := .append (.select p (.rows [0, 1, 1])) (.select p (.rows [2, 0, 2]))
+    FixedSize (.slice offset fetch q) (sliceLength offset fetch 4) := by
+  let p : Nat → Truth := fun n => some (n != 0)
+  exact ((selected_size p [0, 1, 1]).append (selected_size p [2, 0, 2])).slice offset fetch
+
 /-- A page has a fixed count, but selecting after paging can lose that guarantee. -/
 theorem selection_after_limit_changes_count :
     let q : Logical Nat := .select (fun n => some (n == 1)) (.slice 0 (some 1) (.rows [1, 2]))
@@ -942,6 +950,7 @@ theorem a_slice_stays_above_a_selection :
 #print axioms FixedSize.append
 #print axioms FixedSize.slice
 #print axioms count_after_rewrites
+#print axioms count_paged_union
 #print axioms selection_after_limit_changes_count
 #print axioms total_answer
 #print axioms total_after_rewrites
