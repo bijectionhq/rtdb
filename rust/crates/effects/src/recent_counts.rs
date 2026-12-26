@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
-use window::{KEYS, SECONDS};
+use window::SECONDS;
 
 #[derive(Debug)]
 pub struct RecentCounts<K> {
@@ -56,8 +56,9 @@ impl<K: Ord + Copy> RecentCounts<K> {
     pub fn observe(&self, second: u64) -> ObservedCounts<K> {
         let mut total = 0u64;
         let mut keys = BTreeMap::<K, u64>::new();
-        for bucket in self.buckets.iter().filter(|bucket| window::live(bucket.second, second)) {
-            total = window::add(total, bucket.total);
+        for bucket in &self.buckets {
+            let Some(sum) = window::contribute(bucket.second, second, total, bucket.total) else { continue; };
+            total = sum;
             for (&key, &count) in &bucket.keys {
                 let entry = keys.entry(key).or_default();
                 *entry = window::add(*entry, count);
@@ -65,7 +66,7 @@ impl<K: Ord + Copy> RecentCounts<K> {
         }
         let mut heaviest: Vec<_> = keys.into_iter().collect();
         heaviest.sort_unstable_by(|(left, a), (right, b)| window::demand_order(*a, *b).then_with(|| left.cmp(right)));
-        heaviest.truncate(KEYS);
+        window::retain_ranked(&mut heaviest);
         ObservedCounts { total, heaviest }
     }
 }
@@ -73,6 +74,22 @@ impl<K: Ord + Copy> RecentCounts<K> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use window::KEYS;
+
+    #[test]
+    fn observation_clips_only_after_combining_live_slots() {
+        let mut counts = RecentCounts::default();
+        for key in 0..KEYS { counts.record(10, key, 5); }
+        counts.record(11, KEYS, 3);
+        counts.record(12, KEYS, 3);
+        counts.record(13, KEYS + 1, u64::MAX);
+        let observed = counts.observe(12);
+        assert_eq!(observed.total, KEYS as u64 * 5 + 6);
+        assert_eq!(observed.heaviest, std::iter::once((KEYS, 6))
+            .chain((0..KEYS - 1).map(|key| (key, 5))).collect::<Vec<_>>());
+        assert_eq!(counts.observe(70).heaviest, [(KEYS + 1, u64::MAX), (KEYS, 6)]);
+        assert_eq!(counts.observe(70).total, u64::MAX);
+    }
 
     #[test]
     fn a_reused_bucket_discards_its_old_keys_and_excludes_future_samples() {

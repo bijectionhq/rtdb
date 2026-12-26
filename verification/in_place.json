@@ -29403,13 +29403,27 @@
         "rtdb_effects::plan::lent::lent": "rust/crates/effects/src/plan/lent.rs",
         "rtdb_effects::recent_counts::window::add": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::advance": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::contribute": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::live": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::needs_victim": "rust/crates/effects/src/recent_counts/window.rs",
+        "rtdb_effects::recent_counts::window::retain_ranked": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::slot": "rust/crates/effects/src/recent_counts/window.rs",
         "rtdb_effects::recent_counts::window::victim": "rust/crates/effects/src/recent_counts/window.rs"
       },
       "controls": {
+        "replace_live_total_with_latest_bucket": {
+          "function": "rtdb_effects::recent_counts::window::contribute",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "Some(add(previous, demand))",
+          "replace": "Some(demand)"
+        },
+        "ranked_prefix_omits_last_key": {
+          "function": "rtdb_effects::recent_counts::window::retain_ranked",
+          "file": "rust/crates/effects/src/recent_counts/window.rs",
+          "find": "ranked.truncate(KEYS);",
+          "replace": "ranked.truncate(KEYS - 1);"
+        },
         "nonempty_bucket_keeps_every_key_on_a_miss": {
           "function": "rtdb_effects::recent_counts::window::victim",
           "file": "rust/crates/effects/src/recent_counts/window.rs",

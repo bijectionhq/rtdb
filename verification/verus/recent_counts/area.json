@@ -3,6 +3,8 @@
   "caller_sources": ["rust/crates/effects/src/recent_counts.rs"],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
+    "proof::window::contribute": "rust/crates/effects/src/recent_counts/window.rs",
+    "proof::window::retain_ranked": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::window::demand_order": "rust/crates/effects/src/recent_counts/window.rs",
     "proof::count_then_key": "verification/verus/recent_counts/proof.rs",
     "proof::window::victim": "rust/crates/effects/src/recent_counts/window.rs",
@@ -16,6 +18,16 @@
     "proof::bucket_totals_can_be_folded_in_batches": "verification/verus/recent_counts/proof.rs"
   },
   "controls": {
+    "later_bucket_replaces_the_sum": {
+      "defect": "A live slot discards the demand of earlier live slots.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"Some(add(previous, demand))","replace":"Some(demand)"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"contribute","category":"postcondition not satisfied"}]
+    },
+    "the_last_winner_is_lost": {
+      "defect": "The last winning key disappears when an outsider exists.",
+      "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"ranked.truncate(KEYS);","replace":"ranked.truncate(KEYS - 1);"}],
+      "expect": [{"file":"rust/crates/effects/src/recent_counts/window.rs","function":"retain_ranked","category":"postcondition not satisfied"}]
+    },
     "a_miss_displaces_the_last_minimum": {
       "defect": "A later key of equal demand displaces the first minimum.",
       "mutate": [{"file":"rust/crates/effects/src/recent_counts/window.rs","find":"*next.1 < *count","replace":"*next.1 <= *count"}],

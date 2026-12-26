@@ -31,6 +31,17 @@ theorem link_needs_victim_spec (keys : Nat) :
     needs_victim_spec keys ↔ RecentCounts.full keys := by
   simp [needs_victim_spec, RecentCounts.full]
 
+theorem link_contribute_spec (stamp now previous demand : Int) :
+    contribute_spec stamp now previous demand = RecentCounts.contribute stamp now previous demand := by
+  simp only [contribute_spec, link_live_spec, link_add_spec, RecentCounts.contribute, RecentCounts.live]
+
+theorem link_retain_ranked_spec (size : Nat) :
+    retain_ranked_spec size = RecentCounts.retained size := by
+  unfold retain_ranked_spec RecentCounts.retained
+  split <;> omega
+
+#print axioms link_contribute_spec
+#print axioms link_retain_ranked_spec
 #print axioms link_before_spec
 #print axioms link_slot_spec
 #print axioms link_live_spec

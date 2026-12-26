@@ -1,5 +1,19 @@
 [
   {
+    "name": "live_bucket_loses_prior_demand",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "Some(add_spec(previous, demand))",
+    "replace": "Some(add_spec(0, demand))",
+    "theorem": "link_contribute_spec"
+  },
+  {
+    "name": "last_rank_disappears_on_overflow",
+    "file": "rust/crates/effects/src/recent_counts/window.rs",
+    "find": "if size > 64 { 64 }",
+    "replace": "if size > 64 { 63 }",
+    "theorem": "link_retain_ranked_spec"
+  },
+  {
     "name": "a_smaller_key_outranks_a_heavier_key",
     "file": "rust/crates/effects/src/recent_counts/window.rs",
     "find": "left > right || (left == right && earlier)",

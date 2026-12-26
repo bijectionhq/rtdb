@@ -43,6 +43,16 @@ pub open spec fn before_spec(left: nat, right: nat, earlier: bool) -> bool {
     left > right || (left == right && earlier)
 }
 
+// lean-link: recent_counts = RTDB.System.RecentCounts.contribute
+pub open spec fn contribute_spec(stamp: int, now: int, previous: int, demand: int) -> Option<int> {
+    if live_spec(stamp, now) { Some(add_spec(previous, demand)) } else { None }
+}
+
+// lean-link: recent_counts = RTDB.System.RecentCounts.retained
+pub open spec fn retain_ranked_spec(size: nat) -> nat {
+    if size > 64 { 64 } else { size }
+}
+
 /// Entries arrive in key order. All earlier entries must be strictly heavier.
 pub open spec fn first_minimum<K>(entries: Seq<(&K, &u64)>, end: int, at: int) -> bool {
     &&& 0 <= at < end <= entries.len()
@@ -82,6 +92,27 @@ pub(super) fn live(stamp: u64, now: u64) -> bool {
 ))]
 pub(super) fn add(left: u64, right: u64) -> u64 {
     left.saturating_add(right)
+}
+
+/// A live slot contributes its entire total even if its key map lost entries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (match out { Some(sum) => Some(sum as int), None => None })
+        == contribute_spec(stamp as int, now as int, previous as int, demand as int),
+    (out is Some) == live_spec(stamp as int, now as int),
+    out matches Some(sum) ==> sum >= previous && sum >= demand,
+))]
+pub(super) fn contribute(stamp: u64, now: u64, previous: u64, demand: u64) -> Option<u64> {
+    if live(stamp, now) { Some(add(previous, demand)) } else { None }
+}
+
+/// Keep the entire ranked prefix, including the key that wins a tie at the limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    final(ranked)@.len() == retain_ranked_spec(old(ranked)@.len()),
+    final(ranked)@.len() <= 64,
+    forall|i: int| 0 <= i < final(ranked)@.len() ==> #[trigger] final(ranked)@[i] == old(ranked)@[i],
+))]
+pub(super) fn retain_ranked<K>(ranked: &mut Vec<(K, u64)>) {
+    if ranked.len() > KEYS { ranked.truncate(KEYS); }
 }
 
 /// Whether to clear the retained keys, and the total to install before touching the new key.
