@@ -302,6 +302,35 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
 }
 
 #[test]
+fn retained_custody_follows_ancestor_masks_without_importing_sibling_decisions() {
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut parent, 1, vec![definition()]);
+    apply(&mut parent, 2, vec![put(1, "body", b"unit/subject")]);
+    let at = parent.cut().basis.position();
+    let mut child = parent.fork([2; 16], at, [8; 32], ForkShare::Branch(None)).unwrap();
+    let sibling = parent.fork([3; 16], at, [7; 32], ForkShare::Branch(None)).unwrap();
+    let close = |db: &mut MemoryDatabase, time: u8, cover| {
+        let request = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: vec![], alternative: None, within: None, ops: vec![erase_unit(b"unit/subject")],
+        };
+        assert!(matches!(db.submit_ordered_with_erasure(
+            &request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)),
+            &reservation::Order { attempt: None }, Some(cover), None,
+        ), SubmitOrder::Settled(Evidence::Applied { .. })));
+    };
+    close(&mut child, 3, 0);
+    assert_eq!(child.custody_at(at).unwrap(), Some(0));
+    assert_eq!(parent.custody_at(at).unwrap(), None);
+    assert_eq!(sibling.custody_at(at).unwrap(), None);
+    close(&mut parent, 4, 17);
+    for member in [&parent, &child, &sibling] {
+        assert_eq!(member.custody_at(at).unwrap(), Some(17));
+    }
+}
+
+#[test]
 fn r97_a_short_unit_leaves_the_embedded_retry_key_available() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
