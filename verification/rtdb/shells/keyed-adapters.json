@@ -3,6 +3,9 @@
     {
       "paths": ["rust/crates/value/src/keyed.rs"],
       "require": {
+        "an owned key is lent and stored unchanged": "impl<T> KeyOf<T> for T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ self \\}\\s*\\}",
+        "a borrowed key is lent directly and cloned only for storage": "impl<T: Clone> KeyOf<T> for &T \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(\\*self\\) \\}\\s*fn into_stored\\(self\\) -> T \\{ T::clone\\(self\\) \\}\\s*\\}",
+        "both pair conversions preserve the prefix and clone the same suffix": "impl<A: Copy, T: Clone> KeyOf<\\(A, T\\)> for \\(A, &T\\) \\{\\s*fn with_ref<R>\\([^{}]+\\{ f\\(&\\(self\\.0, T::clone\\(self\\.1\\)\\)\\) \\}\\s*fn into_stored\\(self\\) -> \\(A, T\\) \\{ \\(self\\.0, T::clone\\(self\\.1\\)\\) \\}\\s*\\}",
         "a crossed interval stops before opening the standard map range": "fn bounds<[^{}]+\\{\\s*if !keyed_step::leaves_room\\(after\\.zip\\(through\\)\\.map\\(\\|\\(after, through\\)\\| after >= through\\)\\) \\{ return None; \\}\\s*Some\\(\\(bound\\(keyed_step::lower_edge\\(after\\)\\), bound\\(keyed_step::upper_edge\\(through\\)\\)\\)\\)\\s*\\}",
         "the lower edge excludes and the upper edge includes": "fn bound<K>\\(edge: Edge<K>\\) -> Bound<K> \\{\\s*match edge \\{\\s*Edge::Past\\(key\\) => Bound::Excluded\\(key\\),\\s*Edge::Upto\\(key\\) => Bound::Included\\(key\\),\\s*Edge::Open => Bound::Unbounded,\\s*\\}\\s*\\}",
         "the first passing entry is sought in ascending order": "fn first_where<[^{}]+\\{\\s*self\\.range::<K, _>\\(bounds\\(after, through\\)\\?\\)\\.find\\(\\|\\(key, value\\)\\| test\\(key, value\\)\\)\\s*\\}",

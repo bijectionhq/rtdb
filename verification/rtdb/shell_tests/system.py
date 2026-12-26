@@ -11,6 +11,13 @@ from shell_tests.base import ShellCase
 class SystemShellTests(ShellCase):
     def test_keyed_adapter_forwarding(self):
         for law, original, mutant in (
+            ("an owned key is lent and stored unchanged", "fn into_stored(self) -> T { self }", "fn into_stored(self) -> T { other }"),
+            ("a borrowed key is lent directly and cloned only for storage", "{ f(*self) }", "{ f(&T::clone(*self)) }"),
+            ("a borrowed key is lent directly and cloned only for storage", "{ T::clone(self) }", "{ T::clone(other) }"),
+            ("both pair conversions preserve the prefix and clone the same suffix",
+             "f(&(self.0, T::clone(self.1)))", "f(&(other.0, T::clone(self.1)))"),
+            ("both pair conversions preserve the prefix and clone the same suffix",
+             "{ (self.0, T::clone(self.1)) }", "{ (self.0, T::clone(other.1)) }"),
             ("a crossed interval stops before opening the standard map range", "after >= through", "after > through"),
             ("the lower edge excludes and the upper edge includes", "Bound::Excluded(key)", "Bound::Included(key)"),
             ("the lower edge excludes and the upper edge includes", "Bound::Included(key)", "Bound::Excluded(key)"),
