@@ -78,6 +78,16 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
+    def test_idle_session_creation_and_commit_report(self):
+        diagnose = "commit reports the retained abort diagnosis before synthesizing a missing reason"
+        opening = "a new session wraps its own placement and parent cancellation"
+        for law, original, mutant in (
+            (diagnose, "tx.error().cloned().unwrap_or_else", "None.unwrap_or_else"),
+            (diagnose, "crate::errors::COMMIT_MODE,", "crate::errors::INVALID_SNAPSHOT_TOKEN,"),
+            (opening, "timezone, statement_timeout, parent)?", "timezone, None, parent)?"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_scoped_pages_respect_both_coordinate_systems(self):
         erase = "the scoped erase projects its own batch and preserves the raw stop"
         window = "the scoped scan checks raw retention and the projected interval of the same batch"

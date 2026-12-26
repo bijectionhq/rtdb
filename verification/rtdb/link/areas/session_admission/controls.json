@@ -1,5 +1,12 @@
 [
   {
+    "name": "idle_commit_requires_a_writer",
+    "file": "rust/crates/session/src/session/commit_result.rs",
+    "find": "decided != Some(false)",
+    "replace": "decided == Some(true)",
+    "theorem": "link_commit_accepted"
+  },
+  {
     "name": "a_definition_omits_its_name",
     "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
     "find": "name as nat + source as nat + zone as nat + 1024",

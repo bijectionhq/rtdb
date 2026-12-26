@@ -19,7 +19,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{QueryCapture, statement_settings::token_step::{Asks, Stands, at_admission}};
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::transaction_api::submission::UserMetadata;
-use rtdb_tx::transaction_result::SubmittedTx;
 use rtdb_value::timestamp::Timestamp;
 use crate::connection::SessionPlacement;
 
@@ -164,12 +163,9 @@ impl CommitResult {
     /// The result of a commit that was not aborted. An aborted one is an error, also where no reason was kept, and also
     /// where the caller did not ask to wait for the outcome.
     pub fn applied(self) -> Result<Self> {
-        match &self {
-            Self::Executed(tx) | Self::Submitted(SubmittedTx { result: tx, .. }) if !tx.committed() => Err(tx.error().cloned().unwrap_or_else(|| {
-                Anomaly::from_code(crate::errors::COMMIT_MODE, "The transaction was aborted, and no reason was kept")
-            })),
-            _ => Ok(self),
-        }
+        self.check_outcome().map_err(|tx| tx.error().cloned().unwrap_or_else(|| {
+            Anomaly::from_code(crate::errors::COMMIT_MODE, "The transaction was aborted, and no reason was kept")
+        }))
     }
 }
 

@@ -5,6 +5,12 @@ namespace RTDB.Link.session_admission
 
 open RTDB.Query
 
+theorem link_commit_accepted (decided : Option Bool) :
+    commit_accepted decided ↔ ExplicitSession.commitAccepted decided := by
+  rcases decided with _ | ⟨_ | _⟩ <;> simp [commit_accepted, ExplicitSession.commitAccepted]
+
+#print axioms link_commit_accepted
+
 theorem link_definition_bytes (name source zone : Nat) :
     definition_bytes name source zone = ExplicitSession.definitionBytes name source zone := by
   unfold definition_bytes ExplicitSession.definitionBytes

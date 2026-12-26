@@ -36,6 +36,8 @@
         "rust/crates/session/src/session.rs"
       ],
       "require": {
+        "commit reports the retained abort diagnosis before synthesizing a missing reason": "pub fn applied\\(self\\) -> Result<Self> \\{\\s*self\\.check_outcome\\(\\)\\.map_err\\(\\|tx\\| tx\\.error\\(\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(crate::errors::COMMIT_MODE, \"The transaction was aborted, and no reason was kept\"\\)\\s*\\}\\)\\)\\s*\\}",
+        "a new session wraps its own placement and parent cancellation": "let state = SessionState::new\\(service, database, timezone, statement_timeout, parent\\)\\?;\\s*Ok\\(Self \\{ state \\}\\)",
         "a SQL token cannot replace a write capture at admission": "let asks = Asks::of\\(selected\\.snapshot_token\\.as_ref\\(\\)\\.map\\(Option::is_some\\)\\);\\s*match at_admission\\(asks, basis\\.capture\\.as_ref\\(\\)\\.and_then\\(QueryCapture::claim_reads\\)\\.is_some\\(\\)\\) \\{\\s*Stands::Admitted => \\{\\}\\s*Stands::Asked => \\{\\s*basis\\.capture = None;\\s*basis\\.snapshot = Default::default\\(\\);\\s*basis\\.resume_token = selected\\.snapshot_token\\.flatten\\(\\);\\s*\\}\\s*Stands::Refused => return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::INVALID_SNAPSHOT_TOKEN,"
       }
     },

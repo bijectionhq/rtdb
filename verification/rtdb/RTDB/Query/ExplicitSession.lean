@@ -2,6 +2,18 @@ import Std
 
 namespace RTDB.Query.ExplicitSession
 
+/-- An idle commit has no decision.
+A writer's decision is final even for a submitted transaction. -/
+def commitAccepted : Option Bool → Prop
+  | none => True
+  | some committed => committed = true
+
+theorem a_successful_commit_was_idle_or_committed (decided : Option Bool) :
+    commitAccepted decided ↔ decided = none ∨ decided = some true := by
+  cases decided <;> simp [commitAccepted]
+
+#print axioms a_successful_commit_was_idle_or_committed
+
 def definitionBytes (name source zone : Nat) : Nat := 1024 + name + source + zone
 
 def withSchema (held capacity : Nat) : Nat := held + (32 + capacity)

@@ -53,6 +53,7 @@
     "proof::outcome::TransactionResult::tx_key": "rust/crates/tx/src/transaction_result/outcome.rs",
     "proof::outcome::TransactionResult::committed": "rust/crates/tx/src/transaction_result/outcome.rs",
     "proof::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
+    "proof::commit_result::CommitResult::check_outcome": "rust/crates/session/src/session/commit_result.rs",
     "proof::laws::a_clock_keeps_its_instant": "verification/verus/session_values/laws.rs",
     "proof::laws::a_read_only_transaction_has_no_key": "verification/verus/session_values/laws.rs",
     "proof::laws::a_client_hears_the_phase_that_stands": "verification/verus/session_values/laws.rs",
@@ -555,6 +556,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_executed_abort_counts_as_success": {
+      "defect": "An executed abort is reported as an ordinary commit.",
+      "mutate": [{"file": "rust/crates/session/src/session/commit_result.rs", "find": "Self::Executed(tx) => Err(tx),", "replace": "Self::Executed(tx) => Ok(Self::Executed(tx)),"}],
+      "expect": [{"file": "rust/crates/session/src/session/commit_result.rs", "function": "check_outcome", "category": "postcondition not satisfied"}]
     },
     "an_unasked_outcome_counts_as_committed": {
       "defect": "A commit whose caller did not ask to wait counts as committed although the writer aborted it.",

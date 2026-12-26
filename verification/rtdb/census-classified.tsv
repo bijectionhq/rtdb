@@ -27075,10 +27075,12 @@ rust/crates/session/src/serving/multi.rs	write_read_optimistic	shell	from_local 
 rust/crates/session/src/serving/viewed_query_delivery.rs	check	shell	passes the basis to check_erased_since, which decides
 rust/crates/session/src/serving/viewed_query_delivery.rs	still_reads	shell	passes the call on with its own arguments; open callees: still_reads (session/src/restart.rs)
 rust/crates/session/src/session.rs	answer_release	shell	passes the call on with its own arguments; open callees: answer_release (session/src/connection/attached_connection.rs)
+rust/crates/session/src/session.rs	applied	shell	check_outcome separates aborted writes and preserves the exact result. The session-state gate checks the retained diagnosis and the missing-reason error.
 rust/crates/session/src/session.rs	authorize_write	shell	the service decides; open callees: authorize_write (session/src/admission.rs)
 rust/crates/session/src/session.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session.rs	database_id	shell	passes the call on with its own arguments
 rust/crates/session/src/session.rs	grant_retained_delivery	shell	admit_retained_statement decides; then the read gives its grant
+rust/crates/session/src/session.rs	new	shell	wraps SessionState::new with the supplied placement, database, timezone, timeout and parent cancellation
 rust/crates/session/src/session.rs	query_context	shell	takes the basis of the session and passes it to the service; open callees: read_basis (session/src/session/state.rs), application_name (session/src/session/state.rs)
 rust/crates/session/src/session.rs	reopen_settled	shell	passes the database of the session to the service; open callees: reopen_settled (session/src/connection/attached_connection.rs)
 rust/crates/session/src/session/state.rs	abandon	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step

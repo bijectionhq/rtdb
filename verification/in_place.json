@@ -82445,6 +82445,7 @@
         "rtdb_session::serving::multi::cut_step::from_local": "rust/crates/session/src/serving/multi/cut_step.rs",
         "rtdb_session::serving::multi::cut_step::micros": "rust/crates/session/src/serving/multi/cut_step.rs",
         "rtdb_session::session::commit_result::CommitResult::committed": "rust/crates/session/src/session/commit_result.rs",
+        "rtdb_session::session::commit_result::CommitResult::check_outcome": "rust/crates/session/src/session/commit_result.rs",
         "rtdb_session::session::option_update::OptionUpdate::apply": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::option_update::OptionUpdate::is_unchanged": "rust/crates/session/src/session/option_update.rs",
         "rtdb_session::session::state::applied::head_covers": "rust/crates/session/src/session/state/applied.rs",
@@ -82615,6 +82616,24 @@
         "rtdb_session::node_runtime::database::database_step::writer": "rust/crates/session/src/node_runtime/database_step.rs"
       },
       "controls": {
+        "idle_commit_is_a_write": {
+          "function": "rtdb_session::session::commit_result::CommitResult::committed",
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "find": "Self::NoTransaction => false,",
+          "replace": "Self::NoTransaction => true,"
+        },
+        "submitted_abort_is_silently_accepted": {
+          "function": "rtdb_session::session::commit_result::CommitResult::check_outcome",
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "find": "Self::Submitted(sent) => Err(sent.result),",
+          "replace": "Self::Submitted(sent) => Ok(Self::Submitted(sent)),"
+        },
+        "successful_commit_loses_the_writer_result": {
+          "function": "rtdb_session::session::commit_result::CommitResult::check_outcome",
+          "file": "rust/crates/session/src/session/commit_result.rs",
+          "find": "if self.committed() { return Ok(self); }",
+          "replace": "if self.committed() { return Ok(Self::NoTransaction); }"
+        },
         "prepared_image_charges_the_source_twice": {
           "function": "rtdb_session::sql_preparation::charge_step::definition",
           "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
