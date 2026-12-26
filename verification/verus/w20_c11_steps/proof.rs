@@ -20,6 +20,10 @@ mod authority_step;
 mod segment_bitmap_step;
 #[path = "../../../rust/crates/typed/src/maintained/vector_top_k_step.rs"]
 mod vector_top_k_step;
+#[path = "../../../rust/crates/geometry/src/admission_step.rs"]
+mod admission_step;
+#[path = "../../../rust/crates/geometry/src/operations_step.rs"]
+mod operations_step;
 #[path = "../../../rust/crates/plan/src/constants_step.rs"]
 mod constants_step;
 

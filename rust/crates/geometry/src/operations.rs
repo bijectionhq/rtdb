@@ -2,6 +2,11 @@
 //! Logical row contracts and execution placement belong to query semantics.
 use std::collections::BTreeMap;
 
+#[path = "operations_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod operations_step;
+use operations_step::PureKernel;
+
 use serde::{
     Deserialize,
     Deserializer,
@@ -17,23 +22,12 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-
 enum SpaceRule {
     Xy,
     Wgs84Xy,
     Preserve,
     Xyz,
     CartesianXyz,
-}
-
-#[derive(Clone, Copy)]
-enum PureKernel {
-    Measure(Measurement),
-    GroundProjection,
-    Centroid,
-    Standardize,
-    Affine3d,
-    Destination,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,13 +103,12 @@ pub struct CoordinateMap {
 
 impl CoordinateMap {
     pub fn validate(&self) -> Result<(), String> {
-        if self.pipeline.trim().is_empty()
-            || self.pipeline.len() > 16_384
+        if !operations_step::pipeline_length(self.pipeline.len(), self.pipeline.trim().is_empty())
             || self.pipeline.chars().any(char::is_control)
         {
             return Err("A coordinate map requires a bounded explicit operation".into());
         }
-        if self.resources.len() > 64
+        if !operations_step::resource_count(self.resources.len())
             || self.resources.iter().any(|(name, digest)| {
                 !admission_step::resource_name(name.as_bytes())
                     || !admission_step::resource_digest(digest.as_bytes())
@@ -127,7 +120,10 @@ impl CoordinateMap {
             .into_iter()
             .flatten()
         {
-            if extent[0].get() >= extent[2].get() || extent[1].get() >= extent[3].get() {
+            if !operations_step::increasing_extent(
+                extent[0].get() >= extent[2].get(),
+                extent[1].get() >= extent[3].get(),
+            ) {
                 return Err("A coordinate map extent has increasing coordinate bounds".into());
             }
         }
@@ -209,7 +205,7 @@ macro_rules! geometry_operations {
                     $(Self::$variant $( { $($field: _),* } )? => SpaceRule::$space_rule),*
                 }
             }
-            fn pure_kernel(&self) -> Option<PureKernel> {
+            fn pure_kernel(&self) -> Option<PureKernel<Measurement>> {
                 match self { $(Self::$variant $( { $($field: _),* } )? => $kernel),* }
             }
 
@@ -274,15 +270,17 @@ impl GeometryOperation {
             | SpaceRule::CartesianXyz => {},
         }
         if let Self::Destination { distance_m, .. } = self
-            && (distance_m.get() < 0.0
-                || distance_m.get() > crate::predicates::MAX_POINT_DISTANCE_METRES)
+            && !operations_step::destination_distance(
+                distance_m.get() < 0.0,
+                distance_m.get() > crate::predicates::MAX_POINT_DISTANCE_METRES,
+            )
         {
             return Err("Destination distance is zero to half a meridian".into());
         }
         if let Self::Buffer {
             quadrant_segments, ..
         } = self
-            && !(1..=64).contains(quadrant_segments)
+            && !operations_step::quadrants(*quadrant_segments)
         {
             return Err("Buffer quadrants require between one and 64 segments".into());
         }
@@ -311,14 +309,7 @@ impl GeometryOperation {
     pub fn supports_pure_kernel(&self, space: &GeometrySpace) -> bool {
         self.output_space(space).is_ok()
             && space.validate_kernel().is_ok()
-            && match self.pure_kernel() {
-                Some(PureKernel::Measure(_) | PureKernel::Centroid) => space.is_ground(),
-                Some(PureKernel::GroundProjection) => !space.is_ground(),
-                Some(PureKernel::Standardize | PureKernel::Affine3d | PureKernel::Destination) => {
-                    true
-                },
-                None => false,
-            }
+            && operations_step::kernel_dimension(self.pure_kernel(), space.is_ground())
     }
 
     pub fn evaluate_pure(
@@ -384,4 +375,21 @@ impl GeometryOperation {
 pub enum KernelResult {
     Geometry(crate::Geometry),
     Number(f64),
+}
+
+#[cfg(test)]
+#[test]
+fn coordinate_map_admits_limits_and_rejects_flat_extents() {
+    let mut map = CoordinateMap {
+        pipeline: "x".repeat(16_384),
+        resources: (0..64).map(|id| (id.to_string(), "a".repeat(64))).collect(),
+        source_extent: Some([Finite(0.0), Finite(0.0), Finite(1.0), Finite(1.0)]),
+        target_extent: None,
+    };
+    assert!(map.validate().is_ok());
+    map.pipeline.push('x');
+    assert!(map.validate().is_err());
+    map.pipeline.truncate(16_384);
+    map.target_extent = Some([Finite(0.0), Finite(0.0), Finite(1.0), Finite(0.0)]);
+    assert!(map.validate().is_err());
 }

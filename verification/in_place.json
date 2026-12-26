@@ -33297,6 +33297,12 @@
         "rtdb_geometry::offset::offset_step::turn_size": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::unchanged": "rust/crates/geometry/src/offset_step.rs",
         "rtdb_geometry::offset::offset_step::valid_distance": "rust/crates/geometry/src/offset_step.rs",
+        "rtdb_geometry::operations::operations_step::destination_distance": "rust/crates/geometry/src/operations_step.rs",
+        "rtdb_geometry::operations::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
+        "rtdb_geometry::operations::operations_step::kernel_dimension": "rust/crates/geometry/src/operations_step.rs",
+        "rtdb_geometry::operations::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
+        "rtdb_geometry::operations::operations_step::quadrants": "rust/crates/geometry/src/operations_step.rs",
+        "rtdb_geometry::operations::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
         "rtdb_geometry::overlay::overlay_step::bound_together": "rust/crates/geometry/src/overlay/overlay_step.rs",
         "rtdb_geometry::overlay::overlay_step::comes_before": "rust/crates/geometry/src/overlay/overlay_step.rs",
         "rtdb_geometry::overlay::overlay_step::goes_back": "rust/crates/geometry/src/overlay/overlay_step.rs",
@@ -35077,6 +35083,42 @@
           "file": "rust/crates/geometry/src/measure_step.rs",
           "find": "    length || collection || (east && west)\n",
           "replace": "    length || collection || east\n"
+        },
+        "w20_c11_destination_distance": {
+          "function": "rtdb_geometry::operations::operations_step::destination_distance",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "!(negative || above_half_meridian)",
+          "replace": "!negative"
+        },
+        "w20_c11_increasing_extent": {
+          "function": "rtdb_geometry::operations::operations_step::increasing_extent",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "!(x_reversed_or_flat || y_reversed_or_flat)",
+          "replace": "!x_reversed_or_flat"
+        },
+        "w20_c11_kernel_dimension": {
+          "function": "rtdb_geometry::operations::operations_step::kernel_dimension",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "        Some(PureKernel::GroundProjection) => !ground,\n        Some(PureKernel::Standardize |",
+          "replace": "        Some(PureKernel::GroundProjection) => ground,\n        Some(PureKernel::Standardize |"
+        },
+        "w20_c11_pipeline_length": {
+          "function": "rtdb_geometry::operations::operations_step::pipeline_length",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "bytes <= 16_384 && !blank",
+          "replace": "bytes <= 16_384"
+        },
+        "w20_c11_quadrants": {
+          "function": "rtdb_geometry::operations::operations_step::quadrants",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "segments != 0 && segments <= 64",
+          "replace": "segments <= 64"
+        },
+        "w20_c11_resource_count": {
+          "function": "rtdb_geometry::operations::operations_step::resource_count",
+          "file": "rust/crates/geometry/src/operations_step.rs",
+          "find": "    count <= 64\n",
+          "replace": "    count < 64\n"
         },
         "w20_c12_standardize_combine": {
           "function": "rtdb_geometry::standardize::standardize_step::combine",

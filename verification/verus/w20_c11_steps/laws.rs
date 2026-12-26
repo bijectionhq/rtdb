@@ -1,6 +1,8 @@
 //! Consequences of combining the decisions used by each caller.
 
 use std::cmp::Ordering;
+use crate::admission_step::{lower_hex, map_name_char};
+use crate::operations_step::{kernel_dimension, PureKernel};
 use crate::{authority_step, constants_step, segment_bitmap_step, vector_top_k_step};
 use crate::date_shift::{series_unit, tick};
 use crate::logical::TimeUnit;
@@ -57,6 +59,17 @@ proof fn a_complete_buffer_accounts_for_every_examined_row(examined: u64, beyond
 {
 }
 
+
+proof fn every_digest_digit_is_a_resource_character(byte: u8)
+    ensures lower_hex(byte) ==> map_name_char(byte),
+{
+}
+
+fn projection_and_measurement_have_complementary_dimensions(ground: bool) {
+    let project = kernel_dimension(Some(PureKernel::<u8>::GroundProjection), ground);
+    let measure = kernel_dimension(Some(PureKernel::Measure(0u8)), ground);
+    assert(project != measure);
+}
 
 proof fn a_new_slot_cannot_alias_an_apply_binding(parameters: usize, last: usize)
     requires constants_step::successor(last) is Some,

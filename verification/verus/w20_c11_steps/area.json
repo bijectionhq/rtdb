@@ -52,10 +52,10 @@
     "proof::vector_top_k_step::counter_change": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
     "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
-    "proof::operations_step::resource_name": "rust/crates/geometry/src/operations_step.rs",
-    "proof::operations_step::name_byte": "rust/crates/geometry/src/operations_step.rs",
-    "proof::operations_step::digest_byte": "rust/crates/geometry/src/operations_step.rs",
-    "proof::operations_step::digest_length": "rust/crates/geometry/src/operations_step.rs",
+    "proof::admission_step::resource_name": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::resource_char": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::digest_char": "rust/crates/geometry/src/admission_step.rs",
+    "proof::admission_step::resource_digest": "rust/crates/geometry/src/admission_step.rs",
     "proof::operations_step::increasing_extent": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::quadrants": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::destination_distance": "rust/crates/geometry/src/operations_step.rs",
@@ -75,9 +75,40 @@
     "proof::laws::full_and_single_headers_are_distinct": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::a_complete_buffer_accounts_for_every_examined_row": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::every_digest_digit_is_a_resource_character": "verification/verus/w20_c11_steps/laws.rs",
+    "proof::laws::projection_and_measurement_have_complementary_dimensions": "verification/verus/w20_c11_steps/laws.rs",
     "proof::laws::a_new_slot_cannot_alias_an_apply_binding": "verification/verus/w20_c11_steps/laws.rs"
   },
   "controls": {
+    "w20_c11_pipeline_length": {
+      "defect": "Admits an all-whitespace coordinate map.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "bytes <= 16_384 && !blank", "replace": "bytes <= 16_384"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "pipeline_length", "category": "postcondition not satisfied"}]
+    },
+    "w20_c11_resource_count": {
+      "defect": "Rejects a coordinate map with exactly 64 resources.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "    count <= 64\n", "replace": "    count < 64\n"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "resource_count", "category": "postcondition not satisfied"}]
+    },
+    "w20_c11_increasing_extent": {
+      "defect": "Accepts a flat or reversed vertical extent.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "!(x_reversed_or_flat || y_reversed_or_flat)", "replace": "!x_reversed_or_flat"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "increasing_extent", "category": "postcondition not satisfied"}]
+    },
+    "w20_c11_quadrants": {
+      "defect": "Accepts a buffer with zero segments.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "segments != 0 && segments <= 64", "replace": "segments <= 64"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "quadrants", "category": "postcondition not satisfied"}]
+    },
+    "w20_c11_destination_distance": {
+      "defect": "Allows travel beyond half a meridian.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "!(negative || above_half_meridian)", "replace": "!negative"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "destination_distance", "category": "postcondition not satisfied"}]
+    },
+    "w20_c11_kernel_dimension": {
+      "defect": "Selects ground projection for an already ground geometry.",
+      "mutate": [{"file": "rust/crates/geometry/src/operations_step.rs", "find": "        Some(PureKernel::GroundProjection) => !ground,\n        Some(PureKernel::Standardize |", "replace": "        Some(PureKernel::GroundProjection) => ground,\n        Some(PureKernel::Standardize |"}],
+      "expect": [{"file": "rust/crates/geometry/src/operations_step.rs", "function": "kernel_dimension", "category": "postcondition not satisfied"}]
+    },
     "w20_c11_series_null_stride": {
       "defect": "A null step reaches type dispatch instead of propagating NULL.",
       "mutate": [{

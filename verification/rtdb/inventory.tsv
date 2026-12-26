@@ -3270,6 +3270,7 @@ rust/crates/format/src/zone_skip.rs	zone_compiled	verus	keep	r-w2-fold	The decis
 rust/crates/format/src/zone_skip.rs	zone_question	verus	keep	r-w2-fold	The question of a read (no Lean rule): the union of two questions and the one for newer versions keep every row that is needed	inferred	active
 rust/crates/format/src/zone_skip.rs	zone_skip	verus	keep	r-w1-core	Page skip (no Lean rule): a page is passed over only where no row that its summary describes can answer the read (zone_skip)	design	active
 rust/crates/gcs/src/blob_store.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
+rust/crates/geometry/src/admission_step.rs	w20_c11_steps	verus	keep	r-w1-core	W20-C11: Series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants. (w20_c11_steps)	design	active
 rust/crates/geometry/src/admission_step.rs	w7_geometry_steps	verus	keep	r-w4-query	Pure verified admission, work-budget, WKB sizing, JSON sizing, and arc/ring step decisions for geometry (w7_geometry_steps)	design	active
 rust/crates/geometry/src/arcs.rs	arc_signs	verus	keep	r-w4-query	Two arcs cross only where the ends of each lie on different sides of the other (arc_signs)	inferred	active
 rust/crates/geometry/src/arcs.rs	box_tree	verus	keep	r-w4-query	No box that meets the one that is sought is passed over in a packed tree (box_tree)	inferred	active
