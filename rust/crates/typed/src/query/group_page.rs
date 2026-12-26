@@ -164,8 +164,7 @@ pub fn group_page_properties(
     Ok(props)
 }
 
-/// Refine an [`crate::algebra::AdmittedPlan`] with ordered group pagination properties. Bijection's kernel admits its
-/// grouped pages with it.
+/// Refine an [`crate::algebra::AdmittedPlan`] with ordered group pagination properties.
 pub fn admit_group_page_plan(
     admitted: crate::algebra::AdmittedPlan,
     order: &[GroupOrder],

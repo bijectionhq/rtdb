@@ -40,8 +40,8 @@ use resumable_step::SeekRefusal;
 /// filling a page before emitting a strictly advancing progress continuation.
 pub const MAX_SEEK_EMPTY_WINDOWS: usize = 8;
 
-const PREFIX_CHAIN_INIT: &[u8] = b"bijection.equijoin.prefix-chain.v1\0";
-const PREFIX_CHAIN_STEP: &[u8] = b"bijection.equijoin.prefix-step.v1\0";
+const PREFIX_CHAIN_INIT: &[u8] = b"rtdb.equijoin.prefix-chain.v1\0";
+const PREFIX_CHAIN_STEP: &[u8] = b"rtdb.equijoin.prefix-step.v1\0";
 
 /// Domain-separated rolling SHA-256 chain committing to the exact ordered
 /// sequence and multiplicity of right rows already emitted for one left slot.

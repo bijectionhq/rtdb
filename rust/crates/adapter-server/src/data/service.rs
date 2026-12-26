@@ -54,9 +54,10 @@ use futures::{Stream, StreamExt, TryStreamExt as _, stream::BoxStream};
 use prost::Message;
 use rtdb_adapter_api::{DataClient, data_paths};
 use rtdb_auth::{AnswerRelease, Right};
+use rtdb_value::traffic_lane::HEADER as TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
     memory::MemoryReservation,
-    traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TRAFFIC_LANE_HEADER, TrafficLane},
+    traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
 };
 use rtdb_database::ReadConsistency;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, RelayWitness, cleared::Cleared, egress::{StreamEgress, routed_answer_cutoff, stream::ReleasedFrames}, parse_relay_witness_header, relay_witness_header};
@@ -389,7 +390,7 @@ fn parse_traffic_lane(metadata: &MetadataMap) -> Result<TrafficLane, Status> {
     match (call_step::lane_named(told, lane.is_some()), lane) {
         (call_step::LaneNamed::Interactive, _) => Ok(TrafficLane::Interactive),
         (call_step::LaneNamed::Named, Some(lane)) => Ok(lane),
-        _ => Err(invalid_request_status("the x-bijection-traffic-lane metadata names one known lane")),
+        _ => Err(invalid_request_status("traffic lane metadata must name one known lane")),
     }
 }
 

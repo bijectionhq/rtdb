@@ -1,4 +1,6 @@
 -- allium: 3
+-- A feed item limit identifies a committed row event or a named cell delivery and requires a positive page byte ceiling.
+-- Unknown limit classes and partial delivery coordinates cannot authorize a retry decision.
 -- ExecProcedure binds a registered single-place vector of distinct bounded counter cells and a positive signed big-endian multiplier.
 -- The scaled delta must itself fit signed 64 bits before any addition to a predecessor.
 -- The writer epoch or embedded incarnation guards fresh execution and the history window constrains assigned time.
@@ -261,7 +263,7 @@
 -- A failed input pull or fund acquisition settles before the patch is applied.
 -- An ordered adapter submission binds to the log identity derived from its database.
 -- Transaction claims carry the bounded union of reads from the base and its staged overlays.
--- Data RPCs parse x-bijection-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
+-- Data RPCs parse x-rtdb-traffic-lane (interactive, bulk or background, defaulting to interactive when absent and rejecting invalid or duplicate values) and incoming grpc-timeout deadlines, fast-rejecting expired deadlines before acquiring scan concurrency permits and forwarding the lane and tightened remaining timeout across peer relays.
 -- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.

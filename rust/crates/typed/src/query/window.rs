@@ -1,8 +1,7 @@
 //! Passive partitioned window execution (`deduplicate` and competition `rank`)
 //! over admitted relational tuples.
 //!
-//! Captures Bijection's exact public window semantics without inventing a shadow
-//! SQL window dialect:
+//! Window semantics for admitted relational tuples:
 //! - **Partition equality & ordering:** exact relation-IR value equality via
 //!   [`compare_values`] with `NULLS LAST` (all `Null` partition keys group
 //!   together and sort after non-nulls; cross-scale decimals compare equal;
@@ -121,7 +120,7 @@ fn compare_raw_representation(a: &[Value], b: &[Value]) -> Ordering {
     componentwise(a, b, compare_written)
 }
 
-/// Window operation capturing Bijection's exact public semantics (`ties: complete_row`).
+/// Window operation (`ties: complete_row`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WindowOp {
     /// Emit exactly one canonical representative (`copies = 1`) per non-empty partition.

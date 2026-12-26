@@ -17,26 +17,25 @@ use rtdb_value::error::{Anomaly, Overload, Result};
 use lanes::{Exhausted, Lanes};
 pub use lanes::{LaneConcurrencyLimits, TrafficLane};
 
-/// gRPC metadata header carrying the caller's traffic lane across the Bijection <-> RTDB boundary.
-pub const TRAFFIC_LANE_HEADER: &str = "x-bijection-traffic-lane";
+use rtdb_value::traffic_lane::{BACKGROUND, BULK, INTERACTIVE};
 
 impl TrafficLane {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Interactive => "interactive",
-            Self::Bulk => "bulk",
-            Self::Background => "background",
+            Self::Interactive => INTERACTIVE,
+            Self::Bulk => BULK,
+            Self::Background => BACKGROUND,
         }
     }
 
     /// Parses the canonical wire label (`interactive`, `bulk`, `background`) case-insensitively
     /// without accepting surrounding whitespace or unknown tokens.
     pub fn parse(raw: &str) -> Option<Self> {
-        if raw.eq_ignore_ascii_case("interactive") {
+        if raw.eq_ignore_ascii_case(INTERACTIVE) {
             Some(Self::Interactive)
-        } else if raw.eq_ignore_ascii_case("bulk") {
+        } else if raw.eq_ignore_ascii_case(BULK) {
             Some(Self::Bulk)
-        } else if raw.eq_ignore_ascii_case("background") {
+        } else if raw.eq_ignore_ascii_case(BACKGROUND) {
             Some(Self::Background)
         } else {
             None
@@ -114,6 +113,7 @@ mod tests {
 
     #[test]
     fn traffic_lane_parsing_is_case_insensitive_and_rejects_unknown_or_padded_labels() {
+        assert_eq!(rtdb_value::traffic_lane::HEADER, "x-rtdb-traffic-lane");
         assert_eq!(TrafficLane::parse("interactive"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("INTERACTIVE"), Some(TrafficLane::Interactive));
         assert_eq!(TrafficLane::parse("bulk"), Some(TrafficLane::Bulk));

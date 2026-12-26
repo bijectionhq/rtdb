@@ -283,8 +283,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
         })
     }
 
-    /// True iff pre-`require_all` fused candidates exceeded `limit` (matching RTDB `fuse_rank`
-    /// `resume.is_some()` and Bijection `engine.rs` `!done`).
+    /// True iff pre-`require_all` fused candidates exceeded `limit`.
     pub fn pre_require_all_truncated(&self) -> bool {
         fused_top_k_step::fused_truncated_flag(self.poisoned.is_some(), self.current_truncated)
     }
@@ -572,8 +571,7 @@ fn recompute_fused<R: Clone + PartialEq>(
         fused_order(left.score, Some(&left.table), &left.place, &left.id)
             .cmp(&fused_order(right.score, Some(&right.table), &right.place, &right.id))
     });
-    // Truncate to `limit` BEFORE applying `require_all`, matching RTDB `fuse_rank` +
-    // Bijection `engine.rs` (`if require_all && ranks.iter().any(Option::is_none)`).
+    // Truncate to `limit` BEFORE applying `require_all`, matching `fuse_rank`.
     let pre_require_all_truncated = fused_top_k_step::fused_window_truncated(ranked.len(), limit);
     ranked.truncate(limit);
     let visible = filter_visible_fused_entries(&ranked, require_all);
@@ -1141,8 +1139,7 @@ fn joined_output_bytes<T>(
     Ok(total)
 }
 
-/// Deterministic joined output calculation by [`bucket_page`], matching `rtdb_typed::query::equijoin::page`
-/// and Bijection `ranked_join.rs` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
+/// Deterministic joined output calculation by [`bucket_page`], matching `rtdb_typed::query::equijoin::page` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
 pub fn compute_joined_pairs<R: Clone>(
     mode: Mode,
     pair_limit: usize,
@@ -1411,7 +1408,7 @@ mod tests {
 
         // limit=1, require_all=true: "a" beats "b" pre-truncation (10/61 > 10/62 + 0.1/61),
         // so truncating to limit=1 keeps only ["a"], then require_all drops "a" -> empty snapshot,
-        // while pre_require_all_truncated == true (matching RTDB fuse_rank + Bijection engine.rs)!
+        // while pre_require_all_truncated == true.
         let mut fused = MaintainedExactFusedTopK::new(1, true, mk_legs(0.1), |_, _| Ok(true)).unwrap();
         assert!(fused.snapshot().is_empty());
         assert_eq!(fused.pre_require_all_window().len(), 1);

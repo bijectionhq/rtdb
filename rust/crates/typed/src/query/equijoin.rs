@@ -916,7 +916,7 @@ impl MaterializedRight {
     }
 
     /// Exact count of distinct non-null join keys in this materialized right relation,
-    /// or `None` when unkeyed. Bijection's kernel orders its joins by it.
+    /// or `None` when unkeyed.
     pub fn distinct_key_count(&self) -> Option<u64> {
         (!self.unkeyed).then_some(self.distinct_keys)
     }
