@@ -6802,14 +6802,18 @@ class ControlPlaneShellTests(ShellCase):
              'erasure_fingerprint(&erased), self.state.incarnation, after, rows,',
              ('[0; 32], self.state.incarnation, after, rows,',)),
             ('FS1 captures every fixed member and propagates its refusal',
-             'while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
-             '                    visits -= 1;\n'
-             '                    let page = run_member(*member, None, 0, None).await?;',
-             ('while let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
-              '                    let page = run_member(*member, None, 0, None).await?;',
-              'while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {\n'
-              '                    visits -= 1;\n'
-              '                    let Ok(page) = run_member(*member, None, 0, None).await else { continue; };')),
+             'member_step::visit(cursor.members.len(), cursor.intaken, cursor.current, visits, rows)',
+             ('member_step::visit(cursor.members.len(), cursor.intaken, cursor.current, 1, rows)',
+              'member_step::visit(cursor.members.len(), cursor.members.len(), cursor.current, visits, rows)')),
+            ('FS1 captures every fixed member and propagates its refusal',
+             'Visit::Intake { slot, next, left } => {\n                            visits = left;',
+             ('Visit::Intake { slot, next, left } => {',)),
+            ('FS1 captures every fixed member and propagates its refusal',
+             'let page = run_member(*member, None, 0, None).await?;',
+             ('let Ok(page) = run_member(*member, None, 0, None).await else { continue; };',)),
+            ('FS1 resumption reads the cursor member at its original ceiling',
+             'rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;',
+             ('rows = rows_left(rows, 0).ok_or_else(incomplete)?;',)),
             ('FS1 resumption reads the cursor member at its original ceiling',
              'let page = run_member(member, Some(ceiling), rows, position.clone()).await?;',
              ('let page = run_member(member, None, rows, position.clone()).await?;',)),

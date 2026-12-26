@@ -4220,6 +4220,7 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::hit_address": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::pool_route": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_basis": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::probe_results": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -4234,6 +4235,7 @@
         "rtdb_adapter_server::data::service::family_subjects::member_step::selected_unit": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+        "rtdb_adapter_server::data::service::family_subjects::member_step::visit": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_header": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::write_probe_point": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -5504,6 +5506,18 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
           "find": "Some((span, intaken as usize, current as usize))",
           "replace": "Some((bytes, intaken as usize, current as usize))"
+        },
+        "family_delegates_to_peer_pool": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::pool_route",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if same_pool { PoolRoute::Delegate } else { PoolRoute::Relay }",
+          "replace": "if same_pool { PoolRoute::Relay } else { PoolRoute::Delegate }"
+        },
+        "family_visits_first_again": {
+          "function": "rtdb_adapter_server::data::service::family_subjects::member_step::visit",
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "return Visit::Scan { slot: current, left: visits - 1 };",
+          "replace": "return Visit::Scan { slot: 0, left: visits - 1 };"
         },
         "cursor_skips_position": {
           "function": "rtdb_adapter_server::data::service::family_subjects::member_step::advance_member",

@@ -1900,6 +1900,7 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	open	shell	unscop
 rust/crates/adapter-server/src/data/service/family_subjects.rs	protected	shell	puts one fixed error and its text together; its caller has already refused; open callees: member_error (this file)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	read	shell	require_hit_support decides; read_page reads
 rust/crates/adapter-server/src/data/service/family_subjects.rs	read_family_member	shell	Dispatches work and reads_at under authorized_member, checking the peer witness and reply or member_served and local authority after the read
+rust/crates/adapter-server/src/data/service/family_subjects.rs	read_page	shell	opens the rooted cursor, dispatches pool_route and visit under the signed ceiling and persists the cursor after rows_left, advance_member and completes
 rust/crates/adapter-server/src/data/service/family_subjects.rs	reader_scope	shell	gives back what it holds; open callees: capability (this file), reader_scope (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/service/family_subjects.rs	relay_witness	shell	gives the witness of the page, or its round under the cutoff
 rust/crates/adapter-server/src/data/service/family_subjects.rs	release	shell	check decides whether the grant holds; the capability bounds the release

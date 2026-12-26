@@ -6,6 +6,28 @@ use crate::member_step::{probe_basis, probe_results, probe_shape, read_live_poin
 
 verus! {
 
+/// Every captured ceiling spends a visit. Spending the last visit cannot start a scan.
+fn no_scan_on_the_last_intake(members: usize, taken: usize, rows: u32)
+    requires taken < members,
+{
+    let first = crate::member_step::visit(members, taken, 0, 1, rows);
+    assert(first is Intake);
+    if let crate::member_step::Visit::Intake { slot, next, left } = first {
+        assert(slot == taken && next == taken + 1);
+        let more = crate::member_step::visit(members, next, 0, left, rows);
+        assert(more is Stop);
+        let done = completes(next == members, left, rows);
+        assert(!done);
+    }
+}
+
+fn scan_preserves_the_active_member(members: usize, taken: usize, current: usize, visits: u32, rows: u32) {
+    let step = crate::member_step::visit(members, taken, current, visits, rows);
+    if let crate::member_step::Visit::Scan { slot, left } = step {
+        assert(taken == members && slot == current && slot < members && left < visits && rows > 0);
+    }
+}
+
 /// Each increasing edge preserves both prefix predicates used by the directory.
 fn intake_and_trim_are_prefixes(earlier: u64, first: u64, later: u64, second: u64, intake: u64, floor: u64) {
     if crate::family_step::increasing_heads(earlier, first, later, second) {

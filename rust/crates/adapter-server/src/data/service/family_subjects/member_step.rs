@@ -253,6 +253,55 @@ pub(super) fn admits_delegate(of_pool: bool, holds_right: bool, key: ActorKey) -
     }
 }
 
+/// A member outside the signed pool ceiling cannot receive either form of authority.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum PoolRoute {
+    Denied,
+    Relay,
+    Delegate,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Denied <==> !covered,
+    out is Relay <==> covered && !same_pool,
+    out is Delegate <==> covered && same_pool,
+))]
+pub(super) fn pool_route(covered: bool, same_pool: bool) -> PoolRoute {
+    if !covered { return PoolRoute::Denied; }
+    if same_pool { PoolRoute::Delegate } else { PoolRoute::Relay }
+}
+
+/// One visit takes in the next ceiling or reads the current member after intake finishes.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Visit {
+    Intake { slot: usize, next: usize, left: u32 },
+    Scan { slot: usize, left: u32 },
+    Stop,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Intake <==> visits > 0 && intaken < members,
+    out matches Visit::Intake { slot, next, left } ==>
+        slot == intaken && next == intaken + 1 && next <= members && left + 1 == visits,
+    out is Scan <==> visits > 0 && intaken == members && current < members && rows > 0,
+    out matches Visit::Scan { slot, left } ==> slot == current && left + 1 == visits,
+    out is Stop <==> visits == 0 || intaken > members || (intaken == members && (current >= members || rows == 0)),
+))]
+pub(super) fn visit(members: usize, intaken: usize, current: usize, visits: u32, rows: u32) -> Visit {
+    if visits == 0 { return Visit::Stop; }
+    if intaken < members {
+        return Visit::Intake { slot: intaken, next: intaken + 1, left: visits - 1 };
+    }
+    if intaken == members && current < members && rows > 0 {
+        return Visit::Scan { slot: current, left: visits - 1 };
+    }
+    Visit::Stop
+}
+
 /// Where a member is open.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -388,6 +437,18 @@ pub(super) fn position_fits(table: u32, suffix: usize, place: usize, most_key: u
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_visit_can_take_in_a_ceiling_but_cannot_also_read_it() {
+        assert_eq!(visit(2, 1, 0, 1, 3), Visit::Intake { slot: 1, next: 2, left: 0 });
+        assert_eq!(visit(2, 2, 0, 0, 3), Visit::Stop);
+        assert_eq!(visit(2, 2, 1, 1, 0), Visit::Stop);
+        assert_eq!(visit(2, 2, 1, 1, 3), Visit::Scan { slot: 1, left: 0 });
+        assert_eq!(visit(2, 2, 2, 1, 3), Visit::Stop);
+        assert_eq!(pool_route(false, true), PoolRoute::Denied);
+        assert_eq!(pool_route(true, true), PoolRoute::Delegate);
+        assert_eq!(pool_route(true, false), PoolRoute::Relay);
+    }
 
     #[test]
     fn a_request_with_two_authorities_stands_on_neither() {

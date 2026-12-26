@@ -426,6 +426,7 @@ impl FamilySubjects {
         mut relay: Option<FamilyRelay>,
         deadline: Option<Tick>,
     ) -> Result<FamilyRead, Status> {
+        use member_step::{PoolRoute, Visit};
         let routing = self
             .routing()
             .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
@@ -469,10 +470,11 @@ impl FamilySubjects {
         let context = context.finalize().into();
         let mut run_member = async |member: DatabaseId, ceiling, rows_scanned, position: Option<proto::FamilyMemberPosition>| {
             let pool = routing.family_member_pool(member).await.map_err(member_error)?;
-            if !capability.leaf().pool_ceiling.admits(&pool) {
+            let route = member_step::pool_route(capability.leaf().pool_ceiling.admits(&pool), &pool == capability.pool());
+            if route == PoolRoute::Denied {
                 return Err(protected());
             }
-            if &pool != capability.pool() {
+            if route == PoolRoute::Relay {
                 let relay = relay.as_mut().ok_or_else(|| {
                     unsupported_status(FAMILY_RELAY_FEATURE, "Cross-pool family reads require cell ingress")
                 })?;
@@ -548,24 +550,31 @@ impl FamilySubjects {
         let complete = match &mut progress {
             Progress::Discover(_) => false,
             Progress::Read(cursor) => {
-                while visits > 0 && let Some((member, ceiling)) = cursor.members.get_mut(cursor.intaken) {
-                    visits -= 1;
-                    let page = run_member(*member, None, 0, None).await?;
-                    *ceiling = page.reply.ceiling.ok_or_else(incomplete)?;
-                    observe_wire_edep(report, page.reply.admitted_edep())?;
-                    cursor.intaken += 1;
-                }
-                while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
-                    visits -= 1;
-                    let position = cursor.position.take();
-                    let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
-                    selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
-                    observe_wire_edep(report, page.reply.admitted_edep())?;
-                    rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
-                    cursor.advance(page.reply.next.clone())?;
-                    if !page.reply.hits.is_empty() {
-                        selected = Some(page);
-                        break;
+                loop {
+                    match member_step::visit(cursor.members.len(), cursor.intaken, cursor.current, visits, rows) {
+                        Visit::Stop => break,
+                        Visit::Intake { slot, next, left } => {
+                            visits = left;
+                            let (member, ceiling) = cursor.members.get_mut(slot).ok_or_else(incomplete)?;
+                            let page = run_member(*member, None, 0, None).await?;
+                            *ceiling = page.reply.ceiling.ok_or_else(incomplete)?;
+                            observe_wire_edep(report, page.reply.admitted_edep())?;
+                            cursor.intaken = next;
+                        }
+                        Visit::Scan { slot, left } => {
+                            visits = left;
+                            let &(member, ceiling) = cursor.members.get(slot).ok_or_else(incomplete)?;
+                            let position = cursor.position.take();
+                            let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
+                            selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
+                            observe_wire_edep(report, page.reply.admitted_edep())?;
+                            rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
+                            cursor.advance(page.reply.next.clone())?;
+                            if !page.reply.hits.is_empty() {
+                                selected = Some(page);
+                                break;
+                            }
+                        }
                     }
                 }
                 completes(cursor.current == cursor.members.len(), visits, rows)

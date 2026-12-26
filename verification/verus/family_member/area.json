@@ -59,6 +59,10 @@
     "proof::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::pool_route": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::visit": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::laws::no_scan_on_the_last_intake": "verification/verus/family_member/laws.rs",
+    "proof::laws::scan_preserves_the_active_member": "verification/verus/family_member/laws.rs",
     "proof::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_reply::routed": "rust/crates/typed/src/erase/member_reply.rs",
     "proof::member_reply::answers": "rust/crates/typed/src/erase/member_reply.rs",
@@ -102,6 +106,21 @@
     "proof::member_step::phase_tag": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs"
   },
   "controls": {
+    "uncovered_family_pool": {
+      "defect": "A same-pool member outside the signed ceiling receives a delegation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"if !covered { return PoolRoute::Denied; }","replace":"if !covered && !same_pool { return PoolRoute::Denied; }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"pool_route","category":"postcondition not satisfied"}]
+    },
+    "intake_costs_nothing": {
+      "defect": "The last ceiling capture leaves a visit for an unbudgeted scan.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"next: intaken + 1, left: visits - 1","replace":"next: intaken + 1, left: visits"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"visit","category":"postcondition not satisfied"}]
+    },
+    "scan_without_rows": {
+      "defect": "An exhausted row budget still admits scans.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"if intaken == members && current < members && rows > 0 {","replace":"if intaken == members && current < members {"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","function":"visit","category":"postcondition not satisfied"}]
+    },
     "family_wrong_member": {
       "defect": "A hit for another member reuses the selected label and place.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs","find":"same_member && bytes != 0","replace":"bytes != 0"}],
