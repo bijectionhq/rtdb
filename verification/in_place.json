@@ -27405,6 +27405,11 @@
         "rtdb_format::float_xor::window_step::own_is_sized": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::float_xor::window_step::step": "rust/crates/format/src/float_xor/window_step.rs",
         "rtdb_format::frame_step::frame_is": "rust/crates/format/src/frame_step.rs",
+        "rtdb_format::fsst::stream::advance": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::finished": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::read": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::row": "rust/crates/format/src/fsst/stream.rs",
+        "rtdb_format::fsst::stream::write": "rust/crates/format/src/fsst/stream.rs",
         "rtdb_format::hll::hll_step::added_hash": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::estimator": "rust/crates/format/src/hll/hll_step.rs",
         "rtdb_format::hll::hll_step::is_put": "rust/crates/format/src/hll/hll_step.rs",
@@ -28325,6 +28330,36 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "exact_match_ends_inside_symbol": {
+          "function": "rtdb_format::fsst::stream::advance",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "let n = if prefix && literal.len() < piece.len()",
+          "replace": "let n = if literal.len() < piece.len()"
+        },
+        "mismatch_becomes_empty_suffix": {
+          "function": "rtdb_format::fsst::stream::finished",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "Some(rest) => rest.is_empty(), None => false",
+          "replace": "Some(rest) => rest.is_empty(), None => true"
+        },
+        "escaped_literal_repeats_marker": {
+          "function": "rtdb_format::fsst::stream::write",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "if code == ESC { out.push(first); }",
+          "replace": "if code == ESC { out.push(code); }"
+        },
+        "escape_quotes_itself": {
+          "function": "rtdb_format::fsst::stream::read",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "Piece::Literal(&bytes[1..2])",
+          "replace": "Piece::Literal(&bytes[0..1])"
+        },
+        "empty_row_disappears": {
+          "function": "rtdb_format::fsst::stream::row",
+          "file": "rust/crates/format/src/fsst/stream.rs",
+          "find": "if start > end || end > data.len()",
+          "replace": "if start >= end || end > data.len()"
+        },
         "short_validity_bitmap": {
           "function": "rtdb_format::page_limit::footprint::span",
           "file": "rust/crates/format/src/page_limit/footprint.rs",

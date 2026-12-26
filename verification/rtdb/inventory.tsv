@@ -2785,6 +2785,8 @@ rust/crates/format/src/float_xor/bit_stream.rs	xor_window	verus	keep	r-w1-core	S
 rust/crates/format/src/float_xor/value_stream.rs	xor_window	verus	keep	r-w1-core	Stream of the XOR float codec: one stored form for its values, reads back as written, and refused bytes store none (xor_window)	design	active
 rust/crates/format/src/float_xor/window_step.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 rust/crates/format/src/frame_step.rs	event_page	verus	keep	r-w4-query	RTDB.Read.PageBytes read_is_written_or_refused: a page is decoded only under the digest its published directory records for it	design	active
+rust/crates/format/src/fsst.rs	fsst_stream	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	inferred	active
+rust/crates/format/src/fsst/stream.rs	fsst_stream	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
 rust/crates/format/src/hll.rs	sketch_bytes	verus	keep	r-w1-core	Stored bytes of a sketch (no Lean rule): only registers that a hash can say are read as a sketch, and the union of two stored sketches has the greater register at each place (sketch_bytes)	design	active
 rust/crates/format/src/hll.rs	sketch_registers	verus	keep	r-w1-core	Registers of a HyperLogLog sketch: place, rank and union (sketch_registers)	inferred	active
 rust/crates/format/src/hll.rs	w18_c05_steps	verus	keep	r-w1-core	W18-C05: Pure decisions for lease spaces, upload claims, Apply rows and charges, join comparisons, analytical readers and HyperLogLog sketches. (w18_c05_steps)	inferred	active
@@ -12865,6 +12867,12 @@ verification/verus/fresh_observation/laws.rs	-	verus	keep	r-w1-core	A signed obs
 verification/verus/fresh_observation/laws.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
 verification/verus/fresh_observation/proof.rs	-	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
 verification/verus/fresh_observation/proof.rs	fresh_observation	verus	keep	r-w1-core	A signed observation answers this request's challenge and its time lies within the reader's limits	design	active
+verification/verus/fsst_stream/area.json	-	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
+verification/verus/fsst_stream/area.json	fsst_stream	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
+verification/verus/fsst_stream/laws.rs	-	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
+verification/verus/fsst_stream/laws.rs	fsst_stream	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
+verification/verus/fsst_stream/proof.rs	-	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
+verification/verus/fsst_stream/proof.rs	fsst_stream	verus	keep	r-w2-fold	Dictionary slots and escaped bytes read back with an exact tail and preserve prefix and equality scans	design	active
 verification/verus/gathered_parts/area.json	-	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active
 verification/verus/gathered_parts/area.json	gathered_parts	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active
 verification/verus/gathered_parts/laws.rs	-	verus	keep	r-w11-adapter	Transaction publication join: every row of every staged part is judged once, in manifest order, so a list cut in order comes back as it was sent	design	active

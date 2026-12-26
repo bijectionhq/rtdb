@@ -1,0 +1,95 @@
+{
+  "summary": "A dictionary slot or escaped literal reads back without consuming the next token. A missing slot, dangling escape or invalid row extent is refused. Exact and prefix comparison of consecutive decoded pieces agree with comparison of their concatenation.",
+  "caller_sources": ["rust/crates/format/src/fsst.rs"],
+  "flags": ["--edition", "2024", "--no-external-by-default"],
+  "required_functions": {
+    "proof::stream::advance": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::finished": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::read": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::write": "rust/crates/format/src/fsst/stream.rs",
+    "proof::stream::row": "rust/crates/format/src/fsst/stream.rs",
+    "proof::laws::comparison_step": "verification/verus/fsst_stream/laws.rs",
+    "proof::laws::comparison_end": "verification/verus/fsst_stream/laws.rs",
+    "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
+  },
+  "controls": {
+    "exact_match_ends_inside_symbol": {
+      "defect": "An exact comparison accepts a literal ending inside a dictionary symbol.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "let n = if prefix && literal.len() < piece.len()",
+        "replace": "let n = if literal.len() < piece.len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "advance",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "mismatch_becomes_empty_suffix": {
+      "defect": "A previous mismatch is treated as a complete match at end of row.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "Some(rest) => rest.is_empty(), None => false",
+        "replace": "Some(rest) => rest.is_empty(), None => true"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "finished",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "escaped_literal_repeats_marker": {
+      "defect": "The writer emits the escape marker twice, losing the quoted byte.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "if code == ESC { out.push(first); }",
+        "replace": "if code == ESC { out.push(code); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "write",
+        "category": "assertion failed"
+      }]
+    },
+    "escape_quotes_itself": {
+      "defect": "The reader returns the marker instead of the quoted byte.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "Piece::Literal(&bytes[1..2])",
+        "replace": "Piece::Literal(&bytes[0..1])"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "read",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "missing_slot": {
+      "defect": "The first absent code is treated as a dictionary slot.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "(code as usize) < slots",
+        "replace": "(code as usize) <= slots"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "read",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "empty_row_disappears": {
+      "defect": "Two equal offsets lose an empty row.",
+      "mutate": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "find": "if start > end || end > data.len()",
+        "replace": "if start >= end || end > data.len()"
+      }],
+      "expect": [{
+        "file": "rust/crates/format/src/fsst/stream.rs",
+        "function": "row",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

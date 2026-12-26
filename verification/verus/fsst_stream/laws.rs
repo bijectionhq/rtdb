@@ -1,0 +1,80 @@
+use crate::stream::{Piece, advance, compared, finished, read, token, write};
+use vstd::prelude::*;
+
+verus! {
+
+spec fn accepts(literal: Seq<u8>, row: Seq<u8>, prefix: bool) -> bool {
+    &&& literal.len() <= row.len()
+    &&& prefix || literal.len() == row.len()
+    &&& row.take(literal.len() as int) == literal
+}
+
+/// Comparing one piece preserves the answer for every possible decoded suffix.
+/// A mismatch therefore settles the answer even before the remaining tokens are validated.
+fn comparison_step(literal: &[u8], piece: &[u8], prefix: bool, Ghost(tail): Ghost<Seq<u8>>) {
+    let remaining = advance(literal, piece, prefix);
+    proof {
+        let (key, part) = (literal@, piece@);
+        let row = part + tail;
+        let n = compared(key, part, prefix);
+        if accepts(key, row, prefix) {
+            assert(n <= key.len());
+            assert(row.take(key.len() as int).take(n) =~= part.take(n));
+            assert(remaining is Some);
+        }
+        if let Some(rest) = remaining {
+            if n < part.len() {
+                assert(n == key.len() && prefix);
+                assert(row.take(n) =~= part.take(n));
+                assert(key.take(n) =~= key);
+                assert(tail.take(0) =~= rest@);
+            } else if key.len() <= row.len() {
+                assert(part.take(n) =~= part);
+                assert(key =~= part + rest@);
+                assert(row.take(key.len() as int) =~= part + tail.take(rest@.len() as int));
+                assert(row.take(key.len() as int).skip(n) =~= tail.take(rest@.len() as int));
+            }
+            assert(accepts(key, row, prefix) <==> accepts(rest@, tail, prefix));
+        } else {
+            assert(!accepts(key, row, prefix));
+        }
+    }
+}
+
+/// After the last token there is no further piece to consume the literal.
+fn comparison_end(remaining: Option<&[u8]>, prefix: bool) {
+    let answer = finished(remaining);
+    match remaining {
+        Some(rest) => {
+            if rest.len() == 0 { assert(Seq::<u8>::empty().take(0) =~= rest@); }
+            assert(answer <==> accepts(rest@, Seq::empty(), prefix));
+        },
+        None => { assert(!answer); },
+    }
+}
+
+/// One emitted token consumes exactly its own bytes, whatever follows it.
+fn token_reads_back(code: u8, first: u8, slots: usize, tail: &[u8])
+    requires code == 255 || code < slots,
+{
+    let mut bytes = Vec::<u8>::new();
+    write(&mut bytes, code, first);
+    bytes.extend_from_slice(tail);
+    assert(bytes@ =~= token(code, first) + tail@);
+    assert(bytes@[0] == code);
+    match read(bytes.as_slice(), slots) {
+        Some((Piece::Literal(data), rest)) => {
+            assert(code == 255 && data@.len() == 1 && data@[0] == first);
+            assert(bytes@.skip(2) =~= tail@);
+            assert(rest@ == tail@);
+        },
+        Some((Piece::Symbol(slot), rest)) => {
+            assert(code < 255 && slot == code);
+            assert(bytes@.skip(1) =~= tail@);
+            assert(rest@ == tail@);
+        },
+        None => { assert(false); },
+    }
+}
+
+}

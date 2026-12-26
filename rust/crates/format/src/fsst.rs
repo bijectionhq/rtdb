@@ -4,7 +4,11 @@
 
 use std::collections::HashMap;
 
-const ESC: u8 = 255;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod stream;
+use stream::{ESC, Piece};
+
 const WIDTH: usize = 8;
 const SAMPLE: usize = 2048;
 
@@ -78,8 +82,7 @@ impl FsstSymbolTable {
                     break;
                 }
             }
-            output.push(code);
-            if code == ESC { output.push(first); }
+            stream::write(output, code, first);
             bytes = rest;
         }
     }
@@ -90,14 +93,14 @@ impl FsstSymbolTable {
         output
     }
 
-    fn visit(&self, encoded: &[u8], mut emit: impl FnMut(&[u8])) -> Option<()> {
-        let mut stream = encoded.iter();
-        while let Some(&code) = stream.next() {
-            if code == ESC {
-                emit(std::slice::from_ref(stream.next()?));
-            } else {
-                emit(self.symbols.get(code as usize)?.slice());
-            }
+    fn visit(&self, mut encoded: &[u8], mut emit: impl FnMut(&[u8])) -> Option<()> {
+        while !encoded.is_empty() {
+            let (piece, rest) = stream::read(encoded, self.symbols.len())?;
+            emit(match piece {
+                Piece::Literal(bytes) => bytes,
+                Piece::Symbol(slot) => self.symbols.get(slot)?.slice(),
+            });
+            encoded = rest;
         }
         Some(())
     }
@@ -113,12 +116,9 @@ impl FsstSymbolTable {
         // A mismatch settles the value, but only a complete stream settles validity.
         let mut remaining = Some(literal);
         self.visit(encoded, |bytes| {
-            remaining = remaining.and_then(|rest| {
-                let compared = if prefix { bytes.get(..rest.len()).unwrap_or(bytes) } else { bytes };
-                rest.strip_prefix(compared)
-            });
+            remaining = remaining.and_then(|rest| stream::advance(rest, bytes, prefix));
         })?;
-        Some(remaining == Some(&[]))
+        Some(stream::finished(remaining))
     }
 }
 
@@ -145,8 +145,7 @@ impl FsstStringColumn {
     pub fn encoded_bytes(&self) -> usize { self.data.len() }
 
     fn encoded(&self, row: usize) -> Option<&[u8]> {
-        let [start, end] = *self.offsets.get(row..)?.first_chunk()?;
-        self.data.get(start..end)
+        stream::row(&self.data, &self.offsets, row)
     }
 
     pub fn decode(&self, row: usize) -> Option<Vec<u8>> {
