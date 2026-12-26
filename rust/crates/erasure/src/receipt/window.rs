@@ -116,6 +116,9 @@ pub(super) fn discharge(members: &[Member]) -> Result<Vec<Way>, (usize, Debt)> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok ==> forall|i: int| 0 <= i < positions@.len() ==> (#[trigger] positions@[i]).1,
+        out matches Err(position) ==> exists|i: int| 0 <= i < positions@.len()
+            && (#[trigger] positions@[i]) == (position, false)
+            && (forall|j: int| 0 <= j < i ==> (#[trigger] positions@[j]).1),
 ))]
 pub(super) fn shredded(positions: &[(u64, bool)]) -> Result<(), u64> {
     let mut i = 0;
@@ -154,5 +157,7 @@ mod tests {
         assert_eq!(discharge(&[NONE, Member { staged: true, ..NONE }]), Err((1, Debt::StagingHeld)));
         assert_eq!(discharge(&[claimed, Member { disposed: true, ..NONE }]), Ok(vec![Way::Claimed, Way::Disposed]));
         assert_eq!(shredded(&[(10, true), (12, false)]), Err(12));
+        assert_eq!(shredded(&[(10, true), (12, false), (2, false)]), Err(12));
+        assert_eq!(shredded(&[(0, true), (u64::MAX, true)]), Ok(()));
     }
 }

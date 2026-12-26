@@ -46,6 +46,22 @@
         }
       ]
     },
+    "misidentify_unshredded_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "if !settled { return Err(position); }",
+          "replace": "if !settled { return Err(0); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "shredded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "claim_discharges_retired": {
       "mutate": [
         {

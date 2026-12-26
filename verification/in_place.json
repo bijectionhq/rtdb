@@ -16880,6 +16880,12 @@
           "find": "    if !member.retired && member.claimed {",
           "replace": "    if member.claimed {"
         },
+        "misidentify_unshredded_position": {
+          "function": "rtdb_erasure::receipt::window::shredded",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "if !settled { return Err(position); }",
+          "replace": "if !settled { return Err(0); }"
+        },
         "misreport_deferred_rewrite": {
           "function": "rtdb_erasure::receipt::window::discharge",
           "file": "rust/crates/erasure/src/receipt/window.rs",
