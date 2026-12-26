@@ -332,7 +332,7 @@ fn bytes_at<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, row: us
     texts(array, row..row.checked_add(1)?).ok()?.get(0).flatten()
 }
 
-fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
+pub(crate) fn validate_column_array(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
     let mismatch = "a typed column does not have its declared Arrow type";
     if array.null_count() == array.len() {
         // decode_with skips type checking on null elements; all-null columns are always valid.

@@ -23,12 +23,10 @@ use super::{append::AppendEnvelopeError, reply_bytes::ReplyBytes};
 use rtdb_columnar::ipc::FundedIpcAllocator;
 use crate::status::invalid_request_status;
 
-/// The metadata key marking a column whose Arrow type alone does not name its typed type.
-pub use rtdb_typed::read::ARROW_TYPED_KEY as TYPED_KEY;
-pub const ORIGIN: &str = "_origin";
-pub const ORIGIN_DATABASE: &str = "_origin_database";
-pub const SYSTEM_FROM: &str = "_system_from";
-pub const SCORE: &str = "_score";
+pub use rtdb_typed::read::{
+    ARROW_ORIGIN as ORIGIN, ARROW_ORIGIN_DATABASE as ORIGIN_DATABASE, ARROW_SYSTEM_FROM as SYSTEM_FROM,
+    ARROW_TYPED_KEY as TYPED_KEY, arrow_answer::SCORE,
+};
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)

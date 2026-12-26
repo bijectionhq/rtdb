@@ -93,6 +93,7 @@ mod page_cuts;
 mod page_room;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod point_ids;
+pub mod arrow_answer;
 mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_reach;

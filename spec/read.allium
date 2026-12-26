@@ -49,6 +49,10 @@
 -- When replica admission observes progress or closure together with its timer, it consumes the watch result first.
 -- A native instant scan seeks the newest incarnation at the retained cut and prunes by the probe extent and applicable sample labels.
 -- A predecessor probe includes earlier starts and a moving probe also seeks the next visible start.
+-- Ranked and ordinary Arrow answers have the same row schema and value admission.
+-- A ranked answer adds one finite nonnegative score per row.
+-- No missing page or null value excuses a different declaration or typed marker.
+-- Only reachable children of composite values contribute to the answer.
 -- Physical Arrow pages slice contiguous live slots from decoded buffers and retain sample metadata until row authorization.
 -- Compaction leaves the origin used by recorded answers unchanged.
 -- A keyed open uses the published encoding or resolves an untagged file on the first open.

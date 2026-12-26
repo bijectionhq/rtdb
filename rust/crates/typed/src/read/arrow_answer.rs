@@ -1,0 +1,115 @@
+//! Admission of Arrow answers for clients that keep their pages columnar.
+//! Consumers still check the query's scope, origin and permitted projection.
+
+use arrow_array::{Array, BinaryArray, Float64Array, RecordBatch, TimestampMicrosecondArray};
+use arrow_schema::{DataType, Field, Schema};
+
+use super::{ARROW_ORIGIN, ARROW_ORIGIN_DATABASE, arrow_read_schema};
+use crate::{
+    model::{ColumnDef, ColumnType, EXPIRES, ID, MAX_KEY_BYTES, PLACE, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value},
+    submit::columnar::{arrow_value_at, column_type_from_field, validate_column_array},
+};
+
+pub const SCORE: &str = "_score";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Layout { Rows, Ranked }
+
+pub fn system_column(name: &str) -> bool {
+    matches!(name, ID | PLACE | UNITS | VALID_FROM | VALID_TO | EXPIRES | ARROW_ORIGIN | ARROW_ORIGIN_DATABASE)
+}
+
+/// Validate the declaration even if there are no record batches.
+pub fn columns<'a>(
+    def: &'a TableDef, schema: &Schema, layout: Layout,
+) -> Result<Vec<(usize, &'a ColumnDef)>, &'static str> {
+    let native = arrow_read_schema(def);
+    let score = (layout == Layout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
+    let expected = native.fields().iter().map(|field| field.as_ref()).chain(score.iter());
+    if !schema.fields().iter().map(|field| field.as_ref()).eq(expected) {
+        return Err("Arrow answer disagrees with the declared fields");
+    }
+    let mut fields = native.fields().iter().enumerate().filter(|(_, field)| !system_column(field.name()));
+    def.columns.iter().map(|column| {
+        let (index, field) = fields.next().ok_or("missing declared Arrow field")?;
+        if field.name() != &column.name || column.name == SCORE {
+            return Err("an Arrow field shadows a system column");
+        }
+        Ok((index, column))
+    }).collect()
+}
+
+/// Decode with the same markers, nesting and child validity as a submitted value.
+pub fn value_at(field: &Field, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
+    if array.data_type() != field.data_type() { return Err("Arrow field and array types disagree"); }
+    arrow_value_at(&column_type_from_field(field)?, array, index)
+}
+
+/// Physical value admission is shared with the writer. Required fields depend on the caller's projection.
+pub fn validate_column(ty: &ColumnType, array: &dyn Array) -> Result<(), &'static str> {
+    if &super::arrow_data_type(ty) != array.data_type() { return Err("wrong Arrow answer column type"); }
+    validate_column_array(ty, array)
+}
+
+/// Both answer layouts carry an address and temporal columns at every row.
+pub fn validate_rows(def: &TableDef, batch: &RecordBatch) -> Result<(), String> {
+    let address = |name: &str| batch.column_by_name(name)
+        .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
+        .ok_or("missing binary Arrow address");
+    let time = |name: &str| batch.column_by_name(name)
+        .and_then(|column| column.as_any().downcast_ref::<TimestampMicrosecondArray>())
+        .ok_or("missing Arrow time column");
+    let ids = address(ID)?;
+    let places = address(PLACE)?;
+    let starts = time(VALID_FROM)?;
+    let stops = time(VALID_TO)?;
+    let expires = time(EXPIRES)?;
+    for row in 0..batch.num_rows() {
+        for column in [ids, places] {
+            if column.is_null(row) || !(1..=MAX_KEY_BYTES).contains(&column.value(row).len()) {
+                return Err("invalid Arrow row address".into());
+            }
+        }
+        let from = if starts.is_null(row) { i64::MIN } else { starts.value(row) };
+        let to = stops.is_valid(row).then(|| stops.value(row));
+        let valid = ValidTime::new(from, to).ok_or("empty Arrow valid-time interval")?;
+        def.check_row_times(valid, expires.is_valid(row).then(|| expires.value(row)))?;
+    }
+    Ok(())
+}
+
+pub fn scores(batch: &RecordBatch) -> Result<&[f64], &'static str> {
+    let scores = batch.column_by_name(SCORE).and_then(|column| column.as_any().downcast_ref::<Float64Array>())
+        .ok_or("missing ranked Arrow scores")?;
+    if scores.null_count() != 0 || !scores.values().iter().all(|score| score.is_finite() && *score >= 0.0) {
+        return Err("invalid ranked Arrow score");
+    }
+    Ok(scores.values().as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use arrow_array::ArrayRef;
+
+    #[test]
+    fn typed_markers_are_judged_before_nulls_and_out_of_bounds_cells() {
+        let array = BinaryArray::from(vec![None, Some(&b"abc"[..])]);
+        let field = super::super::arrow_field("id", &ColumnType::Id, true);
+        assert_eq!(value_at(&field, &array, 1), Ok(Value::Id(b"abc".to_vec())));
+        assert!(value_at(&field, &array, 2).is_err());
+        let bad = field.with_metadata([(super::super::ARROW_TYPED_KEY.to_owned(), "unknown".to_owned())].into());
+        assert!(value_at(&bad, &array, 0).is_err());
+        assert!(validate_column(&ColumnType::Int64, &BinaryArray::from(vec![None::<&[u8]>])).is_err());
+    }
+
+    #[test]
+    fn a_ranked_page_requires_every_score() {
+        for score in [None, Some(-1.0), Some(f64::NAN), Some(f64::INFINITY), Some(0.0)] {
+            let array: ArrayRef = Arc::new(Float64Array::from(vec![score]));
+            let batch = RecordBatch::try_from_iter([(SCORE, array)]).unwrap();
+            assert_eq!(scores(&batch).is_ok(), score == Some(0.0));
+        }
+    }
+}
