@@ -13,15 +13,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Pure tag for the source operand type of `NTH`.
+/// List sources carry their declared element so an accepted index cannot lose it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum NthSourceTag {
+pub(crate) enum NthSourceTag<T> {
     Null,
     Nothing,
-    FixedSizeList,
-    List,
+    FixedSizeList(T),
+    List(T),
     Other,
 }
 
@@ -40,12 +40,12 @@ pub(crate) enum NthIndexTag {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum NthTypeDecision {
+pub(crate) enum NthTypeDecision<T> {
     ReturnNull,
     ReturnNothing,
     RejectNonIntIndex,
     RejectFixedSizeList,
-    ReturnElementMaybe,
+    ReturnElementMaybe(T),
 }
 
 /// Outcome of computing an ordinary array's lower or upper bound.
@@ -125,21 +125,18 @@ pub(crate) enum EvalSetStrategy {
         (!(source is Null || index is Null || source is Nothing || index is Nothing) && (index is SignedInt) && (source is FixedSizeList)) ==> (out is RejectFixedSizeList),
         (!(source is Null || index is Null || source is Nothing || index is Nothing) && (index is SignedInt) && (source is List)) ==> (out is ReturnElementMaybe),
         (!(source is Null || index is Null || source is Nothing || index is Nothing) && (index is SignedInt) && (source is Other)) ==> (out is ReturnNull),
+        out matches NthTypeDecision::ReturnElementMaybe(element) ==> (
+            index is SignedInt && source == NthSourceTag::List(element)
+        ),
 ))]
-pub(crate) fn nth_type_decision(source: NthSourceTag, index: NthIndexTag) -> NthTypeDecision {
-    if matches!(source, NthSourceTag::Null) || matches!(index, NthIndexTag::Null) {
-        return NthTypeDecision::ReturnNull;
-    }
-    if matches!(source, NthSourceTag::Nothing) || matches!(index, NthIndexTag::Nothing) {
-        return NthTypeDecision::ReturnNothing;
-    }
-    if !matches!(index, NthIndexTag::SignedInt) {
-        return NthTypeDecision::RejectNonIntIndex;
-    }
-    match source {
-        NthSourceTag::FixedSizeList => NthTypeDecision::RejectFixedSizeList,
-        NthSourceTag::List => NthTypeDecision::ReturnElementMaybe,
-        NthSourceTag::Other | NthSourceTag::Null | NthSourceTag::Nothing => NthTypeDecision::ReturnNull,
+pub(crate) fn nth_type_decision<T>(source: NthSourceTag<T>, index: NthIndexTag) -> NthTypeDecision<T> {
+    match (source, index) {
+        (NthSourceTag::Null, _) | (_, NthIndexTag::Null) => NthTypeDecision::ReturnNull,
+        (NthSourceTag::Nothing, _) | (_, NthIndexTag::Nothing) => NthTypeDecision::ReturnNothing,
+        (_, NthIndexTag::Other) => NthTypeDecision::RejectNonIntIndex,
+        (NthSourceTag::FixedSizeList(_), NthIndexTag::SignedInt) => NthTypeDecision::RejectFixedSizeList,
+        (NthSourceTag::List(element), NthIndexTag::SignedInt) => NthTypeDecision::ReturnElementMaybe(element),
+        (NthSourceTag::Other, NthIndexTag::SignedInt) => NthTypeDecision::ReturnNull,
     }
 }
 

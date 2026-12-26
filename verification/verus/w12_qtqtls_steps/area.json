@@ -631,8 +631,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/collection_step.rs",
-          "find": "        NthSourceTag::FixedSizeList => NthTypeDecision::RejectFixedSizeList,",
-          "replace": "        NthSourceTag::FixedSizeList => NthTypeDecision::ReturnElementMaybe,"
+          "find": "(NthSourceTag::FixedSizeList(_), NthIndexTag::SignedInt) => NthTypeDecision::RejectFixedSizeList,",
+          "replace": "(NthSourceTag::FixedSizeList(element), NthIndexTag::SignedInt) => NthTypeDecision::ReturnElementMaybe(element),"
         }
       ],
       "expect": [

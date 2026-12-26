@@ -122,10 +122,11 @@ fn deadlines_step_invariants_hold(index: usize, after: u64, at: u64, head: u64, 
 /// enforce dimension == 1 and i32 upper bounds for arrays, reject negative SQL trim counts,
 /// and keep NULLIF/PATCH/KEYWORD/SET dispatch total.
 fn collection_step_invariants_hold(keep: usize, count: i128) {
-    let nth_fsl = collection_step::nth_type_decision(collection_step::NthSourceTag::FixedSizeList, collection_step::NthIndexTag::SignedInt);
-    let nth_list = collection_step::nth_type_decision(collection_step::NthSourceTag::List, collection_step::NthIndexTag::SignedInt);
-    let nth_bad_idx = collection_step::nth_type_decision(collection_step::NthSourceTag::List, collection_step::NthIndexTag::Other);
+    let nth_fsl = collection_step::nth_type_decision(collection_step::NthSourceTag::FixedSizeList(keep), collection_step::NthIndexTag::SignedInt);
+    let nth_list = collection_step::nth_type_decision(collection_step::NthSourceTag::List(keep), collection_step::NthIndexTag::SignedInt);
+    let nth_bad_idx = collection_step::nth_type_decision(collection_step::NthSourceTag::List(keep), collection_step::NthIndexTag::Other);
     assert((nth_fsl is RejectFixedSizeList) && (nth_list is ReturnElementMaybe) && (nth_bad_idx is RejectNonIntIndex));
+    assert(nth_list == collection_step::NthTypeDecision::ReturnElementMaybe(keep));
     let arr_bad_dim = collection_step::array_bound_action(Some(5usize), true, 2i64, false);
     let arr_low = collection_step::array_bound_action(Some(5usize), true, 1i64, true);
     let arr_up = collection_step::array_bound_action(Some(5usize), true, 1i64, false);

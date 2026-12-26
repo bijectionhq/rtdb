@@ -32,18 +32,18 @@ fn unwrap_maybe(ty: &LogicalType) -> &LogicalType {
     }
 }
 
-fn classify_nth_source(ty: &LogicalType) -> (collection_step::NthSourceTag, Option<&LogicalType>) {
+fn classify_nth_source(ty: &LogicalType) -> collection_step::NthSourceTag<&LogicalType> {
     match ty {
-        LogicalType::Null => (collection_step::NthSourceTag::Null, None),
-        LogicalType::Nothing => (collection_step::NthSourceTag::Nothing, None),
+        LogicalType::Null => collection_step::NthSourceTag::Null,
+        LogicalType::Nothing => collection_step::NthSourceTag::Nothing,
         other => match unwrap_maybe(other) {
-            LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), .. } => {
-                (collection_step::NthSourceTag::FixedSizeList, None)
+            LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_), element } => {
+                collection_step::NthSourceTag::FixedSizeList(element.as_ref())
             }
             LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
-                (collection_step::NthSourceTag::List, Some(element.as_ref()))
+                collection_step::NthSourceTag::List(element.as_ref())
             }
-            _ => (collection_step::NthSourceTag::Other, None),
+            _ => collection_step::NthSourceTag::Other,
         },
     }
 }
@@ -63,7 +63,7 @@ fn classify_nth_index(ty: &LogicalType) -> collection_step::NthIndexTag {
 
 fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
     let (source, index) = (super::operand(args, 0)?, super::operand(args, 1)?);
-    let (src_tag, element) = classify_nth_source(source);
+    let src_tag = classify_nth_source(source);
     let idx_tag = classify_nth_index(index);
     match collection_step::nth_type_decision(src_tag, idx_tag) {
         collection_step::NthTypeDecision::ReturnNull => Ok(LogicalType::Null),
@@ -74,10 +74,25 @@ fn nth_type(args: &[LogicalType]) -> Result<LogicalType> {
         collection_step::NthTypeDecision::RejectFixedSizeList => {
             Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "NTH does not accept fixed-size lists"))
         }
-        collection_step::NthTypeDecision::ReturnElementMaybe => {
-            Ok(element.cloned().unwrap_or(LogicalType::Null).maybe())
-        }
+        collection_step::NthTypeDecision::ReturnElementMaybe(element) => Ok(element.clone().maybe()),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn nth_preserves_nested_elements_and_checks_null_before_invalid_operands() {
+    use rtdb_value::logical::ListKind;
+    let text = LogicalType::Scalar(ScalarType::Utf8);
+    let nested = LogicalType::List { kind: ListKind::List, element: Box::new(text.clone()) };
+    let list = LogicalType::List { kind: ListKind::List, element: Box::new(nested.clone()) };
+    let fixed = LogicalType::List { kind: ListKind::FixedSizeList(3), element: Box::new(text.clone()) };
+    let index = LogicalType::Scalar(ScalarType::I16);
+    assert_eq!(nth_type(&[list.clone().maybe(), index.clone().maybe()]), Ok(nested.maybe()));
+    assert_eq!(nth_type(&[list, text.clone()]).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
+    assert_eq!(nth_type(&[fixed.clone(), index]).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
+    assert_eq!(nth_type(&[fixed, LogicalType::Null]), Ok(LogicalType::Null));
+    assert_eq!(nth_type(&[LogicalType::Nothing, LogicalType::Null]), Ok(LogicalType::Null));
+    assert_eq!(nth_type(&[LogicalType::Nothing, text]), Ok(LogicalType::Nothing));
 }
 
 fn eval_nth(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {

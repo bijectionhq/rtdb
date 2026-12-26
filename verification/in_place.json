@@ -66236,8 +66236,8 @@
         "w12_col_nth_allows_fixed_list": {
           "function": "rtdb_lang::collection_step::nth_type_decision",
           "file": "rust/crates/lang/src/collection_step.rs",
-          "find": "        NthSourceTag::FixedSizeList => NthTypeDecision::RejectFixedSizeList,",
-          "replace": "        NthSourceTag::FixedSizeList => NthTypeDecision::ReturnElementMaybe,"
+          "find": "(NthSourceTag::FixedSizeList(_), NthIndexTag::SignedInt) => NthTypeDecision::RejectFixedSizeList,",
+          "replace": "(NthSourceTag::FixedSizeList(element), NthIndexTag::SignedInt) => NthTypeDecision::ReturnElementMaybe(element),"
         },
         "w12_col_nullif_ignores_right_null": {
           "function": "rtdb_lang::collection_step::nullif_action",
