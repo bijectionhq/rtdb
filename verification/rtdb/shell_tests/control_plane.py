@@ -1590,6 +1590,18 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_publication_keeps_fork_evidence_and_discard_bound_to_their_authority(self):
         for law, original, mutants in (
+            ("the hosted discard passes its routed child and original feed and retry keys",
+             "child, &req.feed_key, req.retry_key.wire_bytes()",
+             ("child, &[], req.retry_key.wire_bytes()", "child, &req.feed_key, [0; 32]")),
+            ("both hosted order digests come from the same reservation inputs",
+             "reservation: digests.reservation, decision: digests.decision",
+             ("reservation: digests.decision, decision: digests.reservation",)),
+            ("the discard order is derived from the reservation's identity",
+             ".chain_update(self.pool.as_bytes())", (".chain_update(self.cell.as_bytes())", "")),
+            ("the discard order is derived from the reservation's identity",
+             ".chain_update(reservation)", (".chain_update(self.retry_key)",)),
+            ("the discard order is derived from the reservation's identity",
+             "rtdb/fork-discard/v1", ("rtdb/fork-reservation/v1",)),
             ("the reservation binds the original fork retry key",
              ".chain_update(self.retry_key)", (".chain_update([0; 32])",)),
             ("the receipt names the requested child in the reservation pool",

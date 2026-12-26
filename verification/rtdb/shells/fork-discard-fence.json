@@ -5,6 +5,7 @@
         "rust/crates/adapter-api/src/evidence/fork_discard.rs"
       ],
       "require": {
+        "the discard order is derived from the reservation's identity": "fn digests\\(&self\\) -> Digests \\{\\s*let reservation: \\[u8; 32\\] = Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork-reservation/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.cell\\.as_bytes\\(\\)\\)\\s*\\.chain_update\\(\\[0\\]\\)\\s*\\.chain_update\\(self\\.pool\\.as_bytes\\(\\)\\)\\s*\\.chain_update\\(\\[0\\]\\)\\s*\\.chain_update\\(self\\.child\\)\\s*\\.chain_update\\(self\\.feed_key\\)\\s*\\.chain_update\\(self\\.retry_key\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);\\s*let decision = Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork-discard/v1\\\\0\"\\)\\s*\\.chain_update\\(reservation\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);\\s*Digests \\{ reservation, decision \\}\\s*\\}",
         "the reservation binds the original fork retry key": "\\.chain_update\\(self\\.child\\)\\s*\\.chain_update\\(self\\.feed_key\\)\\s*\\.chain_update\\(self\\.retry_key\\)",
         "the receipt names the requested child in the reservation pool": "receipt\\.cell != self\\.cell \\|\\| receipt\\.pool != self\\.pool\\s*\\|\\| receipt\\.database_id\\.as_ref\\(\\) != self\\.child \\|\\| receipt\\.feed_key\\.as_ref\\(\\) != self\\.feed_key",
         "the receipt and unborn fence match the ordered digests": "let expected = self\\.digests\\(\\);[\\s\\S]*?receipt\\.reservation\\.as_ref\\(\\) != expected\\.reservation \\|\\| receipt\\.decision\\.as_ref\\(\\) != expected\\.decision[\\s\\S]*?verify_unborn\\(bytes, self\\.cell, self\\.pool, self\\.child, key, expected\\.reservation, expected\\.decision\\)"
@@ -42,7 +43,8 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the discard order is derived from the reservation's identity": "let\\s+reservation:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-reservation/v1\\\\0\"\\)[\\s\\S]*?let\\s+decision:\\s*\\[u8;\\s*32\\]\\s*=\\s*Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/fork\\-discard/v1\\\\0\"\\)\\s*\\.chain_update\\(reservation\\)\\s*\\.finalize\\(\\)\\s*\\.into\\(\\);"
+        "the hosted discard passes its routed child and original feed and retry keys": "Request::DiscardFork\\(req\\) => \\{\\s*let child = req\\.child;[^{}]*?let order = fork_discard_order\\(self\\.desk\\.cell\\(\\), &self\\.pool, child, &req\\.feed_key, req\\.retry_key\\.wire_bytes\\(\\)\\);\\s*let target = ForkDiscardTarget \\{\\s*parent: req\\.parent,\\s*cut: req\\.cut,\\s*filtered: req\\.filter\\.is_some\\(\\),\\s*feed_key: req\\.feed_key\\.clone\\(\\),\\s*\\};\\s*let named = target\\.clone\\(\\);\\s*let cell_req = LifecycleRequest::DiscardFork \\{\\s*child: child_name,\\s*pool: self\\.pool\\.clone\\(\\),\\s*db: child,\\s*order,\\s*target,\\s*\\};",
+        "both hosted order digests come from the same reservation inputs": "fn fork_discard_order\\(cell: &Cell, pool: &Pool, child: Db, feed_key: &\\[u8\\], retry_key: \\[u8; 32\\]\\) -> ForkDiscard \\{\\s*let order = rtdb_adapter_api::evidence::fork_discard::Order \\{\\s*cell: cell\\.as_str\\(\\), pool: pool\\.as_str\\(\\), child: \\*child\\.0\\.as_bytes\\(\\), feed_key, retry_key,\\s*\\};\\s*let digests = order\\.digests\\(\\);\\s*ForkDiscard \\{ reservation: digests\\.reservation, decision: digests\\.decision \\}\\s*\\}"
       }
     },
     {
