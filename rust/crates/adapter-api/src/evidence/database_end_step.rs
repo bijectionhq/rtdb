@@ -22,6 +22,35 @@ pub(super) fn is_shared_cut(count: u64) -> bool {
     count == shared_cut_items()
 }
 
+/// The unreadability deadline precedes the lower bound on admission in the signed record.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out[0] == unreadable_by, out[1] == dropped_at,
+))]
+pub(super) fn drop_times<T>(unreadable_by: Option<T>, dropped_at: Option<T>) -> [Option<T>; 2] {
+    [unreadable_by, dropped_at]
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Field<T> {
+    Null,
+    Present(Option<T>),
+}
+
+/// An unreadable non-null item invalidates the statement instead of clearing the optional fact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(None) <==> field is Null,
+        out is None <==> field == Field::Present(None),
+        out matches Some(Some(value)) ==> field == Field::Present(Some(value)),
+))]
+pub(super) fn nullable<T>(field: Field<T>) -> Option<Option<T>> {
+    match field {
+        Field::Null => Some(None),
+        Field::Present(Some(value)) => Some(Some(value)),
+        Field::Present(None) => None,
+    }
+}
+
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum OrderItem {
     ByNobody,

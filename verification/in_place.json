@@ -37,9 +37,11 @@
         "rtdb_adapter_api::evidence::cut::judge::continues": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::reaches": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
         "rtdb_adapter_api::evidence::cut::judge::same": "rust/crates/adapter-api/src/evidence/cut/judge.rs",
+        "rtdb_adapter_api::evidence::database_end_step::drop_times": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+        "rtdb_adapter_api::evidence::database_end_step::nullable": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
         "rtdb_adapter_api::evidence::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
@@ -1941,6 +1943,18 @@
           "find": "    if left.len() != right.len() {\n        return false;",
           "replace": "    if left.len() != right.len() {\n        return true;",
           "defect": "Takes texts of two lengths for the same."
+        },
+        "w21_end_omitted_time": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::drop_times",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "[unreadable_by, dropped_at]",
+          "replace": "[None, dropped_at]"
+        },
+        "w21_end_lost_item": {
+          "function": "rtdb_adapter_api::evidence::database_end_step::nullable",
+          "file": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+          "find": "Field::Present(Some(value)) => Some(Some(value)),",
+          "replace": "Field::Present(Some(value)) => Some(None),"
         },
         "w20_end_written_size": {
           "function": "rtdb_adapter_api::evidence::database_end_step::statement_items",

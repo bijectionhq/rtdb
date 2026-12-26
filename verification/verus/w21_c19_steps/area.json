@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::end_statement_step::end_items": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::cut_items": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::end_header": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::cut_header": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::drop_times": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::named_order": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::nullable": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
-    "proof::end_statement_step::answers_birth": "rust/crates/adapter-api/src/evidence/end_statement_step.rs",
+    "proof::database_end_step::statement_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::shared_cut_items": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::is_statement": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::is_shared_cut": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::drop_times": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::nullable": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
+    "proof::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::member_read_step::statement_items": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
     "proof::member_read_step::statement_header": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
     "proof::member_read_step::signing_scope": "rust/crates/adapter-api/src/evidence/member_read_step.rs",
@@ -74,6 +74,21 @@
     "proof::laws::a_retained_window_keeps_its_unnamed_erases": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
+    "w21_end_reversed_times": {
+      "defect": "The admission lower bound precedes the unreadability deadline in the signed record.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "[unreadable_by, dropped_at]", "replace": "[dropped_at, unreadable_by]"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "drop_times", "category": "postcondition not satisfied"}]
+    },
+    "w21_end_corrupt_optional": {
+      "defect": "A corrupt item is accepted as an explicit null.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "Field::Present(None) => None,", "replace": "Field::Present(None) => Some(None),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "nullable", "category": "postcondition not satisfied"}]
+    },
+    "w21_end_other_database": {
+      "defect": "A matching birth digest allows the wrong database.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "find": "    database && birth\n", "replace": "    birth\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/database_end_step.rs", "function": "names_birth", "category": "postcondition not satisfied"}]
+    },
     "w21_c19_member_read_statement_items": {
       "defect": "Leaves the digest out of the signed array length.",
       "mutate": [

@@ -100,6 +100,7 @@ rust/crates/adapter-api/src/evidence/certificate.rs	verify_wire	shell	version_ag
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	signed_cut decides over the fields that the evidence must hold; open callees: required (adapter-api/src/evidence/certificate.rs), signed_cut (this file), present (this file)
 rust/crates/adapter-api/src/evidence/cut.rs	read_page	shell	signed_cut decides over the fields that the page must hold; open callees: signed_cut (this file), present (this file), required (adapter-api/src/evidence/certificate.rs)
 rust/crates/adapter-api/src/evidence/database_end.rs	drop_ordered	shell	order_item selects no order or the fixed-width digest to read after a non-null marker
+rust/crates/adapter-api/src/evidence/database_end.rs	or_null	shell	reads a CBOR null marker or one field before nullable distinguishes omission from a failed read
 rust/crates/adapter-api/src/evidence/database_end.rs	sign_database_end	shell	packages the statement with the signer version and returns its signed bytes
 rust/crates/adapter-api/src/evidence/database_end.rs	stated_about	shell	checks the signature with the supplied slot then applies in_scope and names_birth to the signed subject
 rust/crates/adapter-api/src/evidence/edep.rs	admit	shell	passes the wire observation to observed at the supplied cut and uses opened and seen for the log

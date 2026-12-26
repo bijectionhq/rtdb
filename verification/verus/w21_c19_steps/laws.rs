@@ -1,27 +1,35 @@
 //! Composition laws for evidence framing, sort keys, scan bounds and retained histories.
 
 use crate::{
-    address_history_step as history, end_statement_step as end, flat_order_step as sort,
+    address_history_step as history, database_end_step as end, flat_order_step as sort,
     fragment_step as fragment, member_read_step as member, timeline_step as timeline,
 };
 use vstd::prelude::*;
 
 verus! {
 
-proof fn evidence_headers_are_disjoint(items: u64)
+fn evidence_headers_are_disjoint(items: u64) -> (out: (bool, bool, bool))
     ensures
-        end::accepts_end(end::end_width()),
-        end::accepts_cut(end::cut_width()),
-        member::admits_header(member::width()),
-        end::accepts_end(items) ==> !member::admits_header(items) && !end::accepts_cut(items),
-        member::admits_header(items) ==> !end::accepts_cut(items),
+        out.0 <==> items == 16,
+        out.1 <==> items == 2,
+        out.2 <==> items == 4,
+        out.0 ==> !out.1 && !out.2,
+        out.2 ==> !out.1,
 {
+    let statement = end::is_statement(end::statement_items());
+    let shared = end::is_shared_cut(end::shared_cut_items());
+    let member_read = member::statement_header(member::statement_items());
+    assert(statement && shared && member_read);
+    (end::is_statement(items), end::is_shared_cut(items), member::statement_header(items))
 }
 
-proof fn one_birth_cannot_answer_for_two_databases(db: u128, a: u128, b: u128, key: bool)
-    requires end::subject(db, a, key), end::subject(db, b, key),
-    ensures a == b, key,
+fn one_birth_cannot_answer_for_two_databases(db: u128, a: u128, b: u128, key: bool) -> (out: (bool, bool))
+    ensures
+        out.0 <==> (db == a && key),
+        out.1 <==> (db == b && key),
+        out.0 && out.1 ==> a == b && key,
 {
+    (end::names_birth(db == a, key), end::names_birth(db == b, key))
 }
 
 proof fn boolean_words_order_false_first(a: bool, b: bool)

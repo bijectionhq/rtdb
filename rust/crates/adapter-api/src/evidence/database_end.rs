@@ -79,7 +79,7 @@ impl Signable for DatabaseEnd {
             out.array(database_end_step::statement_items()).str(&stated.cell).str(&stated.pool).u64(*signer_version)
                 .bytes(stated.database.as_bytes()).bytes(&stated.birth_key_digest).u8(cause)
                 .u64(stated.head_version).u64(stated.position);
-            for time in [unreadable_by, dropped_at] {
+            for time in database_end_step::drop_times(unreadable_by, dropped_at) {
                 match time { Some(Timestamp(micros)) => out.i64(micros), None => out.null() };
             }
             match ordered {
@@ -142,10 +142,8 @@ fn time(input: &mut Reader<'_>) -> Option<Timestamp> { input.i64().map(Timestamp
 fn or_null<'b, T>(
     input: &mut Reader<'b>, read: impl FnOnce(&mut Reader<'b>) -> Option<T>,
 ) -> Option<Option<T>> {
-    if input.absent()? {
-        return Some(None);
-    }
-    read(input).map(Some)
+    use database_end_step::Field;
+    database_end_step::nullable(if input.absent()? { Field::Null } else { Field::Present(read(input)) })
 }
 
 /// Signs `stated` with the signer of its pool. The answer is a complete COSE_Sign1 envelope, which can be kept and shown later.
@@ -221,6 +219,15 @@ fn not_current(stale: Stale) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_non_null_time_is_not_an_absent_time() {
+        assert_eq!(or_null(&mut Reader::new(&[0xf6]), time), Some(None));
+        assert_eq!(or_null(&mut Reader::new(&[0]), time), Some(Some(Timestamp(0))));
+        assert_eq!(or_null(&mut Reader::new(&[0xf5]), time), None);
+        assert_eq!(or_null(&mut Reader::new(&[0x1b, 1]), time), None);
+        assert_eq!(or_null(&mut Reader::new(&[]), time), None);
+    }
 
     #[test]
     fn a_drop_order_requires_false_or_the_complete_digest() {

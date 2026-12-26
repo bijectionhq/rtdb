@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/adapter-api/src/evidence/database_end_step.rs"]
+mod database_end_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/member_read_step.rs"]
 mod member_read_step;
 #[path = "../../../rust/crates/query-operators/src/sort/flat_order_step.rs"]
