@@ -4,6 +4,21 @@ use crate::publication_step::{asks_at, is_asked, Step};
 
 verus! {
 
+/// A short page ends the reply, and no empty page follows it.
+pub(crate) fn a_short_page_is_last(offset: usize, length: usize, limit: usize)
+    requires offset < length, length - offset < limit,
+{
+    let end = crate::publication_step::page_end(offset, length, limit);
+    assert(end == Some(length));
+    let next = crate::publication_step::page_end(length, length, limit);
+    assert(next is None);
+}
+
+pub(crate) fn an_incarnation_is_never_dropped(existing: u64) {
+    let count = crate::publication_step::terminal_update(existing, 0, true);
+    assert(count == Some(existing));
+}
+
 /// No writer but the named one stages or abandons a part.
 pub(crate) fn a_named_writer_alone_stages(step: Step, named: u64, serving: u64)
     requires !(step is Publish),

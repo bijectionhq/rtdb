@@ -1,5 +1,8 @@
 //! The bytes of an encoded reply, charged to the budget of the read for as long as anything holds them.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod room_step;
+
 use std::{io::{self, Write}, sync::Arc};
 
 use bytes::Bytes;
@@ -35,17 +38,17 @@ impl ReplyBytes {
     }
 
     fn make_room(&mut self, more: usize) -> Result<()> {
-        let needed = self.data.len().saturating_add(more);
         let Some(charge) = &mut self.charge else { return Ok(()); };
-        if needed <= self.data.capacity() { return Ok(()); }
+        let Some((minimum, preferred)) = room_step::growth(self.data.len(), self.data.capacity(), more) else {
+            return Ok(());
+        };
         // The old room is held beside the new one while its bytes move.
         let memory = charge.budget();
-        let doubled = needed.max(self.data.capacity().saturating_mul(2));
-        let (room, next) = match memory.try_reserve(doubled) {
-            Some(next) => (doubled, next),
-            None => (needed, memory.reserve(needed)?),
+        let (room, next) = match memory.try_reserve(preferred.total) {
+            Some(next) => (preferred, next),
+            None => (minimum, memory.reserve(minimum.total)?),
         };
-        self.data.reserve_exact(room - self.data.len());
+        self.data.reserve_exact(room.additional);
         *charge = next;
         Ok(())
     }
@@ -67,6 +70,17 @@ impl Write for ReplyBytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn growth_charges_the_whole_new_buffer_and_reserves_only_the_difference() {
+        assert!(room_step::growth(5, 8, 3).is_none());
+        let (minimum, preferred) = room_step::growth(5, 8, 4).unwrap();
+        assert_eq!((minimum.total, minimum.additional), (9, 4));
+        assert_eq!((preferred.total, preferred.additional), (16, 11));
+        let (minimum, preferred) = room_step::growth(usize::MAX - 1, usize::MAX - 1, 2).unwrap();
+        assert_eq!((minimum.total, preferred.total), (usize::MAX, usize::MAX));
+        assert_eq!((minimum.additional, preferred.additional), (1, 1));
+    }
 
     #[test]
     fn a_reply_is_charged_until_its_last_handle_is_dropped() {

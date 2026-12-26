@@ -68,6 +68,22 @@ pub fn is_proved_wire(wire_proof: i32) -> bool {
     wire_proof == PROOF_PROVED
 }
 
+/// Unspecified and unrecognized numbers carry no proof.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if wire_proof == PROOF_PROVED { Some(ActorProof::Proved) }
+        else if wire_proof == PROOF_NAMED { Some(ActorProof::Named) }
+        else { None },
+))]
+pub fn read_proof(wire_proof: i32) -> Option<ActorProof> {
+    if is_proved_wire(wire_proof) {
+        Some(ActorProof::Proved)
+    } else if wire_proof == PROOF_NAMED {
+        Some(ActorProof::Named)
+    } else {
+        None
+    }
+}
+
 /// Whether `wire_proof` and `is_local` satisfy the admission requirements of `arm`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == authority_admits_spec(arm, wire_proof, is_local)))]
 pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {

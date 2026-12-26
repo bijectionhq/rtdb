@@ -10,12 +10,67 @@
     "silent"
   ],
   "required_functions": {
+    "proof::publication_step::page_end": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::terminal_update": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::laws::a_short_page_is_last": "verification/verus/publication_writer/laws.rs",
+    "proof::laws::an_incarnation_is_never_dropped": "verification/verus/publication_writer/laws.rs",
     "proof::publication_step::asks_at": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::publication_step::is_asked": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::laws::a_named_writer_alone_stages": "verification/verus/publication_writer/laws.rs",
     "proof::laws::no_epoch_hides_the_receipt_of_a_publish": "verification/verus/publication_writer/laws.rs"
   },
   "controls": {
+    "a_page_skips_the_remainder": {
+      "defect": "A full page takes the entire remaining reply.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "        Some(offset + limit)",
+          "replace": "        Some(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "page_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_incarnation_alone_is_dropped": {
+      "defect": "A publish ignores its only incarnation condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    if globals == 0 && !incarnation {",
+          "replace": "    if globals == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "terminal_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_global_is_not_counted": {
+      "defect": "A terminal undercounts its global conditions.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "find": "    Some(existing.saturating_add(globals))",
+          "replace": "    Some(existing)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/publication_step.rs",
+          "function": "terminal_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stage_loses_its_epoch": {
       "defect": "A stage that names a writer is taken by whichever one serves.",
       "mutate": [

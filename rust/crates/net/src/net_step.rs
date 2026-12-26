@@ -51,6 +51,22 @@ pub(crate) fn stands_at(usable: bool, now: i64, end: i64) -> bool {
     usable && now < end
 }
 
+/// Both sides of the wall sample must follow the previous poll and precede the deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !(regressed || reversed || due),
+))]
+pub(crate) fn tick_window(regressed: bool, reversed: bool, due: bool) -> bool {
+    !regressed && !reversed && !due
+}
+
+/// A suspension can exhaust the lifetime while the monotonic timer still has time left.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> elapsed < lifetime && stands(usable, wall, endpoint),
+))]
+pub(crate) fn peer_window(elapsed: u128, lifetime: u128, usable: bool, wall: i64, endpoint: i64) -> bool {
+    elapsed < lifetime && stands_at(usable, wall, endpoint)
+}
+
 /// Whether a stream has a live peer. `sampled` is what its certificate said just now, and `None` without one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> sampled == Some(true),

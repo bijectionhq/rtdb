@@ -1,0 +1,171 @@
+{
+  "summary": "PrimaryRows reply bounds, committed page shape, exact cut and strictly advancing continuation.",
+  "caller_sources": [
+    "rust/crates/analytical-client/src/admission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::select_cut": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::primary_rows": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs"
+  },
+  "controls": {
+    "oversized_frame": {
+      "defect": "A frame past the read limit is decoded.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "frame <= 64 *",
+          "replace": "frame <= 65 *"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "within_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oversized_allocation": {
+      "defect": "A small frame can exceed the decoded allocation limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "memory <= 128 *",
+          "replace": "memory <= 129 *"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "within_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_field": {
+      "defect": "An over-repeated field passes admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "!too_many && frame <= 64",
+          "replace": "frame <= 64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "within_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "multiple_answers": {
+      "defect": "One caller receives more than one answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "!audit && answers == 1",
+          "replace": "!audit && answers >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "one_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_cut": {
+      "defect": "A later cut satisfies an exact request.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "if !database_matches || position != requested",
+          "replace": "if !database_matches || position < requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "timestamp_at_genesis": {
+      "defect": "A timed genesis cut is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "else if position == 0 && timed",
+          "replace": "else if position == 1 && timed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ranked_metadata": {
+      "defect": "PrimaryRows accepts ranked metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "bytes != 0 && !ranked_resume && !ranked_meta",
+          "replace": "bytes != 0 && !ranked_resume"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "primary_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeated_cursor": {
+      "defect": "The same key and valid time can repeat.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "equal && a < b",
+          "replace": "equal && a <= b"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "change_shape": {
+      "defect": "A later storage key can silently drop or add valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => false",
+          "replace": "(Some(_), None) | (None, Some(_)) => greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

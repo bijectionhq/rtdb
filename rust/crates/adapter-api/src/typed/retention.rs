@@ -1,5 +1,9 @@
 //! The typed data-plane codec for a feed history pin and the pin register it is counted in.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pin_step;
+use pin_step::{count, size};
+
 use rtdb_history::history_pin::{FeedPinRequest, HoldingPins, PinAccountOccupancy, PinClass, PinLimits, PinOccupancy, PinRegister, SettlesOn};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
@@ -79,7 +83,7 @@ pub fn feed_pin_terms(request: &PinFeedRequest) -> Result<FeedPinTerms, Status> 
 
 /// A quota account as a pin or a register read names it: a nonempty holder and its quota.
 pub fn feed_pin_account(account: &WirePinAccount) -> Result<FeedPinAccount, Status> {
-    if account.holder.is_empty() {
+    if !pin_step::named(account.holder.len()) {
         return Err(invalid_request_status("adapter feed pin account must name its holder"));
     }
     let quota = present("pin_account.quota", account.quota).map_err(field_refused)?;
@@ -94,8 +98,6 @@ pub fn pin_register_accounts(request: &ReadPinRegisterRequest) -> Result<Vec<Fee
 
 const CLASSES: [PinClass; 3] = [PinClass::Read, PinClass::Durable, PinClass::System];
 
-fn count(n: usize) -> u32 { u32::try_from(n).unwrap_or(u32::MAX) }
-
 impl From<HoldingPins> for WireHoldingPins {
     fn from(holding: HoldingPins) -> Self {
         Self {
@@ -109,8 +111,8 @@ impl TryFrom<&WireHoldingPins> for HoldingPins {
     type Error = Status;
 
     fn try_from(holding: &WireHoldingPins) -> Result<Self, Self::Error> {
-        let pins = present("holding_pins.pins", holding.pins).map_err(field_refused)? as usize;
-        if holding.name.is_empty() || pins == 0 {
+        let pins = size(present("holding_pins.pins", holding.pins).map_err(field_refused)?);
+        if !pin_step::holding(holding.name.len(), pins) {
             return Err(invalid_request_status("holding pins name one of at least one"));
         }
         Ok(Self {
@@ -148,12 +150,12 @@ impl TryFrom<&WirePinRegister> for PinRegister {
     fn try_from(register: &WirePinRegister) -> Result<Self, Self::Error> {
         let malformed = || invalid_request_status("a pin register names each class once, in class order");
         let [read, durable, system] = register.classes.as_slice() else { return Err(malformed()) };
-        for (entry, class) in [read, durable, system].into_iter().zip(CLASSES) {
-            if PinClass::from_number(entry.pin_class).ok() != Some(class) {
-                return Err(malformed());
-            }
+        if !pin_step::ordered(
+            (read.pin_class, durable.pin_class, system.pin_class),
+            (PinClass::Read.number(), PinClass::Durable.number(), PinClass::System.number()),
+        ) {
+            return Err(malformed());
         }
-        let size = |n: u32| n as usize;
         Ok(Self {
             limits: PinLimits { read: size(read.budget), durable: size(durable.budget), system: size(system.budget) },
             occupancy: PinOccupancy { read: size(read.live), durable: size(durable.live), system: size(system.live) },
@@ -170,6 +172,17 @@ impl TryFrom<&WirePinRegister> for PinRegister {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn register_counts_saturate_and_holdings_require_a_name_and_a_pin() {
+        let limit = u32::MAX as usize;
+        for n in [0, 1, limit - 1, limit, usize::MAX] {
+            assert_eq!(size(count(n)), n.min(limit));
+        }
+        assert!(!pin_step::holding(0, 1));
+        assert!(!pin_step::holding(1, 0));
+        assert!(pin_step::holding(1, 1));
+    }
 
     #[test]
     fn adapter_feed_pin_requires_a_database_id_and_deadline() {

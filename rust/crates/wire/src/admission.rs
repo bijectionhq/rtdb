@@ -1,3 +1,4 @@
+use crate::admission_rule::{ActorProof, proof_wire_number, read_proof};
 use rtdb_value::admission::{ClientAdmissionTag};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
 use rtdb_value::{error::{Anomaly, ForbiddenKind, IncorrectKind, Kind, Result}};
@@ -51,10 +52,10 @@ impl From<&ClientAdmissionTag> for v1::ClientAdmissionTag {
 /// Encodes an identity already authenticated by the node issuing the delegation.
 pub fn proved_actor(realm: &CellName, member: TenantMember<'_>) -> Result<v1::Actor> {
     let selector = TenantSelector::from_member(realm, member).ok_or_else(invalid)?;
-    Ok(encode_actor(selector, v1::Proof::Proved))
+    Ok(encode_actor(selector, ActorProof::Proved))
 }
 
-fn encode_actor(selector: TenantSelector, proof: v1::Proof) -> v1::Actor {
+fn encode_actor(selector: TenantSelector, proof: ActorProof) -> v1::Actor {
     use v1::actor::Identity;
 
     let identity = match selector {
@@ -66,7 +67,7 @@ fn encode_actor(selector: TenantSelector, proof: v1::Proof) -> v1::Actor {
             cell: cell.to_string(), key_digest: key_digest.to_vec(),
         }),
     };
-    v1::Actor { identity: Some(identity), proof: proof.into() }
+    v1::Actor { identity: Some(identity), proof: proof_wire_number(proof) }
 }
 
 /// Opens the actor of an already authenticated member delegation in this cell.
@@ -79,7 +80,7 @@ pub fn open_proved_actor(wire: &v1::Actor, realm: &CellName) -> Result<TenantSel
 fn decode_proved_actor(wire: &v1::Actor) -> Result<TenantSelector> {
     use v1::actor::Identity;
 
-    if wire.proof != i32::from(v1::Proof::Proved) {
+    if !matches!(read_proof(wire.proof), Some(ActorProof::Proved)) {
         return Err(invalid());
     }
     Ok(match wire.identity.as_ref().ok_or_else(invalid)? {
@@ -110,14 +111,14 @@ impl From<&WriteAdmission> for v1::WriteAdmission {
 
         let (actor, kind) = match recorded.provenance.origin() {
             PermitOrigin::Configured { actor, grant } => {
-                (encode_actor(actor.clone(), v1::Proof::Proved), Kind::ConfiguredGrantId(grant.to_vec()))
+                (encode_actor(actor.clone(), ActorProof::Proved), Kind::ConfiguredGrantId(grant.to_vec()))
             }
             PermitOrigin::Capability { actor, member } => {
-                (encode_actor(actor.clone(), v1::Proof::Proved), Kind::ChainMemberDigest(member.to_vec()))
+                (encode_actor(actor.clone(), ActorProof::Proved), Kind::ChainMemberDigest(member.to_vec()))
             }
             PermitOrigin::Development { realm, name, incarnation, rule } => {
                 let local = TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation };
-                (encode_actor(local, v1::Proof::Named), Kind::DevelopmentRuleId(rule.to_vec()))
+                (encode_actor(local, ActorProof::Named), Kind::DevelopmentRuleId(rule.to_vec()))
             }
         };
         let position = recorded.provenance.position();
@@ -144,7 +145,7 @@ pub fn open_write_admission(wire: &v1::WriteAdmission, realm: &CellName) -> Resu
 }
 
 fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
-    use v1::{actor::Identity, authority::Kind as Authority};
+    use v1::authority::Kind as Authority;
 
     let provenance = wire.provenance.as_ref().ok_or_else(invalid_write_admission)?;
     let position = provenance.position.as_ref().ok_or_else(invalid_write_admission)?;
@@ -200,6 +201,16 @@ fn invalid_write_admission() -> Anomaly {
 mod tests {
     use prost::Message as _;
     use super::*;
+
+    #[test]
+    fn only_the_two_declared_proofs_round_trip() {
+        for proof in [ActorProof::Proved, ActorProof::Named] {
+            assert_eq!(read_proof(proof_wire_number(proof)), Some(proof));
+        }
+        for number in [i32::MIN, -1, 0, 3, i32::MAX] {
+            assert_eq!(read_proof(number), None);
+        }
+    }
 
     #[test]
     fn actor_preserves_issuer_bytes_and_refuses_foreign_local_realms() {

@@ -8,6 +8,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Both inverses concern the shipped codec. Unknown numbers cannot be normalized.
+fn proof_round_trip(level: ActorProof, number: i32) {
+    let encoded = proof_wire_number(level);
+    let restored = crate::admission_rule::read_proof(encoded);
+    assert(restored == Some(level));
+    match crate::admission_rule::read_proof(number) {
+        Some(decoded) => {
+            let canonical = proof_wire_number(decoded);
+            assert(canonical == number);
+        },
+        None => assert(number != PROOF_PROVED && number != PROOF_NAMED),
+    }
+}
+
 /// Unspecified proof (0) is refused for every authority arm.
 pub proof fn unspecified_proof_is_always_refused(arm: AuthorityArm, is_local: bool)
     ensures !crate::admission_rule::authority_admits_spec(arm, 0, is_local),

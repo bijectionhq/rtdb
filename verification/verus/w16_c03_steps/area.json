@@ -34,6 +34,8 @@
     "proof::net_step::wall_usable": "rust/crates/net/src/net_step.rs",
     "proof::net_step::can_bind": "rust/crates/net/src/net_step.rs",
     "proof::net_step::stands_at": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::tick_window": "rust/crates/net/src/net_step.rs",
+    "proof::net_step::peer_window": "rust/crates/net/src/net_step.rs",
     "proof::net_step::live_peer": "rust/crates/net/src/net_step.rs",
     "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
@@ -355,6 +357,40 @@
         {
           "file": "rust/crates/net/src/net_step.rs",
           "function": "stands_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "peer_io_tick_window": {
+      "defect": "A regression since the previous poll passes admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    !regressed && !reversed && !due",
+          "replace": "    !reversed && !due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "tick_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "peer_io_peer_window": {
+      "defect": "A suspended peer remains live at the exact lifetime limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    elapsed < lifetime && stands_at",
+          "replace": "    elapsed <= lifetime && stands_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/net_step.rs",
+          "function": "peer_window",
           "category": "postcondition not satisfied"
         }
       ]

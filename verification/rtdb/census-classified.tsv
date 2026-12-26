@@ -1180,6 +1180,8 @@ rust/crates/adapter-server/src/data/adapter/change_feed.rs	update_cursor_pin	she
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	wait_for_floor	shell	makes one call and words its error; open callees: attachment (adapter-server/src/data/service.rs), adapter_wait_floor_raised (database/src/serving.rs), refusal_of (adapter-server/src/data/adapter.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	erase_status	shell	passes the call on with its own arguments; open callees: erase_status (adapter-server/src/data/service.rs or adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/data/adapter/change_port.rs	pin_register	shell	passes the call on with its own arguments
+rust/crates/adapter-server/src/data/adapter/publication.rs	next	shell	slices the committed reply up to publication_step::page_end and continues at that end
+rust/crates/adapter-server/src/data/adapter/publication.rs	publication_terminal	shell	copies the count from publication_step::terminal_update into the terminal and appends the expectations
 rust/crates/adapter-server/src/data/service.rs	admit	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_controls	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	admit_needs	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1366,6 +1368,19 @@ rust/crates/adapter-server/src/data/service/globals.rs	next_page	shell	runs chan
 rust/crates/adapter-server/src/data/service/page_release.rs	attach	shell	writes the witness into the metadata, if there is one; open callees: set_relay_witness (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	check_serving	shell	runs the two serving checks in turn; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
 rust/crates/adapter-server/src/data/service/page_release.rs	release_page	shell	runs the serving checks around the read of the authority and hands the page over; open callees: check_replica_delivery (adapter-server/src/data/service.rs), check_read (adapter-server/src/data/service.rs)
+rust/crates/adapter-server/src/data/service/unary.rs	refusal	shell	wraps Refusal::for_verb before handoff in a gRPC status
+rust/crates/adapter-server/src/data/service/unary.rs	relay_effect	shell	asks effect_for about unavailability after handoff
+rust/crates/adapter-server/src/data/service/unary.rs	relay_unary	shell	forwards the admitted request under run_until and returns relayed_reply
+rust/crates/adapter-server/src/data/service/unary.rs	released_directory	shell	passes the directory answer through released_reply
+rust/crates/adapter-server/src/data/service/unary.rs	unary_directory	shell	binds heads and runs the supplied handler under run_until
+rust/crates/adapter-server/src/data/service/unary.rs	unary_write	shell	delegates to unary_writer_write and maps errors through WriteStatus::of_handler
+rust/crates/adapter-server/src/dispatch.rs	call	shell	invokes the one-shot tonic handler with the request for all three service shapes
+rust/crates/adapter-server/src/dispatch.rs	grpc	shell	passes the supplied encoding and decoding limits to tonic
+rust/crates/adapter-server/src/dispatch.rs	server_streaming	shell	forwards the call extensions to DecodeMemory::of
+rust/crates/adapter-server/src/dispatch.rs	streaming	shell	takes the passing decode charge from the streaming request extensions
+rust/crates/adapter-server/src/dispatch.rs	take	shell	consumes the one-shot handler under the tonic single invocation contract
+rust/crates/adapter-server/src/dispatch.rs	unary	shell	forwards the call extensions to DecodeMemory::of
+rust/crates/adapter-server/src/ingress.rs	admit_answer	shell	adapts response headers to ingress_step::answer and validates and fences the unique witness through RelayAnswer
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
 rust/crates/adapter-server/src/lib.rs	execute	shell	passes the call on with its own arguments
@@ -28729,7 +28744,7 @@ rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names 
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build-script helper included only by wire/build.rs and adapter-api/build.rs; never compiled into any shipped library
 rust/crates/wire/src/admission.rs	decode_proved_actor	shell	decodes prost v1::Actor fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	decodes canonical prost v1::WriteAdmission bytes and calls open_admission_body
-rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and v1::Proof into prost v1::Actor
+rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the number from proof_wire_number into prost v1::Actor
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	fixed	shell	wraps admission_rule::exact_bytes with invalid_write_admission
 rust/crates/wire/src/admission.rs	from	shell	copies fields into generated prost admission messages

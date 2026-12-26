@@ -43,9 +43,60 @@ pub(super) fn is_asked(asked: Option<u64>, serving: u64) -> bool {
     }
 }
 
+/// End of the next nonempty page, capped before adding so even the final short page fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> offset >= length || limit == 0,
+        out matches Some(end) ==> offset < end && end <= length
+            && end <= offset + limit && (end == length || end == offset + limit),
+))]
+pub(super) fn page_end(offset: usize, length: usize, limit: usize) -> Option<usize> {
+    if offset >= length || limit == 0 {
+        return None;
+    }
+    if length - offset <= limit {
+        Some(length)
+    } else {
+        Some(offset + limit)
+    }
+}
+
+/// A conditional publish needs a terminal part even if no mutations were supplied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is None <==> globals == 0 && !incarnation,
+        out matches Some(count) ==> count == (if existing + globals <= u64::MAX {
+            existing + globals
+        } else {
+            u64::MAX as int
+        }),
+))]
+pub(super) fn terminal_update(existing: u64, globals: u64, incarnation: bool) -> Option<u64> {
+    if globals == 0 && !incarnation {
+        return None;
+    }
+    Some(existing.saturating_add(globals))
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_final_short_page_stops_at_the_commitment_length() {
+        assert_eq!(page_end(0, 5, 3), Some(3));
+        assert_eq!(page_end(3, 5, 3), Some(5));
+        assert_eq!(page_end(5, 5, 3), None);
+        assert_eq!(page_end(usize::MAX - 1, usize::MAX, 3), Some(usize::MAX));
+    }
+
+    #[test]
+    fn an_incarnation_alone_creates_a_terminal_without_counting_a_global() {
+        assert_eq!(terminal_update(0, 0, true), Some(0));
+        assert_eq!(terminal_update(7, 0, false), None);
+        assert_eq!(terminal_update(7, 3, false), Some(10));
+        assert_eq!(terminal_update(u64::MAX, 1, false), Some(u64::MAX));
+    }
 
     #[test]
     fn only_a_publish_asks_for_whichever_writer_serves() {

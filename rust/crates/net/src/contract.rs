@@ -646,3 +646,17 @@ mod tests {
     }
 
 }
+
+#[test]
+fn peer_poll_requires_all_three_clocks_to_stay_in_bounds() {
+    use crate::net_step::{peer_window, tick_window};
+
+    assert!(tick_window(false, false, false));
+    assert!(!tick_window(true, false, false));
+    assert!(!tick_window(false, true, false));
+    assert!(!tick_window(false, false, true));
+    assert!(peer_window(9, 10, true, -1, 0));
+    assert!(!peer_window(10, 10, true, -1, 0));
+    assert!(!peer_window(9, 10, false, -1, 0));
+    assert!(!peer_window(9, 10, true, 0, 0));
+}

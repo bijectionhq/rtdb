@@ -1,0 +1,157 @@
+{
+  "summary": "Wire counts round-trip exactly. Local counts saturate at the wire maximum without changing holding admission. Class order and holder names are checked independently of occupancy.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/retention.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::named": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::ordered": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::pin_step::size": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+    "proof::laws::wire_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
+    "proof::laws::register_round_trip": "verification/verus/adapter_pin_counts/laws.rs",
+    "proof::laws::holding_round_trip": "verification/verus/adapter_pin_counts/laws.rs"
+  },
+  "controls": {
+    "adapter_pin_counts_count": {
+      "defect": "Wraps an oversized count to zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "{ n as u32 } else { u32::MAX }",
+          "replace": "{ n as u32 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_holding": {
+      "defect": "Accepts a named holding with no pins.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "named(length) && pins != 0",
+          "replace": "named(length) || pins != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "holding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_named": {
+      "defect": "Rejects a one-byte holder.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "length != 0",
+          "replace": "length > 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_ordered": {
+      "defect": "Ignores the final register class.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": " && classes.2 == expected.2",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_size": {
+      "defect": "Discards every positive count.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "    n as usize\n",
+          "replace": "    0usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "function": "size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_wire_round_trip": {
+      "defect": "Loses a positive wire count.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "find": "count(size(n))",
+          "replace": "count(size(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "function": "wire_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_register_round_trip": {
+      "defect": "Replaces an occupancy with zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "find": "size(count(n))",
+          "replace": "size(count(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "function": "register_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_pin_counts_holding_round_trip": {
+      "defect": "Replaces empty holdings with singletons.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "find": "register_round_trip(pins)",
+          "replace": "register_round_trip(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_pin_counts/laws.rs",
+          "function": "holding_round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

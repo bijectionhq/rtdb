@@ -5,6 +5,16 @@ use crate::table::{is_mutating, is_repeatable, work, Verb};
 
 verus! {
 
+/// A bounded writer reply can keep its body only after checking a unique witness.
+pub(crate) fn a_writer_body_requires_a_unique_witness(read: WriterRead, first: Option<u64>, extra: bool, terminal: bool) {
+    let bounded = needs_witness(writer_read_verb(read));
+    let out = crate::ingress_step::answer(first, extra, bounded, terminal);
+    assert(!(out is Plain));
+    assert(out is StatusOnly ==> terminal && first is None);
+    assert(extra ==> out is Refuse);
+    assert(out is Check ==> first is Some && !extra);
+}
+
 /// The ingress never settles a lost call that can change state.
 pub(crate) fn a_lost_change_is_never_settled(verb: Verb)
     requires !(work(verb) is Reads),

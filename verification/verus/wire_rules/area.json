@@ -37,7 +37,9 @@
     "proof::laws::charges_are_monotone": "verification/verus/wire_rules/laws.rs",
     "proof::laws::count_step_detects_limit": "verification/verus/wire_rules/laws.rs",
     "proof::laws::message_type_distinguishes_map": "verification/verus/wire_rules/laws.rs",
-    "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs"
+    "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs",
+    "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
+    "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
     "field_kind_conflates_map_with_message": {
@@ -342,6 +344,40 @@
         {
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "sole_header_requires_exactly_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "named_decodes_as_proved": {
+      "defect": "The decoder upgrades a named actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "        Some(ActorProof::Named)\n    } else {",
+          "replace": "        Some(ActorProof::Proved)\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "read_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoder_forgets_named_contract": {
+      "defect": "The decoder leaves the named arm unconstrained.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "out == if wire_proof == PROOF_PROVED",
+          "replace": "wire_proof != PROOF_NAMED ==> out == if wire_proof == PROOF_PROVED"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "proof_round_trip",
           "category": "assertion failed"
         }
       ]

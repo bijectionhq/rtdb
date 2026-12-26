@@ -262,18 +262,18 @@ impl RoutedIngress {
     ) -> std::result::Result<(), Status> {
         let refused = || unknown_transport_status("The pool did not supply a usable keeper witness for its answer", after_handoff);
         let mut values = response.headers().get_all(GATEWAY_RELAY_WITNESS_HEADER).iter();
-        let Some(value) = values.next() else {
-            if bounded && !has_terminal_status(response.headers()) {
-                return Err(refused());
-            }
-            if bounded {
+        use ingress_step::Answer;
+        let value = match ingress_step::answer(
+            values.next(), values.next().is_some(), bounded, has_terminal_status(response.headers()),
+        ) {
+            Answer::Refuse => return Err(refused()),
+            Answer::Plain => return Ok(()),
+            Answer::StatusOnly => {
                 *response.body_mut() = Body::empty();
+                return Ok(());
             }
-            return Ok(());
+            Answer::Check(value) => value,
         };
-        if values.next().is_some() {
-            return Err(refused());
-        }
         let witness = value.to_str().ok().and_then(rtdb_database::delivery::parse_relay_witness_header).ok_or_else(refused)?;
         let witness = RelayAnswer::new(peer, witness, anchor, self.effects.monotonic())
             .and_then(|answer| answer.admit(fence)).ok_or_else(refused)?;

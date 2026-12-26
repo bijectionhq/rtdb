@@ -1,0 +1,85 @@
+{
+  "summary": "A charged reply grows only as needed. Its preferred replacement at least doubles the capacity up to saturation. Either choice charges all bytes and reserves the difference from the current length.",
+  "caller_sources": [
+    "rust/crates/adapter-api/src/typed/reply_bytes.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+    "proof::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+    "proof::laws::fallback": "verification/verus/adapter_reply_room/laws.rs",
+    "proof::laws::charged": "verification/verus/adapter_reply_room/laws.rs"
+  },
+  "controls": {
+    "adapter_reply_room_growth": {
+      "defect": "Replaces a buffer that fits exactly.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "if needed <= capacity {",
+          "replace": "if needed < capacity {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "function": "growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_reply_room_plus": {
+      "defect": "Treats an overflowing append as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "{ usize::MAX } else { left + right }",
+          "replace": "{ 0 } else { left + right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "function": "plus",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_reply_room_fallback": {
+      "defect": "Reserves the whole replacement as additional bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_reply_room/laws.rs",
+          "find": "Some(minimum.additional)",
+          "replace": "Some(minimum.total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_reply_room/laws.rs",
+          "function": "fallback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_reply_room_charged": {
+      "defect": "Charges the larger target on a fallback.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_reply_room/laws.rs",
+          "find": "if first { preferred.total } else { minimum.total }",
+          "replace": "if first { preferred.total } else { preferred.total }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_reply_room/laws.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

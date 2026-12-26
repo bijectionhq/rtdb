@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
-use crate::data::publication_step::{Step, asks_at, is_asked};
+use crate::data::publication_step::{Step, asks_at, is_asked, page_end, terminal_update};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
@@ -170,9 +170,10 @@ fn part_rights(part: Option<&Part>) -> RightSet {
 fn publication_terminal(
     mut terminal: Option<proto::PublicationPart>, expectations: Vec<proto::ExpectGlobal>, incarnation: Option<FenceIncarnation>,
 ) -> Option<proto::PublicationPart> {
-    if !expectations.is_empty() || incarnation.is_some() {
+    let existing = terminal.as_ref().map_or(0, |part| part.conditions);
+    if let Some(count) = terminal_update(existing, expectations.len() as u64, incarnation.is_some()) {
         let part = terminal.get_or_insert_with(Default::default);
-        part.conditions = part.conditions.saturating_add(expectations.len() as u64);
+        part.conditions = count;
         part.expect_global.extend(expectations);
     }
     terminal
@@ -370,8 +371,7 @@ impl Iterator for PublicationPages {
     type Item = proto::PublicationReplyPage;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.offset == self.bytes.len() { return None; }
-        let end = (self.offset + rtdb_adapter_api::evidence::publication::PAGE_BYTES).min(self.bytes.len());
+        let end = page_end(self.offset, self.bytes.len(), rtdb_adapter_api::evidence::publication::PAGE_BYTES)?;
         let page = proto::PublicationReplyPage {
             commitment: Some(self.commitment.clone()), offset: self.offset as u64, payload: self.bytes.slice(self.offset..end),
         };

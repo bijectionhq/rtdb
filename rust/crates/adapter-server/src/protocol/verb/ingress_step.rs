@@ -139,9 +139,58 @@ pub(crate) fn needs_witness(verb: Verb) -> bool {
     }
 }
 
+/// Only a single header can proceed to peer and deadline validation.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Answer<T> {
+    Check(T),
+    Plain,
+    StatusOnly,
+    Refuse,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Check <==> first is Some && !extra,
+        out matches Answer::Check(value) ==> first == Some(value),
+        out is Plain <==> first is None && !extra && !bounded,
+        out is StatusOnly <==> first is None && !extra && bounded && terminal,
+        out is Refuse <==> extra || (first is None && bounded && !terminal),
+))]
+pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: bool) -> Answer<T> {
+    if extra {
+        return Answer::Refuse;
+    }
+    match first {
+        Some(value) => Answer::Check(value),
+        None => {
+            if !bounded {
+                Answer::Plain
+            } else if terminal {
+                Answer::StatusOnly
+            } else {
+                Answer::Refuse
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_terminal_status_excuses_only_an_absent_witness_and_releases_no_bounded_body() {
+        assert_eq!(answer(None::<u8>, false, true, true), Answer::StatusOnly);
+        assert_eq!(answer(None::<u8>, false, true, false), Answer::Refuse);
+        assert_eq!(answer(None::<u8>, false, false, false), Answer::Plain);
+        for bounded in [false, true] {
+            for terminal in [false, true] {
+                assert_eq!(answer(Some(7), false, bounded, terminal), Answer::Check(7));
+                assert_eq!(answer(Some(7), true, bounded, terminal), Answer::Refuse);
+            }
+        }
+    }
 
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {

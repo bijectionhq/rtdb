@@ -196,8 +196,11 @@ impl StreamExpiry {
         let before = clock.now();
         let wall = self.wall.now();
         let after = clock.now();
-        if before < self.last_tick || after < before || after >= self.deadline
-            || self.held.elapsed(clock) >= self.lifetime || !valid_wall(wall) || wall >= self.endpoint
+        if !step::tick_window(before < self.last_tick, after < before, after >= self.deadline)
+            || !step::peer_window(
+                self.held.elapsed(clock).as_nanos(), self.lifetime.as_nanos(),
+                valid_wall(wall), wall.as_micros(), self.endpoint.as_micros(),
+            )
         {
             self.closed.cancel();
             return false;

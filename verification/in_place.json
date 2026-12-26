@@ -124,6 +124,13 @@
         "rtdb_adapter_api::typed::planning::planning_step::ordinals": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::places": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::planning::planning_step::wait_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
+        "rtdb_adapter_api::typed::reply_bytes::room_step::growth": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+        "rtdb_adapter_api::typed::reply_bytes::room_step::plus": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::count": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::holding": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::named": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::ordered": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+        "rtdb_adapter_api::typed::retention::pin_step::size": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::database_allowed": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::encoded_from": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
         "rtdb_adapter_api::typed::rows::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
@@ -522,6 +529,55 @@
           "find": "pub fn writer_fence_loss_matches(same_loss: bool) -> bool {\n    same_loss\n}",
           "replace": "pub fn writer_fence_loss_matches(same_loss: bool) -> bool {\n    !same_loss\n}",
           "defect": "writer_fence_loss_matches inverts loss equality."
+        },
+        "adapter_reply_room_growth": {
+          "function": "rtdb_adapter_api::typed::reply_bytes::room_step::growth",
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "if needed <= capacity {",
+          "replace": "if needed < capacity {",
+          "defect": "Replaces a buffer that fits exactly."
+        },
+        "adapter_reply_room_plus": {
+          "function": "rtdb_adapter_api::typed::reply_bytes::room_step::plus",
+          "file": "rust/crates/adapter-api/src/typed/reply_bytes/room_step.rs",
+          "find": "{ usize::MAX } else { left + right }",
+          "replace": "{ 0 } else { left + right }",
+          "defect": "Treats an overflowing append as empty."
+        },
+        "adapter_pin_counts_count": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::count",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "{ n as u32 } else { u32::MAX }",
+          "replace": "{ n as u32 } else { 0 }",
+          "defect": "Wraps an oversized count to zero."
+        },
+        "adapter_pin_counts_holding": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::holding",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "named(length) && pins != 0",
+          "replace": "named(length) || pins != 0",
+          "defect": "Accepts a named holding with no pins."
+        },
+        "adapter_pin_counts_named": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::named",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "length != 0",
+          "replace": "length > 1",
+          "defect": "Rejects a one-byte holder."
+        },
+        "adapter_pin_counts_ordered": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::ordered",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": " && classes.2 == expected.2",
+          "replace": "",
+          "defect": "Ignores the final register class."
+        },
+        "adapter_pin_counts_size": {
+          "function": "rtdb_adapter_api::typed::retention::pin_step::size",
+          "file": "rust/crates/adapter-api/src/typed/retention/pin_step.rs",
+          "find": "    n as usize\n",
+          "replace": "    0usize\n",
+          "defect": "Discards every positive count."
         },
         "w13_c10_rows_database_allowed": {
           "function": "rtdb_adapter_api::typed::rows::rows_step::database_allowed",
@@ -37552,6 +37608,8 @@
         "rtdb_net::listen::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::listen::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
         "rtdb_net::net_step::can_bind": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::tick_window": "rust/crates/net/src/net_step.rs",
+        "rtdb_net::net_step::peer_window": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::live_peer": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::may_dial": "rust/crates/net/src/net_step.rs",
         "rtdb_net::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
@@ -37585,6 +37643,18 @@
           "file": "rust/crates/net/src/net_step.rs",
           "find": "    tls && !bound && !backwards",
           "replace": "    tls && !backwards"
+        },
+        "peer_io_tick_window": {
+          "function": "rtdb_net::net_step::tick_window",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    !regressed && !reversed && !due",
+          "replace": "    !reversed && !due"
+        },
+        "peer_io_peer_window": {
+          "function": "rtdb_net::net_step::peer_window",
+          "file": "rust/crates/net/src/net_step.rs",
+          "find": "    elapsed < lifetime && stands_at",
+          "replace": "    elapsed <= lifetime && stands_at"
         },
         "w16_c03_net_live_peer": {
           "function": "rtdb_net::net_step::live_peer",
@@ -62422,6 +62492,7 @@
         "rtdb_wire::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::copied": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",

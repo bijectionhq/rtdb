@@ -10,6 +10,9 @@ use crate::{
     TypedValue, data::v1::{self as wire, custody::{check_footprints, sent}},
 };
 
+mod reply_step;
+use reply_step::Selection;
+
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
 static SCHEMAS: LazyLock<Schemas<Infallible>> = LazyLock::new(|| {
@@ -36,7 +39,7 @@ impl TypedReadRequest {
         let schema = SCHEMAS.schema::<wire::ReadReply>().ok_or(Protocol("ReadReply has no descriptor"))?;
         let walked = SCHEMAS.walk(schema, &bytes, false).map_err(|_| Protocol("unread field in ReadReply"))?;
         // Bound both the frame and amplification by repeated nested messages before allocating the reply.
-        if walked.too_many || bytes.len() > 64 << 20 || walked.memory > 128 << 20 {
+        if !reply_step::within_budget(walked.too_many, bytes.len(), walked.memory) {
             return Err(Protocol("ReadReply exceeds the analytical decoder's bounds"));
         }
         let reply = wire::ReadReply::decode(bytes).map_err(|_| Protocol("invalid ReadReply"))?;
@@ -48,15 +51,14 @@ impl TypedReadRequest {
             Some(Outcome::Refusal(refusal)) => return Err(ReadError::from(refusal)),
             None => return Err(Protocol("ReadReply has no outcome")),
         };
-        if !page.complete || page.speculative.is_some() || page.audit.is_some() || page.answers.len() != 1 {
+        if !reply_step::one_page(page.complete, page.speculative.is_some(), page.audit.is_some(), page.answers.len()) {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
         let cut = page.cut.as_ref().ok_or(Protocol("missing cut"))?.told().map_err(|_| Protocol("invalid cut"))?;
-        if cut.database != self.database_id || cut.position != self.at {
-            return Err(ReadError::SelectionUnavailable);
-        }
-        if cut.position == 0 && cut.time_micros.is_some() {
-            return Err(Protocol("genesis cannot have a commit time"));
+        match reply_step::select_cut(cut.database == self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
+            Selection::Unavailable => return Err(ReadError::SelectionUnavailable),
+            Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
+            Selection::Exact => {}
         }
         if let Some(certificate) = page.evidence.as_ref().and_then(|e| e.certificate.as_ref())
             && !matches!(&certificate.opening, Some(wire::cut_certificate::Opening::SingleLog(_)))
@@ -73,7 +75,7 @@ impl TypedReadRequest {
         let Some(wire::answer::Answer::Rows(rows)) = answer.answer else {
             return Err(Protocol("expected a Rows answer"));
         };
-        if rows.arrow_ipc.is_empty() || rows.ranked_resume.is_some() || rows.ranked_meta.is_some() {
+        if !reply_step::primary_rows(rows.arrow_ipc.len(), rows.ranked_resume.is_some(), rows.ranked_meta.is_some()) {
             return Err(Protocol("invalid PrimaryRows answer"));
         }
         let resume = rows.resume.map(resume).transpose()?;
@@ -109,9 +111,33 @@ fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &Typed
     let next = position(next)?;
     if let Some(previous) = previous {
         let previous = position(previous)?;
-        if previous.1.is_some() != next.1.is_some() || next <= previous {
+        let order = next.0.cmp(previous.0);
+        if !reply_step::advances(order.is_gt(), order.is_eq(), previous.1, next.1) {
             return Err(Protocol("PrimaryRows resume cursor did not advance"));
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Selection, reply_step::{select_cut, within_budget}};
+
+    #[test]
+    fn both_reply_budgets_are_inclusive_and_repetition_is_independent() {
+        let frame = 64 << 20;
+        let memory = 128 << 20;
+        assert!(within_budget(false, frame, memory));
+        assert!(!within_budget(false, frame + 1, 0));
+        assert!(!within_budget(false, 0, memory + 1));
+        assert!(!within_budget(true, 0, 0));
+    }
+
+    #[test]
+    fn selection_mismatch_precedes_genesis_validation() {
+        assert!(matches!(select_cut(false, 0, 0, true), Selection::Unavailable));
+        assert!(matches!(select_cut(true, 0, 1, true), Selection::Unavailable));
+        assert!(matches!(select_cut(true, 0, 0, true), Selection::TimedGenesis));
+        assert!(matches!(select_cut(true, 0, 0, false), Selection::Exact));
+    }
 }
