@@ -258,4 +258,100 @@ fn charge_and_return<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
     }
 }
 
+/// The same live bytes are present in every counter and tenant share on the path.
+pub open spec fn retains<C, T, E, L>(
+    level: Level<C, T, E, L>, before: Sheet, now: Sheet, change: int,
+) -> bool
+    decreases level.depth,
+{
+    let at = level.depth as int;
+    &&& before.held[at] + change <= now.held[at] <= level.limit
+    &&& (level.up is Shared ==> before.beside[at] + change <= now.beside[at])
+    &&& match above(level) {
+        Some(parent) => parent.depth + 1 == level.depth && retains(parent, before, now, change),
+        None => true,
+    }
+}
+
+pub open spec fn fits_everywhere<C, T, E, L>(
+    level: Level<C, T, E, L>, before: Sheet, amount: int,
+) -> bool
+    decreases level.depth,
+{
+    &&& before.held[level.depth as int] + amount <= level.limit
+    &&& match above(level) {
+        Some(parent) => parent.depth + 1 == level.depth && fits_everywhere(parent, before, amount),
+        None => true,
+    }
+}
+
+/// A leaf count bounds every ancestor during an ordinary or shared walk.
+/// A parent can be ahead of its child, but it cannot count a sibling's bytes for the child.
+proof fn retained_along_path<C, T, E, L>(
+    level: Level<C, T, E, L>, before: Sheet, now: Sheet, change: int,
+)
+    requires
+        counters(level) > 0, stands(level, before), covered(level, now),
+        before.others == now.others,
+        before.held[level.depth as int] + change <= now.held[level.depth as int],
+    ensures retains(level, before, now, change), fits_everywhere(level, before, change),
+    decreases level.depth,
+{
+    if let Some(parent) = above(level) {
+        let at = parent.depth as int;
+        assert(part(now, at) >= part(before, at) + change);
+        retained_along_path(parent, before, now, change);
+    }
+}
+
+/// LEVEL-7: while one claim is live, a second one either rolls back or is released.
+/// At every intermediate step the first charge remains in every ancestor and share.
+/// The two opposite bounds at the end give the exact balance for the entire path.
+fn overlapping_claims<'a, C, T, E, L, B: Books<'a, C, T, E, L>>(
+    level: &'a Level<C, T, E, L>, books: B, first: usize, second: usize,
+) -> (out: (B, bool, bool))
+    requires stands(*level, books.sheet()), counters(*level) > 0,
+    ensures
+        stands(*level, out.0.sheet()), out.0.sheet().others == books.sheet().others,
+        retains(*level, books.sheet(), out.0.sheet(), if out.1 { first as int } else { 0 }),
+        retains(*level, out.0.sheet(), books.sheet(), if out.1 { -(first as int) } else { 0 }),
+        out.1 && out.2 ==> fits_everywhere(*level, books.sheet(), first + second),
+        out.1 ==> forall|i: int| books.seen().len() + counters(*level) <= i < out.0.seen().len()
+            ==> retains(*level, books.sheet(), #[trigger] out.0.seen()[i], first as int),
+{
+    let ghost start = books.sheet();
+    let mut books = books;
+    let kept = take_at(level, &mut books, first).is_ok();
+    let ghost left = books.sheet();
+    let ghost prior = books.seen();
+    let ghost charge = if kept { first as int } else { 0int };
+    let joined = take_at(level, &mut books, second).is_ok();
+    if joined {
+        let ghost both = books.sheet();
+        let ghost middle = books.seen();
+        proof {
+            at_rest_covers(*level, both);
+            retained_along_path(*level, start, both, charge + second);
+        }
+        give_at(level, &mut books, second);
+        proof {
+            then_watched(*level, left, both, prior, middle, books.seen(), left.held[level.depth as int]);
+        }
+    }
+    proof {
+        let end = books.sheet();
+        at_rest_covers(*level, end);
+        at_rest_covers(*level, start);
+        retained_along_path(*level, start, end, charge);
+        retained_along_path(*level, end, start, -charge);
+        let seen = books.seen();
+        assert forall|i: int| prior.len() <= i < seen.len()
+            implies retains(*level, start, #[trigger] seen[i], charge) by {
+            assert(passes(*level, left, seen[i], left.held[level.depth as int]));
+            retained_along_path(*level, start, seen[i], charge);
+        }
+    }
+    (books, kept, joined)
+}
+
 }

@@ -1,5 +1,5 @@
 {
-  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
+  "summary": "A bounded chain of node, ordinary, shared, overdraft and prepaid memory budgets implements the Account contract used by memory_reservation. Each return is bounded by the holder's charge. The per-caller history preserves coverage during admission, refusal and rollback. At a root, a successful change records one step and a refusal must report usage incompatible with the request. Two disjoint contributions preserve all coverage and settled accounting relations exactly when their combined counts fit at every level. On paths of ordinary and shared budgets, each admission and release visits each counter once, and a refusal names the request and compensates exactly the counters reached before it. When a competing claim is returned or refused, each observed intermediate step still covers the first live charge through every ordinary and shared ancestor. The concrete Books implementations remain assumptions, including atomic exchange, subtraction, share and lock semantics. The decomposition of actual concurrent executions into disjoint contributions remains unproved.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/memory/kinds.rs"
@@ -31,9 +31,62 @@
     "proof::laws::concurrent_snapshots": "verification/verus/budget_level/laws.rs",
     "proof::laws::paired_changes": "verification/verus/budget_level/laws.rs",
     "proof::laws::charge_and_return": "verification/verus/budget_level/laws.rs",
+    "proof::laws::retained_along_path": "verification/verus/budget_level/laws.rs",
+    "proof::laws::overlapping_claims": "verification/verus/budget_level/laws.rs",
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "second_claim_uses_zero_bytes": {
+      "defect": "The rival claims zero but announces that both full requests fit.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "let joined = take_at(level, &mut books, second).is_ok();",
+          "replace": "let joined = take_at(level, &mut books, 0).is_ok();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "overlapping_claims",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "second_release_leaves_all_its_bytes": {
+      "defect": "The release after an overlapping claim publishes a zero-byte change and strands the second charge in every ancestor.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "give_at(level, &mut books, second);",
+          "replace": "give_at(level, &mut books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "overlapping_claims",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "shared_ancestor_counts_the_reservation_twice": {
+      "defect": "The tenant is held responsible twice for a live charge already recorded once in its share.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "before.beside[at] + change <= now.beside[at]",
+          "replace": "before.beside[at] + 2 * change <= now.beside[at]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "retained_along_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "parent_exhaustion_becomes_size_overflow": {
       "defect": "The child reports an address-space overflow when its parent rejected a feasible machine size.",
       "mutate": [
