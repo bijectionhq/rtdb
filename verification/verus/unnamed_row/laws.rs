@@ -3,6 +3,14 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Only a complete search with no misses clears a relative that still reads the issuer's files.
+fn a_shared_search_never_clears_an_unfinished_read(missed: usize, unfinished: bool) {
+    let found = searched_step::shared_findings(missed, unfinished);
+    let result = searched_step::by_shared_search(found);
+    assert((result matches Ok(Relative::Searched)) == (!unfinished && missed == 0));
+    assert(missed > 0 ==> (result matches Err(count) && count == missed));
+}
+
 /// UNNAMED-1: a row that stands in the issuer's history, carries a closed unit and has no name in the ledger is found, wherever
 /// it lies.
 fn a_row_that_the_index_missed_is_found(rows: &[CarryingRow], Ghost(at): Ghost<int>)

@@ -31,7 +31,10 @@
     "proof::laws::an_issuer_that_is_not_over_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_fork_that_was_born_during_the_search_keeps_it_owed": "verification/verus/unnamed_row/laws.rs",
     "proof::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
-    "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs"
+    "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::shared_findings": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::by_shared_search": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::a_shared_search_never_clears_an_unfinished_read": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
     "a_judged_database_counts_as_open": {
@@ -303,6 +306,40 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "function": "nothing_left",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "shared_findings": {
+      "defect": "An exhausted search forgets a known miss.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if missed > 0 || !unfinished",
+          "replace": "if !unfinished"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "shared_findings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "by_shared_search": {
+      "defect": "Absent evidence discharges a shared search.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "None => Ok(Relative::Unsearched)",
+          "replace": "None => Ok(Relative::Searched)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "by_shared_search",
+          "category": "postcondition not satisfied"
         }
       ]
     }

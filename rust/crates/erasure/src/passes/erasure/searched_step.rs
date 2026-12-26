@@ -65,6 +65,30 @@ pub(crate) enum Relative {
     Unsearched,
 }
 
+/// A known miss survives exhaustion of the page budget. Only a complete search can report zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if unfinished && missed == 0 { None } else { Some(missed) }),
+))]
+pub(super) fn shared_findings(missed: usize, unfinished: bool) -> Option<usize> {
+    if missed > 0 || !unfinished { Some(missed) } else { None }
+}
+
+/// Missing evidence leaves the search owed. Preserve the exact count for the refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out matches Ok(Relative::Searched)) == (found == Some(0usize)),
+        (out matches Ok(Relative::Unsearched)) == (found is None),
+        !(out matches Ok(Relative::Gone)),
+        out matches Err(count) ==> count > 0 && found == Some(count),
+))]
+pub(super) fn by_shared_search(found: Option<usize>) -> Result<Relative, usize> {
+    match found {
+        Some(0) => Ok(Relative::Searched),
+        Some(count) => Err(count),
+        None => Ok(Relative::Unsearched),
+    }
+}
+
 /// How a relative stands that resolved the erase with an entry of its own. `closes` says that this entry closes each unit of
 /// the erase, and `owed` that it still waits for its own search.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -172,6 +196,14 @@ pub(crate) fn nothing_left(over: bool, issuer: u128, judged: &[Judged], again: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_shared_search_without_misses_clears_the_relative() {
+        assert_eq!(by_shared_search(shared_findings(0, false)), Ok(Relative::Searched));
+        assert_eq!(by_shared_search(shared_findings(0, true)), Ok(Relative::Unsearched));
+        assert_eq!(by_shared_search(shared_findings(3, false)), Err(3));
+        assert_eq!(by_shared_search(shared_findings(3, true)), Err(3));
+    }
 
     #[test]
     fn only_a_root_at_or_past_the_erase_ends_its_search() {

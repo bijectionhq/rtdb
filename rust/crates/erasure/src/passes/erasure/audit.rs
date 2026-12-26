@@ -653,7 +653,7 @@ impl<'a> ErasureAudit<'a> {
             if !head.contains_origin(Basis::new(erased.issuer.into_bytes(), erased.position)) { return Ok(None); }
             missed.extend(self.unnamed_in(erased, &catalog, &head, &sources, content, &mut ledgers).await?);
         }
-        Ok((!missed.is_empty() || !content.budget.unfinished).then_some(missed.len()))
+        Ok(searched_step::shared_findings(missed.len(), content.budget.unfinished))
     }
 
     /// What the metadata patches of `issuer`'s erases took out of the views of `file`, an original: walking every

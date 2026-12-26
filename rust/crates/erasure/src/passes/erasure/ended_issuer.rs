@@ -9,7 +9,7 @@
 //! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
 //! roots of any ended database can also leave before a pass ran.
 
-use super::{*, searched_step::{Judged, Relative, by_own_entry, issuer_is_over, nothing_left}};
+use super::{*, searched_step::{Judged, Relative, by_own_entry, by_shared_search, issuer_is_over, nothing_left}};
 use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
@@ -112,14 +112,11 @@ impl Collector {
                 let closes = erased.closed_units.iter().all(|unit| own.units.contains(unit));
                 by_own_entry(closes, records.evidence(database, at).await?.owes_search(database, at, &own))
             } else {
-                match plan.member(database).await? {
-                    Some(reader) => match auditor.search_shared(erased, &plan, &reader, content).await? {
-                        Some(0) => Relative::Searched,
-                        Some(unnamed_files) => return Err(self.found_unnamed(erased, unnamed_files)),
-                        None => Relative::Unsearched,
-                    },
-                    None => Relative::Unsearched,
-                }
+                let found = match plan.member(database).await? {
+                    Some(reader) => auditor.search_shared(erased, &plan, &reader, content).await?,
+                    None => None,
+                };
+                by_shared_search(found).map_err(|count| self.found_unnamed(erased, count))?
             };
             judged.push(Judged { database: database.as_u128(), relative });
         }
