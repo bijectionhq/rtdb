@@ -71,6 +71,28 @@ theorem link_group_covers (same : Bool) (start required through : Nat) :
     group_covers same start required through ↔ EmbeddedWal.groupCovers same start required through := by
   simp [group_covers, EmbeddedWal.groupCovers, and_assoc]
 
+theorem link_session_stopped (failed : Bool) (holders : Option Nat) :
+    session_stopped failed holders ↔ EmbeddedWal.sessionStopped failed holders := by
+  simp [session_stopped, EmbeddedWal.sessionStopped]
+
+def replyPathOf : ReplyPath → EmbeddedWal.ReplyPath
+  | .Direct => .direct
+  | .Group => .group
+
+theorem link_permits_reply (path : ReplyPath) (grouped stopped : Bool) :
+    permits_reply path grouped stopped ↔ EmbeddedWal.permitsReply (replyPathOf path) grouped stopped := by
+  cases path <;> cases grouped <;> cases stopped <;> simp [permits_reply, EmbeddedWal.permitsReply, replyPathOf]
+
+theorem link_turn_settled (stopped pending : Bool) :
+    turn_settled stopped pending ↔ EmbeddedWal.turnSettled stopped pending := by
+  cases stopped <;> cases pending <;> simp [turn_settled, EmbeddedWal.turnSettled]
+
+#print axioms link_session_stopped
+#print axioms link_permits_reply
+#print axioms link_turn_settled
+#print axioms EmbeddedWal.reply_paths_disjoint
+#print axioms EmbeddedWal.deferred_only_after_clock
+
 theorem link_receipt_origin (log : Bool) (pos : Nat) (time : Int) (head : Nat) (stamp : Int) :
     receipt_origin log pos time head stamp ↔ EmbeddedWal.receiptOrigin log pos time head stamp := by
   simp [receipt_origin, EmbeddedWal.receiptOrigin, and_assoc]

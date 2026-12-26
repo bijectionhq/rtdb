@@ -24,6 +24,29 @@ def authorizes (group : GroupCompletion) (owner required : Nat) : Prop :=
 def groupCovers (same : Bool) (start required through : Nat) : Prop :=
   same = true ∧ start ≤ required ∧ required ≤ through
 
+inductive ReplyPath where
+  | direct
+  | group
+
+def sessionStopped (failed : Bool) (holders : Option Nat) : Prop :=
+  failed = true ∨ holders = some 1
+
+def permitsReply (path : ReplyPath) (grouped stopped : Bool) : Prop :=
+  stopped = false ∧ match path with
+    | .direct => grouped = false
+    | .group => grouped = true
+
+def turnSettled (stopped pending : Bool) : Prop := stopped = false ∧ pending = false
+
+theorem reply_paths_disjoint (grouped stopped : Bool) :
+    ¬ (permitsReply .direct grouped stopped ∧ permitsReply .group grouped stopped) := by
+  cases grouped <;> simp [permitsReply]
+
+theorem deferred_only_after_clock (grouped stopped pending : Bool) :
+    permitsReply .group grouped stopped ∧ turnSettled stopped pending ↔
+      grouped = true ∧ stopped = false ∧ pending = false := by
+  cases grouped <;> cases stopped <;> simp [permitsReply, turnSettled]
+
 theorem group_covers_iff (group : GroupCompletion) (owner required : Nat) :
     groupCovers (decide (group.identity = owner)) group.start required group.through ↔
       authorizes group owner required := by

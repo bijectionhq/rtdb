@@ -27,6 +27,10 @@ pub(super) enum Owed<T> {
     Effect(T),
 }
 
+#[derive(Clone, Copy)]
+// lean-link: embedded_wal
+pub(super) enum ReplyPath { Direct, Group }
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -101,6 +105,34 @@ pub(super) fn group_covers(same: bool, start: u64, required: u64, through: u64) 
     start <= required && required <= through
 }
 
+/// A lone session reference means the rotation capture was lost.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (failed || holders == Some(1usize)),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.sessionStopped
+pub(super) fn session_stopped(failed: bool, holders: Option<usize>) -> bool {
+    failed || matches!(holders, Some(1))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!stopped && ((path is Group && grouped) || (path is Direct && !grouped))),
+))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.permitsReply
+pub(super) fn permits_reply(path: ReplyPath, grouped: bool, stopped: bool) -> bool {
+    if stopped { return false; }
+    match path {
+        ReplyPath::Direct => !grouped,
+        ReplyPath::Group => grouped,
+    }
+}
+
+/// A deferred reply may be bound only after the turn's last effect has taken its clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!stopped && !pending)))]
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.turnSettled
+pub(super) fn turn_settled(stopped: bool, pending: bool) -> bool {
+    !pending && !stopped
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (log && 0 < pos && ((pos == head && time == stamp) || (pos < head && time < stamp))),
     out ==> pos <= head && time <= stamp,
@@ -173,6 +205,26 @@ pub(super) fn before_seal(entry: &[u8], length: usize) -> &[u8] {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_rotation_stops_both_reply_paths_and_a_pending_clock_blocks_deferral() {
+        assert!(!session_stopped(false, None));
+        assert!(!session_stopped(false, Some(2)));
+        assert!(session_stopped(true, Some(2)));
+        let lost = session_stopped(false, Some(1));
+        assert!(lost);
+        for path in [ReplyPath::Direct, ReplyPath::Group] {
+            assert!(!permits_reply(path, false, lost));
+            assert!(!permits_reply(path, true, lost));
+        }
+        assert!(permits_reply(ReplyPath::Group, true, false));
+        assert!(!permits_reply(ReplyPath::Direct, true, false));
+        assert!(permits_reply(ReplyPath::Direct, false, false));
+        assert!(!permits_reply(ReplyPath::Group, false, false));
+        assert!(turn_settled(false, false));
+        assert!(!turn_settled(false, true));
+        assert!(!turn_settled(lost, false));
+    }
 
     #[test]
     fn a_register_takes_one_position_and_a_submission_can_follow_an_intervening_erase() {

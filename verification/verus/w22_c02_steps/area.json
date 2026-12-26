@@ -23,6 +23,10 @@
     "proof::writer_step::submission_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::register_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::laws::advancing_preserves_the_prior_receipt": "verification/verus/w22_c02_steps/laws.rs",
+    "proof::writer_step::session_stopped": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::permits_reply": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::writer_step::turn_settled": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "proof::laws::exactly_one_reply_path": "verification/verus/w22_c02_steps/laws.rs",
     "proof::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::decisions_since": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "proof::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
@@ -136,6 +140,21 @@
       "defect": "A stationary control takes the next register position.",
       "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"if !register { return false; }","replace":"if !register { return true; }"}],
       "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"register_advance","category":"postcondition not satisfied"}]
+    },
+    "lose_rotation": {
+      "defect": "A lost capture leaves the writer live.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"failed || matches!(holders, Some(1))","replace":"failed || matches!(holders, Some(0))"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"session_stopped","category":"postcondition not satisfied"}]
+    },
+    "bypass_group": {
+      "defect": "A grouped turn takes the synchronous reply path.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"ReplyPath::Direct => !grouped,","replace":"ReplyPath::Direct => true,"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"permits_reply","category":"postcondition not satisfied"}]
+    },
+    "defer_pending_clock": {
+      "defect": "A pending clock leaves as if the turn had settled.",
+      "mutate": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","find":"!pending && !stopped","replace":"!stopped"}],
+      "expect": [{"file":"rust/crates/typed-memory/src/durable/writer/writer_step.rs","function":"turn_settled","category":"postcondition not satisfied"}]
     },
     "w22_c02_writer_receipt_origin": {
       "defect": "Sign a receipt for another log at the same head.",

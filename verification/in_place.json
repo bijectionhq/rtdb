@@ -110325,6 +110325,9 @@
         "rtdb_typed_memory::durable::writer::writer_step::pending_clock": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::submission_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::register_advance": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::session_stopped": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::permits_reply": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+        "rtdb_typed_memory::durable::writer::writer_step::turn_settled": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::receipt_origin": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::durable::writer::writer_step::states": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
         "rtdb_typed_memory::memory::clock_step::all_held": "rust/crates/typed-memory/src/memory/clock_step.rs",
@@ -111887,6 +111890,24 @@
           "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
           "find": "if !register { return false; }",
           "replace": "if !register { return true; }"
+        },
+        "w22_c02_writer_lose_rotation": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::session_stopped",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "failed || matches!(holders, Some(1))",
+          "replace": "failed || matches!(holders, Some(0))"
+        },
+        "w22_c02_writer_bypass_group": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::permits_reply",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "ReplyPath::Direct => !grouped,",
+          "replace": "ReplyPath::Direct => true,"
+        },
+        "w22_c02_writer_defer_pending_clock": {
+          "function": "rtdb_typed_memory::durable::writer::writer_step::turn_settled",
+          "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+          "find": "!pending && !stopped",
+          "replace": "!stopped"
         },
         "w22_c02_writer_receipt_origin": {
           "function": "rtdb_typed_memory::durable::writer::writer_step::receipt_origin",

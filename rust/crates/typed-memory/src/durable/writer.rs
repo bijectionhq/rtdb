@@ -17,7 +17,7 @@ use super::stored::{DecisionKind, InvalidDecision, checked_kind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_step;
-use writer_step::{Judged, Owed};
+use writer_step::{Judged, Owed, ReplyPath};
 
 type Collection = RaisedFloor<TimedCut>;
 
@@ -488,7 +488,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// The capture and this session are the only two holders. Losing the
     /// capture before finishing leaves the physical publication uncertain.
     pub fn stopped(&self) -> bool {
-        self.log.stopped() || self.rotation.as_ref().is_some_and(|id| Arc::strong_count(id) == 1)
+        writer_step::session_stopped(self.log.stopped(), self.rotation.as_ref().map(Arc::strong_count))
     }
     pub fn stop(&mut self) { self.log.stop(); }
     pub fn idle(&self) -> bool { self.log.between_turns(&self.pending) }
@@ -509,7 +509,7 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// Begin the next host operation under the group lock. An abandoned
     /// operation can no longer defer a reply after the next operation begins.
     pub fn begin_reply(&mut self) -> io::Result<ReplyTurn> {
-        require!(self.group.is_some() && !self.stopped(), "no active WAL group");
+        require!(writer_step::permits_reply(ReplyPath::Group, self.grouping(), self.stopped()), "no active WAL group");
         let turn = Arc::new(());
         self.turn = Some(Arc::clone(&turn));
         Ok(ReplyTurn(turn))
@@ -521,14 +521,14 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
         let group = self.group.as_ref().ok_or_else(|| invalid("no active WAL group"))?;
         require!(self.turn.as_ref().is_some_and(|active| Arc::ptr_eq(active, &turn.0)), "reply outside its WAL turn");
         self.turn = None;
-        require!(!self.stopped() && self.pending.is_none(), "unfinished WAL turn");
+        require!(writer_step::turn_settled(self.stopped(), self.pending.is_some()), "unfinished WAL turn");
         Ok(PendingReply { group: Arc::clone(group), required: self.sequence(), value })
     }
 
     /// Only a synchronous, ungrouped turn can answer here. A grouped turn
     /// must settle its clock, defer under the lock and await end_group.
     pub fn finish_reply<T>(&mut self, value: T) -> io::Result<T> {
-        require!(!self.grouping() && !self.stopped(), "cannot answer outside a WAL barrier");
+        require!(writer_step::permits_reply(ReplyPath::Direct, self.grouping(), self.stopped()), "cannot answer outside a WAL barrier");
         self.flush()?;
         Ok(value)
     }

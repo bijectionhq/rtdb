@@ -31985,9 +31985,13 @@ rust/crates/typed-memory/src/durable/local/family/manifest.rs	key	shell	Copies t
 rust/crates/typed-memory/src/durable/local/family/manifest.rs	new	shell	Pairs immutable record bytes with their SHA-256 digest and no cached history root.
 rust/crates/typed-memory/src/durable/maintenance.rs	expiry_page	shell	Reads expired keys and projects the two clocks into expiry_plan, drawing the maintenance key only for its commit case.
 rust/crates/typed-memory/src/durable/writer.rs	answers	shell	publishes the journal record of the newly recorded answers, if the engine gives one
+rust/crates/typed-memory/src/durable/writer.rs	begin_reply	shell	Requests the grouped path from permits_reply and installs the new turn allocation.
 rust/crates/typed-memory/src/durable/writer.rs	collect	shell	publishes the collection that the engine planned and hands back the raised floor; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	control	shell	Keeps an identical timed cut or requires register_advance followed by the same submission check.
+rust/crates/typed-memory/src/durable/writer.rs	defer	shell	Checks the active turn by allocation identity, consumes it, and binds the settled reply to the current group and sequence.
 rust/crates/typed-memory/src/durable/writer.rs	encode	shell	Writes the derived decision tag and the five borrowed fields in journal order.
+rust/crates/typed-memory/src/durable/writer.rs	end_group	shell	Takes the active group, finishes the journal turn and returns its covered sequence only after a successful barrier on a live session.
+rust/crates/typed-memory/src/durable/writer.rs	finish_reply	shell	Uses permits_reply for the direct path and propagates flush failure before returning the value.
 rust/crates/typed-memory/src/durable/writer.rs	fire	shell	publishes the due firing, if the engine gives one; a refusal of the engine is the answer
 rust/crates/typed-memory/src/durable/writer.rs	flush	shell	settles a turn without an effect
 rust/crates/typed-memory/src/durable/writer.rs	install	shell	hands each kind of decision to the engine method of its kind
@@ -32000,11 +32004,11 @@ rust/crates/typed-memory/src/durable/writer.rs	receipt_cut	shell	Projects the lo
 rust/crates/typed-memory/src/durable/writer.rs	recorded_cut	shell	Asks receipt_cut for the supplied head under the current database cut.
 rust/crates/typed-memory/src/durable/writer.rs	release	shell	Projects group allocation identity and all three sequence bounds into group_covers before moving out the reply.
 rust/crates/typed-memory/src/durable/writer.rs	stamp	shell	reads the position and the ancestry of the engine
-rust/crates/typed-memory/src/durable/writer.rs	stopped	shell	maps each kind of log stop to its diagnostic
+rust/crates/typed-memory/src/durable/writer.rs	stopped	shell	Projects the log fence and outstanding rotation holder count into session_stopped. The free function maps a log stop to its diagnostic.
 rust/crates/typed-memory/src/durable/writer.rs	submission	shell	Feeds both cut positions and timestamps with the database equality to submission_advance and preserves the supplied sequence.
 rust/crates/typed-memory/src/durable/writer.rs	unchanged_since	shell	Checks the current cut as a stationary control without a WAL sequence.
 rust/crates/typed-memory/src/durable/writer.rs	volatile_register	shell	Samples the cuts around the caller's register and forwards both to the control check.
-rust/crates/typed-memory/src/durable/writer.rs	witness	shell	flushes the pending clock and holds the next one that the engine derives
+rust/crates/typed-memory/src/durable/writer.rs	witness	shell	Reads the submission witness or flushes the pending clock and holds the next one that the engine derives.
 rust/crates/typed-memory/src/memory.rs	admit	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-memory/src/memory.rs	admit_group	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	admit_witness_interest	shell	thin guard or option-projection shell delegating decisions to verified rules

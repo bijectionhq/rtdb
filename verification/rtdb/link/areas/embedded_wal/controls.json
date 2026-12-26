@@ -1,5 +1,26 @@
 [
   {
+    "name": "spec_lose_rotation",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "failed || holders == Some(1usize)",
+    "replace": "failed || holders == Some(0usize)",
+    "theorem": "link_session_stopped"
+  },
+  {
+    "name": "spec_bypass_group",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "path is Direct && !grouped",
+    "replace": "path is Direct && grouped",
+    "theorem": "link_permits_reply"
+  },
+  {
+    "name": "spec_defer_pending_clock",
+    "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
+    "find": "out == (!stopped && !pending)",
+    "replace": "out == (!stopped || !pending)",
+    "theorem": "link_turn_settled"
+  },
+  {
     "name": "spec_reuse_prior_time",
     "file": "rust/crates/typed-memory/src/durable/writer/writer_step.rs",
     "find": "previous == 0 || time < stamp",
