@@ -5191,6 +5191,7 @@ rust/crates/plan/src/backfill/backfill_step.rs	w20_c03_steps	verus	keep	r-w4-que
 rust/crates/plan/src/backfill_span.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active
 rust/crates/plan/src/backfill_span.rs	w19_c05_steps	verus	keep	r-w4-query	Backfill visibility, drop reach and allocation accounting (w19_c05_steps)	design	active
 rust/crates/plan/src/backfill_span.rs	w20_c03_steps	verus	keep	r-w4-query	Backfill name and history allocation charges (w20_c03_steps)	design	active
+rust/crates/plan/src/binary_op.rs	sql_infix	verus	keep	r-w4-query	The infix binder targets the same binary operator type that a plan expression holds (sql_infix).	design	active
 rust/crates/plan/src/bound_reach.rs	bound_reach	verus	keep	r-w4-query	RTDB.Query.Plan.Rule.sliceBelowProject: a page reads the first rows alone, and none are left out beneath a filter, BOUND-REACH-1	design	active
 rust/crates/plan/src/can_fail.rs	failure_step	verus	keep	r-w4-query	FAILURE-STEP-1: an operator that the planner passes fails for no row, and an AND or OR then has a truth value (failure_step)	design	active
 rust/crates/plan/src/can_fail.rs	test_stages	verus	keep	r-w4-query	A condition in stages holds each test once, and n tests that stand on their own are written at most n * n times (test_stages).	design	active

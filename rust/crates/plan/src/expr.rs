@@ -10,12 +10,7 @@ pub struct ColumnId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceSpan { pub start: usize, pub end: usize }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum BinaryOp {
-    Add, Subtract, Multiply, Divide, Modulo,
-    Eq, NotEq, Lt, LtEq, Gt, GtEq, IsDistinctFrom, IsNotDistinctFrom,
-    And, Or, Concat, BitAnd, BitOr, BitXor, ShiftLeft, ShiftRight,
-}
+pub use crate::binary_op::BinaryOp;
 
 impl BinaryOp {
     /// The comparison that the operator is, or `None` for any other operator.

@@ -11,6 +11,8 @@ mod allocation;
 mod backfill;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backfill_span;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binary_op;
 mod can_fail;
 mod catalog;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
