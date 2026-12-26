@@ -842,7 +842,7 @@ impl<'a> EraseSwap<'a> {
             return Ok(SwapAttempt::Closed(closed));
         }
         // Every member that the plan saw has resolved the erase, so this swap takes the postings. One may have joined since.
-        if !erased.leaves_postings && !ring_edits.is_empty() { wait.require_nobody().await?; }
+        if super::taken_step::recheck_postings(erased.leaves_postings, ring_edits.len()) { wait.require_nobody().await?; }
         attempt.swapped = true;
         let mut landed = LandedSwaps::default();
         let mut ambiguous = BTreeSet::new();

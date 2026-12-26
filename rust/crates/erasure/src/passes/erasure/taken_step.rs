@@ -46,6 +46,20 @@ pub(super) open spec fn answered(member: Below) -> bool {
 
 }
 
+/// Recheck the family at the write boundary whenever a swap can remove postings.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> (leaves_postings || edits == 0),
+))]
+pub(super) fn recheck_postings(leaves_postings: bool, edits: usize) -> bool {
+    !leaves_postings && edits > 0
+}
+
+/// A single unresolved member blocks the write, even if the earlier plan was clear.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> waiting == 0))]
+pub(super) fn clear_to_write(waiting: usize) -> bool {
+    waiting == 0
+}
+
 /// Whether the postings wait for `member`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !answered(member)))]
 pub(super) const fn waits_for(member: Below) -> bool {
@@ -81,6 +95,15 @@ pub(super) fn may_take(members: &[Below]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_late_member_blocks_even_a_single_ring_write() {
+        assert!(!recheck_postings(false, 0));
+        assert!(!recheck_postings(true, 1));
+        assert!(recheck_postings(false, 1));
+        assert!(clear_to_write(0));
+        assert!(!clear_to_write(1));
+    }
 
     #[test]
     fn one_living_member_that_has_not_resolved_keeps_every_posting() {

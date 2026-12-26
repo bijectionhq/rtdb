@@ -75,6 +75,13 @@ pub(crate) fn no_part_names_an_emptied_version_twice(emptied: bool) {
     assert(!again);
 }
 
+/// Even one newly discovered waiter vetoes a posting-removing swap.
+fn late_member_veto(leaves: bool, edits: usize, waiting: usize) {
+    let recheck = crate::taken_step::recheck_postings(leaves, edits);
+    let clear = crate::taken_step::clear_to_write(waiting);
+    assert(!leaves && edits > 0 && waiting > 0 ==> recheck && !clear);
+}
+
 // LAW: a posting goes only after each version of its unit is named that a living database below the issuer can show. `stands`
 // says which versions the files of a member post, and `named` which ones an entry of the member or of a database above it
 // names. The first premise is what `a_hidden_posting_has_its_version_named` gives for a member that has resolved: it found each

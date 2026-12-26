@@ -8772,6 +8772,7 @@ rust/crates/erasure/src/passes/erasure/images.rs	turns_before	shell	Reads ledger
 rust/crates/erasure/src/passes/erasure/images.rs	waits_for_collection	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	writer_due_at	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/joins.rs	from	shell	Copies the newest cut and collects the proven roots from joins::collect into the walk set
 rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	Chains whole object keys with the key projection of every overlay page
 rust/crates/erasure/src/passes/erasure/patch.rs	all_objects	shell	lists the objects of both sets
 rust/crates/erasure/src/passes/erasure/patch.rs	decode	shell	reads the parts of a stored patch, and refuses one without a metadata object
@@ -8855,6 +8856,8 @@ rust/crates/erasure/src/passes/erasure/plan.rs	unposted_tables	shell	thin erasur
 rust/crates/erasure/src/passes/erasure/plan.rs	unresolved_issuer	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	unseen_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
 rust/crates/erasure/src/passes/erasure/plan.rs	view_versions	shell	thin erasure planner wrapper delegating erase-mark, unseen-table, attachment, and condemned eligibility decisions to plan_step
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	named	shell	Limits diagnostic output to 32 member identifiers without changing the wait set
+rust/crates/erasure/src/passes/erasure/posting_wait.rs	require_nobody	shell	Reads the current members and maps clear_to_write to success or ERASE_MEMBER_UNRESOLVED
 rust/crates/erasure/src/passes/erasure/swap.rs	add_edit	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	admit_swap	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels
 rust/crates/erasure/src/passes/erasure/swap.rs	advance	shell	thin orchestration/IO shell delegating pure decisions to swap_step and verified kernels

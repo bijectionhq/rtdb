@@ -3,12 +3,16 @@
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/erasure/src/passes/erasure/posting_wait.rs",
+    "rust/crates/erasure/src/passes/erasure/swap.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/carriers.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::late_member_veto": "verification/verus/resolved_posting/laws.rs",
+    "proof::taken_step::recheck_postings": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+    "proof::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::later::is_later": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
     "proof::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
@@ -26,6 +30,32 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "single_ring_skips_recheck": {
+      "defect": "A swap of one ring takes postings without checking for new members.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "find": "!leaves_postings && edits > 0",
+        "replace": "!leaves_postings && edits > 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "function": "recheck_postings",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "one_waiter_is_ignored": {
+      "defect": "The last unresolved member loses its posting.",
+      "mutate": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "find": "    waiting == 0",
+        "replace": "    waiting <= 1"
+      }],
+      "expect": [{
+        "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+        "function": "clear_to_write",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "equal_ordinal_advances": {
       "defect": "The same erase advances the floor twice.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/later.rs", "find": "next.1.1 > held.1.1", "replace": "next.1.1 >= held.1.1"}],

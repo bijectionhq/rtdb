@@ -88,7 +88,7 @@ impl<'a> PostingWait<'a> {
     /// Refuses where the postings would have to wait after all, right before a pass that takes them writes.
     pub(super) async fn require_nobody(&self) -> Result<()> {
         let members = self.members().await?;
-        if members.is_empty() { return Ok(()); }
+        if super::taken_step::clear_to_write(members.len()) { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::ERASE_MEMBER_UNRESOLVED,
             format!("{} databases below {} have not resolved its erase, so it leaves the unit postings: {:?}",
                 members.len(), self.issuer, named(&members))))
