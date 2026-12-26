@@ -20,6 +20,27 @@ pub open spec fn key_and_cell<C>(placed: Option<(Vec<u8>, C)>) -> Option<(Seq<u8
 
 } // verus!
 
+/// Borrow the original bytes until an untyped locality actually needs an owned identity.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum LocalityKey<'a, V> {
+    Typed(V),
+    Binary(&'a [u8]),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match decoded {
+        Ok(value) => if key@.len() > 0 { LocalityKey::Typed(value) } else { LocalityKey::Binary(key) },
+        Err(_) => LocalityKey::Binary(key),
+    },
+))]
+pub(crate) fn locality_key<V, E>(key: &[u8], decoded: Result<V, E>) -> LocalityKey<'_, V> {
+    if key.len() == 0 { return LocalityKey::Binary(key); }
+    match decoded {
+        Ok(value) => LocalityKey::Typed(value),
+        Err(_) => LocalityKey::Binary(key),
+    }
+}
+
 /// The value of a cell that holds one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if absent { None } else { Some(value) },

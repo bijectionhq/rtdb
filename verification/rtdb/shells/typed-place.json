@@ -78,7 +78,7 @@
         "rust/crates/fold-persisted/src/live/transaction/**/*.rs"
       ],
       "require": {
-        "a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)": "Ok\\(locality\\)\\s+if\\s+!key\\.is_empty\\(\\)\\s+=>\\s+keys\\.place_of\\(class,\\s+&locality\\),",
+        "a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)": "let locality = match placement_step::locality_key\\(key, EntityId::from_handle_bytes\\(key\\)\\) \\{\\s*LocalityKey::Typed\\(id\\) => id,\\s*LocalityKey::Binary\\(bytes\\) => EntityId::Binary\\(bytes\\.to_vec\\(\\)\\),\\s*\\};\\s*keys\\.place_of\\(class, &locality\\)",
         "a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)": "locality_value\\(table,\\s+class,\\s+id,\\s+document\\)\\?\\s*\\.map_or_else\\(Vec::new,\\s+\\|locality\\|\\s+locality\\.handle_bytes\\(\\)\\)",
         "a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)": "Ok\\(match\\s+locality_value\\(table,\\s+class,\\s+id,\\s+document\\)\\?\\s+\\{"
       }

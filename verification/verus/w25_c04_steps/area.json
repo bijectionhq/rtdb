@@ -21,6 +21,7 @@
     "proof::root_objects_step::is_checkpoint": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
     "proof::root_objects_step::reference_of": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
     "proof::root_objects_step::unreferenced_root": "rust/crates/erasure/src/passes/collection/root_objects/root_objects_step.rs",
+    "proof::placement_step::locality_key": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::placed_or_home": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::placement_step::stated": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
     "proof::refusal_step::ordinal": "rust/crates/tx/src/family/refusal/refusal_step.rs",
@@ -44,6 +45,7 @@
     "proof::laws::a_child_with_its_own_root_protects_none": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::only_a_lost_child_is_kept_by_an_orphaned_reference": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_pass_below_a_higher_cut_takes_no_less": "verification/verus/w25_c04_steps/laws.rs",
+    "proof::laws::the_decode_decides_which_locality_is_placed": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_row_without_a_locality_value_has_the_empty_key": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_stated_bound_has_contributors_in_order": "verification/verus/w25_c04_steps/laws.rs",
     "proof::laws::a_full_answer_is_past_the_limit": "verification/verus/w25_c04_steps/laws.rs",
@@ -138,6 +140,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "one_byte_localities_are_discarded": {
+      "defect": "The typed handle of an empty string is mistaken for raw bytes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs", "find": "if key.len() == 0 { return LocalityKey::Binary(key); }", "replace": "if key.len() <= 1 { return LocalityKey::Binary(key); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs", "function": "locality_key", "category": "postcondition not satisfied"}]
+    },
+    "a_failed_decode_is_an_identity": {
+      "defect": "An invalid handle gets placed as a typed value.",
+      "mutate": [{"file": "verification/verus/w25_c04_steps/laws.rs", "find": "placement_step::locality_key(key, Err::<u64, ()>(()))", "replace": "placement_step::locality_key(key, Ok::<u64, ()>(id))"}],
+      "expect": [{"file": "verification/verus/w25_c04_steps/laws.rs", "function": "the_decode_decides_which_locality_is_placed", "category": "assertion failed"}]
     },
     "w25_c04_placement_placed_or_home": {
       "defect": "Gives a placed row the key of home.",

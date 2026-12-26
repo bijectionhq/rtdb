@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement_step;
+use placement_step::LocalityKey;
 
 /// The iid a row of `table`, placed by `class`, is keyed under (SHARD-v1 §7): its 16-byte iid at `Home`, otherwise
 /// its place, taken from its locality value, then twelve bytes of its entity digest. A row placed by `_id` takes its
@@ -81,8 +82,29 @@ pub fn sql_placed(
 
 /// Locates the row IID place named by a canonical SQL place key.
 pub fn sql_place(keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
-    match EntityId::from_handle_bytes(key) {
-        Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
-        _ => keys.place_of(class, &EntityId::Binary(key.to_vec())),
+    let locality = match placement_step::locality_key(key, EntityId::from_handle_bytes(key)) {
+        LocalityKey::Typed(id) => id,
+        LocalityKey::Binary(bytes) => EntityId::Binary(bytes.to_vec()),
+    };
+    keys.place_of(class, &locality)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_keys_place_the_decoded_value_and_unreadable_keys_place_all_the_bytes() {
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        for id in [EntityId::Integer(i64::MIN), EntityId::String(String::new()), EntityId::Binary(vec![0, 1])] {
+            let key = id.handle_bytes();
+            assert_eq!(sql_place(&keys, &class, &key), keys.place_of(&class, &id));
+            assert_eq!(sql_place(&keys, &PlacementClass::Home, &key), Place::Home);
+        }
+        for key in [vec![], vec![2, 1], vec![0, 0xff], vec![0xff, 9]] {
+            let expected = keys.place_of(&class, &EntityId::Binary(key.clone()));
+            assert_eq!(sql_place(&keys, &class, &key), expected);
+        }
     }
 }

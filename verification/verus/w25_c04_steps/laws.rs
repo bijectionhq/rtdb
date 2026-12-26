@@ -35,6 +35,16 @@ proof fn a_pass_below_a_higher_cut_takes_no_less(lower: u64, higher: u64, at: Op
 {
 }
 
+/// Only a nonempty decoded key selects an identity. A failed parse retains the entire byte slice.
+fn the_decode_decides_which_locality_is_placed(key: &[u8], id: u64) {
+    let decoded = placement_step::locality_key(key, Ok::<u64, ()>(id));
+    let unreadable = placement_step::locality_key(key, Err::<u64, ()>(()));
+    assert(decoded is Typed <==> key@.len() > 0);
+    assert(key@.len() > 0 ==> decoded == placement_step::LocalityKey::Typed(id));
+    assert(key@.len() == 0 ==> decoded == placement_step::LocalityKey::Binary(key));
+    assert(unreadable == placement_step::LocalityKey::Binary(key));
+}
+
 /// Every row without a locality value has the one empty key, and home takes no placed row.
 proof fn a_row_without_a_locality_value_has_the_empty_key<C>(key: Seq<u8>, cell: C, home: C)
     ensures

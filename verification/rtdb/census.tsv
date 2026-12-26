@@ -1830,8 +1830,8 @@ rust/crates/fold-persisted/src/live/transaction.rs	rust/crates/fold-persisted	ke
 rust/crates/fold-persisted/src/live/transaction/index_step.rs	rust/crates/fold-persisted	kernel	4	2	0	0	0	0	0	0	0	2	2	0	index_edit
 rust/crates/fold-persisted/src/live/transaction/pending.rs	rust/crates/fold-persisted	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
 rust/crates/fold-persisted/src/live/transaction/pending_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
-rust/crates/fold-persisted/src/live/transaction/placement.rs	rust/crates/fold-persisted	kernel	7	0	0	0	0	1	0	6	0	0	0	0	-
-rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w25_c04_steps
+rust/crates/fold-persisted/src/live/transaction/placement.rs	rust/crates/fold-persisted	kernel+test	8	0	0	0	0	0	0	7	1	0	0	0	-
+rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs	rust/crates/fold-persisted	kernel	4	3	0	0	0	0	0	0	0	1	3	0	w25_c04_steps
 rust/crates/fold-persisted/src/live/transaction/placing_step.rs	rust/crates/fold-persisted	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	staged_write
 rust/crates/fold-persisted/src/live/transaction/tests.rs	rust/crates/fold-persisted	test	41	0	0	0	0	0	0	0	41	0	0	0	-
 rust/crates/fold-persisted/src/live/transaction/tests/differential.rs	rust/crates/fold-persisted	test	11	0	0	0	0	0	0	0	11	0	0	0	-

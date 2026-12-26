@@ -34307,6 +34307,7 @@
         "rtdb_fold_persisted::live::state::time_step::reaches": "rust/crates/fold-persisted/src/live/state/time_step.rs",
         "rtdb_fold_persisted::live::transaction::index_step::follows": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
         "rtdb_fold_persisted::live::transaction::index_step::standing": "rust/crates/fold-persisted/src/live/transaction/index_step.rs",
+        "rtdb_fold_persisted::live::transaction::placement::placement_step::locality_key": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
         "rtdb_fold_persisted::live::transaction::placement::placement_step::placed_or_home": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
         "rtdb_fold_persisted::live::transaction::placement::placement_step::stated": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
         "rtdb_fold_persisted::live::transaction::placing_step::placing": "rust/crates/fold-persisted/src/live/transaction/placing_step.rs",
@@ -41215,6 +41216,12 @@
           "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
           "find": "    rows > 0\n",
           "replace": "    true\n"
+        },
+        "a_typed_key_is_placed_by_its_handle_bytes": {
+          "function": "rtdb_fold_persisted::live::transaction::placement::placement_step::locality_key",
+          "file": "rust/crates/fold-persisted/src/live/transaction/placement/placement_step.rs",
+          "find": "Ok(value) => LocalityKey::Typed(value),",
+          "replace": "Ok(_) => LocalityKey::Binary(key),"
         },
         "w25_c04_placement_placed_or_home": {
           "function": "rtdb_fold_persisted::live::transaction::placement::placement_step::placed_or_home",
