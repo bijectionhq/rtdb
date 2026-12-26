@@ -183,6 +183,7 @@ Area owners can register additional links as the source definitions and projecti
 | `trie_leaf_merge` | `Repr.Layout` leaf emission and `OrderedRead.leafOrder` | Project the selected child and row rank; an IID is the number its bytes spell. | Arrow rows and the mutable leaf cursor by differential. |
 | `reclaim_kernel` | `Reclaim.belowHistoryFloor` over `reclaim/src/history.rs` `below_history_floor` | Ready over positions, an optional cap and the floor time. | The rest of the old reclaim kernel was deleted at `d2aee7a227`; see [Retired link areas](#retired-link-areas). The Pass D decision kernel links through `reclaim_kernel_step`. |
 | `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
+| `place_census` | `Read.PlaceCensus.{retained, held, admissible}` over `typed/src/place_census/admission.rs` | Versions are naturals. Equality of cuts, databases, contexts and enrollments enters as booleans. | The caller supplies the table verdict and the context built from the selection. The link leaves the construction of this evidence to the caller. |
 | `point_announcement` | `Reclaim.PointAnnouncement.{answerCovers, claimsBeside}` over `erasure/src/passes/collection/announcement.rs` | Positions are integers. `same` says whether both roots are one. | Verus `point_announcement` holds `answer_holds` and `can_claim` to them. That a sender announces before it reads the register, and that a pass reads the register before the announcements, is `shells/shared-reach.json`. |
 | `write_rights` | `Transaction.WriteRights.needs` over `trust/src/rights/write_step.rs`, `Transaction.WriteRights.{grown,joined}` over `tx/src/model/effect_use.rs` | Ready with the path, the use and the needs as they are; flags are Booleans. | Verus `write_rights` holds that the set of bits is held by exactly the grants that hold each right. |
 
@@ -326,6 +327,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`period_relation`](areas/period_relation/Equivalences.lean) | `link_holds`, `link_covers`, `link_spans` |
 | [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |
 | [`plaintext_hold`](areas/plaintext_hold/Equivalences.lean) | `link_hold_seconds`, `link_still_held_spec`, `link_period_fits_spec` |
+| [`place_census`](areas/place_census/Equivalences.lean) | `link_retained_resume`, `link_held_resume`, `link_range_admitted` |
 | [`point_announcement`](areas/point_announcement/Equivalences.lean) | `link_answer_covers`, `link_claims_beside` |
 | [`puncture_cover`](areas/puncture_cover/Equivalences.lean) | `link_disjoint` |
 | [`quarantine_bound`](areas/quarantine_bound/Equivalences.lean) | `link_own_spec`, `link_excluded_spec`, `link_reaches_acknowledged`, `link_bounds` |

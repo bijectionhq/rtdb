@@ -150,6 +150,7 @@ import RTDB.Read.EpochFold
 import RTDB.Read.SeriesInstant
 import RTDB.Read.SignedCount
 import RTDB.Read.PairedEntries
+import RTDB.Read.PlaceCensus
 import RTDB.Read.OrderedPostings
 import RTDB.Read.RunDerivation
 import RTDB.Read.SectionHistory

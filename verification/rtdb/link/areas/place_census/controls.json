@@ -1,0 +1,23 @@
+[
+  {
+    "name": "retained_inventory_is_ignored",
+    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "find": "    same_context && same_cut",
+    "replace": "    same_cut",
+    "theorem": "link_retained_resume"
+  },
+  {
+    "name": "a_held_cursor_crosses_databases",
+    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "find": "same_database && current >= previous && same_context",
+    "replace": "current >= previous && same_context",
+    "theorem": "link_held_resume"
+  },
+  {
+    "name": "a_range_survives_reenrollment",
+    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "find": "same_hold && since >= floor",
+    "replace": "since >= floor",
+    "theorem": "link_range_admitted"
+  }
+]

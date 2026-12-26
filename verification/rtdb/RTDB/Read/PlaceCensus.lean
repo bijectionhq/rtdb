@@ -1,0 +1,34 @@
+import Std
+
+set_option autoImplicit false
+
+namespace RTDB.Read.PlaceCensus
+
+/-- A retained cursor identifies one timed cut and one inventory. -/
+def retained (cut context : Bool) : Prop := cut = true ∧ context = true
+
+/-- A named enrollment permits advancing to a later cut of the same database. -/
+def held (database : Bool) (previous current : Nat) (context : Bool) : Prop :=
+  database = true ∧ previous ≤ current ∧ context = true
+
+/-- The sealed range must remain inside the enrollment and publication bounds. -/
+def admissible (enrollment : Bool) (lower witness upper : Nat) (table : Bool) : Prop :=
+  enrollment = true ∧ lower ≤ witness ∧ witness ≤ upper ∧ table = true
+
+/-- Regardless of the traversal mode, resuming after a context change is impossible. -/
+theorem context_preserved (cut database context : Bool) (previous current : Nat)
+    (accepted : retained cut context ∨ held database previous current context) :
+    context = true := by
+  rcases accepted with plain | named
+  · exact plain.2
+  · exact named.2.2
+
+/-- Given unchanged table and enrollment evidence at publication, an intermediate page
+between an admitted witness and the predecessor is also inside the hold. -/
+theorem intermediate_page (enrollment database context table : Bool) (lower first page upper : Nat)
+    (valid : admissible enrollment lower first upper table)
+    (advance : held database first page context) (bounded : page ≤ upper) :
+    admissible enrollment lower page upper table :=
+  ⟨valid.1, Nat.le_trans valid.2.1 advance.2.1, bounded, valid.2.2.2⟩
+
+end RTDB.Read.PlaceCensus

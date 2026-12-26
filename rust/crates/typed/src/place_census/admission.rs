@@ -24,12 +24,14 @@ pub(super) fn table_admitted(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_hold && floor <= since <= predecessor && table_ok),
 ))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.admissible
 pub(super) fn range_admitted(same_hold: bool, floor: u64, since: u64, predecessor: u64, table_ok: bool) -> bool {
     same_hold && since >= floor && since <= predecessor && table_ok
 }
 
 /// The plain cursor binds both its timed cut and its retained inventory.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_cut && same_context)))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.retained
 pub(super) fn retained_resume(same_cut: bool, same_context: bool) -> bool {
     same_context && same_cut
 }
@@ -38,6 +40,7 @@ pub(super) fn retained_resume(same_cut: bool, same_context: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (same_database && previous <= current && same_context),
 ))]
+// lean-link: place_census = RTDB.Read.PlaceCensus.held
 pub(super) fn held_resume(same_database: bool, previous: u64, current: u64, same_context: bool) -> bool {
     same_database && current >= previous && same_context
 }
