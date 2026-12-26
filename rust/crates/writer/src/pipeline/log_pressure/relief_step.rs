@@ -141,6 +141,7 @@ pub fn quiet_probe_goes(asked: Option<Relief>, due: bool) -> bool {
         Some(bytes) => segment > 0 && segment >= bytes / 16,
     }),
 ))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.hasShare
 pub fn has_share(segment: u64, quota: Option<u64>) -> bool {
     match quota {
         None => true,
@@ -174,6 +175,7 @@ pub fn segment_bytes(retained: u64, below: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (threshold matches Some(limit) && limit <= bytes),
 ))]
+// lean-link: log_relief = RTDB.Writer.LogRelief.reachesRoll
 pub fn reaches_roll(bytes: u64, threshold: Option<u64>) -> bool {
     match threshold {
         Some(limit) => bytes >= limit,

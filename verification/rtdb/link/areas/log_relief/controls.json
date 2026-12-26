@@ -12,5 +12,19 @@
     "find": "} else if load.sealed && (pressed(load) || load.heavy) {",
     "replace": "} else if load.sealed && load.heavy {",
     "theorem": "link_next_step"
+  },
+  {
+    "name": "empty_segment_counts_under_tiny_quota",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "Some(bytes) => segment != 0 && segment >= bytes / 16,",
+    "replace": "Some(bytes) => segment >= bytes / 16,",
+    "theorem": "link_has_share"
+  },
+  {
+    "name": "roll_ignores_equal_threshold",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "Some(limit) => bytes >= limit,",
+    "replace": "Some(limit) => bytes > limit,",
+    "theorem": "link_reaches_roll"
   }
 ]

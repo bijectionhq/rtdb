@@ -30,6 +30,18 @@ such a step after a delay; that it is run again is an assumption on the writer's
 
 namespace RTDB.Writer.LogRelief
 
+/-- With a quota, an empty segment never carries a share, even below sixteen bytes. -/
+def hasShare (segment : Nat) (quota : Option Nat) : Bool :=
+  match quota with
+  | none => true
+  | some bytes => decide (max 1 (bytes / 16) ≤ segment)
+
+/-- No threshold means that byte pressure alone cannot force a roll. -/
+def reachesRoll (bytes : Nat) (threshold : Option Nat) : Bool :=
+  match threshold with
+  | none => false
+  | some limit => decide (limit ≤ bytes)
+
 /-- `LogLoad`. `below` is its `sealed`. -/
 structure Load where
   work : Bool
@@ -113,6 +125,13 @@ theorem releases (l : Load) (pressed : l.pressed = true) (worth : l.worth = true
   cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
     cases full <;> cases share <;> cases heavy <;> decide
 
+theorem releases_at_share (l : Load) (segment : Nat) (quota : Option Nat)
+    (pressed : l.pressed = true) (work : l.work = true)
+    (measured : l.share = hasShare segment quota) (enough : hasShare segment quota = true) :
+    (steps 6 l).below = false ∧ (steps 6 l).work = false := by
+  apply releases l pressed
+  simp [Load.worth, work, measured, enough]
+
 /-- With only `upkeep` bytes left, a client append that fits beside them is admitted, so it is not refused forever. -/
 theorem client_admitted (T upkeep bytes : Nat) (fits : upkeep + bytes ≤ LogHeadroom.ceiling T .client) :
     LogHeadroom.run T upkeep [(.client, bytes)] = some (upkeep + bytes) := by
@@ -124,6 +143,17 @@ theorem held_rolls_only_full (l : Load) (held : l.below = true) (rolls : relief 
   rcases l with ⟨work, below, cut, live, flushed, crowded, noted, full, share, heavy⟩
   cases work <;> cases below <;> cases cut <;> cases live <;> cases flushed <;> cases crowded <;> cases noted <;>
     cases full <;> cases share <;> cases heavy <;> decide
+
+theorem held_roll_reaches_threshold (l : Load) (segment : Nat) (threshold : Option Nat)
+    (measured : l.full = reachesRoll segment threshold)
+    (held : l.below = true) (rolls : relief l = some .roll) :
+    ∃ limit, threshold = some limit ∧ limit ≤ segment := by
+  have due := held_rolls_only_full l held rolls
+  cases threshold with
+  | none => simp [Load.due, measured, reachesRoll] at due
+  | some limit =>
+    simp [Load.due, measured, reachesRoll] at due
+    exact ⟨limit, rfl, due.2⟩
 
 /-- No roll follows a roll before new work arrives. -/
 theorem no_roll_without_work (l : Load) (idle : l.work = false) : relief l ≠ some .roll := by

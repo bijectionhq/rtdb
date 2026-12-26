@@ -8,6 +8,17 @@ namespace RTDB.Link.log_relief
 
 open RTDB.Writer
 
+theorem link_has_share (segment : Nat) (quota : Option Nat) :
+    has_share segment quota ↔ LogRelief.hasShare segment quota = true := by
+  cases quota <;> simp [has_share, LogRelief.hasShare, Nat.max_le] <;> omega
+
+theorem link_reaches_roll (bytes : Nat) (threshold : Option Nat) :
+    reaches_roll bytes threshold ↔ LogRelief.reachesRoll bytes threshold = true := by
+  cases threshold <;> simp [reaches_roll, LogRelief.reachesRoll]
+
+#print axioms link_has_share
+#print axioms link_reaches_roll
+
 def stepOf : LogRelief.Step → Relief
   | .publish => .Publish
   | .cut => .Cut
