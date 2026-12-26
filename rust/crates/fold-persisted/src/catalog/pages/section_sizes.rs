@@ -9,8 +9,8 @@ use crate::history::{
     Definitions, Erasure, GlobalGenerations, IndexHead, InstantSeriesManifest, OwnerCounterSnapshot, RowAddressHistory, TextEpochs,
 };
 
-/// Where a section lies. A root whose schema or statistics page is above [`ROOT_PAGE_BYTES`](crate::catalog::roots::ROOT_PAGE_BYTES)
-/// is refused. The registers are split over small pages, so only the memory of the nodes that open the database limits them.
+/// Where a section lies. The statistics page must fit [`ROOT_PAGE_BYTES`](crate::catalog::roots::ROOT_PAGE_BYTES).
+/// The schema and registers are split over bounded pages. Openers still pay for the entire image.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RootPage {
     Schema,

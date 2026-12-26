@@ -9,7 +9,7 @@ use vstd::prelude::*;
 pub(super) struct TopDependencies<P> {
     pub(super) meta: Vec<P>,
     pub(super) census: Option<P>,
-    pub(super) schema: Option<P>,
+    pub(super) schema: Vec<P>,
     pub(super) stats: Option<P>,
     pub(super) sketches: Vec<P>,
     pub(super) tables: Vec<P>,
@@ -59,12 +59,12 @@ verus! {
 
     impl<P> TopDependencies<P> {
         pub(super) open spec fn leaves(&self, sketches: bool) -> Seq<P> {
-            self.meta@ + single(self.schema) + single(self.stats) +
+            self.meta@ + self.schema@ + single(self.stats) +
                 if sketches { self.sketches@ } else { Seq::empty() }
         }
 
         pub(super) open spec fn direct(&self) -> Seq<P> {
-            self.tables@ + self.meta@ + single(self.census) + single(self.schema)
+            self.tables@ + self.meta@ + single(self.census) + self.schema@
                 + single(self.stats) + self.sketches@
         }
 
@@ -116,7 +116,7 @@ impl<P: Copy> TopDependencies<P> {
         copy(&mut out, &self.tables);
         copy(&mut out, &self.meta);
         if let Some(page) = self.census { out.push(page); }
-        if let Some(page) = self.schema { out.push(page); }
+        copy(&mut out, &self.schema);
         if let Some(page) = self.stats { out.push(page); }
         copy(&mut out, &self.sketches);
         #[cfg(verus_keep_ghost)]
@@ -144,7 +144,7 @@ impl<P: Copy> TopDependencies<P> {
         }
         if let Some(page) = self.census { out.push((Task::Census(KEY_BYTES), page)); }
         leaves(&mut out, &self.meta);
-        if let Some(page) = self.schema { out.push((Task::Page, page)); }
+        leaves(&mut out, &self.schema);
         if let Some(page) = self.stats { out.push((Task::Page, page)); }
         if sketches { leaves(&mut out, &self.sketches); }
         #[cfg(verus_keep_ghost)]

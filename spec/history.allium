@@ -254,9 +254,14 @@
 -- A database whose history floor does not rise keeps every receipt and in the end refuses new turns.
 -- The schema, the statistics and the head of a root are read back as an opener reads them before a page of the root is stored. A root of which this build cannot read one of them is refused, and the writer keeps its last root and its log.
 -- A new root of which one page is larger than what every provider gives back in one read, less a sixteenth, is refused before a page of its catalog is stored. The database stays open from its last root and its log.
--- A root whose schema or statistics page is larger than an eighth of that limit is told to an operator (rtdb_root_page_large_total), and so is a refused one.
+-- Format 34 seals the name-bearing schema image in ordered slices of 256 KiB.
+-- Only the last slice may be shorter, and none is empty.
+-- The top page authenticates every slice by address and digest.
+-- An unchanged slice at the same offset keeps its name, and a fork localizes every slice.
+-- The opener reads the last slice first to charge the exact image size before assembling and decoding the prefix.
+-- A root whose total schema image or statistics page is larger than an eighth of that limit is told to an operator (rtdb_root_page_large_total), and so is a refused one.
 -- The registers beside those pages are split over small pages, so no such limit refuses them. They are told from the same size on, since each node that opens the database holds them in memory.
--- An opening charges the stored bytes of the registers, the schema page and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
+-- An opening charges the stored bytes of the registers, the schema pages and the statistics page to the execution memory of the whole node, before they are decoded, and each opened head holds its charge until the last head derived from it ends.
 -- An opening that the node has no room for is refused as busy (rtdb/memory-budget-exceeded). It names the database, the bytes and, once the root is read, its largest section. Nothing is quarantined, and the other databases of the node serve on.
 -- Each root that a writer stores moves the charge to its own size. Where the node has no room for the growth the writer serves on, the charge stays as it was, and a large root is told.
 -- What the root decodes to, the reaction checkpoints and the growth between two roots are not charged.
@@ -482,7 +487,7 @@
 -- Scaled sums reduce each uninterrupted decimal run in wide integers before scaling and can round differently.
 -- Retractions on persisted `RTDBTS04` blocks are recorded as MVCC cut-stamped roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
--- `InstantSeriesManifest` persists the blocks of the instant series, each with its bytes, its descriptor and its cut-stamped retraction deltas, on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
+-- `InstantSeriesManifest` persists the blocks of the instant series, each with its bytes, its descriptor and its cut-stamped retraction deltas, in the paged schema image of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
 -- The entry of a series block is taken only with known flags that agree with its fields, with bounds in order, and called empty exactly where it has no rows.
 -- A block travels in the fold, and none is in the object store. Its bytes are read only where they are the ones that name it and have the rows and the first and last instants that its entry states.
 -- An entry or a block that breaks this is refused as a corrupt object that names the block, because a read that passes over blocks by their entries would miss samples.
@@ -1478,7 +1483,7 @@ rule RaiseFloor {
         raised.catalog_floor_micros = raised.raised_time_micros
 }
 
--- A head checkpoint splits register sections by family, moving named families to the schema page and keeping all others on the top page.
+-- A head checkpoint splits register sections by family, moving named families to the paged schema image and keeping all others on the top page.
 -- Each page preserves its relative order.
 -- Only two empty register lists mean no head was recorded.
 -- Writing a head requires top-page registers, and reading schema registers without top-page registers refuses the corrupt image.
@@ -1636,7 +1641,7 @@ rule DecidedThrough {
 
 rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A root image records the head as one protobuf snapshot section per register of the index head and of the host registers (Pass B §3.4), with the head's cut as a snapshot section of its own, so the head restored from an image stands at the cut of the head that wrote it.
-    -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept whole on the image's schema page and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
+    -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept in the image's schema pages and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
     -- Each valid-time entry in a lineage snapshot supplies both a fork cap index and its inclusive valid-time limit.
     -- A stored register names each fork pin, each sealed ledger of a fence stamp, each exact erase mark of a row and each leg of a union once, and a reader refuses a second one.
     -- Recovery refuses an incomplete entry, an index outside the stored caps or multiple entries for one cap.

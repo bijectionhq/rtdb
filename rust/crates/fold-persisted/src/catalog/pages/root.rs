@@ -47,11 +47,22 @@ pub(super) struct StatsImage {
     pub(super) page: Option<PageRef>,
 }
 
-/// The encoded schema page and the page it is stored as, `None` while there is no table and no name to record.
+/// The top page authenticates each schema slice in order. Only the last one may be short.
+pub(super) const SCHEMA_WIDTH: usize = 256 * 1024;
+const _: () = assert!(SCHEMA_WIDTH <= crate::catalog::roots::ROOT_PAGE_BYTES);
+
+pub(super) fn require_schema_extent(slot: usize, count: usize, bytes: usize) -> Result<()> {
+    if slot >= count || bytes == 0 || bytes > SCHEMA_WIDTH || (slot + 1 < count && bytes != SCHEMA_WIDTH) {
+        return Err(corrupt("A checkpoint schema page has a noncanonical extent"));
+    }
+    Ok(())
+}
+
+/// The encoded schema image and the pages holding it, empty when there is no table or name to record.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SchemaImage {
     bytes: Bytes,
-    pub(super) page: Option<PageRef>,
+    pub(super) pages: Arc<[PageRef]>,
     /// The head's name-bearing register snapshots ([`IndexHead::is_named_snapshot`]), one encoded entry; empty while
     /// no head is recorded.
     registers: Arc<Vec<u8>>,
@@ -104,7 +115,7 @@ impl RootImage {
     }
 
     pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ {
-        self.head.pages.iter().copied().chain(self.schema_page.page).chain(self.stats_page.page)
+        self.head.pages.iter().copied().chain(self.schema_page.pages.iter().copied()).chain(self.stats_page.page)
     }
 
 
@@ -126,7 +137,7 @@ impl RootImage {
     }
 
     pub(super) fn ensure_schema(&mut self, schema: &TableCatalog) -> PageAllocation<()> {
-        if self.schema_page.page.is_none() { self.rename_schema(schema)?; }
+        if self.schema_page.pages.is_empty() { self.rename_schema(schema)?; }
         Ok(())
     }
 
@@ -142,7 +153,13 @@ impl RootImage {
         );
         let bytes = if empty { Bytes::new() } else { encoded(encode_schema(&page)) };
         if bytes == self.schema_page.bytes { return Ok(()); }
-        self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes))).transpose()?;
+        let mut pages = Vec::with_capacity(bytes.len().div_ceil(SCHEMA_WIDTH));
+        for (slot, part) in bytes.chunks(SCHEMA_WIDTH).enumerate() {
+            let digest = sha256(part);
+            let held = self.schema_page.pages.get(slot).copied().filter(|page| page.digest == digest);
+            pages.push(match held { Some(page) => page, None => self.rename(digest)? });
+        }
+        self.schema_page.pages = pages.into();
         self.schema_page.bytes = bytes;
         Ok(())
     }
@@ -280,7 +297,7 @@ impl PageStore {
             TopMeta::Paged(pages) => root_step::paged_register_bound(pages.len(), head::WIDTH),
         };
         self.require_memory(registers_within, None)?;
-        let (page, schema_page) = self.load_schema_page(top.schema, registers_within).await?;
+        let (page, schema_page) = self.load_schema_page(&top.schema, registers_within).await?;
         let head = self.load_head_image(&top.head, &mut weight).await?;
         let sections = head_sections(&head, &schema_page)?;
         if let Some(sections) = &sections {
@@ -294,18 +311,32 @@ impl PageStore {
         finish_checked_top(top, page, schema_page, head, sections, weight)
     }
 
-    async fn load_schema_page(&self, schema_ref: Option<PageRef>, registers_within: usize) -> Result<(SchemaPage, SchemaImage)> {
-        let (schema_bytes, page) = match schema_ref {
-            Some(reference) => {
-                let bytes = self.fetch(reference).await?;
-                self.require_memory(root_step::saturating_add_usize(registers_within, bytes.len()), None)?;
-                let page = decode_schema(&bytes)?;
-                (bytes, page)
+    async fn load_schema_page(&self, pages: &[PageRef], registers_within: usize) -> Result<(SchemaPage, SchemaImage)> {
+        let Some((last, full)) = pages.split_last() else { return Ok((SchemaPage::default(), SchemaImage::default())); };
+        // Open the tail first. Its checked length gives the entire charge before allocating or reading the prefix.
+        let tail = self.fetch(*last).await?;
+        require_schema_extent(full.len(), pages.len(), tail.len())?;
+        let size = full.len().checked_mul(SCHEMA_WIDTH).and_then(|n| n.checked_add(tail.len()))
+            .filter(|&n| n <= isize::MAX as usize).ok_or_else(|| corrupt("The schema image exceeds the address space"))?;
+        self.require_memory(root_step::saturating_add_usize(registers_within, size), None)?;
+        let bytes = if full.is_empty() {
+            tail
+        } else {
+            let mut image = Vec::new();
+            image.try_reserve_exact(size).map_err(|error| Anomaly::from_code(
+                rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, format!("Cannot reserve {size} bytes for the schema image: {error}"),
+            ))?;
+            for (slot, page) in full.iter().enumerate() {
+                let part = self.fetch(*page).await?;
+                require_schema_extent(slot, pages.len(), part.len())?;
+                image.extend_from_slice(&part);
             }
-            None => (Bytes::new(), SchemaPage::default()),
+            image.extend_from_slice(&tail);
+            Bytes::from(image)
         };
-        let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, registers: Arc::new(page.registers.clone()) };
-        Ok((page, schema_page))
+        let page = decode_schema(&bytes)?;
+        let schema = SchemaImage { bytes, pages: pages.into(), registers: Arc::new(page.registers.clone()) };
+        Ok((page, schema))
     }
 
     async fn load_head_image(&self, meta: &TopMeta, weight: &mut usize) -> Result<HeadImage> {
@@ -590,9 +621,7 @@ impl BoundedCatalog {
         };
         let mut next = self.clone();
         next.tables.shift_fresh(&is_fresh, &shift_name)?;
-        if let Some(page) = next.root.schema_page.page {
-            next.root.schema_page.page = Some(shift_ref(page)?);
-        }
+        next.root.schema_page.pages = self.root.schema_page.pages.iter().copied().map(shift_ref).collect::<Result<_>>()?;
         if let Some(page) = next.root.stats_page.page {
             next.root.stats_page.page = Some(shift_ref(page)?);
         }
@@ -785,8 +814,10 @@ impl BoundedCatalog {
         for (slot, page) in self.root.head.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
             pages.push((page.name, Bytes::from(register_page(&self.root.head.bytes, slot)?)));
         }
-        if let Some(page) = self.root.schema_page.page.filter(|page| fresh(page)) {
-            pages.push((page.name, self.root.schema_page.bytes.clone()));
+        let schema = &self.root.schema_page;
+        for (slot, page) in schema.pages.iter().enumerate().filter(|(_, page)| fresh(page)) {
+            let start = slot * SCHEMA_WIDTH;
+            pages.push((page.name, schema.bytes.slice(start..schema.bytes.len().min(start + SCHEMA_WIDTH))));
         }
         if let Some(page) = self.root.stats_page.page.filter(|page| fresh(page)) {
             pages.push((page.name, self.root.stats_page.bytes.clone()));
@@ -806,6 +837,9 @@ impl BoundedCatalog {
         if !root_step::head_child_count_matches(self.root.head.pages.len(), head::count(self.root.head.bytes.len())) {
             return Err(corrupt("The checkpoint register entry has the wrong number of children"));
         }
+        if self.root.schema_page.pages.len() != self.root.schema_page.bytes.len().div_ceil(SCHEMA_WIDTH) {
+            return Err(corrupt("The checkpoint schema image has the wrong number of children"));
+        }
         let top = TopPage {
             format: PAGE_FORMAT, salt: self.root.salt.require()?, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
             at: self.root.at.0, next_page: self.root.next_page,
@@ -813,7 +847,7 @@ impl BoundedCatalog {
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
                 else { TopMeta::Paged(self.root.head.pages.to_vec()) },
             census: self.root.census.page(),
-            schema: self.root.schema_page.page,
+            schema: self.root.schema_page.pages.to_vec(),
             stats: self.root.stats_page.page,
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,
@@ -889,9 +923,10 @@ fn localize_leaf_pages(
 }
 
 fn localize_root_pages(root: &mut RootImage, sketches: &mut SketchImages, own: ObjectSpace) -> Result<()> {
-    if let Some(page) = root.schema_page.page.filter(|page| page.name.space != own) {
-        root.schema_page.page = Some(root.rename(page.digest)?);
-    }
+    let schema = Arc::clone(&root.schema_page.pages);
+    root.schema_page.pages = schema.iter().copied().map(|page| {
+        if page.name.space == own { Ok(page) } else { root.rename(page.digest) }
+    }).collect::<PageAllocation<_>>()?;
     if let Some(page) = root.stats_page.page.filter(|page| page.name.space != own) {
         root.stats_page.page = Some(root.rename(page.digest)?);
     }

@@ -5,7 +5,7 @@
 //!
 //! Names are values (a schemaless document's keys become column names), so the top, table and leaf pages hold none:
 //! table, column and index names, column types, table definitions and pin names live only in the
-//! schema page, a catalog page sealed like any other. So the head's register snapshots that carry names (lineage with
+//! schema image, sliced into catalog pages sealed like any other. So the head's register snapshots that carry names (lineage with
 //! its kept forks' names, definitions, retention with its pins) are kept on the schema page, and the rest on the top
 //! page; the census registers keep their declarations on the top page.
 //! Statistics live in the stats page, sealed the same way: each table's row count and the marks of its sketch drops
@@ -17,7 +17,7 @@
 //! data file's: a digest of the plaintext would let anyone holding a guessed register state confirm it once the page
 //! is punctured. Only the writer that stores a page learns its digest, so every replica takes it from the root that
 //! names the page ([`BoundedCatalog::for_publication`]).
-//! The stats page changes with every flush and the schema page seldom does, so each is renamed alone.
+//! Each schema slice keeps its name until its bytes change, independently of statistics.
 //!
 //! Page names come from a counter in the top page, so a delta is exactly the pages named since the previous image.
 //! Leaf and table pages use `LEAF_PAGE_SEQ`'s subspace of the database id's names and top pages `TOP_PAGE_SEQ`'s, keyed
@@ -106,7 +106,7 @@ use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
 pub use super::readback::LEAF_PAGE_SEQ;
 #[cfg(test)]
 use super::readback::TOP_PAGE_SEQ;
-const PAGE_FORMAT: u32 = 33;
+const PAGE_FORMAT: u32 = 34;
 const RETIRED_MASKED_FORMAT: u32 = 28;
 const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
@@ -263,10 +263,18 @@ fn collect_delta_aux_edges(
     dependencies: &TopDependencies<PageRef>,
     edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
 ) -> Result<()> {
-    if let Some(page) = dependencies.schema && let Some(bytes) = delta_bytes(pages, page)? {
-        decode_schema(bytes)?;
+    let mut schema = Some(Vec::new());
+    for (slot, &page) in dependencies.schema.iter().enumerate() {
+        let Some(bytes) = delta_bytes(pages, page)? else {
+            // Unchanged slices are in the base root. Only a full delta can decode the entire entry.
+            schema = None;
+            continue;
+        };
+        root::require_schema_extent(slot, dependencies.schema.len(), bytes.len())?;
+        if let Some(all) = &mut schema { all.extend_from_slice(bytes); }
         edges.insert(page.name, Vec::new());
     }
+    if let Some(bytes) = schema.filter(|bytes| !bytes.is_empty()) { decode_schema(&bytes)?; }
     if let Some(page) = dependencies.stats && delta_page::<StatsPage>(pages, page)?.is_some() {
         edges.insert(page.name, Vec::new());
     }

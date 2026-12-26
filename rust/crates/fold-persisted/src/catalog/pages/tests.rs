@@ -527,6 +527,52 @@ async fn published_table_bodies_reload_through_the_shared_page_cache() {
 }
 
 #[tokio::test]
+async fn schema_slices_survive_page_reassignment_and_reopen_and_each_is_required() -> Result<()> {
+    let media = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(media.writer());
+    let schema = TableCatalog::default().with_entries_for(
+        (0..4096).map(|id| TableRef::new("public", format!("a_table_with_a_name_visible_only_in_the_schema_{id}"))),
+    )?;
+    let empty = BoundedCatalog::empty(database_id(), schema, store.clone(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(4 << 20)));
+    let catalog = empty.step(Version(1), &CatalogEvent::Advance).unwrap();
+    let moved = catalog.with_shifted_fresh_pages(empty.next_page(), 7)?;
+    let pages = &moved.root.schema_page.pages;
+    assert!(pages.len() >= 2);
+    assert_eq!(pages.len(), catalog.root.schema_page.pages.len());
+    let delta = moved.write_delta(&empty, Lsn(1))?;
+    let edges = delta.life_edges()?;
+    for (slot, (new, old)) in pages.iter().zip(catalog.root.schema_page.pages.iter()).enumerate() {
+        assert_eq!(new.name.seq, old.name.seq + 7);
+        assert_eq!(new.digest, old.digest);
+        assert!(edges[&delta.root().unwrap().name].contains(&new.edge()));
+        let (_, bytes) = delta.pages.iter().find(|(name, _)| *name == new.name).unwrap();
+        root::require_schema_extent(slot, pages.len(), bytes.len())?;
+    }
+    let root = written(&moved, &empty, &store).await;
+    let reopened = installed(root, &store).await;
+    assert_eq!(reopened.root.schema_page.pages, moved.root.schema_page.pages);
+    assert_eq!(reopened.top_digest(Lsn(1))?, root.digest);
+    let unchanged = reopened.step(Version(2), &CatalogEvent::Advance).unwrap();
+    assert_eq!(unchanged.write_delta(&reopened, Lsn(2))?.pages.len(), 1);
+    media.retire(&moved.store.key(pages[1])?).await.unwrap();
+    assert!(BoundedCatalog::install(root, store, rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(4 << 20)), &crate::BaseHead).await.is_err());
+    Ok(())
+}
+
+#[test]
+fn schema_slices_have_exact_extents_and_the_old_top_format_is_refused() {
+    refuses_retired_page_format(33);
+    let width = root::SCHEMA_WIDTH;
+    for (slot, count, bytes) in [(0, 1, 0), (0, 2, width - 1), (1, 2, width + 1), (2, 2, 1)] {
+        assert_eq!(root::require_schema_extent(slot, count, bytes).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    }
+    assert!(root::require_schema_extent(1, 2, 1).is_ok());
+    assert!(root::require_schema_extent(1, 2, width).is_ok());
+}
+
+#[tokio::test]
 async fn repeated_checkpoint_opens_share_the_upper_image_in_the_page_cache() {
     let media = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(media.writer());
@@ -548,7 +594,7 @@ async fn repeated_checkpoint_opens_share_the_upper_image_in_the_page_cache() {
     let wrong_lineage = ObjectNameKey::derive(&[2; 32]).unwrap();
     assert!(BoundedCatalog::install(root, store.clone(), wrong_lineage, Arc::clone(&cache), &crate::BaseHead).await.is_err());
 
-    let schema = first.root.schema_page.page.unwrap();
+    let schema = first.root.schema_page.pages[0];
     media.retire(&first.store.key(schema).unwrap()).await.unwrap();
     assert!(BoundedCatalog::install(root, store, names, Arc::clone(&cache), &crate::BaseHead).await.is_err());
     assert_eq!(cache.retained_bytes(), 0);
@@ -672,11 +718,11 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
 
     let top = TopDependencies {
         tables: vec![1u8, 2], meta: vec![3, 4], census: Some(5),
-        schema: Some(6), stats: Some(7), sketches: vec![8, 9],
+        schema: vec![6, 16], stats: Some(7), sketches: vec![8, 9],
     };
-    assert_eq!(top.children(), vec![1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(top.children(), vec![1, 2, 3, 4, 5, 6, 16, 7, 8, 9]);
     let mut full = top.schedule(true);
-    for page in [9, 8, 7, 6, 4, 3] {
+    for page in [9, 8, 7, 16, 6, 4, 3] {
         assert!(matches!(full.pop(), Some((Task::Page, p)) if p == page));
     }
     assert!(matches!(full.pop(), Some((Task::Census(32), 5))));
@@ -690,7 +736,7 @@ fn the_catalog_walk_schedules_every_publication_edge_with_the_right_role() {
     assert!(full.is_empty());
 
     let index: Vec<_> = top.schedule(false).into_iter().rev().map(|(_, page)| page).collect();
-    assert_eq!(index, vec![7, 6, 4, 3, 5, 1, 2]);
+    assert_eq!(index, vec![7, 16, 6, 4, 3, 5, 1, 2]);
 }
 
 #[test]
@@ -1334,11 +1380,11 @@ async fn a_full_catalog_reopens_but_never_allocates_a_top_page_as_a_child() -> R
     let publish = flush(0, 1, 100);
     assert_eq!(empty.step(Version(2), &publish).unwrap_err(), CatalogRefusal(BoundedCatalogDecision::PageSpaceExhausted));
     assert_eq!(empty.root.next_page, full - 1);
-    assert_eq!(empty.root.schema_page.page, None);
+    assert!(empty.root.schema_page.pages.is_empty());
 
     let last = empty.step(Version(1), &CatalogEvent::Advance).unwrap();
     assert_eq!(last.root.next_page, full);
-    assert_eq!(last.root.schema_page.page.unwrap().name.seq, TOP_PAGE_SEQ - 1);
+    assert_eq!(last.root.schema_page.pages[0].name.seq, TOP_PAGE_SEQ - 1);
     let reopened = installed(written(&last, &empty, &store).await, &store).await;
     assert_eq!(reopened.root.next_page, full);
     let same = reopened.step(Version(2), &CatalogEvent::Advance).unwrap();
@@ -1394,17 +1440,17 @@ fn the_top_page_checks_its_own_cursor_and_the_subspace_of_every_child() -> Resul
     let reference = |space: SpaceId, seq| PageRef { name: ObjectName { space: space.into(), seq }, digest: [1; 32] };
     let mut top = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: database_id().0, version_line: database_id().0, at: 1, next_page: full,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };
     let reopen = |top: &TopPage| decode_top(&encode_top(top)?);
     let last = reference(database_id(), TOP_PAGE_SEQ - 1);
-    top.schema = Some(last);
-    assert_eq!(reopen(&top)?.schema, Some(last));
+    top.schema = vec![last];
+    assert_eq!(reopen(&top)?.schema, [last]);
     top.next_page = full - 1;
     assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
-    top.schema = None;
+    top.schema.clear();
     for next in [full + 1, u64::MAX] {
         top.next_page = next;
         assert_eq!(reopen(&top).err().unwrap().code, crate::errors::CORRUPT_PAGE);
@@ -1448,7 +1494,7 @@ fn delta_rejects_a_table_at_the_unissued_cursor_even_with_the_new_digest() -> Re
 fn a_catalog_top_page_refuses_a_retired_anchor_reference() {
     let page = TopPage {
         format: PAGE_FORMAT, salt: TopSalt::FIXTURE, database_id: [3; 32], version_line: [3; 32], at: 1, next_page: 0,
-        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: None, stats: None,
+        fold: FoldImage::default(), head: TopMeta::Inline(Vec::new()), census: None, schema: Vec::new(), stats: None,
         sketches: Vec::new(), tables: Vec::new(), tail: TopTail::default(), pruning_frontiers: Vec::new(),
         extension_refs: None,
     };
@@ -1983,7 +2029,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
     let catalog = empty.step(Version(1), &erase_of(secret.clone(), 1)).unwrap()
         .with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
-    let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
+    let schema = catalog.root.schema_page.pages[0];
     let valueless = rtdb_history::Entry::try_decode(&catalog.root.head.bytes).unwrap();
     assert!(valueless.sections().iter().all(|section| !crate::history::IndexHead::is_named_snapshot(section.family())),
         "the top page keeps no name-bearing register snapshot");
@@ -2110,7 +2156,7 @@ fn a_change_of_statistics_alone_renames_the_stats_page_and_keeps_the_schema_page
     let first = sketched_into(&registry(), sketched(3, &[1]));
     let catalog = empty.with_table_catalog(Arc::new(first.clone())).unwrap();
     let next = catalog.with_table_catalog(Arc::new(sketched_into(&first, sketched(2, &[2])))).unwrap();
-    assert_eq!(next.root.schema_page.page, catalog.root.schema_page.page, "the column types are unchanged");
+    assert_eq!(next.root.schema_page.pages, catalog.root.schema_page.pages, "the column types are unchanged");
     assert_ne!(next.root.stats_page.page, catalog.root.stats_page.page);
     let oid = next.table_catalog().entry(&table()).unwrap().oid;
     let Some(SketchImage::Unsealed { name, bytes: Some(_) }) = next.sketches.get(&oid) else { panic!("the change names a sketch page to store") };
@@ -2344,7 +2390,7 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
     assert_eq!(writer.table_catalog().definition_ordinal(&key(1)), None, "the floor passed the version's end");
     assert_eq!(writer.table_catalog().definition_of(first), None);
     assert!(writer.table_catalog().definition_ordinal(&key(2)).is_some());
-    assert_eq!(writer.root.schema_page.page, held.root.schema_page.page);
+    assert_eq!(writer.root.schema_page.pages, held.root.schema_page.pages);
     assert_eq!(writer.top_digest(Lsn(2)).unwrap(), held.top_digest(Lsn(2)).unwrap());
     assert_eq!(writer.fold_digest(Lsn(2)).unwrap(), held.fold_digest(Lsn(2)).unwrap());
     assert_eq!(writer.fold().read_floor(), Timestamp(21));
@@ -2357,7 +2403,7 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
 
     let meta = crate::history::DbHead::genesis([7; 16]);
     let checkpoint = writer.with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
-    assert_ne!(checkpoint.root.schema_page.page, held.root.schema_page.page);
+    assert_ne!(checkpoint.root.schema_page.pages, held.root.schema_page.pages);
     let root = written(&checkpoint, &empty, &store).await;
     let installed = installed(root, &store).await;
     assert_eq!(installed.fold().read_floor(), Timestamp(21));

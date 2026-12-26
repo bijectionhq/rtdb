@@ -52,7 +52,7 @@ fn growing(sizes: &SectionSizes) -> impl Iterator<Item = String> {
         let bytes = sizes.on(page);
         let (section, most) = sizes.largest_on(page).filter(|_| bytes > TOLD_FROM)?;
         let part = match page {
-            RootPage::Schema => format!("The schema page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"),
+            RootPage::Schema => format!("The schema pages of the root hold {bytes} bytes in total, which each node that opens the database keeps in memory"),
             RootPage::Statistics => format!("The statistics page of the root holds {bytes} bytes. Above {ROOT_PAGE_BYTES} no root is stored any more"),
             RootPage::Registers => format!("The registers of the root hold {bytes} bytes, which each node that opens the database keeps in memory"),
         };

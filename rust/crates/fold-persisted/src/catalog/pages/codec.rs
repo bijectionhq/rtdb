@@ -46,7 +46,7 @@ pub(super) struct TopPage {
     pub(super) fold: FoldImage,
     pub(super) head: TopMeta,
     pub(super) census: Option<PageRef>,
-    pub(super) schema: Option<PageRef>,
+    pub(super) schema: Vec<PageRef>,
     pub(super) stats: Option<PageRef>,
     /// Each sketch page by table oid, committed to by its digest alone.
     pub(super) sketches: Vec<TopSketch>,
