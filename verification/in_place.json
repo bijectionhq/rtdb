@@ -100027,9 +100027,11 @@
         "rtdb_typed::query::answer_admission::fused_page_header_valid": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::fused_rank_in_window": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::mode_recall": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::spatial_join_page_bounds": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::answer_admission::vector_answers": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::vector_consistent": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::vector_domain": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs",
@@ -102975,6 +102977,30 @@
           "file": "rust/crates/typed/src/series_axis.rs",
           "find": "    entries == samples\n}",
           "replace": "    entries <= samples\n}"
+        },
+        "a_vector_serves_lower_recall": {
+          "function": "rtdb_typed::query::answer_admission::admits_vector_mode",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "=> wanted == actual,",
+          "replace": "=> wanted >= actual,"
+        },
+        "a_vector_loses_the_recall_word": {
+          "function": "rtdb_typed::query::answer_admission::mode_recall",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "VectorMode::Approximate(target) => target,",
+          "replace": "VectorMode::Approximate(target) => 0x3ff0_0000_0000_0000,"
+        },
+        "a_vector_answer_invents_a_ceiling": {
+          "function": "rtdb_typed::query::answer_admission::vector_answers",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "outside.unwrap_or(false),",
+          "replace": "outside.unwrap_or(true),"
+        },
+        "a_vector_answer_ignores_its_request": {
+          "function": "rtdb_typed::query::answer_admission::vector_answers",
+          "file": "rust/crates/typed/src/query/answer_admission.rs",
+          "find": "if !admits_vector_mode(asked, report.mode) || !vector_consistent(report, false)",
+          "replace": "if !vector_consistent(report, false)"
         },
         "vector_full_recall_on_inexact_scorer": {
           "function": "rtdb_typed::query::answer_admission::vector_consistent",

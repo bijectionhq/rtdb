@@ -36,6 +36,25 @@ theorem points_required {placed legalHold closed rows points : Bool} {narrowed :
   have hit : points = true := Or.resolve_right selected whole
   exact ⟨hit, admission hit⟩
 
+inductive VectorRequest where
+  | exactSearch
+  | approximate (recall : Nat)
+
+/-- The default may choose a recall target. An explicit request fixes the mode and its recall word. -/
+def vectorMode (asked : Option VectorRequest) (served : VectorRequest) : Prop :=
+  match asked with
+  | none => served ≠ .exactSearch
+  | some wanted => wanted = served
+
+theorem vector_recall_preserved {asked served : Nat}
+    (answered : vectorMode (some (.approximate asked)) (.approximate served)) : asked = served := by
+  simpa [vectorMode] using answered
+
+theorem full_recall_keeps_mode :
+    ¬ vectorMode (some .exactSearch) (.approximate 4607182418800017408) ∧
+    ¬ vectorMode (some (.approximate 4607182418800017408)) .exactSearch := by
+  simp [vectorMode]
+
 def vectorExactness (full precise approximate maximum outside : Bool) : Prop :=
   (full = true → precise = true ∧ approximate = false) ∧
     (precise = true → maximum = true ∨ outside = true)

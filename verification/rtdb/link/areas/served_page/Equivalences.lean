@@ -21,6 +21,21 @@ theorem link_restricts_primary (points : Bool) (narrowed : Option Bool) :
 #print axioms link_restricts_primary
 #print axioms PageLaws.points_required
 
+def modeOf : VectorMode → PageLaws.VectorRequest
+  | .Exact => .exactSearch
+  | .Approximate bits => .approximate bits
+
+theorem link_vector_mode_spec (asked : Option VectorMode) (served : VectorMode) :
+    vector_mode_spec asked served ↔ PageLaws.vectorMode (asked.map modeOf) (modeOf served) := by
+  cases asked with
+  | none => cases served <;> simp [vector_mode_spec, PageLaws.vectorMode, modeOf]
+  | some wanted =>
+      cases wanted <;> cases served <;> simp [vector_mode_spec, PageLaws.vectorMode, modeOf]
+
+#print axioms link_vector_mode_spec
+#print axioms PageLaws.vector_recall_preserved
+#print axioms PageLaws.full_recall_keeps_mode
+
 theorem link_admits_vector_exactness (full precise approximate maximum outside : Bool) :
     admits_vector_exactness full precise approximate maximum outside ↔
       PageLaws.vectorExactness full precise approximate maximum outside := by

@@ -14,6 +14,13 @@
     "theorem": "link_restricts_primary"
   },
   {
+    "name": "the_default_can_report_an_exact_request",
+    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "find": "None => !(served is Exact),",
+    "replace": "None => true,",
+    "theorem": "link_vector_mode_spec"
+  },
+  {
     "name": "full_recall_forgets_prior_approximation",
     "file": "rust/crates/typed/src/query/answer_admission.rs",
     "find": "        (!recall_is_one || (served_exact && !after_approximate))\n",

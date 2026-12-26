@@ -120,9 +120,13 @@
     "proof::answer_admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::vector_domain": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::mode_recall": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::answer_admission::vector_answers": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::vector_consistent": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::laws::contributor_round_trip": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::contributor_reencodes": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::exact_vector_reaches_the_end": "verification/verus/w14_c01_steps/laws.rs",
+    "proof::laws::an_exact_interior_bound_needs_a_ceiling": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::full_recall_binds_the_route": "verification/verus/w14_c01_steps/laws.rs",
     "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
@@ -196,6 +200,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_vector_serves_lower_recall": {
+      "defect": "A lower recall target is accepted for an explicit vector request.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "=> wanted == actual,", "replace": "=> wanted >= actual,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "admits_vector_mode", "category": "postcondition not satisfied"}]
+    },
+    "a_vector_loses_the_recall_word": {
+      "defect": "The reported target is replaced by full recall.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "VectorMode::Approximate(target) => target,", "replace": "VectorMode::Approximate(target) => 0x3ff0_0000_0000_0000,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "mode_recall", "category": "postcondition not satisfied"}]
+    },
+    "a_vector_answer_invents_a_ceiling": {
+      "defect": "An absent ceiling justifies a short exact bound.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "outside.unwrap_or(false),", "replace": "outside.unwrap_or(true),"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "vector_answers", "category": "postcondition not satisfied"}]
+    },
+    "a_vector_answer_ignores_its_request": {
+      "defect": "A valid vector report passes against the wrong requested mode.",
+      "mutate": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "find": "if !admits_vector_mode(asked, report.mode) || !vector_consistent(report, false)", "replace": "if !vector_consistent(report, false)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/answer_admission.rs", "function": "vector_answers", "category": "postcondition not satisfied"}]
     },
     "vector_distance_excludes_negative_zero": {
       "defect": "One representation of zero becomes an invalid cosine distance.",

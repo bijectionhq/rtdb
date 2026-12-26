@@ -289,48 +289,31 @@ fn vector_route_kind(route: &VectorRoute) -> admission::VectorRouteKind {
     }
 }
 
-fn vector_served_recall(asked: Option<Nearness>, served_mode: Nearness) -> Option<F64> {
-    let (has_asked, asked_exact, asked_recall) = match asked {
-        Some(Nearness::Exact) => (true, true, F64(1.0)),
-        Some(Nearness::Approximate { recall }) => (true, false, recall),
-        None => (false, false, F64(0.0)),
-    };
-    let (served_exact_mode, served_recall) = match served_mode {
-        Nearness::Exact => (true, F64(1.0)),
-        Nearness::Approximate { recall } => (false, recall),
-    };
-    admission::admits_vector_mode(has_asked, asked_exact, served_exact_mode, asked_recall == served_recall)
-        .then_some(served_recall)
+fn vector_mode(mode: Nearness) -> admission::VectorMode {
+    match mode {
+        Nearness::Exact => admission::VectorMode::Exact,
+        Nearness::Approximate { recall } => admission::VectorMode::Approximate(recall.0.to_bits()),
+    }
 }
 
 impl VectorServed {
+    fn report(&self) -> admission::VectorReport {
+        admission::VectorReport {
+            mode: vector_mode(self.mode), route: vector_route_kind(&self.route), bound: self.bound.0.to_bits(),
+            examined: self.examined, beyond: self.beyond, exact: self.exact, after_approximate: self.after_approximate,
+        }
+    }
+
     /// A physical page must disclose its route. An independent scorer can
     /// report coverage without making a claim about a page source.
     pub fn observed_page(&self) -> bool {
-        self.consistent(true)
-    }
-
-    fn consistent(&self, observed: bool) -> bool {
-        let recall = match self.mode {
-            Nearness::Exact => 1.0,
-            Nearness::Approximate { recall } => recall.0,
-        };
-        admission::vector_consistent(
-            vector_route_kind(&self.route), recall.to_bits(), self.bound.0.to_bits(),
-            self.examined, self.beyond, self.exact, observed, self.after_approximate,
-        )
+        admission::vector_consistent(self.report(), true)
     }
 
     /// Check the request-dependent evidence as well as the report itself.
     /// A closed distance ceiling requires a strictly greater omitted bound.
     pub fn answers(&self, asked: Option<Nearness>, within: Option<F64>) -> bool {
-        let Some(recall) = vector_served_recall(asked, self.mode) else { return false };
-        self.consistent(false)
-            && admission::admits_vector_exactness(
-                recall.0 == 1.0, self.exact, self.after_approximate, self.bound == F64(2.0),
-                within.is_some_and(|w| self.bound.0 > w.0),
-            )
-            && admission::admits_vector_counts(self.examined, self.beyond, within.is_some())
+        admission::vector_answers(asked.map(vector_mode), self.report(), within.map(|w| self.bound.0 > w.0))
     }
 }
 
@@ -1786,6 +1769,24 @@ mod report_tests {
         assert!(!served.answers(None, None));
         served.beyond = 1;
         assert!(!served.answers(Some(Nearness::Exact), None), "only a ceiling excludes candidates");
+    }
+
+    #[test]
+    fn exact_and_full_recall_bind_different_requests_and_the_same_closed_ceiling() {
+        let full = Nearness::Approximate { recall: F64(1.0) };
+        let report = VectorServed {
+            route: VectorRoute::Flat, mode: full, exact: true, bound: F64(f64::from_bits(1)),
+            examined: 1, beyond: 1, after_approximate: false,
+        };
+        assert!(report.answers(Some(full), Some(F64(-0.0))));
+        assert!(!report.answers(Some(full), Some(report.bound)));
+        assert!(!report.answers(Some(Nearness::Exact), Some(F64(0.0))));
+        assert!(!report.answers(Some(full), None));
+        let exact = VectorServed { mode: Nearness::Exact, ..report };
+        assert!(exact.answers(Some(Nearness::Exact), Some(F64(0.0))));
+        assert!(!exact.answers(Some(full), Some(F64(0.0))));
+        let zero = VectorServed { bound: F64(-0.0), ..report };
+        assert!(!zero.answers(Some(full), Some(F64(0.0))));
     }
 
     #[test]

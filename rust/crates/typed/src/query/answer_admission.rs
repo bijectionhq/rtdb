@@ -16,6 +16,27 @@ pub enum VectorRouteKind {
     Router,
 }
 
+/// Full recall requested as an approximate search is distinct from an explicit exact search.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: served_page
+pub enum VectorMode {
+    Exact,
+    Approximate(u64),
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct VectorReport {
+    pub mode: VectorMode,
+    pub route: VectorRouteKind,
+    pub bound: u64,
+    pub examined: u64,
+    pub beyond: u64,
+    pub exact: bool,
+    pub after_approximate: bool,
+}
+
 /// Decision for `SpatialJoin::admits_progress` before checking cursor advancement.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -40,6 +61,21 @@ pub open spec fn valid_distance_spec(bits: u64) -> bool {
 pub open spec fn vector_domain_spec(recall: u64, bound: u64) -> bool {
     0 < recall && recall <= 4607182418800017408
         && (bound <= 4611686018427387904 || bound == 9223372036854775808)
+}
+
+// lean-link: served_page = RTDB.Read.PageLaws.vectorMode
+pub open spec fn vector_mode_spec(asked: Option<VectorMode>, served: VectorMode) -> bool {
+    match asked {
+        None => !(served is Exact),
+        Some(mode) => mode == served,
+    }
+}
+
+pub open spec fn recall_word(mode: VectorMode) -> u64 {
+    match mode {
+        VectorMode::Exact => 4607182418800017408u64,
+        VectorMode::Approximate(bits) => bits,
+    }
 }
 
 pub open spec fn admits_vector_route_spec(
@@ -106,25 +142,17 @@ pub(super) fn join_limit(requested: u32, cap: u32) -> bool {
     requested != 0 && requested <= cap
 }
 
-/// Whether the served vector mode matches the requested mode and recall override.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (
-        (has_asked && asked_exact && served_exact_mode)
-        || (!has_asked && !served_exact_mode)
-        || (has_asked && !asked_exact && !served_exact_mode && asked_recall_eq_served)
-    ),
+/// The served mode must match an explicit request all the way down to the requested recall.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == vector_mode_spec(asked, served),
 ))]
-pub const fn admits_vector_mode(
-    has_asked: bool,
-    asked_exact: bool,
-    served_exact_mode: bool,
-    asked_recall_eq_served: bool,
-) -> bool {
-    if has_asked {
-        if asked_exact {
-            served_exact_mode
-        } else {
-            !served_exact_mode && asked_recall_eq_served
+pub const fn admits_vector_mode(asked: Option<VectorMode>, served: VectorMode) -> bool {
+    let served_exact_mode = matches!(served, VectorMode::Exact);
+    if let Some(mode) = asked {
+        match (mode, served) {
+            (VectorMode::Exact, VectorMode::Exact) => true,
+            (VectorMode::Approximate(wanted), VectorMode::Approximate(actual)) => wanted == actual,
+            (VectorMode::Exact, VectorMode::Approximate(_)) | (VectorMode::Approximate(_), VectorMode::Exact) => false,
         }
     } else {
         !served_exact_mode
@@ -157,20 +185,55 @@ pub(super) fn vector_domain(recall: u64, bound: u64) -> bool {
         && (bound == 0x8000_0000_0000_0000 || bound <= 0x4000_0000_0000_0000)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn consistent_report(report: VectorReport, observed: bool) -> bool {
+    let recall = recall_word(report.mode);
+    vector_domain_spec(recall, report.bound) && report.beyond <= report.examined
+        && admits_vector_route_spec(report.route, report.exact, recall == 4607182418800017408,
+            observed, report.after_approximate)
+        && (recall != 4607182418800017408 || report.exact)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == recall_word(mode)))]
+fn mode_recall(mode: VectorMode) -> u64 {
+    match mode {
+        VectorMode::Exact => 0x3ff0_0000_0000_0000,
+        VectorMode::Approximate(target) => target,
+    }
+}
+
 /// A report with full recall needs an exact page, including for independent scorers.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (vector_domain_spec(recall, bound) && beyond <= examined
-        && admits_vector_route_spec(route, exact, recall == 4607182418800017408, observed, after_approximate)
-        && (recall != 4607182418800017408 || exact)),
+    out == consistent_report(report, observed),
 ))]
-pub(super) fn vector_consistent(
-    route: VectorRouteKind, recall: u64, bound: u64, examined: u64, beyond: u64,
-    exact: bool, observed: bool, after_approximate: bool,
-) -> bool {
+pub(super) fn vector_consistent(report: VectorReport, observed: bool) -> bool {
+    let VectorReport { mode, route, bound, examined, beyond, exact, after_approximate } = report;
+    let recall = mode_recall(mode);
     let full = recall == 0x3ff0_0000_0000_0000;
     vector_domain(recall, bound) && admits_vector_counts(examined, beyond, true)
         && admits_vector_route(route, exact, full, observed, after_approximate)
         && (!full || exact)
+}
+
+/// The inner comparison is strict because an omitted candidate at the ceiling could contribute.
+/// An absent ceiling cannot justify a partial bound or any excluded candidates.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (vector_mode_spec(asked, report.mode) && consistent_report(report, false)
+        && (recall_word(report.mode) != 4607182418800017408 || !report.after_approximate)
+        && (!report.exact || report.bound == 4611686018427387904 || outside == Some(true))
+        && (outside is Some || report.beyond == 0)),
+))]
+pub(super) fn vector_answers(asked: Option<VectorMode>, report: VectorReport, outside: Option<bool>) -> bool {
+    if !admits_vector_mode(asked, report.mode) || !vector_consistent(report, false) { return false; }
+    let full = mode_recall(report.mode) == 0x3ff0_0000_0000_0000;
+    admits_vector_exactness(
+        full, report.exact, report.after_approximate, report.bound == 0x4000_0000_0000_0000,
+        outside.unwrap_or(false),
+    ) && admits_vector_counts(report.examined, report.beyond, outside.is_some())
 }
 
 /// Whether exactness, continuation-after-approximate, and distance bound satisfy vector admission.

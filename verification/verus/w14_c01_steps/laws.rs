@@ -60,12 +60,32 @@ fn full_recall_binds_the_route(
     route: answer_admission::VectorRouteKind, bound: u64, examined: u64, beyond: u64,
     exact: bool, observed: bool, prior: bool,
 ) {
-    let page = answer_admission::vector_consistent(
-        route, 0x3ff0_0000_0000_0000, bound, examined, beyond, exact, observed, prior,
-    );
+    let report = answer_admission::VectorReport {
+        mode: answer_admission::VectorMode::Approximate(0x3ff0_0000_0000_0000),
+        route, bound, examined, beyond, exact, after_approximate: prior,
+    };
+    let page = answer_admission::vector_consistent(report, observed);
+    let explicit = answer_admission::vector_consistent(answer_admission::VectorReport {
+        mode: answer_admission::VectorMode::Exact,
+        route, bound, examined, beyond, exact, after_approximate: prior,
+    }, observed);
+    assert(explicit == page);
     let distance = answer_admission::valid_distance(bound);
     assert(page ==> exact && !prior && distance && beyond <= examined);
     assert(page && observed ==> route is Flat);
+}
+
+/// Without a ceiling, an exact request needs a full bound, a complete prefix and zero exclusions.
+fn exact_vector_reaches_the_end(report: answer_admission::VectorReport) {
+    let answered = answer_admission::vector_answers(Some(answer_admission::VectorMode::Exact), report, None);
+    assert(answered ==> report.mode is Exact && report.exact && !report.after_approximate);
+    assert(answered ==> report.bound == 4611686018427387904 && report.beyond == 0);
+}
+
+/// A vector answer may certify a shorter bound only with a strictly smaller caller ceiling.
+fn an_exact_interior_bound_needs_a_ceiling(report: answer_admission::VectorReport, outside: Option<bool>) {
+    let answered = answer_admission::vector_answers(Some(report.mode), report, outside);
+    assert(answered && report.exact && report.bound != 4611686018427387904 ==> outside == Some(true));
 }
 
 /// With both coordinates present, a staged edit and a served row have identical address limits.
