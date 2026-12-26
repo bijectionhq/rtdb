@@ -135,6 +135,23 @@ impl Budget {
         self.spend(pages);
         self.unfinished = true;
     }
+
+    /// Completing the walk preserves every finding and cannot discharge an earlier unread object.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.unfinished == (self.unfinished || audit.unfinished),
+            out.data_files == audit.data_files,
+            out.held_artefacts == audit.held_artefacts,
+            out.replaced_objects == audit.replaced_objects,
+            out.sketch_pages == audit.sketch_pages,
+            out.index_sections == audit.index_sections,
+            out.value_bearing_records == audit.value_bearing_records,
+            out.unnamed_files == audit.unnamed_files,
+    ))]
+    pub(super) fn conclude(&self, mut audit: EraseAudit) -> EraseAudit {
+        audit.unfinished = audit.unfinished || self.unfinished;
+        audit
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -150,9 +167,27 @@ mod tests {
             assert_eq!(budget.remaining, left);
             assert_eq!(budget.admit(), left > 0);
             budget.spend(1);
-            let audit = EraseAudit { unfinished: budget.unfinished, ..Default::default() };
+            let audit = budget.conclude(EraseAudit::default());
             assert!(!audit.passed());
             assert!(!audit.failed());
         }
+    }
+
+    #[test]
+    fn finishing_a_walk_keeps_every_finding_and_prior_incompleteness() {
+        let findings = EraseAudit {
+            data_files: 1, held_artefacts: 2, replaced_objects: 3, sketch_pages: 4, index_sections: 5,
+            value_bearing_records: 6, unnamed_files: 7, unfinished: false,
+        };
+        let mut budget = Budget::of(1);
+        assert_eq!(budget.conclude(findings.clone()), findings);
+        assert!(budget.admit());
+        budget.spend(1);
+        assert!(budget.conclude(EraseAudit::default()).passed());
+        assert!(!budget.admit());
+        let partial = budget.conclude(findings.clone());
+        assert_eq!(partial, EraseAudit { unfinished: true, ..findings });
+        assert!(partial.failed());
+        assert_eq!(Budget::of(1).conclude(partial.clone()), partial);
     }
 }

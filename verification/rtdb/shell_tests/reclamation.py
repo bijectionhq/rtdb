@@ -2249,6 +2249,23 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_findings_and_budget_reach_the_same_root_judgement(self):
+        sketch = "every readable sketch counts and only a punctured key excuses a failed sketch read"
+        report = "the walked findings and the actual remaining audit debt reach the root judgement together"
+        for law, original, mutant in (
+            (sketch, "Ok(_) => audit.sketch_pages += 1,", "Ok(_) => {},"),
+            (sketch, "Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {}", "Err(_) => {}"),
+            (report, "audit.data_files = files.len();", ""),
+            (report, "audit.held_artefacts = held.len();", ""),
+            (report, "audit.index_sections = sectioned.len();", ""),
+            (report, "audit.replaced_objects = leftover.len();", ""),
+            (report, "audit.value_bearing_records = bearing.len();", ""),
+            (report, "audit.unnamed_files = unnamed_files.len();", ""),
+            (report, "let audit = content.budget.conclude(audit);", ""),
+            (report, "let audit = content.budget.conclude(audit);", "let audit = Budget::of(1).conclude(audit);"),
+        ):
+            self.check_rejected_replacements("erase-shards", law, original, (mutant,))
+
     def test_closed_content_reader_mutants(self):
         for law, original, mutant in (
             ("a metadata key loss triggers exact footer inspection and other failures propagate",

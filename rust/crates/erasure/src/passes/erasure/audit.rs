@@ -580,7 +580,7 @@ impl<'a> ErasureAudit<'a> {
         audit.replaced_objects = leftover.len();
         audit.value_bearing_records = bearing.len();
         audit.unnamed_files = unnamed_files.len();
-        audit.unfinished = content.budget.unfinished;
+        let audit = content.budget.conclude(audit);
         // The search for readers outside the subtree opened catalogs too, and the audit read none of their files.
         let mut read = plan.into_readings();
         read.retain(|database, _| subtree.contains(database));

@@ -23789,6 +23789,7 @@
         "rtdb_erasure::passes::erasure::audit::unnamed_step::any_missed": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
         "rtdb_erasure::passes::erasure::audit::unnamed_step::is_read": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::admit": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+        "rtdb_erasure::passes::erasure::audit::verdict::Budget::conclude": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::leave_unread": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::of": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
         "rtdb_erasure::passes::erasure::audit::verdict::Budget::spend": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
@@ -24223,6 +24224,12 @@
           "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
           "find": "if root.from <= version && version <= root.to && starts <= root.until { return false; }",
           "replace": "if root.from <= version && starts <= root.until { return false; }"
+        },
+        "a_partial_walk_claims_a_complete_reading": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::conclude",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "audit.unfinished = audit.unfinished || self.unfinished;",
+          "replace": "audit.unfinished = audit.unfinished && self.unfinished;"
         },
         "an_unfinished_audit_passes": {
           "function": "rtdb_erasure::passes::erasure::audit::verdict::EraseAudit::passed",

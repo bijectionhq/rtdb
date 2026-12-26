@@ -10909,7 +10909,7 @@ verification/rtdb/shells/erase-park-fifo.json	-	shell	retire	s3e	GONE-WITH-MECHA
 verification/rtdb/shells/erase-retirement-refused-until-safe.json	-	shell	keep	r-w0-infra	erase-retirement-refused-until-safe [rtdb-host, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/erase-retirement.json	-	shell	keep	r-w2-fold	recurring archive review, loss membership and ordered journal eligibility [rtdb-erase-ledger, rtdb-erasure, rtdb-database, rtdb-cell]	design	active
 verification/rtdb/shells/erase-run-joins.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/erase-shards.json	-	shell	keep	r-w3-reclaim	historical custody registration, stamped frontier and tagged validation and retained home and shard roots [rtdb-unit-store, rtdb-lineage, rtdb-erasure, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/erase-shards.json	-	shell	keep	r-w3-reclaim	historical custody registration, stamped frontier and tagged validation and retained home and shard roots, all audit findings and unread work before root judgement [rtdb-unit-store, rtdb-lineage, rtdb-erasure, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/erase-turn-calls.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erase-writer-yield.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erased-units.json	-	shell	keep	r-shard-xact	steady binding reads the carrier's fold before the binding-owner path [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-writer, rtdb-adapter-server, rtdb-value, rtdb-fold-core, rtdb-database, rtdb-erasure]	design	active

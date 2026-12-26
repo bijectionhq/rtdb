@@ -13,11 +13,47 @@
     "proof::verdict::Budget::admit": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::Budget::spend": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
     "proof::verdict::Budget::leave_unread": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::verdict::Budget::conclude": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+    "proof::laws::finishing_preserves_findings_and_requires_complete_readings": "verification/verus/audit_verdict/laws.rs",
     "proof::laws::unreadable_units_block_a_pass": "verification/verus/audit_verdict/laws.rs",
     "proof::laws::an_unread_object_fails_the_pass": "verification/verus/audit_verdict/laws.rs",
     "proof::laws::a_finding_is_never_a_pass": "verification/verus/audit_verdict/laws.rs"
   },
   "controls": {
+    "a_partial_walk_claims_a_complete_reading": {
+      "defect": "The caller concludes a fresh audit without carrying the budget's unread work.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "audit.unfinished = audit.unfinished || self.unfinished;",
+          "replace": "audit.unfinished = audit.unfinished && self.unfinished;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "conclude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conclusion_drops_held_artefacts": {
+      "defect": "Concluding a walk discards a reachable derivative.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "audit.unfinished = audit.unfinished || self.unfinished;",
+          "replace": "audit.unfinished = audit.unfinished || self.unfinished; audit.held_artefacts = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "function": "conclude",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unreadable_units_only_count_at_exhaustion": {
       "defect": "A row with unreadable units lets the audit pass while there are still pages to spend.",
       "mutate": [

@@ -12,8 +12,7 @@ fn an_unread_object_fails_the_pass(budget: Budget, audit: EraseAudit, pages: usi
     assert(!admitted);
     budget.spend(pages);
     let _ = budget.admit();
-    let mut audit = audit;
-    audit.unfinished = budget.unfinished;
+    let audit = budget.conclude(audit);
     let passed = audit.passed();
     assert(!passed);
 }
@@ -23,10 +22,20 @@ fn unreadable_units_block_a_pass(budget: Budget, audit: EraseAudit, pages: usize
     let mut budget = budget;
     budget.leave_unread(pages);
     if budget.admit() { budget.spend(later); }
-    let mut audit = audit;
-    audit.unfinished = budget.unfinished;
+    let audit = budget.conclude(audit);
     let passed = audit.passed();
     assert(!passed);
+}
+
+/// Finishing a pass can only narrow permission to publish its judgement.
+fn finishing_preserves_findings_and_requires_complete_readings(budget: Budget, audit: EraseAudit) {
+    let clear = audit.passed();
+    let found = audit.failed();
+    let report = budget.conclude(audit);
+    let passed = report.passed();
+    let failed = report.failed();
+    assert(passed <==> (clear && !budget.unfinished));
+    assert(failed == found);
 }
 
 /// An audit that found something never passes, and one that neither passed nor failed left work unread.
