@@ -1,6 +1,8 @@
 {
   "summary": "A fixed-width field is read from untrusted bytes whole or not at all: the reader returns exactly the next bytes, leaves exactly the bytes after them, and leaves the cursor alone where too few are left. A number is written as the bytes that are read as it.",
   "caller_sources": [
+    "rust/crates/log/src/head_annex.rs",
+    "rust/crates/log/src/head_annex/bounded.rs",
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/bloom.rs",
     "rust/crates/format/src/entity_history.rs",
@@ -22,6 +24,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::optional::write": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::optional::optional": "rust/crates/log/src/head_annex/optional.rs",
+    "proof::laws::tagged_round_trip": "verification/verus/byte_fields/laws.rs",
+    "proof::laws::flagged_round_trip": "verification/verus/byte_fields/laws.rs",
     "proof::field::take": "rust/crates/value/src/field.rs",
     "proof::field::array": "rust/crates/value/src/field.rs",
     "proof::field::u16_le": "rust/crates/value/src/field.rs",
@@ -44,6 +52,26 @@
     "proof::laws::written_numbers_are_read": "verification/verus/byte_fields/laws.rs"
   },
   "controls": {
+    "annex_unknown_tag_is_absent": {
+      "defect": "Read an unknown field tag as an absent field.",
+      "mutate": [{"file": "rust/crates/log/src/head_annex/optional.rs", "find": "        _ => None,", "replace": "        _ => Some(None),"}],
+      "expect": [{"file": "rust/crates/log/src/head_annex/optional.rs", "function": "read_optional", "category": "postcondition not satisfied"}]
+    },
+    "annex_discard_other_flags": {
+      "defect": "Writing one field clears all earlier fields.",
+      "mutate": [{"file": "rust/crates/log/src/head_annex/optional.rs", "find": "*flags |= flag;", "replace": "*flags = flag;"}],
+      "expect": [{"file": "rust/crates/log/src/head_annex/optional.rs", "function": "write", "category": "postcondition not satisfied"}]
+    },
+    "annex_tagged_claims_the_whole_wire": {
+      "defect": "Return the input length instead of the suffix length.",
+      "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "(read, cursor.len())", "replace": "(read, wire.len())"}],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "tagged_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "annex_flagged_loses_another_field": {
+      "defect": "Drop all other flags when reporting a round trip.",
+      "mutate": [{"file": "verification/verus/byte_fields/laws.rs", "find": "(read, cursor.len(), flags)", "replace": "(read, cursor.len(), flags & flag)"}],
+      "expect": [{"file": "verification/verus/byte_fields/laws.rs", "function": "flagged_round_trip", "category": "postcondition not satisfied"}]
+    },
     "cursor_not_advanced": {
       "defect": "A take returns its bytes and leaves them in the input, so the next field reads them again.",
       "mutate": [

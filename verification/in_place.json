@@ -41068,6 +41068,10 @@
         "rtdb_log::head_annex::control::has_room": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::valid_flags": "rust/crates/log/src/head_annex/control.rs",
         "rtdb_log::head_annex::control::valid_order": "rust/crates/log/src/head_annex/control.rs",
+        "rtdb_log::head_annex::optional::optional": "rust/crates/log/src/head_annex/optional.rs",
+        "rtdb_log::head_annex::optional::put_optional": "rust/crates/log/src/head_annex/optional.rs",
+        "rtdb_log::head_annex::optional::read_optional": "rust/crates/log/src/head_annex/optional.rs",
+        "rtdb_log::head_annex::optional::write": "rust/crates/log/src/head_annex/optional.rs",
         "rtdb_log::head_step::admit_resume_decision": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::check_floor_presence": "rust/crates/log/src/head_step.rs",
         "rtdb_log::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
@@ -41638,6 +41642,30 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "annex_writes_ambiguous_tag": {
+          "function": "rtdb_log::head_annex::optional::put_optional",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "None => bytes.push(0),",
+          "replace": "None => { bytes.push(1); return; },"
+        },
+        "annex_ignores_present_field": {
+          "function": "rtdb_log::head_annex::optional::optional",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "if flags & flag == 0 { return Some(None); }",
+          "replace": "if flags & flag != 0 { return Some(None); }"
+        },
+        "annex_loses_present_field": {
+          "function": "rtdb_log::head_annex::optional::read_optional",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "            Some(Some(value))",
+          "replace": "            Some(None)"
+        },
+        "annex_retains_empty_field_flag": {
+          "function": "rtdb_log::head_annex::optional::write",
+          "file": "rust/crates/log/src/head_annex/optional.rs",
+          "find": "*flags |= flag;",
+          "replace": "*flags &= !flag;"
+        },
         "ended_node_inverts_statement": {
           "function": "rtdb_log::ended_node::covered_end::covered_end",
           "file": "rust/crates/log/src/ended_node/covered_end.rs",

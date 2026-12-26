@@ -8,6 +8,72 @@ use vstd::prelude::*;
 
 verus! {
 
+/// An inline tag consumes exactly one optional field before an arbitrary suffix.
+fn tagged_round_trip<const N: usize>(value: Option<[u8; N]>, suffix: &[u8]) -> (out: (Option<Option<[u8; N]>>, usize))
+    ensures out.0 == Some(value), out.1 == suffix@.len(),
+{
+    let mut wire = Vec::new();
+    crate::optional::put_optional(&mut wire, value);
+    crate::field::put(&mut wire, suffix);
+    let mut cursor = wire.as_slice();
+    let read = crate::optional::read_optional::<N>(&mut cursor);
+    proof {
+        assert(wire@ =~= crate::optional::tagged(value) + suffix@);
+        match value {
+            None => {
+                assert(wire@[0] == 0);
+                assert(read == Some(None::<[u8; N]>));
+                assert(cursor@ =~= wire@.skip(1));
+                assert(cursor@ =~= suffix@);
+            }
+            Some(expected) => {
+                assert(wire@[0] == 1);
+                assert(read is Some && read != Some(None::<[u8; N]>));
+                if let Some(Some(actual)) = read {
+                    assert(wire@.skip(1).take(N as int) =~= expected@);
+                    assert(wire@.skip(1).take(N as int) =~= actual@);
+                    assert(expected =~= actual);
+                    assert(cursor@ =~= wire@.skip(1 + N));
+                    assert(cursor@ =~= suffix@);
+                }
+            }
+        }
+    }
+    (read, cursor.len())
+}
+
+/// A fresh bit of the bounded layout leaves every other flag and the following bytes alone.
+fn flagged_round_trip<const N: usize>(value: Option<[u8; N]>, before: u16, flag: u16, suffix: &[u8])
+    -> (out: (Option<Option<[u8; N]>>, usize, u16))
+    requires flag != 0, before & flag == 0,
+    ensures out.0 == Some(value), out.1 == suffix@.len(), out.2 & !flag == before,
+{
+    let mut wire = Vec::new();
+    let mut flags = before;
+    crate::optional::write(&mut wire, &mut flags, flag, value);
+    crate::field::put(&mut wire, suffix);
+    let mut cursor = wire.as_slice();
+    let read = crate::optional::optional::<N>(&mut cursor, flags, flag);
+    proof {
+        assert((before | flag) & flag == flag) by (bit_vector);
+        assert(before & flag == 0 ==> (before | flag) & !flag == before && before & !flag == before) by (bit_vector);
+        if let Some(expected) = value {
+            assert(wire@ =~= expected@ + suffix@);
+            assert(read is Some && read != Some(None::<[u8; N]>));
+            if let Some(Some(actual)) = read {
+                a_part_is_taken(actual@, cursor@);
+                a_part_is_taken(expected@, suffix@);
+                assert(expected@ == actual@);
+                assert(expected =~= actual);
+            }
+        } else {
+            assert(wire@ =~= suffix@);
+        }
+        assert(cursor@ == suffix@);
+    }
+    (read, cursor.len(), flags)
+}
+
 /// Two written numbers are read back in order.
 fn numbers_read_back(input: &[u8], first: Ghost<u32>, second: Ghost<u64>, rest: Ghost<Seq<u8>>)
     requires input@ == bytes32(first@) + (spec_u64_to_le_bytes(second@) + rest@),

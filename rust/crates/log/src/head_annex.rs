@@ -13,6 +13,9 @@ mod bounded;
 mod collection;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod control;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod optional;
+use optional::{put_optional, read_optional};
 mod standing;
 pub use bounded::ControlDigest;
 pub use control::ControlKind;
@@ -257,27 +260,6 @@ fn read_roots(input: &mut &[u8]) -> Option<RowDeadlineRoots> {
 fn put_roots(bytes: &mut Vec<u8>, roots: RowDeadlineRoots) {
     put_optional(bytes, roots.slots);
     put_optional(bytes, roots.fired);
-}
-
-fn read_optional<const N: usize>(input: &mut &[u8]) -> Option<Option<[u8; N]>> {
-    let (&tag, remaining) = input.split_first()?;
-    *input = remaining;
-    match tag {
-        0 => Some(None),
-        1 => {
-            let (value, remaining) = input.split_first_chunk::<N>()?;
-            *input = remaining;
-            Some(Some(*value))
-        }
-        _ => None,
-    }
-}
-
-fn put_optional<const N: usize>(bytes: &mut Vec<u8>, value: Option<[u8; N]>) {
-    bytes.push(u8::from(value.is_some()));
-    if let Some(value) = value {
-        bytes.extend_from_slice(&value);
-    }
 }
 
 #[cfg(test)]

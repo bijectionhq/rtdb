@@ -8,6 +8,9 @@ mod field;
 #[path = "../../../rust/crates/value/src/big_endian.rs"]
 mod big_endian;
 
+#[path = "../../../rust/crates/log/src/head_annex/optional.rs"]
+mod optional;
+
 mod laws;
 
 fn main() {}

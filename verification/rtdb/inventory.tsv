@@ -4005,10 +4005,13 @@ rust/crates/log/src/ends.rs	seat_serving	verus	keep	r-w1-core	Whether the writer
 rust/crates/log/src/ends.rs	segment_boundary	verus	keep	r-w2-fold	The fresh head and the settled end that only the log forms, each with its segment (FreshEnd, SettledEnd)	design	active
 rust/crates/log/src/ends.rs	system_time	verus	keep	r-w2-fold	The fresh head and the settled end that only the log forms, each with its segment (FreshEnd, SettledEnd)	design	active
 rust/crates/log/src/fresh/joining.rs	fresh_cut	verus	keep	r-w4-query	RTDB.Read.Fresh (CoversAcks): FRESH-CUT-3, a fresh read shares a round only while nobody has sent it	design	active
+rust/crates/log/src/head_annex.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	inferred	active
 rust/crates/log/src/head_annex.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
+rust/crates/log/src/head_annex/bounded.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	inferred	active
 rust/crates/log/src/head_annex/bounded.rs	segment_collection	verus	keep	r-w3-reclaim	Two clean collection passes separated by the retained key lease	design	active
 rust/crates/log/src/head_annex/collection.rs	segment_collection	verus	keep	r-w3-reclaim	Exact collection readback in both head layouts and separation of held claims	design	active
 rust/crates/log/src/head_annex/control.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control encoding, exclusive preparation for move, resume and terminal operations, and the versions a selection keeps	design	active
+rust/crates/log/src/head_annex/optional.rs	byte_fields	verus	keep	r-w1-core	Optional head fields read back with unrelated flags and following bytes preserved	design	active
 rust/crates/log/src/head_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
 rust/crates/log/src/held_votes.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/ledger.rs	kept_votes	verus	keep	r-w1-core	Which set of votes stays when a second set arrives for the same segment	design	active

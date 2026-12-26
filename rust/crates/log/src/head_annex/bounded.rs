@@ -1,6 +1,7 @@
 //! Bounded keeper annex for a head that names immutable control evidence.
 
 use super::*;
+use super::optional::{optional, write};
 use rtdb_value::field::array as take;
 
 const TAG: &[u8] = b"rtdb/head-annex/v10";
@@ -29,10 +30,6 @@ pub struct ControlDigest {
 pub(crate) struct NeutralDigest {
     pub digest: [u8; 32],
     pub pending_append: bool,
-}
-
-fn optional<const N: usize>(input: &mut &[u8], flags: u16, flag: u16) -> Option<Option<[u8; N]>> {
-    if flags & flag == 0 { Some(None) } else { take(input).map(Some) }
 }
 
 pub(super) fn body(bytes: &[u8]) -> Option<&[u8]> { bytes.strip_prefix(TAG) }
@@ -80,13 +77,6 @@ pub(super) fn encode(annex: &HeadAnnex, control: ControlDigest) -> Bytes {
     // The flags stand before the fields that set them, so the fields are written apart.
     let mut out = Vec::with_capacity(MAX_BYTES);
     out.extend_from_slice(&annex.floor.position.to_be_bytes());
-
-    fn write<const N: usize>(out: &mut Vec<u8>, flags: &mut u16, flag: u16, value: Option<[u8; N]>) {
-        if let Some(value) = value {
-            *flags |= flag;
-            out.extend_from_slice(&value);
-        }
-    }
 
     write(&mut out, &mut flags, FLOOR_TIME, annex.floor.time_micros.map(i64::to_be_bytes));
     write(&mut out, &mut flags, FLOOR_LSN, annex.floor_lsn.map(|at| at.0.to_be_bytes()));
