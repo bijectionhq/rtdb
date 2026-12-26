@@ -68,7 +68,9 @@ mod key;
 pub mod memory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_step;
-pub(in crate::family_head) use record_step::{JournalRead, Resolution, journal_read, resolution};
+pub(in crate::family_head) use record_step::{
+    HeaderLayout, HeaderRevision, JournalRead, Resolution, header_layout, header_revision, journal_read, resolution,
+};
 pub mod tenure;
 
 /// The largest value the witness writes in one item, below DynamoDB's 400 KB item limit with room for the key and version

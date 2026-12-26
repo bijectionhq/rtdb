@@ -44753,6 +44753,8 @@
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_floor": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::bucket_registration": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::header_layout": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_keys::family_head::recovery::witness::record_step::header_revision": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::journal_read": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::resolution": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
         "rtdb_keys::family_head::recovery::witness::record_step::exposure_step": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
@@ -44917,6 +44919,18 @@
         "rtdb_keys::lineage::lineage_step::same_lineage": "rust/crates/keys/src/lineage_step.rs"
       },
       "controls": {
+        "family_starts_over_zero": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::header_revision",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "return HeaderRevision::ZeroPredecessor;",
+          "replace": "return HeaderRevision::Next(1);"
+        },
+        "family_precedes_itself": {
+          "function": "rtdb_keys::family_head::recovery::witness::record_step::header_layout",
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "HeaderLayout::Later(revision - 1)",
+          "replace": "HeaderLayout::Later(revision)"
+        },
         "family_journal_includes_zero": {
           "function": "rtdb_keys::family_head::recovery::witness::record_step::decided",
           "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",

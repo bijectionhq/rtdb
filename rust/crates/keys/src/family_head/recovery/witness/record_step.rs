@@ -75,6 +75,20 @@ pub enum PageStep {
     Refuse,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HeaderRevision {
+    ZeroPredecessor,
+    Exhausted,
+    Next(u64),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum HeaderLayout {
+    Invalid,
+    First,
+    Later(u64),
+}
+
 /// A later tip proves the revision closed but cannot say which preparation won it.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum JournalRead<T> {
@@ -177,6 +191,36 @@ pub fn next_version(observed: Option<u64>) -> Option<u64> {
         None => Some(1),
         Some(version) => if version == u64::MAX { None } else { Some(version + 1) },
     }
+}
+
+/// Only an absent predecessor can start a family at revision one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is ZeroPredecessor <==> previous == Some(0u64),
+        out is Exhausted <==> previous == Some(u64::MAX),
+        out matches HeaderRevision::Next(next) ==> follows(natural(previous), next as nat),
+))]
+pub fn header_revision(previous: Option<u64>) -> HeaderRevision {
+    if let Some(0) = previous {
+        return HeaderRevision::ZeroPredecessor;
+    }
+    match next_version(previous) {
+        Some(next) => HeaderRevision::Next(next),
+        None => HeaderRevision::Exhausted,
+    }
+}
+
+/// Only a later header carries a predecessor digest. Its revision follows from the witnessed number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Invalid <==> revision == 0 || revision != expected,
+        out is First <==> revision == 1 && expected == 1,
+        out matches HeaderLayout::Later(last) ==> 0 < last && follows(Some(last as nat), revision as nat),
+))]
+pub fn header_layout(revision: u64, expected: u64) -> HeaderLayout {
+    if revision != expected || revision == 0 { HeaderLayout::Invalid }
+    else if revision == 1 { HeaderLayout::First }
+    else { HeaderLayout::Later(revision - 1) }
 }
 
 /// Whether a put that would have written the version `next` landed, though its reply was lost. `read` is the item as a

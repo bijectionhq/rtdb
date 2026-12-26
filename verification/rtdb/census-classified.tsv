@@ -16622,6 +16622,8 @@ rust/crates/keys/src/database_secret.rs	unordered	shell	constructs KEY_OBJECT fo
 rust/crates/keys/src/family_head.rs	encode	shell	passes the fields of the header to header_bytes; open callees: header_bytes (this file)
 rust/crates/keys/src/family_head.rs	invalid_header	shell	constructs KEY_HOME_FAULT for a header disagreement
 rust/crates/keys/src/family_head.rs	open_checked	shell	reads one header; FamilyHeader::open decides whether it is the one asked for; open callees: open (this file)
+rust/crates/keys/src/family_head.rs	read	shell	reads the witness index and passes the committed head to open_witnessed or reports an absent head
+rust/crates/keys/src/family_head.rs	successor	shell	header_revision selects the revision or fault before header_bytes and the digest bind the same fields
 rust/crates/keys/src/family_head/recovery.rs	activation_for_test	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	admit_restore	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement
 rust/crates/keys/src/family_head/recovery.rs	after	shell	Async regional recovery custody and journal shell delegating bucket, continuity, tenure, revision, and refusal rules to recovery_step, bucket_step, and settlement

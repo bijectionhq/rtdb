@@ -53,11 +53,13 @@ impl FamilyHeader {
         operation: [u8; 32],
         state_root: [u8; 32],
     ) -> Result<Self> {
-        if predecessor.is_some_and(|head| head.revision == 0) {
-            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head predecessor has revision zero"));
-        }
-        let revision = predecessor.map_or(0, |head| head.revision).checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(KEY_HOME_FAULT, "Family head revision exhausted"))?;
+        use recovery::witness::{HeaderRevision, header_revision};
+
+        let revision = match header_revision(predecessor.map(|head| head.revision)) {
+            HeaderRevision::Next(revision) => revision,
+            HeaderRevision::ZeroPredecessor => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head predecessor has revision zero")),
+            HeaderRevision::Exhausted => return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head revision exhausted")),
+        };
         let bytes = header_bytes(&family, revision, predecessor, operation, state_root);
         let identity = HeadIdentity { revision, digest: Sha256::digest(&bytes).into() };
         Ok(Self { family, predecessor, identity, operation, state_root })
@@ -70,18 +72,21 @@ impl FamilyHeader {
 
     /// Open an exact header named by the witness or durable preparation custody.
     pub fn open(family: &FamilyAddress, expected: HeadIdentity, bytes: &[u8]) -> Result<Self> {
+        use recovery::witness::{HeaderLayout, header_layout};
+
         let prefix = header_prefix(family);
         let tail = bytes.strip_prefix(prefix.as_slice()).ok_or_else(invalid_header)?;
         let (revision, tail) = u64::restore(tail).map_err(|_| invalid_header())?;
-        if revision != expected.revision || revision == 0 {
-            return Err(invalid_header());
-        }
-        let (predecessor, operation, state_root) = if revision == 1 {
-            let stored::First { operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
-            (None, operation, state_root)
-        } else {
-            let stored::Later { predecessor, operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
-            (Some(HeadIdentity { revision: revision - 1, digest: predecessor }), operation, state_root)
+        let (predecessor, operation, state_root) = match header_layout(revision, expected.revision) {
+            HeaderLayout::Invalid => return Err(invalid_header()),
+            HeaderLayout::First => {
+                let stored::First { operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
+                (None, operation, state_root)
+            }
+            HeaderLayout::Later(previous) => {
+                let stored::Later { predecessor, operation, state_root } = read_image(tail).map_err(|_| invalid_header())?;
+                (Some(HeadIdentity { revision: previous, digest: predecessor }), operation, state_root)
+            }
         };
         let header = Self::successor(family.clone(), predecessor, operation, state_root)?;
         if header.identity() != expected {

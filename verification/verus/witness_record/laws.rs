@@ -5,6 +5,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Opening the revision just chosen for a header recovers that exact predecessor.
+fn header_revision_round_trip(previous: Option<u64>)
+    requires previous != Some(0u64), previous != Some(u64::MAX),
+{
+    match record_step::header_revision(previous) {
+        record_step::HeaderRevision::Next(revision) => {
+            let layout = record_step::header_layout(revision, revision);
+            match previous {
+                None => assert(layout is First),
+                Some(last) => assert(layout == record_step::HeaderLayout::Later(last)),
+            }
+        }
+        record_step::HeaderRevision::ZeroPredecessor => assert(false),
+        record_step::HeaderRevision::Exhausted => assert(false),
+    }
+}
+
 /// Advancing past a preparation changes where the winner is read, never the revision checked.
 fn a_later_tip_cannot_stand_in_for_the_winner(tip: u64, revision: u64, same: bool)
     requires 0 < revision < tip,

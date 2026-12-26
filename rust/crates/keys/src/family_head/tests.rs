@@ -670,9 +670,16 @@ fn family_header_binds_scope_predecessor_operation_and_root() {
     ] {
         assert_ne!(head.identity().digest, different.identity().digest);
     }
-    assert!(FamilyHeader::successor(home.family.clone(), Some(HeadIdentity {
-        revision: u64::MAX, digest: [0; 32],
-    }), [2; 32], [9; 32]).is_err());
+    for revision in [0, u64::MAX] {
+        let previous = HeadIdentity { revision, digest: [0; 32] };
+        assert!(FamilyHeader::successor(home.family.clone(), Some(previous), [2; 32], [9; 32]).is_err());
+    }
+    let previous = HeadIdentity { revision: u64::MAX - 1, digest: [7; 32] };
+    let last = successor(&home, Some(previous), 2);
+    assert_eq!(last.identity().revision, u64::MAX);
+    let opened = FamilyHeader::open(&home.family, last.identity(), &last.encode()).unwrap();
+    assert_eq!(opened.predecessor(), Some(previous));
+    assert!(FamilyHeader::open(&home.family, previous, &last.encode()).is_err());
 }
 
 #[test]

@@ -10,6 +10,9 @@
   ],
   "required_functions": {
     "proof::record_step::decided": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::header_revision": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::header_layout": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+    "proof::laws::header_revision_round_trip": "verification/verus/witness_record/laws.rs",
     "proof::record_step::journal_read": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::resolution": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
     "proof::laws::a_later_tip_cannot_stand_in_for_the_winner": "verification/verus/witness_record/laws.rs",
@@ -42,6 +45,40 @@
     "proof::laws::reaches": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "family_starts_over_zero": {
+      "defect": "A stored predecessor numbered zero can start a new family.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "return HeaderRevision::ZeroPredecessor;",
+          "replace": "return HeaderRevision::Next(1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "header_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_precedes_itself": {
+      "defect": "The stored predecessor digest is attached to the current revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "find": "HeaderLayout::Later(revision - 1)",
+          "replace": "HeaderLayout::Later(revision)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/record_step.rs",
+          "function": "header_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "family_journal_includes_zero": {
       "defect": "The journal decides revision zero.",
       "mutate": [
