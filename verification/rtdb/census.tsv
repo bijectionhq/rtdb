@@ -5335,8 +5335,8 @@ rust/crates/writer/src/pipeline/park_step.rs	rust/crates/writer	kernel	7	7	0	0	0
 rust/crates/writer/src/pipeline/pipeline_step.rs	rust/crates/writer	kernel	13	11	0	0	0	0	0	0	0	2	11	0	w10_wte_steps
 rust/crates/writer/src/pipeline/quarantine.rs	rust/crates/writer	kernel	6	0	0	0	0	4	0	2	0	0	0	0	-
 rust/crates/writer/src/pipeline/quarantine/bound.rs	rust/crates/writer	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-
-rust/crates/writer/src/pipeline/read_pins.rs	rust/crates/writer	kernel+test	8	0	0	2	0	5	0	0	1	0	0	0	-
-rust/crates/writer/src/pipeline/read_pins/pin_step.rs	rust/crates/writer	kernel	2	2	0	0	0	0	0	0	0	0	2	0	read_pin
+rust/crates/writer/src/pipeline/read_pins.rs	rust/crates/writer	kernel+test	9	0	0	2	0	0	0	5	2	0	0	0	-
+rust/crates/writer/src/pipeline/read_pins/pin_step.rs	rust/crates/writer	kernel	3	2	1	0	0	0	0	0	0	0	3	0	read_pin
 rust/crates/writer/src/pipeline/receipt_evidence.rs	rust/crates/writer	kernel+test	11	4	6	0	0	0	0	0	1	0	10	0	receipt_evidence
 rust/crates/writer/src/pipeline/recent_frames.rs	rust/crates/writer	kernel+test	10	0	0	0	0	0	0	7	3	0	0	0	-
 rust/crates/writer/src/pipeline/recent_frames_step.rs	rust/crates/writer	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c12_steps

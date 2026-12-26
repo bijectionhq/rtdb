@@ -1,6 +1,14 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/writer/src/pipeline/read_pins.rs"],
+      "require": {
+        "pin acquisition holds the requested version and time under the same lock": "let mut held = self\\.lock\\(\\);\\s*let joined = join\\(held\\.get\\(&at\\)\\.copied\\(\\), time\\.0\\);\\s*held\\.insert\\(at, joined\\);\\s*drop\\(held\\);\\s*ReadPin \\{ pins: Arc::clone\\(self\\), at, time \\}",
+        "release applies leave only at the pinned version": "let mut held = self\\.pins\\.lock\\(\\);\\s*match held\\.get\\(&self\\.at\\)\\.copied\\(\\)\\.and_then\\(leave\\) \\{\\s*Some\\(left\\) => \\{ held\\.insert\\(self\\.at, left\\); \\}\\s*None => \\{ held\\.remove\\(&self\\.at\\); \\}\\s*\\}",
+        "the first version and the earliest time are read independently": "held: std::sync::Mutex<BTreeMap<Version, Held>>,[\\s\\S]*?fn floor\\(&self\\) -> Option<Version> \\{ self\\.lock\\(\\)\\.keys\\(\\)\\.next\\(\\)\\.copied\\(\\) \\}[\\s\\S]*?fn floor_time\\(&self\\) -> Option<Timestamp> \\{ self\\.lock\\(\\)\\.values\\(\\)\\.map\\(\\|held\\| held\\.time\\)\\.reduce\\(earlier\\)\\.map\\(Timestamp\\) \\}"
+      }
+    },
+    {
       "paths": ["rust/crates/history/src/history_pin.rs"],
       "require": {
         "closed pins prune before replay and only new names displace": "self\\.prune\\(lo\\);\\s+let until = if let Some\\(existing\\) = self\\.0\\.get\\(name\\) \\{\\s+merge_closed_until\\(\\*existing, observed\\)\\s+\\} else \\{\\s+if let Some\\(victim\\) = closed_victim\\(self\\.0\\.iter\\(\\)\\)\\.map\\(str::to_owned\\) \\{\\s+self\\.0\\.remove\\(&victim\\);\\s+\\}\\s+observed\\s+\\};\\s+self\\.0\\.insert\\(name\\.to_owned\\(\\), until\\);"

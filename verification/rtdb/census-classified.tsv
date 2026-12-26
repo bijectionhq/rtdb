@@ -35357,7 +35357,7 @@ rust/crates/writer/src/pipeline.rs	persist_birth_census	shell	thin writer-pipeli
 rust/crates/writer/src/pipeline.rs	persist_census_snapshot	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	persist_census_snapshot_leased	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	pin_read	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
-rust/crates/writer/src/pipeline.rs	pinned_floor_time	shell	passes the call on with its own arguments; open callees: floor_time (writer/src/pipeline/read_pins.rs)
+rust/crates/writer/src/pipeline.rs	pinned_floor_time	shell	forwards to the pinned time reduction bound by pin-floor
 rust/crates/writer/src/pipeline.rs	publish_exact_mirror	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	publish_scoped_birth_if_missing	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
 rust/crates/writer/src/pipeline.rs	raised_restorable_floor	shell	thin writer-pipeline wrapper delegating admission, follower, floor, and keeper-time decisions to pipeline_step
@@ -37974,6 +37974,11 @@ rust/crates/value/src/record_reader.rs	fixed	shell	adapts the fixed-width byte c
 rust/crates/value/src/record_reader.rs	once	shell	attaches the record diagnostic to the uniqueness verdict
 rust/crates/value/src/record_reader.rs	refused	shell	formats the selected field failure under the record code
 rust/crates/value/src/record_reader.rs	required	shell	attaches the record diagnostic to the required field verdict
+rust/crates/writer/src/pipeline/read_pins.rs	drop	shell	installs leave at the pinned version under the map lock and removes the entry only on None
+rust/crates/writer/src/pipeline/read_pins.rs	floor	shell	reads the first occupied key of the ordered version map under pin-floor
+rust/crates/writer/src/pipeline/read_pins.rs	floor_time	shell	reduces every occupied version with earlier while holding the map lock
+rust/crates/writer/src/pipeline/read_pins.rs	lock	shell	takes the pin mutex and recovers its guard on poisoning
+rust/crates/writer/src/pipeline/read_pins.rs	pin	shell	applies join under the map lock and returns the handle for the same version and time
 rust/crates/writer/src/pipeline/recent_frames.rs	charge	shell	adds the row header size to the length of its owned opening
 rust/crates/writer/src/pipeline/recent_frames.rs	frame	shell	looks up the batch and decodes the proved row under its seal
 rust/crates/writer/src/pipeline/recent_frames.rs	holds	shell	searches groups for a covered position

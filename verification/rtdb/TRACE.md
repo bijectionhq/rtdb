@@ -1564,7 +1564,7 @@ The table says what is registered. A run record says what passed.
 | [`read_caps`](../verus/read_caps/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/snapshot/read_caps.rs` |
 | [`read_conflict`](../verus/read_conflict/area.json) | 10 | 10 | `rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs` |
 | [`read_pieces`](../verus/read_pieces/area.json) | 19 | 19 | `rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs` |
-| [`read_pin`](../verus/read_pin/area.json) | 4 | 2 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
+| [`read_pin`](../verus/read_pin/area.json) | 6 | 3 | `rust/crates/writer/src/pipeline/read_pins/pin_step.rs` |
 | [`read_premises`](../verus/read_premises/area.json) | 4 | 8 | `rust/crates/typed/src/query/premise.rs` |
 | [`read_restarts`](../verus/read_restarts/area.json) | 4 | 7 | `rust/crates/session/src/restart/step.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 4 | 4 | `rust/crates/columnar/src/read_rules.rs` |

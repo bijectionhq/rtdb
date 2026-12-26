@@ -7,18 +7,25 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::pin_step::earlier": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+    "proof::laws::floors_compose": "verification/verus/read_pin/laws.rs",
     "proof::pin_step::join": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
     "proof::pin_step::leave": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
     "proof::laws::a_reader_keeps_its_hold": "verification/verus/read_pin/laws.rs",
     "proof::laws::the_last_pin_frees_the_version": "verification/verus/read_pin/laws.rs"
   },
   "controls": {
+    "a_version_hides_an_earlier_pin": {
+      "defect": "The reduction discards the earliest time in favor of a later version.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs", "find": "if right < left { right } else { left }", "replace": "if right > left { right } else { left }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs", "function": "earlier", "category": "postcondition not satisfied"}]
+    },
     "a_later_reader_raises_the_time": {
       "defect": "A reader that joins later lets the history go that an earlier one reads.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
-          "find": "if held.time < time { held.time } else { time },",
+          "find": "earlier(held.time, time),",
           "replace": "time,"
         }
       ],

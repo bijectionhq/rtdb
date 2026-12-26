@@ -106591,6 +106591,7 @@
         "rtdb_writer::pipeline::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::pipeline_step::writer_authority_matches": "rust/crates/writer/src/pipeline/pipeline_step.rs",
         "rtdb_writer::pipeline::quarantine::bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
+        "rtdb_writer::pipeline::read_pins::pin_step::earlier": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
         "rtdb_writer::pipeline::read_pins::pin_step::join": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
         "rtdb_writer::pipeline::read_pins::pin_step::leave": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
         "rtdb_writer::pipeline::receipt_evidence::Prefix::of": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
@@ -109678,6 +109679,24 @@
           "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
           "find": "let next = if complete { None } else { Some(proposed) };",
           "replace": "let next = if complete { Some(proposed) } else { None };"
+        },
+        "a_version_hides_an_earlier_pin": {
+          "function": "rtdb_writer::pipeline::read_pins::pin_step::earlier",
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "find": "if right < left { right } else { left }",
+          "replace": "left"
+        },
+        "a_later_reader_raises_the_time": {
+          "function": "rtdb_writer::pipeline::read_pins::pin_step::join",
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "find": "time: earlier(held.time, time),",
+          "replace": "time,"
+        },
+        "one_reader_leaves_for_all": {
+          "function": "rtdb_writer::pipeline::read_pins::pin_step::leave",
+          "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+          "find": "if held.pins > 1 {",
+          "replace": "if held.pins > 2 {"
         },
         "bound_walk_follower": {
           "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::may_walk",

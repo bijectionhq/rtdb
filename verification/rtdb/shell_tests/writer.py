@@ -123,6 +123,19 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 
+    def test_live_reader_pins_hold_both_floors(self):
+        for law, original, mutant in (
+            ("pin acquisition holds the requested version and time under the same lock",
+             "join(held.get(&at).copied(), time.0)", "join(None, time.0)"),
+            ("release applies leave only at the pinned version",
+             "held.insert(self.at, left);", "held.remove(&self.at);"),
+            ("the first version and the earliest time are read independently",
+             "self.lock().keys().next().copied()", "self.lock().keys().last().copied()"),
+            ("the first version and the earliest time are read independently",
+             ".reduce(earlier)", ".next()"),
+        ):
+            self.check_rejected_replacements("pin-floor", law, original, (mutant,))
+
     def test_no_reclamation_cursor_is_installed_before_settlement(self):
         self.check_rejected_replacements(
             "bound-walk", "the four ledgers retain their places including the home block",

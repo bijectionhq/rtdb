@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_later_time_replaces_the_earliest",
+    "file": "rust/crates/writer/src/pipeline/read_pins/pin_step.rs",
+    "find": "if left < right { left } else { right }",
+    "replace": "if left > right { left } else { right }",
+    "theorem": "link_earlier_spec"
+  }
+]

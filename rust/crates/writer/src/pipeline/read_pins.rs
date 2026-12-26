@@ -13,7 +13,7 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pin_step;
-use pin_step::{Held, join, leave};
+use pin_step::{Held, earlier, join, leave};
 
 /// The pins held on one database's retention, with how many hold each version and the lowest system time among them.
 #[derive(Debug, Default)]
@@ -37,7 +37,7 @@ impl ReadPins {
 
     /// The lowest system time any pin holds, `None` while none does: the history floor and the compaction horizon stay at
     /// or below it.
-    pub fn floor_time(&self) -> Option<Timestamp> { self.lock().values().map(|held| Timestamp(held.time)).min() }
+    pub fn floor_time(&self) -> Option<Timestamp> { self.lock().values().map(|held| held.time).reduce(earlier).map(Timestamp) }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<Version, Held>> {
         self.held.lock().unwrap_or_else(|error| error.into_inner())
@@ -76,6 +76,21 @@ impl Drop for ReadPin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_earliest_time_can_belong_to_a_later_version() {
+        let pins = Arc::new(ReadPins::default());
+        let first = pins.pin(Version(1), Timestamp(i64::MAX));
+        let high = pins.pin(Version(2), Timestamp(10));
+        let low = pins.pin(Version(2), Timestamp(i64::MIN));
+        assert_eq!((pins.floor(), pins.floor_time()), (Some(Version(1)), Some(Timestamp(i64::MIN))));
+        drop(low);
+        assert_eq!(pins.floor_time(), Some(Timestamp(i64::MIN)));
+        drop(high);
+        assert_eq!(pins.floor_time(), Some(Timestamp(i64::MAX)));
+        drop(first);
+        assert_eq!(pins.floor_time(), None);
+    }
 
     #[test]
     fn a_pin_holds_its_version_and_time_until_it_drops_and_the_floors_rise_to_the_next() {

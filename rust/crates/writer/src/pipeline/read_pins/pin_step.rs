@@ -7,6 +7,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: read_pin = RTDB.Writer.ReadPin.earlier
+pub open spec fn earlier_spec(left: i64, right: i64) -> i64 {
+    if left < right { left } else { right }
+}
+}
+
+/// One minimum for readers of the same version and for the fold across versions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == earlier_spec(left, right),
+    out <= left && out <= right,
+    out == left || out == right,
+))]
+pub(super) fn earlier(left: i64, right: i64) -> i64 {
+    if right < left { right } else { left }
+}
+
 /// How many pins hold a version, and the lowest time that one of them reads at.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
@@ -22,6 +40,7 @@ pub(super) struct Held {
     held matches Some(held) ==> out.time <= held.time && (out.time == time || out.time == held.time),
     held is None ==> out.pins == 1 && out.time == time,
     held matches Some(held) ==> (held.pins < usize::MAX ==> out.pins == held.pins + 1),
+    held matches Some(held) ==> (held.pins == usize::MAX ==> out.pins == usize::MAX),
     out.pins > 0,
 ))]
 pub(super) fn join(held: Option<Held>, time: i64) -> Held {
@@ -29,7 +48,7 @@ pub(super) fn join(held: Option<Held>, time: i64) -> Held {
         None => Held { pins: 1, time },
         Some(held) => Held {
             pins: if held.pins < usize::MAX { held.pins + 1 } else { held.pins },
-            time: if held.time < time { held.time } else { time },
+            time: earlier(held.time, time),
         },
     }
 }
