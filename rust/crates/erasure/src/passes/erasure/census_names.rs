@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
 use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, census::{CensusFold, predates_generation, table_id}, expiry_entries::{expiry_keys, shown_ends}, history::DbHead, live::LiveIndex};
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_keys::lineage::{ErasedPlaces, LineageKeys};
 use rtdb_typed::{erase::row_ends::ShownEnd, model::TableName, seek};
@@ -336,7 +336,7 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::census::{CountedChange, CountedPut, RowSize};
-    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusGroup};
+    use rtdb_value::census::{COUNTER_FIELD, CensusCounter, CensusGroup};
     use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key, time::Interval};
 
     use super::*;

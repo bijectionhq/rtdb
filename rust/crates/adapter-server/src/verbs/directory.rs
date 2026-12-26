@@ -291,7 +291,7 @@ fn counters_stand(groups: &proto::logical_census::Groups) -> bool {
 
 fn groups_stand(groups: &proto::logical_census::Groups) -> bool {
     groups.ungrouped.as_ref().is_some_and(totals_stand)
-        && directory_step::entries_fit(groups.groups.len(), groups.counters.len(), rtdb_format::census::MAX_CENSUS_ENTRIES)
+        && directory_step::entries_fit(groups.groups.len(), groups.counters.len(), rtdb_value::census::MAX_CENSUS_ENTRIES)
         && groups.groups.iter().all(|group| census_step::group_fits(group.name.len(), group.totals.as_ref().is_some_and(totals_stand)))
         && groups.groups.iter().is_sorted_by(|before, after| census_step::names_advance(before.name.as_bytes(), after.name.as_bytes()))
         && counters_stand(groups)

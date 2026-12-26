@@ -266,7 +266,7 @@ impl AdmittedCut {
     }
 
     /// The census register identity at this cut (Amendment 2).
-    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
+    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister {
         self.head.meta.census_register_at(self.selected.position())
     }
 

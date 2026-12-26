@@ -1287,6 +1287,16 @@ Two rows say less than is proven.
 A write that found the queue closed, or whose response failed after its commit, is told as unknown.
 Its client asks for the key either way, and that answer is the exact one.
 
+[Status admission](../../rust/crates/adapter-api/src/status/admission.rs) reads the typed error metadata and refusal detail together.
+A closed key removes resend authority even if another source is unreadable.
+Otherwise a repeated metadata value, unread source or write deadline leaves the outcome unknown and prevents exchange projections.
+A terminal fork detail can override an open effect when the metadata is absent or also decides the fork.
+Retry uncertainty retains the metadata receipt position, including an omitted position.
+Only a read can accept generic unavailability or key absence from open metadata alone or with a matching definite detail.
+A granted feed may project an open detail only after this source selection.
+Clients supply their knowledge of the operation and map the admitted decision into application policy.
+Routing hints alone establish no effect.
+
 RTDB's [verdict rules](../../rust/crates/adapter-api/src/status/verdict.rs) interpret a refusal before Bijection maps it into its Store port.
 `ReplyVerifier::unrecorded` credits an unsigned writer judgment only for a head-judged reason and an unambiguous `NOT_APPLIED`.
 Ingress, an unread field, an open repeat and unknown reasons cannot supply that judgment.

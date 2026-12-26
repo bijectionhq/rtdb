@@ -11,7 +11,7 @@ use rtdb_fold_persisted::{
     persisted::history::ForkFrom,
     durable_roots::{ColdImage, ForkCut, put_birth_root},
 };
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;

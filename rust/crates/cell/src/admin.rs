@@ -129,7 +129,7 @@ pub enum Request {
     /// Keep `name`'s superseded versions for `window_secs` of system time: at least one hour and at most the pool's
     /// `HistoryPolicy::max_window`. Widening applies only going forward: history the old window already let go stays gone.
     SetHistoryWindow { name: String, window_secs: u64 },
-    EditCensusRegister { name: String, declaration: rtdb_format::census::CensusRegister },
+    EditCensusRegister { name: String, declaration: rtdb_value::census::CensusRegister },
     /// `name`'s readable floor and restorable range. A parked database wakes to answer.
     RestorePoints { name: String },
     /// Read the current database bound by a name without waking it.

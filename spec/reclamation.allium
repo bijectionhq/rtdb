@@ -206,6 +206,7 @@ value CensusEntry {
     moment_mod_u128: Integer
 }
 
+-- RTDB validates and orders the declaration for both the wire declaration and the register digest.
 value CensusRegister {
     version: Integer
     digest: Bytes

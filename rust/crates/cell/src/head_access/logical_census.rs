@@ -1,5 +1,5 @@
 use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot}};
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell_records::standing::{HeldSuspension, Standing};
 use rtdb_database::delivery::cleared::NoErasable;

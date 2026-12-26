@@ -405,14 +405,14 @@ impl DbHead {
 
     pub fn admitted_schemas(&self) -> &AdmittedSchemas { &self.index.admitted }
 
-    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census_fold().aggregate().register() }
+    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister { self.census_fold().aggregate().register() }
 
-    pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
+    pub fn census_register_at(&self, position: u64) -> &rtdb_value::census::CensusRegister {
         self.census().register_at(position)
     }
 
     /// Every census declaration this head stores: its history and the one its filtered birth was counted under.
-    pub fn census_declarations(&self) -> impl Iterator<Item = &rtdb_format::census::CensusRegister> {
+    pub fn census_declarations(&self) -> impl Iterator<Item = &rtdb_value::census::CensusRegister> {
         self.census().declarations()
             .chain(self.filtered_birth_census().map(|birth| birth.aggregate.register()))
     }
@@ -468,7 +468,7 @@ impl DbHead {
         Ok(self)
     }
 
-    pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
+    pub fn with_census_register(mut self, census: rtdb_value::census::CensusRegister) -> Self {
         self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
         self.census_mut().history = crate::census::CensusHostRegister::from_birth(census);
         self
@@ -1367,7 +1367,7 @@ mod tests {
 
     #[test]
     fn census_register_history_tracks_edits_evicts_below_floor_and_validates_decode() -> Result<()> {
-        use rtdb_format::census::{CensusGroup, CensusRegister};
+        use rtdb_value::census::{CensusGroup, CensusRegister};
 
         let r1 = CensusRegister::new(1, vec![CensusGroup { name: "a".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"a".to_vec()) }])?;
         let r2 = CensusRegister::new(2, vec![CensusGroup { name: "b".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"b".to_vec()) }])?;

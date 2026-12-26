@@ -218,7 +218,7 @@ async fn recount_parked_docs(
 
 #[tokio::test]
 async fn logical_census_matches_a_recount_through_restore_register_rebuild_and_quarantine() {
-    use rtdb_format::census::CensusGroup;
+    use rtdb_value::census::CensusGroup;
 
     let fixture = Fixture::new().await;
     let database = fixture.log.database();
@@ -476,7 +476,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use logkeeper_contract::{CellId, NodeId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, put_birth_root}};
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
     use crate::{databases::WriterDatabases, residency::Residency};
     use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};

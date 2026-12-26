@@ -35,7 +35,8 @@ pub(crate) use fold::{CensusSummary, Row, RowId};
 pub use timeline::RowTimeline;
 use timeline::Contribution;
 
-use rtdb_format::{SystemColumn, census::CensusRegister};
+use rtdb_format::SystemColumn;
+use rtdb_value::census::CensusRegister;
 use rtdb_value::canonical_size::{document_bytes, value_bytes};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_value::{

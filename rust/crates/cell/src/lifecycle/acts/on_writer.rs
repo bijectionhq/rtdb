@@ -9,7 +9,7 @@ use std::future::Future;
 use std::time::Duration;
 
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};

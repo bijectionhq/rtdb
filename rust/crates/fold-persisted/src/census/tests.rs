@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_format::census::CensusGroup;
+use rtdb_value::census::CensusGroup;
 use rtdb_value::place::{Selector, row_key};
 use rtdb_value::{time::Interval, timestamp::Timestamp};
 

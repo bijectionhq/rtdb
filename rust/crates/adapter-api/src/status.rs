@@ -55,6 +55,7 @@ mod refusal_step;
 
 pub use anomaly::{absent_reason, anomaly_refusal, busy_refusal, reason_for_anomaly};
 
+pub mod admission;
 pub mod verdict;
 
 use prost::Message;

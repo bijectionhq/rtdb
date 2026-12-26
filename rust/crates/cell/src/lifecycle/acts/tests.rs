@@ -2681,7 +2681,7 @@ async fn a_census_edit_and_restore_point_read_use_the_parked_databases_writer() 
         .act(LifecycleAct::EditCensusRegister {
             name: name("orders"),
             db,
-            declaration: rtdb_format::census::CensusRegister::ungrouped(),
+            declaration: rtdb_value::census::CensusRegister::ungrouped(),
         })
         .await
         .unwrap();

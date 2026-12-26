@@ -3043,6 +3043,36 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let census = configured.logical_census(vec![census_query(moved)]).await.into_parts().0;
     assert_eq!(census[0].outcome, Some(proto::logical_census_entry::Outcome::Refusal(expected_unauth_refusal.clone())));
     let moved_id = DatabaseId(moved.0.into_bytes());
+
+    // A child without an Attach route still belongs to the preparation pool.
+    // Discovery checks the exact source, the parent's read grant and the ceiling.
+    let child = Db(Uuid::from_u128(105));
+    let cut = rtdb_value::coord::TerminalCut { position: 7, time_micros: Some(19) };
+    let outside = Db(Uuid::from_u128(106));
+    for (db, pool) in [(child, source_pool.clone()), (outside, dest_pool.clone())] {
+        fixture.registers.control_records().create_named(&cell, db, &NamedRecord {
+            fork_source: Some(rtdb_cell_records::records::ForkSource { parent: moved, cut }),
+            fork_reservation_pool: Some(pool), feed_key: vec![9],
+            ..NamedRecord::at_birth(None, None)
+        }).await.unwrap();
+    }
+    let reservation = |child: Db, position, key: u8| crate::protocol::decode::cell::DecodedRoute::try_from(proto::RouteRequest {
+        database_id: Bytes::copy_from_slice(moved.0.as_bytes()),
+        fork_reservation: Some(proto::ForkReservationQuery {
+            child_database_id: Bytes::copy_from_slice(child.0.as_bytes()), feed_key: vec![key].into(),
+            parent_cut: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(moved.0.as_bytes()), position: Some(position), time_micros: cut.time_micros,
+            }),
+        }),
+    }).unwrap();
+    let directory = route.bind(Arc::clone(&covered_by_db), None);
+    assert!(matches!(directory.route(reservation(child, 7, 9)).await,
+        Ok((proto::route_reply::Outcome::ForkReservation(found), _)) if found.pool == "pool"));
+    for wrong in [reservation(child, 8, 9), reservation(child, 7, 10)] {
+        assert!(matches!(directory.route(wrong).await, Ok((proto::route_reply::Outcome::Route(found), _)) if found.pool == "dest"));
+    }
+    let uncovered = route.bind(Arc::clone(&uncovered_by_db), None);
+    assert!(matches!(uncovered.route(reservation(child, 7, 9)).await, Err(Reason::Unauthorized(_))));
     assert_eq!(configured.retained_floor(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
     assert_eq!(configured.restorable_floors(moved_id).await.err(), Some(Reason::Unauthorized(Default::default())));
 
@@ -3069,6 +3099,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let here = PoolCeiling::only(rtdb_domain::names::PoolName::try_from("pool".to_owned()).unwrap());
     let one_pool = route.bind(issue_within(here, Coverage::Cell), None);
     assert_eq!(one_pool.database_route(moved_id).await.err(), Some(outside_ceiling.clone()));
+    assert_eq!(one_pool.route(reservation(outside, 7, 9)).await.err(), Some(outside_ceiling.clone()));
     let outside_ceiling = proto::Refusal::new(outside_ceiling, crate::protocol::RefusalEffect::NotApplied);
     let fp = one_pool.retained_footprint(vec![footprint_query(moved)]).await.into_parts().0;
     assert_eq!(fp[0].outcome, Some(FootprintOutcome::Refusal(outside_ceiling.clone())));

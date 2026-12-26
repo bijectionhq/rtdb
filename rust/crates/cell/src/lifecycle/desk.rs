@@ -47,7 +47,7 @@ use rtdb_cell_records::records::{
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RestoreStatement, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::LossEvidence;
 use super::drop_park_step::{OrderedScope, ordered_scope};

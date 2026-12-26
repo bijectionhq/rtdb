@@ -3,7 +3,8 @@
 //! A commit, a replay of its record and a decision that is moved to a later position measure a row here and apply it with
 //! [`CensusFold::apply`](super::CensusFold::apply).
 
-use rtdb_format::{census::{COUNTER_FIELD, CensusRegister}, event::StoredOperation};
+use rtdb_format::event::StoredOperation;
+use rtdb_value::census::{COUNTER_FIELD, CensusRegister};
 use rtdb_value::{error::Result, id::TableRef, ordered::StructFields, value::Value};
 
 use super::{RowSize, counter_slots, measure};

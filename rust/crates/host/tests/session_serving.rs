@@ -6403,7 +6403,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
 
 #[tokio::test]
 async fn adapter_read_reports_genesis_census_register_identity() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
     let id = Uuid::from_u128(101);
@@ -6426,7 +6426,7 @@ async fn adapter_read_reports_genesis_census_register_identity() {
 
 #[tokio::test]
 async fn adapter_read_tracks_census_register_identity_across_edits_and_historical_cuts() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({
@@ -6477,7 +6477,7 @@ async fn adapter_read_tracks_census_register_identity_across_edits_and_historica
 
 #[tokio::test]
 async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_forks() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_history::fork_filter::ForkFilter;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -6538,7 +6538,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
 
 #[tokio::test]
 async fn adapter_read_preserves_census_register_identity_across_restores() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = HostedCell::new({

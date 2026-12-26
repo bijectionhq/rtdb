@@ -775,6 +775,13 @@ A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
 Both peers use `rtdb_adapter_api::evidence::fork_discard::Order` to derive the reservation and discard decision from the authenticated cell, reservation pool, child, requested feed key and original fork retry key.
 On replay the reservation pool still names the order even if the parent moved.
+A reader of the parent asks `Cell.Route` with the child id, exact parent cut and feed key.
+RTDB checks the parent audience and birth key, then reads the matching child's immutable reservation pool.
+The reply echoes the query and names the pool only within the reader's pool ceiling.
+It carries no route generation and changes no serving route.
+Without a matching reservation, Route answers the ordinary parent lookup. That answer alone settles nothing.
+The caller sends replay or discard under separate parent authority in the selected pool.
+If a reservation appeared in another pool meanwhile, RTDB answers Unavailable before consulting the wrong receipt or accepting a discard. The caller asks Route again.
 The verifier checks both digests and the named reservation in the reply and in any unborn retirement. For an ended head the caller also checks the end and any sealed birth against the requested cut.
 A discard keeps only whether the fork has a filter, never the filter or a digest of it: its record and the terminal envelope of the child outlive the fork, and no erase reaches them.
 So a discard with another filter than its fork's is not refused. The child, its parent, cut and feed key name the fork.

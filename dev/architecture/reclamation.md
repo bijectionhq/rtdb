@@ -832,6 +832,8 @@ Not read for this question: births of root objects by `Passthrough` beyond the r
 Each database keeps a versioned `CensusRegister` of at most 64 groups and `BoundedAdd` counters plus an exact ungrouped remainder; writer quarantine is the sole unknown census state.
 A group is a table and a place selector (`rtdb_value::place::Selector`): explicit places, or a place family matching place bytes up to the zero separator.
 A row counts in the group of its table whose selector admits the place its storage key names; groups of one table are disjoint, and there are no raw key-prefix groups.
+Clients declare groups and counters with the shared `rtdb_value::census::CensusRegister`.
+The adapter encodes that validated register and the server applies the same validation on receipt.
 The register digest binds the canonical typed form under the domain `rtdb/census-register/v2`.
 For every exact census quantity `S`, RTDB maintains its first moment `M = sum(delta_S * census_moment) mod 2^128` using the keeper-witnessed `census_moment`, continuous across erase, restore, mask, park, move, and suspend.
 

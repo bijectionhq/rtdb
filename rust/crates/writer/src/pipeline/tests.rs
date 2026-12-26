@@ -66,7 +66,7 @@ async fn promoted_group_shares_staged_rows_and_matches_replay_of_the_acknowledge
             terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])),
             lost: None,
             class: rtdb_history::lineage::DatabaseClass::Data,
-            census: rtdb_format::census::CensusRegister::ungrouped(),
+            census: rtdb_value::census::CensusRegister::ungrouped(),
             custody_edep: None,
         }.opened_birth().unwrap(),
     ).await.unwrap();
@@ -4086,7 +4086,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         meta::IndexDefinition,
         persisted::ReadKey,
     };
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_tx::transact::Declaration;
 

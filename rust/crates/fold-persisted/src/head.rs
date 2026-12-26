@@ -647,7 +647,7 @@ impl HeadState {
     }
 
     pub async fn load_edited_census(
-        &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
+        &self, previous: u32, declaration: &rtdb_value::census::CensusRegister,
         snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
         if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {
@@ -818,7 +818,7 @@ impl HeadState {
     }
 
     pub async fn rebuild_census_register(
-        &self, previous: u32, declaration: rtdb_format::census::CensusRegister, at: Timestamp,
+        &self, previous: u32, declaration: rtdb_value::census::CensusRegister, at: Timestamp,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<crate::census::CensusFold> {
         if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {

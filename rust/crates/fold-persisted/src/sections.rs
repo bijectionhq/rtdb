@@ -208,7 +208,7 @@ impl Schema for Punctured {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CensusRegisterEdit {
     pub previous: u32,
-    pub declaration: rtdb_format::census::CensusRegister,
+    pub declaration: rtdb_value::census::CensusRegister,
 }
 
 impl CensusRegisterEdit {
@@ -219,7 +219,7 @@ impl CensusRegisterEdit {
 }
 
 /// A census declaration as its protobuf messages carry it.
-pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegister) -> proto::CensusDeclaration {
+pub(crate) fn declaration_to_proto(declaration: &rtdb_value::census::CensusRegister) -> proto::CensusDeclaration {
     proto::CensusDeclaration {
         version: Some(declaration.version()),
         groups: declaration.groups().iter().map(|group| proto::CensusGroup {
@@ -244,20 +244,20 @@ pub(crate) fn declaration_to_proto(declaration: &rtdb_format::census::CensusRegi
 }
 
 /// The census declaration a protobuf message carries, refusing any absent field and any declaration
-/// [`rtdb_format::census::CensusRegister::with_counters`] refuses.
-pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_format::census::CensusRegister> {
+/// [`rtdb_value::census::CensusRegister::with_counters`] refuses.
+pub(crate) fn declaration_from_proto(declaration: proto::CensusDeclaration) -> Result<rtdb_value::census::CensusRegister> {
     let version = declaration.version.ok_or_else(|| invalid("A census declaration requires its version"))?;
     let groups = declaration.groups.into_iter().map(group_from_proto).collect::<Result<Vec<_>>>()?;
     let counters = declaration.counters.into_iter().map(counter_from_proto).collect::<Result<Vec<_>>>()?;
-    rtdb_format::census::CensusRegister::with_counters(version, groups, counters)
+    rtdb_value::census::CensusRegister::with_counters(version, groups, counters)
 }
 
-fn group_from_proto(group: proto::CensusGroup) -> Result<rtdb_format::census::CensusGroup> {
+fn group_from_proto(group: proto::CensusGroup) -> Result<rtdb_value::census::CensusGroup> {
     let selector = group.selector.and_then(|selector| selector.kind).map(selector_from_proto);
     let named = sections_step::table_fields(group.schema, group.table);
     let (name, (schema, table), selector) =
         sections_step::group_fields(group.name, named, selector).map_err(group_lacks)?;
-    Ok(rtdb_format::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
+    Ok(rtdb_value::census::CensusGroup { name, table: rtdb_value::id::TableRef::new(schema, table), selector })
 }
 
 fn selector_from_proto(kind: proto::census_selector::Kind) -> rtdb_value::place::Selector {
@@ -278,11 +278,11 @@ fn group_lacks(gap: GroupGap) -> Anomaly {
     })
 }
 
-fn counter_from_proto(counter: proto::CensusCounter) -> Result<rtdb_format::census::CensusCounter> {
+fn counter_from_proto(counter: proto::CensusCounter) -> Result<rtdb_value::census::CensusCounter> {
     let named = sections_step::table_fields(counter.schema, counter.table);
     let (name, (schema, table), key, field) =
         sections_step::counter_fields(counter.name, named, counter.key, counter.field).map_err(counter_lacks)?;
-    Ok(rtdb_format::census::CensusCounter { name, table: rtdb_value::id::TableRef::new(schema, table), key, field })
+    Ok(rtdb_value::census::CensusCounter { name, table: rtdb_value::id::TableRef::new(schema, table), key, field })
 }
 
 fn counter_lacks(gap: CounterGap) -> Anomaly {
@@ -475,14 +475,14 @@ mod tests {
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 15]), erase: Some(4) }.encode_to_vec()).is_err());
         assert!(Punctured::try_decode(&proto::Punctured { issuer: Some(vec![1; 16]), erase: None }.encode_to_vec()).is_err());
 
-        let register = rtdb_format::census::CensusRegister::with_counters(
+        let register = rtdb_value::census::CensusRegister::with_counters(
             2,
-            vec![rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) }],
-            vec![rtdb_format::census::CensusCounter {
+            vec![rtdb_value::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) }],
+            vec![rtdb_value::census::CensusCounter {
                 name: "balance".into(),
                 table: rtdb_value::id::TableRef::new("public", "balances"),
                 key: b"one".to_vec(),
-                field: rtdb_format::census::COUNTER_FIELD.into(),
+                field: rtdb_value::census::COUNTER_FIELD.into(),
             }],
         ).unwrap();
         let edit = CensusRegisterEdit { previous: 1, declaration: register };

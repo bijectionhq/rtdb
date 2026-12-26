@@ -34,7 +34,7 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell::residency::Residency;
 use rtdb_cell_records::standing::{Standing, SuspensionId, TerminalDecision};
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_value::place::Selector;
 use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};

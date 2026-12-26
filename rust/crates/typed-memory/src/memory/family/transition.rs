@@ -81,6 +81,25 @@ pub struct FamilyRestore {
     pub copy: Option<MemoryDatabase>,
 }
 
+/// The host matches its retry key and request before presenting the retained decision.
+/// A missing key says nothing about the child identity.
+pub enum ForkReceipt<T> {
+    Missing,
+    Born(T),
+    Expired,
+    Discarded,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ForkReplay<T> {
+    Vacant,
+    Born(T),
+    Expired,
+    Discarded,
+    Spent,
+    Occupied,
+}
+
 /// Only an order naming the prepared child may supply its live engine.
 /// An order without a birth receipt can retire a vacant slot only.
 pub enum ForkReservation<'a> {
@@ -99,13 +118,44 @@ pub enum Discard {
 }
 
 impl Families {
+    /// Read the receipt, directory and child from one family publication.
+    /// An exact disposition survives retirement. A birth receipt alone cannot
+    /// bring back an ended child, even while its sealed history is retained.
+    pub fn replay_fork<T>(
+        &self, id: Id, child: Option<&MemoryDatabase>, receipt: ForkReceipt<T>,
+    ) -> Result<ForkReplay<T>, Anomaly> {
+        if self.retired.contains_key(&id) {
+            return Ok(match receipt {
+                ForkReceipt::Expired => ForkReplay::Expired,
+                ForkReceipt::Discarded => ForkReplay::Discarded,
+                ForkReceipt::Missing | ForkReceipt::Born(_) => ForkReplay::Spent,
+            });
+        }
+        let Some(child) = child else {
+            return match receipt {
+                ForkReceipt::Missing if self.fresh(id) => Ok(ForkReplay::Vacant),
+                ForkReceipt::Missing | ForkReceipt::Born(_) | ForkReceipt::Discarded | ForkReceipt::Expired =>
+                    Err(invalid("Missing family member for fork replay")),
+            };
+        };
+        if child.id != id { return Err(invalid("Wrong child for fork replay")); }
+        self.check_member(child)?;
+        match receipt {
+            ForkReceipt::Discarded | ForkReceipt::Expired => Err(invalid("Fork disposition without retirement")),
+            ForkReceipt::Born(_) if self.root(id) == Some(id) => Err(invalid("A root has no fork receipt")),
+            ForkReceipt::Missing | ForkReceipt::Born(_) if child.is_terminal() => Ok(ForkReplay::Spent),
+            ForkReceipt::Born(birth) => Ok(ForkReplay::Born(birth)),
+            ForkReceipt::Missing => Ok(ForkReplay::Occupied),
+        }
+    }
+
     /// Decide a new discard under the exclusive family borrow. A replay is
     /// answered by the installed decision, which replaces the old fork receipt.
     pub fn discard_fork(&mut self, id: Id, reservation: ForkReservation<'_>) -> Result<Discard, Anomaly> {
         let reserved = u128::from_be_bytes(id);
         if !transition_step::names_reservation(reserved) { return Err(invalid("Missing reserved child identity")); }
         match reservation {
-            ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired_unborn(id)) {
+            ForkReservation::Unborn => match transition_step::unborn_slot(self.fresh(id), self.retired.contains_key(&id)) {
                 UnbornSlot::Vacant => {
                     self.retired.insert(id, None);
                     Ok(Discard::RetiredUnborn)

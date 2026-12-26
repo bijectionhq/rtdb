@@ -606,6 +606,45 @@ mod tests {
     }
 
     #[test]
+    fn replay_joins_the_receipt_with_the_childs_current_standing() {
+        use super::transition::{Discard, ForkReceipt, ForkReplay, ForkReservation};
+
+        let (root, child, next, vacant) = ([1; 16], [2; 16], [3; 16], [4; 16]);
+        let mut directory = Families::default();
+        let db = MemoryDatabase::create(root, [7; 32]);
+        directory.register_root(&db).unwrap();
+        let missing = || ForkReceipt::<u8>::Missing;
+        assert_eq!(directory.replay_fork(child, None, missing()).unwrap(), ForkReplay::Vacant);
+        assert!(directory.replay_fork(child, None, ForkReceipt::Born(1)).is_err());
+
+        let mut branch = directory.fork(
+            &db, 0, KeptCopy { id: child, token_key: [8; 32] }, ForkShare::Branch(None),
+        ).unwrap();
+        assert_eq!(directory.replay_fork(child, Some(&branch), missing()).unwrap(), ForkReplay::Occupied);
+        assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Born(1));
+        assert!(directory.replay_fork(child, Some(&db), ForkReceipt::Born(1)).is_err());
+        assert!(directory.replay_fork(child, None, missing()).is_err());
+        let successor = directory.fork(
+            &branch, branch.family_cut().position, KeptCopy { id: next, token_key: [9; 32] }, ForkShare::Continue,
+        ).unwrap();
+        branch.seal_successor(branch.family_cut(), next).unwrap();
+        assert_eq!(directory.replay_fork(child, Some(&branch), ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
+        directory.drop_member(&mut branch).unwrap();
+        directory.discard_fork(vacant, ForkReservation::Unborn).unwrap();
+
+        let bytes = directory.export_full_snapshot_bytes([&db, &successor]).unwrap();
+        let keys = BTreeMap::from([(root, [7; 32]), (next, [9; 32])]);
+        let (mut opened, _) = Families::from_full_snapshot_bytes(&keys, &bytes).unwrap();
+        for id in [child, vacant] {
+            assert_eq!(opened.replay_fork(id, None, missing()).unwrap(), ForkReplay::Spent);
+            assert_eq!(opened.discard_fork(id, ForkReservation::Unborn).unwrap(), Discard::Spent);
+        }
+        assert_eq!(opened.replay_fork(child, None, ForkReceipt::Born(1)).unwrap(), ForkReplay::Spent);
+        assert_eq!(opened.replay_fork(vacant, None, ForkReceipt::<u8>::Expired).unwrap(), ForkReplay::Expired);
+        assert_eq!(opened.replay_fork(vacant, None, ForkReceipt::<u8>::Discarded).unwrap(), ForkReplay::Discarded);
+    }
+
+    #[test]
     fn a_retirement_spends_one_birth_and_preserves_its_revision_on_reopen() {
         let (root, child) = ([1; 16], [2; 16]);
         let mut directory = Families::default();

@@ -53,7 +53,7 @@ pub(crate) use rtdb_cell_due::due_store::DueStore;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
 pub(crate) use rtdb_catalog::Limits;
-pub(crate) use rtdb_format::census::CensusRegister;
+pub(crate) use rtdb_value::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
 pub(crate) use rtdb_store::register::{Cell, Db, NodeId, Pool};

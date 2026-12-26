@@ -1,4 +1,6 @@
 -- allium: 3
+-- A verified fence binds the canonical sealed checkpoint to the requested database, position, chain and cell.
+-- The supplied epoch must match RTDB's nonzero decision epoch. Only the keeper quorum authenticates the position and chain.
 -- A commit proof may carry at most 64 later seals across the path to the votes and the links within the votes.
 -- Decoding and verification reject a longer combined path even if each part fits on its own.
 -- A standalone embedded checkpoint freezes the materialized head and the suffix from the oldest feed or reaction hold, as if collecting through the head.

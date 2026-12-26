@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn a_filtered_head_names_no_group_of_a_replaced_declaration() {
-        use rtdb_format::census::{CensusGroup, CensusRegister};
+        use rtdb_value::census::{CensusGroup, CensusRegister};
 
         let register = |version, name: &str| CensusRegister::new(version, vec![CensusGroup {
             name: name.into(), table: rows(), selector: Selector::Family(name.as_bytes().to_vec()),

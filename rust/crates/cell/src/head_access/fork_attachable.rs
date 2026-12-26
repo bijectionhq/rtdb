@@ -21,6 +21,25 @@ pub enum ForkAttachable {
 }
 
 impl HeadAccess {
+    /// Locate a reservation before Attach publishes a route, or after a move.
+    /// Only a reader of the exact source may discover it. A different child
+    /// binding is indistinguishable from no reservation. The adapter checks
+    /// the pool ceiling before releasing the answer.
+    pub async fn fork_reservation_route(
+        &self, source: rtdb_cell_records::records::ForkSource, child: Db, feed_key: &[u8],
+        member: Option<TenantMember<'_>>, may_read: impl FnOnce(Option<&str>, &[u8]) -> Result<bool>,
+    ) -> Result<Option<(Pool, Vec<u8>, Option<String>)>> {
+        let records = self.registers.control_records();
+        let Some(parent) = records.binding(&self.cell, source.parent).await? else { return Ok(None) };
+        let key = rtdb_log::feed_key::at_birth(&parent.birth.feed_key, source.parent.0);
+        if !parent.access.admits(member) || !may_read(parent.birth.name.as_deref(), &key)? { return Ok(None); }
+        let Some(record) = records.named(&self.cell, child).await? else { return Ok(None) };
+        if record.value.fork_source != Some(source) || record.value.feed_key != rtdb_log::feed_key::at_birth(feed_key, child.0) {
+            return Ok(None);
+        }
+        Ok(record.value.fork_reservation_pool.map(|pool| (pool, key, parent.birth.name)))
+    }
+
     /// Whether the audience that decides over a fork admits `member` ([`fork_audience`]). `own` is the audience that the fork
     /// was given, and `birth` its birth record.
     pub(super) async fn fork_admits(

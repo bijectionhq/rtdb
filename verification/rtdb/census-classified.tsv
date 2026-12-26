@@ -9466,6 +9466,19 @@ rust/crates/typed-memory/src/memory/family.rs	retired_member	shell	Tests the pre
 rust/crates/typed-memory/src/memory/family.rs	retired_root	shell	Reads the lineage of a retired member.
 rust/crates/typed-memory/src/memory/family.rs	retired_unborn	shell	Looks up the reserved slot without a birth.
 rust/crates/typed-memory/src/memory/family/transition.rs	discard_fork	shell	Applies names_reservation and unborn_slot under the exclusive turn. Only a vacant slot inserts a fence. A hidden member passes reserved_child before drop_member checks liveness and membership.
+rust/crates/typed-memory/src/memory/family/transition.rs	replay_fork	shell	Reads retirement, member and terminal state under one publication before returning the keyed decision.
+rust/crates/value/src/census.rs	admits	shell	checks table identity and applies the selector to the decoded place
+rust/crates/value/src/census.rs	bucket	shell	selects the first matching group or the remainder bucket
+rust/crates/value/src/census.rs	check_names	shell	checks all fixed names against a shared uniqueness set
+rust/crates/value/src/census.rs	check_tables	shell	checks counter fields, table names and group selectors
+rust/crates/value/src/census.rs	digest	shell	streams the canonical register fields into the versioned digest
+rust/crates/value/src/census.rs	invalid	shell	maps the validation message to the register anomaly
+rust/crates/value/src/census.rs	is_fixed_name	shell	checks the bounded name and scans its bytes against the fixed alphabet
+rust/crates/value/src/census.rs	new	shell	delegates a group-only register to the shared constructor
+rust/crates/value/src/census.rs	overlapping_groups	shell	checks selector intersections for each pair of groups
+rust/crates/value/src/census.rs	try_from	shell	passes the deserialized register through declaration validation
+rust/crates/value/src/census.rs	ungrouped	shell	constructs the initial empty register
+rust/crates/value/src/census.rs	with_counters	shell	orders declarations and applies size, name, table and overlap checks
 rust/crates/value/src/claim.rs	encoded_len	shell	claim-reads checks that JSON writes into scratch storage complete before measuring the bytes
 rust/crates/value/src/claim.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
 rust/crates/value/src/claim.rs	oversized_or_invalid	shell	claim-reads checks that the adapter passes the two endpoints in order and measures the encoding only when the range allows it
@@ -14944,18 +14957,6 @@ rust/crates/format/src/bloom.rs	value_positions	shell	adapts the value or cell h
 rust/crates/format/src/bloom.rs	write_bytes	shell	serializes the bitmap into the supplied writer
 rust/crates/format/src/catalog/entry.rs	combine_hll_registers	shell	forwards both stored arrays to union_of and represents its refusal as CORRUPT_HLL under format-tags
 rust/crates/format/src/catalog/entry.rs	sort_relation_names	shell	uses the standard stable sort with iterator comparison over the two UTF-16 names under format-tags
-rust/crates/format/src/census.rs	admits	shell	checks table identity and applies the selector to the decoded place
-rust/crates/format/src/census.rs	bucket	shell	selects the first matching group or the remainder bucket
-rust/crates/format/src/census.rs	check_names	shell	checks all fixed names against a shared uniqueness set
-rust/crates/format/src/census.rs	check_tables	shell	checks counter fields, table names and group selectors
-rust/crates/format/src/census.rs	digest	shell	streams the canonical register fields into the versioned digest
-rust/crates/format/src/census.rs	invalid	shell	maps the validation message to the register anomaly
-rust/crates/format/src/census.rs	is_fixed_name	shell	checks the bounded name and scans its bytes against the fixed alphabet
-rust/crates/format/src/census.rs	new	shell	delegates a group-only register to the shared constructor
-rust/crates/format/src/census.rs	overlapping_groups	shell	checks selector intersections for each pair of groups
-rust/crates/format/src/census.rs	try_from	shell	passes the deserialized register through declaration validation
-rust/crates/format/src/census.rs	ungrouped	shell	constructs the initial empty register
-rust/crates/format/src/census.rs	with_counters	shell	orders declarations and applies size, name, table and overlap checks
 rust/crates/format/src/columns.rs	column_from_type	shell	encodes the type beside the sketch it was given
 rust/crates/format/src/columns.rs	date_from_proto	shell	columns_step::date_of reads the unit; an unknown one is refused
 rust/crates/format/src/columns.rs	decimal_from_proto	shell	takes the recorded fields of a decimal, each of which must stand
@@ -17322,10 +17323,9 @@ rust/crates/history/src/entry.rs	try_decode	shell	Schema/UTF-8/Anomaly wrapper d
 rust/crates/history/src/erasure_time.rs	legal_erase_by	shell	thin duration wrapper delegating deadline arming to rtdb_value::lapse::arm
 rust/crates/history/src/erasure_time.rs	legal_erase_by_bound	shell	lapse::arm decides
 rust/crates/history/src/erasure_time.rs	purge_target	shell	thin duration wrapper delegating deadline arming to rtdb_value::lapse::arm
+rust/crates/history/src/fence_evidence.rs	anchor	shell	Reads the segment and through position from a verified checkpoint.
 rust/crates/history/src/fence_evidence.rs	binds_root	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
 rust/crates/history/src/fence_evidence.rs	cell	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
-rust/crates/history/src/fence_evidence.rs	is_empty_continuation	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
-rust/crates/history/src/fence_evidence.rs	pool	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
 rust/crates/history/src/fork_filter.rs	admit_fork_filter	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
 rust/crates/history/src/fork_filter.rs	admits	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check
 rust/crates/history/src/fork_filter.rs	admits_summary	shell	serde JSON and slice/iterator wrapper delegating filter invariants to contracted ForkIdRange/ForkFilterEntry/ForkFilter::check

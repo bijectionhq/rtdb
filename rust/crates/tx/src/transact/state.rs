@@ -79,7 +79,7 @@ enum MeasuredCensusChange {
 fn measure_census_event(
     table: &TableRef,
     definition: Option<&BranchTable>,
-    register: &rtdb_format::census::CensusRegister,
+    register: &rtdb_value::census::CensusRegister,
     event: rtdb_format::event::StoredEvent,
     changes_pos_offset: Option<usize>,
 ) -> Result<Option<MeasuredCensusRow>> {
@@ -1020,7 +1020,7 @@ fn rebuild_adapter_row_addresses(
 
 fn rebind_adapter_changes_rows(
     table_meta: AdapterTableMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys,
-    register: &rtdb_format::census::CensusRegister, new_pos_bytes: [u8; 8], from_commit: Interval,
+    register: &rtdb_value::census::CensusRegister, new_pos_bytes: [u8; 8], from_commit: Interval,
     include_census: bool, census_ops: &mut Vec<ReboundCensusOp>,
     footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
 ) -> Option<()> {

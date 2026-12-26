@@ -1079,7 +1079,7 @@ mod tests {
         use crate::lifecycle::placement::{PlacedAttach, PlacedAttachAudience, PlacedCreate};
         use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass};
         use rtdb_history::lineage::DatabaseClass;
-        use rtdb_format::census::CensusRegister;
+        use rtdb_value::census::CensusRegister;
         use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 
         let audience = TenantSelectors::provision(

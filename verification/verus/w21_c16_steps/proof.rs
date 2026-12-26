@@ -10,7 +10,7 @@ mod terminal_register_step;
 mod reach_step;
 #[path = "../../../rust/crates/columnar/src/documents/floats_step.rs"]
 mod floats_step;
-#[path = "../../../rust/crates/format/src/census_step.rs"]
+#[path = "../../../rust/crates/value/src/census_step.rs"]
 mod census_step;
 #[path = "../../../rust/crates/format/src/diagnostic/charges.rs"]
 mod charges;

@@ -1755,7 +1755,7 @@ mod tests {
         let admission = initial.index().admitted().admissions(&inventory).unwrap().unwrap();
         let edit = crate::sections::CensusRegisterEdit {
             previous: 1,
-            declaration: rtdb_format::census::CensusRegister::with_counters(2, Vec::new(), Vec::new()).unwrap(),
+            declaration: rtdb_value::census::CensusRegister::with_counters(2, Vec::new(), Vec::new()).unwrap(),
         };
         let census = crate::sections::CensusSnapshot {
             entries: vec![crate::sections::PersistedCensus { shard: HOME_OWNER, digest: [7; 32] }],
@@ -1771,10 +1771,10 @@ mod tests {
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
         assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(folded.rest().0.register(), &edit.declaration);
-        assert_eq!(folded.rest().0.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
+        assert_eq!(folded.rest().0.register_at(0), &rtdb_value::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
         assert_eq!(folded.snapshots().unwrap_err().code.name, "rtdb.census/register-mismatch", "a head awaiting its census recount is not snapshotted");
-        let stale = crate::census::CensusFold::empty(rtdb_format::census::CensusRegister::ungrouped());
+        let stale = crate::census::CensusFold::empty(rtdb_value::census::CensusRegister::ungrouped());
         assert_eq!(folded.clone().with_live(stale).unwrap_err().code.name, "rtdb.census/register-mismatch");
         let mut recounted = crate::census::CensusFold::empty(edit.declaration.clone());
         recounted.advance_at(Timestamp(5), Timestamp(7)).unwrap();

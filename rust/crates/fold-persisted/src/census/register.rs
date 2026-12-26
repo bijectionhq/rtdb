@@ -9,7 +9,7 @@ use rtdb_value::coord::Version;
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section, SectionFamily};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -287,7 +287,7 @@ pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::census::CensusGroup;
+    use rtdb_value::census::CensusGroup;
     use rtdb_value::coord::HOME_OWNER;
 
     fn grouped() -> CensusRegister {

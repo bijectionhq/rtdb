@@ -602,6 +602,48 @@ impl BoundHeads {
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
+    /// Reservation discovery has the parent's audience and read authority.
+    /// The pool ceiling is applied to the answer, independently of the
+    /// parent's serving pool. No lifecycle order runs under this grant.
+    pub(crate) async fn route(
+        &self, asked: crate::protocol::decode::cell::DecodedRoute,
+    ) -> Reply<(proto::route_reply::Outcome, AnswerRelease)> {
+        use proto::route_reply::Outcome;
+        use rtdb_cell_records::records::{Db, ForkSource};
+        let database = asked.database;
+        if let Some((child, cut, query)) = asked.reservation {
+            let source = ForkSource { parent: Db(database.uuid()), cut };
+            let member = self.principal.tenant_member();
+            let found = if let Some(capability) = self.principal.capability() {
+                let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+                self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
+                let now = watch.wall.now();
+                capability.check(now).map_err(|error| refusal(&error))?;
+                let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
+                    |_, key| reads(capability, database.uuid(), key, now)).await.map_err(|error| refusal(&error))?;
+                if let Some((pool, birth_key, _)) = reservation {
+                    if !in_ceiling(capability, pool.as_str()) { return Err(outside_ceiling()); }
+                    let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
+                        .map_err(|_| Reason::Unauthorized(Default::default()))?;
+                    let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
+                        pool: &pool, id: database.0, birth_key: &birth_key,
+                    })?;
+                    Some((pool.as_str().to_owned(), release))
+                } else { None }
+            } else {
+                let reservation = self.heads.access.fork_reservation_route(source, child, &query.feed_key, member,
+                    |name, _| authorize_whole_name(&self.principal, name, Right::Read)).await.map_err(|error| refusal(&error))?;
+                if let Some((pool, _, name)) = reservation {
+                    Some((pool.to_string(), configured_whole_release(self.renewed().await?, name.as_deref())?))
+                } else { None }
+            };
+            if let Some((pool, release)) = found {
+                return Ok((Outcome::ForkReservation(proto::ForkReservationRoute { query: Some(query), pool }), release));
+            }
+        }
+        self.database_route(database).await.map(|(route, release)| (Outcome::Route(route), release))
+    }
+
     /// Where a database lives (round 28 G3): its pool and RTDB's route generation, from the cell's route register,
     /// answered by any node of any pool. A capability of any pool of the cell admits it with Read on the database; a
     /// configured principal with Read on its name.

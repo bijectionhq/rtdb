@@ -10,7 +10,7 @@ use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result};
 use rtdb_database::attached::TenantAccess;
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use super::*;
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_due::due::{Disposition, EndDisposition};

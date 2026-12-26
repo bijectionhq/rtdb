@@ -1132,7 +1132,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_fork_child_inherits_its_parents_census_register_from_the_pinned_root() {
-        use rtdb_format::census::{CensusGroup, CensusRegister};
+        use rtdb_value::census::{CensusGroup, CensusRegister};
 
         let catalogs = catalogs();
         let register = CensusRegister::new(3, vec![CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(vec![1]) }]).unwrap();

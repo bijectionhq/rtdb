@@ -98,6 +98,26 @@ message WriterContinuationReply {
 
 message RouteRequest {
   bytes database_id = 1;
+  // Ask under Read on the parent. A matching reservation takes precedence
+  // over the ordinary parent route, even after the parent has moved or ended.
+  // This grants no authority to replay or discard. Send those operations
+  // under the parent's lifecycle authority in the returned pool.
+  ForkReservationQuery fork_reservation = 2;
+}
+
+message ForkReservationQuery {
+  bytes child_database_id = 1;
+  // Exact timed cut of RouteRequest.database_id.
+  rtdb.data.v1.Cut parent_cut = 2;
+  // Same convention as ForkRequest.feed_key.
+  bytes feed_key = 3;
+}
+
+message ForkReservationRoute {
+  ForkReservationQuery query = 1;
+  // Immutable preparation pool. This is neither a serving route nor a
+  // generation, and must never update a route cache.
+  string pool = 2;
 }
 
 // A database's pool and RTDB's route generation for that placement: 1 when its
@@ -110,8 +130,11 @@ message DatabaseRoute {
 message RouteReply {
   bytes database_id = 100;
   oneof outcome {
+    // Also the place to ask when no matching reservation was recorded.
+    // This alone says nothing about whether a fork was ordered or born.
     DatabaseRoute route = 1;
     rtdb.data.v1.Refusal refusal = 2;
+    ForkReservationRoute fork_reservation = 3;
   }
 }
 

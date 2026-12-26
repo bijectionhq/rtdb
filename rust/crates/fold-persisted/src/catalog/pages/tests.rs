@@ -1616,7 +1616,7 @@ fn a_top_page_without_a_salt_is_neither_written_nor_opened() {
 #[tokio::test]
 async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_key() {
     use crate::catalog::roots::{base_inventory, write_root};
-    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
+    use rtdb_value::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
 
     let units = rtdb_unit_store::memory::MemoryUnits::new();
     let store = Arc::clone(units.writer());
@@ -1817,7 +1817,7 @@ async fn a_census_update_rewrites_only_its_continuation_path() -> Result<()> {
 #[tokio::test]
 async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats() -> Result<()> {
     use crate::census::{CensusFold, RowSize};
-    use rtdb_format::census::CensusRegister;
+    use rtdb_value::census::CensusRegister;
     use rtdb_value::{id::Iid, time::Interval};
 
     let unit_store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

@@ -15,7 +15,7 @@ use rtdb_store::register::{Db, Pool};
 use rtdb_value::counter::next_u64;
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, RestoreFrontier, SealOp, SealOutcome, Unsealed, VerifiedDiscardBirth, WriterSeat};
 use super::desk::{HeadView, LostErases};

@@ -5,7 +5,7 @@ mod genesis_step;
 use std::collections::BTreeSet;
 
 use rtdb_database::attached::TenantAccess;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::names::PoolName;

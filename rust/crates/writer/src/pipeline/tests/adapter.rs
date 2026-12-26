@@ -5,7 +5,7 @@ use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
-use rtdb_format::census::COUNTER_FIELD;
+use rtdb_value::census::COUNTER_FIELD;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal, reaction::MemberStart};
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
@@ -2127,7 +2127,7 @@ fn recount<'a>(rows: impl Iterator<Item = &'a (Vec<u8>, StructFields<Value>)>) -
 }
 
 /// The census totals of the stored `rows` the census group `group` holds.
-fn recount_group(rows: &[(Vec<u8>, StructFields<Value>)], group: &rtdb_format::census::CensusGroup) -> Totals {
+fn recount_group(rows: &[(Vec<u8>, StructFields<Value>)], group: &rtdb_value::census::CensusGroup) -> Totals {
     let table = adapter_table().table_ref();
     recount(rows.iter().filter(|(key, _)| group.admits(&table, key)))
 }
@@ -2155,8 +2155,8 @@ fn delete_in_family(name: &[u8]) -> adapter::Mutation {
 }
 
 /// The census group `name` of the adapter rows `selector` admits.
-fn adapter_group(name: &str, selector: rtdb_value::place::Selector) -> rtdb_format::census::CensusGroup {
-    rtdb_format::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
+fn adapter_group(name: &str, selector: rtdb_value::place::Selector) -> rtdb_value::census::CensusGroup {
+    rtdb_value::census::CensusGroup { name: name.into(), table: adapter_table().table_ref(), selector }
 }
 
 fn family(bytes: &[u8]) -> rtdb_value::place::Selector { rtdb_value::place::Selector::Family(bytes.to_vec()) }
@@ -2176,7 +2176,7 @@ fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Opti
 #[tokio::test]
 async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_parking() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let cell = Cell::new();
     let grouped = adapter_group("rows", family(b"d"));
@@ -2217,7 +2217,7 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
 #[tokio::test]
 async fn a_table_dropped_and_defined_again_in_one_commit_starts_with_an_empty_census() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_format::census::CensusRegister;
+    use rtdb_value::census::CensusRegister;
 
     let cell = Cell::new();
     let register = CensusRegister::new(1, vec![adapter_group("rows", family(b"d"))]).unwrap();
@@ -2296,7 +2296,7 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
 #[tokio::test]
 async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     let register = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
@@ -2337,7 +2337,7 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
 #[tokio::test]
 async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     let register = CensusRegister::with_counters(
@@ -2575,7 +2575,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
 #[tokio::test]
 async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
-    use rtdb_format::census::CensusRegister;
+    use rtdb_value::census::CensusRegister;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2638,7 +2638,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, put_birth_root};
-    use rtdb_format::census::CensusRegister;
+    use rtdb_value::census::CensusRegister;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_history::fork_filter::ForkFilter;
 
@@ -4195,7 +4195,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
 #[tokio::test]
 async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live_row_is_there() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_format::census::CensusRegister;
+    use rtdb_value::census::CensusRegister;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4228,7 +4228,7 @@ async fn a_census_group_that_spells_an_erased_place_holds_the_erase_until_a_live
 #[tokio::test]
 async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_a_live_row_has_the_key() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4270,7 +4270,7 @@ async fn a_counter_on_a_row_that_an_erase_by_unit_emptied_holds_the_erase_until_
 #[tokio::test]
 async fn one_register_edit_ends_the_wait_of_an_erase_once_the_history_floor_passed_it() {
     use rtdb_erasure::{ImageStanding, ImagesHeld};
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -7763,7 +7763,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         persisted::history::ForkFrom,
         durable_roots::{ColdImage, put_birth_root},
     };
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_value::census::{CensusCounter, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_history::fork_filter::ForkFilter;
 

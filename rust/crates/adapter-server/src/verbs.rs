@@ -1279,11 +1279,11 @@ pub async fn database_route(
     request: proto::RouteRequest,
 ) -> Result<UnaryAnswer<proto::RouteReply>, Status> {
     use proto::route_reply::Outcome;
-    let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
-    let database_id = Bytes::copy_from_slice(&database.0);
-    Ok(UnaryAnswer::from_unerasable(backend.database_route(database).await, NoErasable::Directory, |answer| {
+    let asked = crate::protocol::decode::cell::DecodedRoute::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&asked.database.0);
+    Ok(UnaryAnswer::from_unerasable(backend.route(asked).await, NoErasable::Directory, |answer| {
         let outcome = match answer {
-            Ok(route) => Outcome::Route(route),
+            Ok(outcome) => outcome,
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
         };
         proto::RouteReply { database_id, outcome: Some(outcome) }

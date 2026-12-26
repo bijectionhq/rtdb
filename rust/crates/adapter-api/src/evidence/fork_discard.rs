@@ -5,7 +5,38 @@ use rtdb_history::{certificate::Invalid, fence_evidence::verify_unborn};
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
-use crate::cell::v1::{ForkDiscarded, fork_discarded::Fence};
+use crate::cell::v1::{ForkDiscarded, ForkRequest, ForkReservationQuery, RouteReply, RouteRequest, fork_discarded::Fence, route_reply::Outcome};
+
+impl ForkRequest {
+    /// The directory read that recovers this fork's preparation pool. The
+    /// order, including its original key and evidence, stays with the caller.
+    pub fn reservation_route(&self) -> Result<RouteRequest> {
+        let parent = self.parent_cut.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
+        Ok(RouteRequest {
+            database_id: parent.database_id.clone(),
+            fork_reservation: Some(ForkReservationQuery {
+                child_database_id: self.child_database_id.clone(),
+                parent_cut: Some(parent.clone()),
+                feed_key: self.feed_key.clone(),
+            }),
+        })
+    }
+
+    /// The pool to ask, independently of any subsequent discard receipt.
+    /// A parent route on a miss is a destination only, never a fork decision.
+    pub fn reservation_pool(&self, reply: RouteReply) -> Result<std::result::Result<String, crate::data::v1::Refusal>> {
+        let asked = self.reservation_route()?;
+        if reply.database_id != asked.database_id { return Err(Invalid::Identity.anomaly()); }
+        let pool = match reply.outcome {
+            Some(Outcome::ForkReservation(route)) if route.query == asked.fork_reservation => route.pool,
+            Some(Outcome::Route(route)) if route.route_generation != 0 => route.pool,
+            Some(Outcome::Refusal(refusal)) => return Ok(Err(refusal)),
+            _ => return Err(Invalid::Identity.anomaly()),
+        };
+        if pool.is_empty() { return Err(Invalid::Malformed.anomaly()); }
+        Ok(Ok(pool))
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Order<'a> {
@@ -70,6 +101,35 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use crate::cell::v1::{DiscardedForkHead, discarded_fork_head::Birth};
+
+    #[test]
+    fn only_a_route_for_the_same_fork_names_its_reservation_pool() {
+        let fork = ForkRequest {
+            child_database_id: Bytes::from_static(&[7; 16]),
+            parent_cut: Some(crate::data::v1::Cut {
+                database_id: Bytes::from_static(&[1; 16]), position: Some(5), time_micros: Some(9),
+            }),
+            feed_key: Bytes::from_static(b"fork"),
+            ..Default::default()
+        };
+        let request = fork.reservation_route().unwrap();
+        let reply = RouteReply {
+            database_id: request.database_id,
+            outcome: Some(Outcome::ForkReservation(crate::cell::v1::ForkReservationRoute {
+                query: request.fork_reservation, pool: "original".to_owned(),
+            })),
+        };
+        assert_eq!(fork.reservation_pool(reply.clone()).unwrap().unwrap(), "original");
+        let mut other = fork.clone();
+        other.parent_cut.as_mut().unwrap().time_micros = Some(10);
+        assert!(other.reservation_pool(reply.clone()).is_err());
+        other = fork.clone();
+        other.child_database_id = Bytes::from_static(&[8; 16]);
+        assert!(other.reservation_pool(reply.clone()).is_err());
+        other = fork;
+        other.feed_key = Bytes::from_static(b"another");
+        assert!(other.reservation_pool(reply).is_err());
+    }
 
     fn answer(order: Order<'_>) -> ForkDiscarded {
         let expected = order.digests();

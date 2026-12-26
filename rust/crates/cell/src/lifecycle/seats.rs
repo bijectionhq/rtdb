@@ -46,7 +46,7 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{JudgedStanding, Role, Roll, SeatGrant, runtime::ReadPipeline};
 use sha2::{Digest, Sha256};
 
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 
 mod adopt_run;
 mod asked_dues;

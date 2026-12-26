@@ -604,7 +604,7 @@ impl WriterCore {
         Ok(())
     }
 
-    pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+    pub async fn edit_census_register(&mut self, declaration: rtdb_value::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         self.refresh().await?;
         let epoch = self.authority()?;

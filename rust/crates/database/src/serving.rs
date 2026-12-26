@@ -1028,7 +1028,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn execute_typed_read_queries(
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
-        cut: Cut, register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
+        cut: Cut, register: rtdb_value::census::CensusRegister, scope: &ReaderScope,
         strict_scan: bool, options: crate::feeds::TypedReadOptions, work: &rtdb_typed::read::ReadReport,
     ) -> Result<crate::feeds::AdapterRows> {
         let rows = if strict_scan {

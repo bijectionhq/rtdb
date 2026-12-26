@@ -440,7 +440,7 @@ mod tests {
             let founder = records.open_founder_birth(&cell, db, &pool).await.unwrap();
             let plan = BirthPlan::Created {
                 founder, custody_edep: None, window: Duration::from_secs(3600), class,
-                census: rtdb_format::census::CensusRegister::ungrouped(),
+                census: rtdb_value::census::CensusRegister::ungrouped(),
             };
             let access = test_birth_access(&cell, creator);
             let terms = BirthStatement::new([0x5a; 32]).unwrap().over(access.audience(), rtdb_history::lineage::AudienceSalt::new([0x5c; 32]));

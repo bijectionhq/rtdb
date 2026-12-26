@@ -1220,7 +1220,7 @@ impl Committed {
     async fn from_cold_empty(
         database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration,
         window: std::time::Duration, lost: Option<Uuid>,
-        census: &rtdb_format::census::CensusRegister, custody_edep: &Option<u64>,
+        census: &rtdb_value::census::CensusRegister, custody_edep: &Option<u64>,
     ) -> Result<Self> {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
         let mut meta = DbHead::clone(&head.meta).with_census_register(census.clone());

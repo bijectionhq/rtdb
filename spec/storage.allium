@@ -19,6 +19,10 @@
 -- Only a born member contributes a birth position, retirement revision and lineage.
 -- Every birth path rejects a retired identity, including after the last live member has gone.
 -- The same directory replacement publishes the fence and the host's decision for replay.
+-- Fork replay reports no decision only for a fresh identity without a receipt.
+-- A matching expiry or discard survives retirement.
+-- Every other replay of an ended or fenced child reports a spent identity.
+-- A retained birth can be replayed only while the matching member stands without a terminal seal.
 -- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
 -- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
 -- Independently opened copies share no mutable histories or obligations.

@@ -163,7 +163,7 @@ macro_rules! writer_case_helpers {
             let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
             TableDef {
                 table: adapter_table(),
-                columns: vec![column("value", ColumnType::Binary), column(rtdb_format::census::COUNTER_FIELD, ColumnType::Int64)],
+                columns: vec![column("value", ColumnType::Binary), column(rtdb_value::census::COUNTER_FIELD, ColumnType::Int64)],
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
@@ -308,7 +308,7 @@ macro_rules! typed_submission_fixture {
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
                 id: id.to_vec(),
-                column: rtdb_format::census::COUNTER_FIELD.to_owned(),
+                column: rtdb_value::census::COUNTER_FIELD.to_owned(),
                 delta,
                 min,
                 max,

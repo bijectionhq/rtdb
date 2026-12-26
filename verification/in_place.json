@@ -227,6 +227,15 @@
         "rtdb_adapter_api::pool_relay::route_step::ingress_only": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::pool_relay::route_step::owner_feed": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
         "rtdb_adapter_api::pool_relay::route_step::pool_feature": "rust/crates/adapter-api/src/pool_relay/route_step.rs",
+        "rtdb_adapter_api::status::admission::step::effect": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::fork_body": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::key_failure": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::may_settle": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::metadata_only": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::priority": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::receipt_position": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::status_route": "rust/crates/adapter-api/src/status/admission/step.rs",
+        "rtdb_adapter_api::status::admission::step::whole_status": "rust/crates/adapter-api/src/status/admission/step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::early": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -2486,6 +2495,76 @@
           "find": "{ None } else { Some(revision) }",
           "replace": "{ Some(0) } else { Some(revision) }",
           "defect": "States the revision zero."
+        },
+        "status_admission_whole_status": {
+          "function": "rtdb_adapter_api::status::admission::step::whole_status",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "count == (if error { 1 } else { 0 }) && detail == reply",
+          "replace": "count == (if error { 1 } else { 0 })",
+          "defect": "Ignore a lost refusal detail."
+        },
+        "status_admission_status_route": {
+          "function": "rtdb_adapter_api::status::admission::step::status_route",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "let missing = no_effect && error.key_missing && error.may_have_applied;",
+          "replace": "let missing = error.key_missing && error.may_have_applied;",
+          "defect": "Let absence settle a write after handoff."
+        },
+        "status_admission_status_route_lost": {
+          "function": "rtdb_adapter_api::status::admission::step::status_route",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "\n        (None, None) => Route::Unanswered,",
+          "replace": "\n        (None, None) => Route::Unavailable,",
+          "defect": "Back off after losing a write answer as if no effect was possible."
+        },
+        "status_admission_receipt_position": {
+          "function": "rtdb_adapter_api::status::admission::step::receipt_position",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn receipt_position(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    match metadata { Some(position) => position, None => body }",
+          "replace": "pub(super) fn receipt_position(metadata: Option<Option<u64>>, body: Option<u64>) -> Option<u64> {\n    body",
+          "defect": "Ignore the authoritative receipt position."
+        },
+        "status_admission_may_settle": {
+          "function": "rtdb_adapter_api::status::admission::step::may_settle",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn may_settle(closed: bool, unresolved: bool) -> bool {\n    !closed && !unresolved",
+          "replace": "pub(super) fn may_settle(closed: bool, unresolved: bool) -> bool {\n    !unresolved",
+          "defect": "Allow settlement under a closed key."
+        },
+        "status_admission_priority": {
+          "function": "rtdb_adapter_api::status::admission::step::priority",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed {\n        Priority::Detail\n    } else if !read && deadline {",
+          "replace": "pub(super) fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed {\n        Priority::Detail\n    } else if deadline {",
+          "defect": "Treat an interrupted read like a write."
+        },
+        "status_admission_fork_body": {
+          "function": "rtdb_adapter_api::status::admission::step::fork_body",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides && match metadata { None => true, Some(agrees) => agrees }",
+          "replace": "pub(super) fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides",
+          "defect": "Take a fork detail despite conflicting metadata."
+        },
+        "status_admission_metadata_only": {
+          "function": "rtdb_adapter_api::status::admission::step::metadata_only",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn metadata_only(feature: bool, intrinsic: bool) -> bool {\n    feature || intrinsic",
+          "replace": "pub(super) fn metadata_only(feature: bool, intrinsic: bool) -> bool {\n    intrinsic",
+          "defect": "Lose an error feature carried only in metadata."
+        },
+        "status_admission_key_failure": {
+          "function": "rtdb_adapter_api::status::admission::step::key_failure",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Unverifiable\n    } else if elsewhere {\n        KeyFailure::Elsewhere",
+          "replace": "pub(super) fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Unverifiable\n    } else if elsewhere {\n        KeyFailure::Expired",
+          "defect": "Misreport a key bound at another place."
+        },
+        "status_admission_effect": {
+          "function": "rtdb_adapter_api::status::admission::step::effect",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied {\n        Effect::Admit\n    } else if discarded {\n        Effect::Ended",
+          "replace": "pub(super) fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied {\n        Effect::Admit\n    } else if discarded {\n        Effect::Admit",
+          "defect": "Lose the selected discard."
         },
         "w19_c05_anomaly_class_number": {
           "function": "rtdb_adapter_api::status::anomaly::anomaly_step::class_number",
@@ -43063,15 +43142,6 @@
         "rtdb_format::catalog_time::grain::floor": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::is_coarse": "rust/crates/format/src/catalog_time/grain.rs",
         "rtdb_format::catalog_time::grain::widen": "rust/crates/format/src/catalog_time/grain.rs",
-        "rtdb_format::census::census_step::bucket_index": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::entries_fit": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::hash_counters": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::intersects": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::name_byte": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::name_length": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::names_table": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::valid_counter": "rust/crates/format/src/census_step.rs",
-        "rtdb_format::census::census_step::valid_version": "rust/crates/format/src/census_step.rs",
         "rtdb_format::columns::columns_step::date_of": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::interval_of": "rust/crates/format/src/columns_step.rs",
         "rtdb_format::columns::columns_step::interval_tag": "rust/crates/format/src/columns_step.rs",
@@ -47514,60 +47584,6 @@
           "file": "rust/crates/format/src/log_record/record_step.rs",
           "find": "if value > 0 { Some(value) }",
           "replace": "if value > 1 { Some(value) }"
-        },
-        "w21_c16_census_bucket_index": {
-          "function": "rtdb_format::census::census_step::bucket_index",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    match found { Some(index) => index, None => count }\n",
-          "replace": "    match found { Some(index) => index, None => 0 }\n"
-        },
-        "w21_c16_census_entries_fit": {
-          "function": "rtdb_format::census::census_step::entries_fit",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    groups <= limit && counters <= limit - groups\n",
-          "replace": "    groups < limit && counters <= limit - groups\n"
-        },
-        "w21_c16_census_hash_counters": {
-          "function": "rtdb_format::census::census_step::hash_counters",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        },
-        "w21_c16_census_intersects": {
-          "function": "rtdb_format::census::census_step::intersects",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    same_table && overlaps\n",
-          "replace": "    overlaps\n"
-        },
-        "w21_c16_census_name_byte": {
-          "function": "rtdb_format::census::census_step::name_byte",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_' || byte == b'-'\n",
-          "replace": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'\n"
-        },
-        "w21_c16_census_name_length": {
-          "function": "rtdb_format::census::census_step::name_length",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    bytes > 0 && bytes <= limit\n",
-          "replace": "    bytes <= limit\n"
-        },
-        "w21_c16_census_names_table": {
-          "function": "rtdb_format::census::census_step::names_table",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    schema != 0 && table != 0\n",
-          "replace": "    schema != 0 || table != 0\n"
-        },
-        "w21_c16_census_valid_counter": {
-          "function": "rtdb_format::census::census_step::valid_counter",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    correct_field && named\n",
-          "replace": "    named\n"
-        },
-        "w21_c16_census_valid_version": {
-          "function": "rtdb_format::census::census_step::valid_version",
-          "file": "rust/crates/format/src/census_step.rs",
-          "find": "    version > 0\n",
-          "replace": "    version > 1\n"
         },
         "w22_c03_basis_is_supported": {
           "function": "rtdb_format::basis::basis_step::is_supported",
@@ -105164,8 +105180,8 @@
         "family_discards_twice": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::unborn_slot",
           "file": "rust/crates/typed-memory/src/memory/family/transition/transition_step.rs",
-          "find": "else if retired_unborn { UnbornSlot::Spent }",
-          "replace": "else if retired_unborn { UnbornSlot::Vacant }"
+          "find": "else if retired { UnbornSlot::Spent }",
+          "replace": "else if retired { UnbornSlot::Vacant }"
         },
         "family_accepts_stale_head": {
           "function": "rtdb_typed_memory::memory::family::transition::transition_step::holds_head",
@@ -108363,6 +108379,15 @@
         "rust/crates/value/src/tree.rs": 2
       },
       "required": {
+        "rtdb_value::census::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::hash_counters": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::intersects": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::name_byte": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::name_length": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::names_table": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::valid_counter": "rust/crates/value/src/census_step.rs",
+        "rtdb_value::census::census_step::valid_version": "rust/crates/value/src/census_step.rs",
         "rtdb_value::admission::tag::ClientAdmissionTag::checked": "rust/crates/value/src/admission/tag.rs",
         "rtdb_value::admission::tag::ClientAdmissionTag::payload": "rust/crates/value/src/admission/tag.rs",
         "rtdb_value::algebra::cut::a_cut_descends": "rust/crates/value/src/algebra/cut.rs",
@@ -110104,6 +110129,60 @@
         "rtdb_value::zone::zone_step::total_seconds": "rust/crates/value/src/zone/zone_step.rs"
       },
       "controls": {
+        "w21_c16_census_bucket_index": {
+          "function": "rtdb_value::census::census_step::bucket_index",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    match found { Some(index) => index, None => count }\n",
+          "replace": "    match found { Some(index) => index, None => 0 }\n"
+        },
+        "w21_c16_census_entries_fit": {
+          "function": "rtdb_value::census::census_step::entries_fit",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    groups <= limit && counters <= limit - groups\n",
+          "replace": "    groups < limit && counters <= limit - groups\n"
+        },
+        "w21_c16_census_hash_counters": {
+          "function": "rtdb_value::census::census_step::hash_counters",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    count != 0\n",
+          "replace": "    count > 1\n"
+        },
+        "w21_c16_census_intersects": {
+          "function": "rtdb_value::census::census_step::intersects",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    same_table && overlaps\n",
+          "replace": "    overlaps\n"
+        },
+        "w21_c16_census_name_byte": {
+          "function": "rtdb_value::census::census_step::name_byte",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_' || byte == b'-'\n",
+          "replace": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'\n"
+        },
+        "w21_c16_census_name_length": {
+          "function": "rtdb_value::census::census_step::name_length",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    bytes > 0 && bytes <= limit\n",
+          "replace": "    bytes <= limit\n"
+        },
+        "w21_c16_census_names_table": {
+          "function": "rtdb_value::census::census_step::names_table",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    schema != 0 && table != 0\n",
+          "replace": "    schema != 0 || table != 0\n"
+        },
+        "w21_c16_census_valid_counter": {
+          "function": "rtdb_value::census::census_step::valid_counter",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    correct_field && named\n",
+          "replace": "    named\n"
+        },
+        "w21_c16_census_valid_version": {
+          "function": "rtdb_value::census::census_step::valid_version",
+          "file": "rust/crates/value/src/census_step.rs",
+          "find": "    version > 0\n",
+          "replace": "    version > 1\n"
+        },
         "a-reserve-is-spent": {
           "function": "rtdb_value::lapse::deadline::arm_less",
           "file": "rust/crates/value/src/lapse/deadline.rs",

@@ -28,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{
     certificate::{Invalid, OpenedFrame, SealedFrame},
-    fence_evidence::{FenceClaim, FencedCheckpoint},
+    fence_evidence::{FenceClaim, VerifiedFence},
     frame_header::{audit_row_salt, verify_record_opening},
     merkle::{self, Hash, RangeProof, TreeRoot, stored::{DirectoryCommitment, PageLeaf, RowLeaf}},
     writer_evidence::admit_segment,
@@ -404,11 +404,13 @@ fn anchored(anchor: Option<&QuorumAnchor>, frame: &SealedFrame, at: u64, scope: 
     if !anchor_for_database(&anchor.claim.database, &scope.database) {
         return Err(Invalid::Identity);
     }
-    let checkpoint = FencedCheckpoint::bind(anchor.claim, anchor.claim.writer_epoch, &anchor.checkpoint_bytes)?.into_checkpoint();
-    if !anchor_holds(checkpoint.genesis().id().0, checkpoint.through.0, frame.genesis.id().0, at) {
+    let fence = VerifiedFence::verify(
+        scope.cell, scope.identities, anchor.claim, anchor.claim.writer_epoch, &anchor.checkpoint_bytes,
+    )?;
+    let (closed, through) = fence.anchor();
+    if !anchor_holds(closed, through, frame.genesis.id().0, at) {
         return Err(Invalid::Seal);
     }
-    checkpoint.verify_evidence(scope.identities).map_err(|_| Invalid::Seal)?;
     Ok(true)
 }
 

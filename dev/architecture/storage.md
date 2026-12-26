@@ -897,6 +897,10 @@ A retired member names its lineage and contributes one birth and one root revisi
 An identity fenced before birth has no lineage, revision or erasure obligations.
 Both kinds prevent root registration, fork, restore and direct birth from reusing the identity.
 An integrating host records its replay decision in the same publication as the native fence from `Families::discard_fork`.
+The host matches the retry key and request, then supplies that receipt and the current child engine to `Families::replay_fork` under the same family borrow.
+Only a fresh identity without a receipt can answer no decision.
+An exact expiry or discard replays its own disposition.
+A terminal seal or retirement defeats any retained birth receipt and spends the identity for every other key.
 An active descendant can keep its inherited row identity after the root retires because the image wraps the lineage subkey under the oldest surviving member's token key.
 The image includes a separate authenticator for every live database, each covering the entire directory and all member images.
 The owner protects the plaintext bytes and supplies the exact live token key map to `Families::from_full_snapshot_bytes`.

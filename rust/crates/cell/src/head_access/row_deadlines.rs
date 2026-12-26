@@ -748,7 +748,8 @@ async fn row_is_visible(
 }
 
 fn puts_typed_row(operation: &rtdb_format::event::StoredOperation) -> bool {
-    use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
+    use rtdb_format::event::StoredOperation;
+    use rtdb_value::census::COUNTER_FIELD;
     use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 

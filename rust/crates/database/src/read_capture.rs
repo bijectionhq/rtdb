@@ -354,11 +354,11 @@ impl CapturedHead {
         resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0, bound)
     }
 
-    pub fn census_register(&self) -> &rtdb_format::census::CensusRegister {
+    pub fn census_register(&self) -> &rtdb_value::census::CensusRegister {
         self.0.meta.census_register()
     }
 
-    pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
+    pub fn census_register_at(&self, position: u64) -> &rtdb_value::census::CensusRegister {
         self.0.meta.census_register_at(position)
     }
 

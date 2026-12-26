@@ -1223,6 +1223,20 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
         custody_edep: None, statement: None, audience: None, purpose: rtdb_history::lineage::ForkPurpose::Branch, child, parent, cut,
         filter: None, mode: Some(mode), feed_key: vec![9], retry_key, evidence: vec![],
     };
+    // A Route read can race the recording of a reservation in the prior pool.
+    // The current pool must neither replay a missing receipt nor order a discard.
+    let reserved = id(5);
+    records.create_named(&cell, reserved, &NamedRecord {
+        fork_reservation_pool: Some(Pool::new("earlier")),
+        ..birth(&cell_wide, Some(ForkSource { parent: own, cut }))
+    }).await.unwrap();
+    let replay = fork(own, reserved, proto::LifecycleMode::ReplayOnly);
+    let discard = fork(own, reserved, proto::LifecycleMode::Order);
+    assert_eq!(reason_of(narrow.fork(replay).await), Err(unavailable()));
+    assert_eq!(reason_of(narrow.discard_fork(discard.clone()).await), Err(unavailable()));
+    assert_eq!(reason_of(narrow.discard_fork(DecodedFork { feed_key: vec![10], ..discard }).await), Err(Reason::Forbidden(Empty {})));
+    assert!(dispatcher.acts.lock().is_empty() && dispatcher.reads.lock().is_empty());
+
     // Every key here was made at time zero, and no watermark has passed it.
     let forbidden = Reason::Forbidden(Empty {});
     for caller in [&cell_wide, &narrow] {

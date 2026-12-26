@@ -129,6 +129,30 @@ pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
 }
 
+/// Encode the same validated, canonical declaration that supplies the register digest.
+pub fn census_register_to_wire(register: &rtdb_value::census::CensusRegister) -> crate::cell::v1::CensusRegister {
+    use crate::cell::v1::{CensusCounter, CensusGroup, CensusRegister, Selector, selector::{Kind, Places}};
+    use rtdb_value::{id::TableRef, place::Selector as ValueSelector};
+
+    let table = |table: &TableRef| proto::Table { schema: table.schema.clone(), name: table.table.clone() };
+    let groups = register.groups().iter().map(|group| {
+        let kind = match &group.selector {
+            ValueSelector::Places(places) => Kind::Places(Places {
+                places: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
+            }),
+            ValueSelector::Family(family) => Kind::Family(Bytes::copy_from_slice(family)),
+        };
+        CensusGroup {
+            name: group.name.clone(), table: Some(table(&group.table)), selector: Some(Selector { kind: Some(kind) }),
+        }
+    }).collect();
+    let counters = register.counters().iter().map(|counter| CensusCounter {
+        name: counter.name.clone(), table: Some(table(&counter.table)),
+        key: Bytes::copy_from_slice(&counter.key), field: counter.field.clone(),
+    }).collect();
+    CensusRegister { version: register.version(), groups, counters }
+}
+
 pub fn prepare_index(wire: &proto::PrepareIndex) -> Result<Mutation, Status> {
     let DecodedDefinition { def, visibility, uncovered_fields } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
     match step::prepare_index_admitted(visibility.is_some(), uncovered_fields.is_empty(), wire.owner.len(), StageLease::MAX_OWNER_BYTES) {

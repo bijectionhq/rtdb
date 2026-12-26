@@ -16,7 +16,7 @@ pub struct ScanPage {
 
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
+    register: rtdb_value::census::CensusRegister, scope: &ReaderScope,
     report: &read::ReadReport,
 ) -> Result<AdapterRows> {
     let Shape::StrictScan { cells, project, limit } = &query.shape else {

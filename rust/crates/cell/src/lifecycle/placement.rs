@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::LifecycleOutcome, standing::ReceiptKey};
 use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

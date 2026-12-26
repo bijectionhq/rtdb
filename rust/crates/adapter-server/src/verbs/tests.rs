@@ -33,7 +33,7 @@ fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
 }
 
 fn ungrouped_register() -> (u32, Bytes) {
-    let register = rtdb_format::census::CensusRegister::ungrouped();
+    let register = rtdb_value::census::CensusRegister::ungrouped();
     (register.version(), Bytes::copy_from_slice(&register.digest()))
 }
 
@@ -984,8 +984,8 @@ async fn adapter_contract_read_page_requires_valid_register_identity_and_keeps_i
     assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::new(), ..valid.clone() }, 0, false).is_err());
     assert!(data::read_page(&proto::ReadPage { register_digest: Bytes::from_static(&[1; 31]), ..valid }, 0, false).is_err());
 
-    let edited = rtdb_format::census::CensusRegister::new(2, vec![
-        rtdb_format::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
+    let edited = rtdb_value::census::CensusRegister::new(2, vec![
+        rtdb_value::census::CensusGroup { name: "rows".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(b"d".to_vec()) },
     ]).unwrap();
     let second_version = edited.version();
     let second_digest = Bytes::copy_from_slice(&edited.digest());

@@ -2689,7 +2689,7 @@ async fn a_failover_finds_its_tail_by_walking_genesis_predecessors_down_to_the_n
     let one = segment(&handle).await;
 
     let (mut second, won) = fail_over(&cell, &log, [2; 32]).await;
-    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, vec![one]),
+    assert_eq!((won.root.decode().unwrap(), won.tail.clone()), (ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None }, vec![one]),
         "with no root of its own cut, the walk reaches the birth root the first wake wrote");
     assert_eq!(super::visible_docs(&second).await, 1);
     second.apply_transaction(&put(2, 2, "flushed")).await.unwrap();
@@ -3414,7 +3414,7 @@ async fn a_capped_shared_fork_opens_its_recorded_census_with_row_reads_disabled(
 
 #[tokio::test]
 async fn an_exact_shared_fork_opens_with_its_historical_register_and_no_row_reads() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -3510,7 +3510,7 @@ async fn a_restore_persists_its_census_for_cold_and_sealing_reads_without_row_re
 
 #[tokio::test]
 async fn a_register_edit_persists_its_census_for_cold_and_sealing_reads_without_row_reads() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
 
     let replacement = CensusRegister::new(2, vec![CensusGroup { name: "all".into(), table: rtdb_value::id::TableRef::new("app", "rows"), selector: rtdb_value::place::Selector::Family(Vec::new()) }]).unwrap();
 
@@ -4472,13 +4472,13 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
 
     let (point, root) = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
     assert_eq!(point, logkeeper_contract::DurablePoint::Empty);
-    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None });
+    assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: None, class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None });
 
     let successor = Uuid::from_u128(0x3003);
     let witnessed = rtdb_log::KeeperTime::new(&handle).witness().await.unwrap();
     let (cold, basis) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed, None).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
-    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: Some(DATABASE), class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None },
+    assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32])), lost: Some(DATABASE), class: rtdb_history::lineage::DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None },
         "the successor's root names the loss it succeeds, so it serves only once the lost End names it");
     let successor_log = handle.sibling(successor);
     successor_log.heads.birth(&successor_log.db, logkeeper_contract::Birth::empty(successor_log.db.db, cold.root.clone())).await.unwrap();

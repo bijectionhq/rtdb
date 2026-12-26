@@ -54,12 +54,12 @@ pub(super) enum UnbornSlot { Vacant, Spent, Occupied }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Vacant <==> fresh,
-    out is Spent <==> !fresh && retired_unborn,
-    out is Occupied <==> !fresh && !retired_unborn,
+    out is Spent <==> !fresh && retired,
+    out is Occupied <==> !fresh && !retired,
 ))]
-pub(super) fn unborn_slot(fresh: bool, retired_unborn: bool) -> UnbornSlot {
+pub(super) fn unborn_slot(fresh: bool, retired: bool) -> UnbornSlot {
     if fresh { UnbornSlot::Vacant }
-    else if retired_unborn { UnbornSlot::Spent }
+    else if retired { UnbornSlot::Spent }
     else { UnbornSlot::Occupied }
 }
 

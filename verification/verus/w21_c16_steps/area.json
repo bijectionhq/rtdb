@@ -6,7 +6,7 @@
     "rust/crates/log/src/terminal_register.rs",
     "rust/crates/reclaim/src/reach.rs",
     "rust/crates/columnar/src/documents/floats.rs",
-    "rust/crates/format/src/census.rs",
+    "rust/crates/value/src/census.rs",
     "rust/crates/format/src/diagnostic.rs"
   ],
   "flags": [
@@ -65,15 +65,15 @@
     "proof::floats_step::masked_children": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::floats_step::needs_offsets": "rust/crates/columnar/src/documents/floats_step.rs",
     "proof::floats_step::copy_reservation": "rust/crates/columnar/src/documents/floats_step.rs",
-    "proof::census_step::valid_version": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::entries_fit": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::name_length": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::name_byte": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::names_table": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::valid_counter": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::intersects": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::bucket_index": "rust/crates/format/src/census_step.rs",
-    "proof::census_step::hash_counters": "rust/crates/format/src/census_step.rs",
+    "proof::census_step::valid_version": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::entries_fit": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::name_length": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::name_byte": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::names_table": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::valid_counter": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::intersects": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::bucket_index": "rust/crates/value/src/census_step.rs",
+    "proof::census_step::hash_counters": "rust/crates/value/src/census_step.rs",
     "proof::charges::header": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::node": "rust/crates/format/src/diagnostic/charges.rs",
     "proof::charges::with_child": "rust/crates/format/src/diagnostic/charges.rs",
@@ -876,14 +876,14 @@
       "defect": "Rejects the first register version.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    version > 0\n",
           "replace": "    version > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "valid_version",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "Rejects a full register of groups.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    groups <= limit && counters <= limit - groups\n",
           "replace": "    groups < limit && counters <= limit - groups\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "entries_fit",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "Accepts empty names.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    bytes > 0 && bytes <= limit\n",
           "replace": "    bytes <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "name_length",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "Rejects hyphens in fixed names.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_' || byte == b'-'\n",
           "replace": "    (byte >= b'a' && byte <= b'z') || (byte >= b'0' && byte <= b'9') || byte == b'_'\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "name_byte",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "Accepts a missing schema or table.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    schema != 0 && table != 0\n",
           "replace": "    schema != 0 || table != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "names_table",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Accepts a counter on the wrong field.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    correct_field && named\n",
           "replace": "    named\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "valid_counter",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "Rejects overlapping selectors of different tables.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    same_table && overlaps\n",
           "replace": "    overlaps\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "intersects",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "Routes ungrouped rows into the first bucket.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    match found { Some(index) => index, None => count }\n",
           "replace": "    match found { Some(index) => index, None => 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "bucket_index",
           "category": "postcondition not satisfied"
         }
@@ -1012,14 +1012,14 @@
       "defect": "Omits the sole counter from the register digest.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/census_step.rs",
+          "file": "rust/crates/value/src/census_step.rs",
           "function": "hash_counters",
           "category": "postcondition not satisfied"
         }

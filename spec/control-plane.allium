@@ -2338,6 +2338,9 @@ rule AttachPublishesAReservedFork {
     -- A retired certified parent cut is refused before fork dispatch.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
+    -- Cell.Route under Read on the parent returns the original preparation pool for the exact child, parent cut and effective feed key, within the grant ceiling.
+    -- A reservation has no serving generation. A miss returns the ordinary parent route, never evidence that no fork stands.
+    -- Replay and discard require separate parent lifecycle authority in the selected pool. A conflicting recorded pool refuses both before receipt lookup or admission.
     -- Both peers derive the discard reservation from the authenticated cell and reservation pool, child id, requested feed key and original fork retry key.
     -- The reply must match this identity, reservation and decision. An unborn retirement must also name them, with the effective birth feed key.
     -- A DiscardFork that finds its fork ended by something else writes nothing. While the end is not finished it is refused as busy.

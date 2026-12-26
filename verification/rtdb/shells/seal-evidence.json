@@ -471,6 +471,7 @@
         "rust/crates/history/src/fence_evidence.rs"
       ],
       "require": {
+        "verified fences authenticate the same bound checkpoint in the requested cell": "let checkpoint = FencedCheckpoint::bind\\(claim, writer_epoch, bytes\\)\\?\\.into_checkpoint\\(\\);\\s*if checkpoint\\.db\\.cell\\.as_str\\(\\) != cell \\{\\s*return Err\\(Invalid::Identity\\);\\s*\\}\\s*checkpoint\\.verify_evidence\\(identities\\)\\.map_err\\(\\|_\\| Invalid::Seal\\)\\?;\\s*Ok\\(Self\\(checkpoint\\)\\)",
         "fence-backed evidence binds the database, epoch, cut and chain": "let checkpoint = Checkpoint::decode\\(bytes\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s*if checkpoint\\.bytes\\(\\) != bytes\\s*\\|\\| claim\\.writer_epoch == 0\\s*\\|\\| writer_epoch != claim\\.writer_epoch\\s*\\|\\| checkpoint\\.db\\.db != DbId\\(u128::from_be_bytes\\(claim\\.database\\)\\)\\s*\\|\\| checkpoint\\.genesis\\(\\)\\.db != checkpoint\\.db\\s*\\|\\| checkpoint\\.through != Lsn\\(claim\\.through\\)\\s*\\|\\| checkpoint\\.chain != claim\\.chain\\s*\\|\\| !matches!\\(&checkpoint\\.evidence, CheckpointEvidence::Sealed \\{ \\.\\. \\}\\)\\s*\\{\\s*return Err\\(Invalid::Seal\\);\\s*\\}\\s*Ok\\(Self\\(checkpoint\\)\\)"
       }
     },

@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_format::{census::CensusRegister, event::StoredEvent};
+use rtdb_format::event::StoredEvent;
+use rtdb_value::census::CensusRegister;
 use rtdb_history::row_deadline::removal::ShownRow;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};

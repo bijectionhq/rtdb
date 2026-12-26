@@ -4,6 +4,13 @@ The [base persisted-family carrier freeze](history-codec-baseline.md) records th
 
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
+## Fenced checkpoints
+
+[VerifiedFence](../../rust/crates/history/src/fence_evidence.rs) binds a canonical sealed checkpoint to the expected database, cut, chain and cell and verifies its quorum under the supplied identities.
+RTDB supplies the writer epoch independently of the keeper signatures.
+Audit answers use the verified segment and position, and parked readers compare the root, basis and last masking position against the same checkpoint.
+Structural binding alone suffices only where another owner verifies the evidence.
+
 ## Commit proof limits
 
 [CommitProof](../../rust/crates/history/src/commit_proof.rs) counts the seals from the original batch to the voted batch and those from the voted batch to the highest selected vote.

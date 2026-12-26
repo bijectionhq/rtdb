@@ -16,7 +16,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell_records::standing::errors::STANDING_STATE;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::{lineage::{BirthTerms, ForkPurpose}, succession::Succession};
 use rtdb_store::register::{Cell, Db, Pool};

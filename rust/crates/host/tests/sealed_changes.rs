@@ -1037,7 +1037,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
 
 #[tokio::test]
 async fn configured_read_cannot_open_governed_census_or_footprint_evidence() {
-    use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_value::census::{CensusGroup, CensusRegister};
     use rtdb_value::{labels::{LabelScope, Visibility}, place::Selector};
 
     let clock = Arc::new(AtomicI64::new(100));

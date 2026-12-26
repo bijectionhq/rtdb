@@ -66,7 +66,7 @@ pub struct AdapterRows {
     pub local_sections: bool,
     /// The selected owner registers joined with the masks captured during admission.
     pub custody_edep: Option<u64>,
-    pub register: rtdb_format::census::CensusRegister,
+    pub register: rtdb_value::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     /// Zero-copy columnar Arrow row pages (by query index) for eligible primary/scan queries.
     pub columnar_answers: BTreeMap<usize, rtdb_typed::read::ColumnarRows>,
@@ -306,7 +306,7 @@ async fn seek_limited_ranges(
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
+    register: rtdb_value::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
     read_typed_at_mode_inner(head, storage, queries, cut, register, scope, options, tokens, work, None, None).await
@@ -316,7 +316,7 @@ pub(crate) async fn read_typed_at(
 #[allow(clippy::too_many_arguments)]
 async fn read_typed_at_mode_inner(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
+    register: rtdb_value::census::CensusRegister, scope: &ReaderScope, options: TypedReadOptions,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
     stats_out: Option<&mut rtdb_fold_persisted::persisted::ZoneMapPruningStats>,
     index_stats_out: Option<&mut IndexCoverageStats>,

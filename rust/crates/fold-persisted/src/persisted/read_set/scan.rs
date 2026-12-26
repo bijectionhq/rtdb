@@ -190,7 +190,7 @@ impl HiddenRows<'_> {
 
 pub async fn rebuild_census(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    cut: Cut, register: rtdb_format::census::CensusRegister,
+    cut: Cut, register: rtdb_value::census::CensusRegister,
 ) -> Result<crate::census::CensusFold> {
     let mut census = crate::census::CensusFold::empty(register);
     census.advance(cut.system_time)?;

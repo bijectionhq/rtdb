@@ -1,6 +1,6 @@
 //! A checkpoint bound to a fence decision or the retirement of an unborn database.
 
-use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, Lsn, RootBasis, UnbornFenceReceipt};
+use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, EvidenceVerifier, Lsn, RootBasis, UnbornFenceReceipt};
 
 use crate::certificate::Invalid;
 
@@ -32,9 +32,8 @@ pub struct FenceClaim {
     pub chain: [u8; 32],
 }
 
-/// A canonical checkpoint bound to an authenticated RTDB fence decision.
-/// Checking this binding requires the expected decision coordinates.
-/// Offline quorum verification also requires the cell's trusted keeper identities.
+/// A canonical checkpoint matching the supplied decision coordinates.
+/// This structural binding alone makes no assertion about the signers.
 #[derive(Debug)]
 pub struct FencedCheckpoint(Checkpoint);
 
@@ -55,24 +54,40 @@ impl FencedCheckpoint {
         Ok(Self(checkpoint))
     }
 
+    pub fn into_checkpoint(self) -> Checkpoint {
+        self.0
+    }
+}
+
+/// A bound checkpoint authenticated under the caller's trusted cell identities.
+/// Keepers certify the position and chain. RTDB supplies the epoch separately.
+#[derive(Debug)]
+pub struct VerifiedFence(Checkpoint);
+
+impl VerifiedFence {
+    pub fn verify(
+        cell: &str, identities: &dyn EvidenceVerifier, claim: FenceClaim, writer_epoch: u64, bytes: &[u8],
+    ) -> Result<Self, Invalid> {
+        let checkpoint = FencedCheckpoint::bind(claim, writer_epoch, bytes)?.into_checkpoint();
+        if checkpoint.db.cell.as_str() != cell {
+            return Err(Invalid::Identity);
+        }
+        checkpoint.verify_evidence(identities).map_err(|_| Invalid::Seal)?;
+        Ok(Self(checkpoint))
+    }
+
     pub fn cell(&self) -> &str {
         self.0.db.cell.as_str()
     }
-    pub fn pool(&self) -> &str {
-        self.0.db.pool.name.as_str()
-    }
-    pub fn is_empty_continuation(&self) -> bool {
-        self.0.through < self.0.genesis().base
+
+    pub(crate) fn anchor(&self) -> (u128, u64) {
+        (self.0.genesis().id().0, self.0.through.0)
     }
 
     pub fn binds_root(&self, root: &[u8], basis: &[u8], last_masking: u64) -> bool {
         self.0.last_masking == Lsn(last_masking)
             && self.0.names(root)
             && RootBasis::decode(basis).is_some_and(|basis| basis.checkpoint() == Some(&self.0))
-    }
-
-    pub fn into_checkpoint(self) -> Checkpoint {
-        self.0
     }
 }
 

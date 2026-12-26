@@ -48,10 +48,6 @@ pub const NULL_IN_REQUIRED_COLUMN: Code = Code::new("rtdb.format/null-in-require
 /// A local read of a stored file or of its scratch copy failed, and its bytes were not seen.
 pub const READ_FAILED: Code = Code::new("rtdb.format/read-failed", Kind::Fault(FaultKind::Internal));
 
-pub const REGISTER: Code = Code::new(
-    "rtdb.census/register",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const ARROW_SCHEMA: Code = Code::new(
     "rtdb.format/arrow-schema",
     Kind::Incorrect(IncorrectKind::Invalid),

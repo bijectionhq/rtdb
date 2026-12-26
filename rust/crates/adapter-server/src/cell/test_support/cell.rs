@@ -54,7 +54,7 @@ use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::{DatabaseLog, PoolLog};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};

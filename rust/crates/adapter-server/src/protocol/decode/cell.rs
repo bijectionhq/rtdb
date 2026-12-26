@@ -145,11 +145,25 @@ impl TryFrom<proto::ServingScopeRequest> for DecodedDirectoryDatabase {
     }
 }
 
-impl TryFrom<proto::RouteRequest> for DecodedDirectoryDatabase {
+pub struct DecodedRoute {
+    pub database: DatabaseId,
+    pub reservation: Option<(Db, TerminalCut, proto::ForkReservationQuery)>,
+}
+
+impl TryFrom<proto::RouteRequest> for DecodedRoute {
     type Error = Status;
 
     fn try_from(request: proto::RouteRequest) -> Result<Self, Status> {
-        decode_database_id(&request.database_id).map(Self)
+        let database = decode_database_id(&request.database_id)?;
+        let Some(query) = request.fork_reservation else { return Ok(Self { database, reservation: None }) };
+        let child = crate::protocol::fields::reserved_uuid(&query.child_database_id)?;
+        let parent = query.parent_cut.as_ref().ok_or_else(|| invalid_request_status("a reservation requires the parent cut"))?;
+        require(parent.database_id == request.database_id && child.0 != database.uuid(), "a reservation requires its parent and a distinct child")?;
+        let cut = parent.told().map_err(field_refused)?;
+        require(ends_a_parent(cut.position, cut.time_micros.is_some()), "a reservation requires an exact timed parent cut")?;
+        require_at_most(query.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
+        let cut = TerminalCut { position: cut.position, time_micros: cut.time_micros };
+        Ok(Self { database, reservation: Some((child, cut, query)) })
     }
 }
 
@@ -777,8 +791,31 @@ fn restricted_test_audience(subjects: &[&str]) -> proto::TenantDisposition {
     }
 }
 
-fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::error::Result<rtdb_format::census::CensusRegister> {
-    use rtdb_format::census::{CensusCounter, CensusGroup, CensusRegister};
+#[test]
+fn census_wire_preserves_the_validated_register() -> rtdb_value::error::Result<()> {
+    use rtdb_value::{census::{COUNTER_FIELD, CensusGroup, CensusCounter, CensusRegister}, id::TableRef, place::Selector};
+
+    let table = TableRef::new("sys", "items");
+    let groups = vec![
+        CensusGroup { name: "items".into(), table: table.clone(), selector: Selector::Family(b"items".to_vec()) },
+        CensusGroup {
+            name: "home".into(), table: table.clone(),
+            selector: Selector::Places([b"west".to_vec(), b"east".to_vec()].into_iter().collect()),
+        },
+    ];
+    let counter = CensusCounter { name: "count".into(), table, key: vec![0, 255], field: COUNTER_FIELD.into() };
+    let register = CensusRegister::with_counters(5, groups, vec![counter])?;
+    let mut wire = rtdb_adapter_api::typed::census_register_to_wire(&register);
+    let decoded = census_register(Some(&wire))?;
+    assert_eq!(decoded, register);
+    assert_eq!(decoded.digest(), register.digest());
+    wire.version = 0;
+    assert!(census_register(Some(&wire)).is_err());
+    Ok(())
+}
+
+fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::error::Result<rtdb_value::census::CensusRegister> {
+    use rtdb_value::census::{CensusCounter, CensusGroup, CensusRegister};
     use rtdb_value::id::TableRef;
 
     match declaration {
@@ -787,7 +824,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
                 .groups
                 .iter()
                 .map(|group| {
-                    let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
+                    let invalid = |message: &str| Anomaly::from_code(rtdb_value::errors::CENSUS_REGISTER, message.to_owned());
                     let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
                     let selector = selector(group.selector.as_ref()).map_err(invalid)?;
                     Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
@@ -798,7 +835,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
                 .iter()
                 .map(|counter| {
                     let table = counter.table.as_ref().ok_or_else(|| {
-                        Anomaly::from_code(rtdb_format::errors::REGISTER, "A census counter must name a table")
+                        Anomaly::from_code(rtdb_value::errors::CENSUS_REGISTER, "A census counter must name a table")
                     })?;
                     Ok(CensusCounter {
                         name: counter.name.clone(),
@@ -1354,7 +1391,7 @@ mod tests {
         assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
         assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
-        assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
+        assert_eq!(decoded.placement.census, rtdb_value::census::CensusRegister::ungrouped());
 
         assert_eq!(decoded.placement.statement.bytes(), [0x5a; 32]);
         assert!(DecodedCreate::try_from(proto::CreateRequest { class: 0, ..request.clone() }).is_err(), "a create says its class");

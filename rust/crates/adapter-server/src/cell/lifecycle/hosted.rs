@@ -455,16 +455,23 @@ impl LifecycleApi {
     /// The source that the birth record of `child` names. A hosted caller that asks for a fork of another source is refused,
     /// so it learns nothing of a child that is not the fork it asks about.
     async fn recorded_source(
-        &self, capability: Option<&AdmittedCapability>, child: Db, parent: Db, cut: TerminalCut,
+        &self, capability: Option<&AdmittedCapability>, child: Db, parent: Db, cut: TerminalCut, feed_key: &[u8],
     ) -> Reply<Option<ForkSource>> {
         let record = self.desk.records().named(self.desk.cell(), child).await.map_err(|error| refusal(&error))?;
         let Some(record) = record else { return Ok(None) };
         let source = record.value.fork_source;
-        if hosted_step::recorded_source_admitted(capability.is_some(), source == Some(ForkSource { parent, cut })) {
-            Ok(source)
-        } else {
-            Err(Reason::Forbidden(Empty {}))
+        let matches = source == Some(ForkSource { parent, cut })
+            && record.value.feed_key == rtdb_log::feed_key::at_birth(feed_key, child.0);
+        if !hosted_step::recorded_source_admitted(capability.is_some(), matches) {
+            return Err(Reason::Forbidden(Empty {}));
         }
+        // A reservation can appear between Route and this call. Never read a
+        // different pool's empty receipt as NoDecision, or admit a second
+        // discard there. A fresh Route will find the immutable reservation.
+        if record.value.fork_reservation_pool.as_ref().is_some_and(|pool| pool != &self.pool) {
+            return Err(unavailable());
+        }
+        Ok(source)
     }
 
     pub(super) async fn dispatch(
@@ -517,7 +524,7 @@ impl LifecycleApi {
                     cut: req.cut,
                     evidence: req.evidence.clone(),
                     filter: req.filter,
-                    feed_key: req.feed_key,
+                    feed_key: req.feed_key.clone(),
                     history_window: None,
                     custody_edep: req.custody_edep,
                     statement: req.statement,
@@ -527,7 +534,7 @@ impl LifecycleApi {
                 self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 if mode == proto::LifecycleMode::ReplayOnly {
-                    let recorded = self.recorded_source(capability, child, parent_db, req.cut).await.map_err(before)?;
+                    let recorded = self.recorded_source(capability, child, parent_db, req.cut, &req.feed_key).await.map_err(before)?;
                     let log_cut = (parent_db, req.cut, req.evidence);
                     return match self.desk.replay_fork(caller, &key, now, &self.pool, child, log_cut).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
@@ -609,7 +616,7 @@ impl LifecycleApi {
                 };
                 self.require_copy_parent(Verb::DiscardFork, capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
-                self.recorded_source(capability, child, parent, cut).await.map_err(before)?;
+                self.recorded_source(capability, child, parent, cut, &req.feed_key).await.map_err(before)?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_discard(&outcome, &req.feed_key, order).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) if refused.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) => {

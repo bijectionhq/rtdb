@@ -3,11 +3,11 @@
 mod census_step;
 use census_step as step;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use crate::{error::{Anomaly, Result}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use rtdb_value::place::{Selector, split_key};
+use crate::place::{Selector, split_key};
 
 pub const MAX_CENSUS_ENTRIES: usize = 64;
 pub const MAX_CENSUS_NAME_BYTES: usize = 64;
@@ -32,7 +32,7 @@ pub struct CensusGroup {
 }
 
 impl CensusGroup {
-    /// Whether the row of `table` at storage key `key` ([`rtdb_value::place::row_key`]) is in this group.
+    /// Whether the row of `table` at storage key `key` ([`crate::place::row_key`]) is in this group.
     pub fn admits(&self, table: &TableRef, key: &[u8]) -> bool {
         self.table == *table && split_key(key).is_some_and(|(place, _)| self.selector.admits(place))
     }
@@ -163,12 +163,12 @@ impl CensusRegister {
     }
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::REGISTER, message) }
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::CENSUS_REGISTER, message) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::place::row_key;
+    use crate::place::row_key;
 
     fn table() -> TableRef { TableRef::new("app", "rows") }
 

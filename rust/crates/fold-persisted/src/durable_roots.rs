@@ -74,7 +74,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use rtdb_format::census::CensusRegister;
+use rtdb_value::census::CensusRegister;
 use rtdb_domain::names::CellName;
 use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
 use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms, DatabaseClass};
@@ -2359,7 +2359,7 @@ pub(crate) mod tests {
             ..fork.clone()
         });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, ..fork.clone() });
-        let empty_loss = ColdRoot::Empty { window: DAY, terms: terms(), lost: Some(Uuid::from_u128(9)), class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty_loss = ColdRoot::Empty { window: DAY, terms: terms(), lost: Some(Uuid::from_u128(9)), class: DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None };
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
@@ -2396,8 +2396,8 @@ pub(crate) mod tests {
                 assert!(cold.encode().is_err());
             }
         }
-        for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None },
-            ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Ledger, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
+        for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None },
+            ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Ledger, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
@@ -2524,7 +2524,7 @@ pub(crate) mod tests {
     fn cold_root_time_decodes_root_time_and_propagates_decode_errors() {
         let root = ColdRoot::Root(RootRef { history: Default::default(), root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, owed: Vec::new() });
         assert_eq!(cold_root_time(&root.encode().unwrap()).unwrap(), Some(17));
-        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None };
+        let empty = ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_value::census::CensusRegister::ungrouped(), custody_edep: None };
         assert_eq!(cold_root_time(&empty.encode().unwrap()).unwrap(), None);
         assert!(cold_root_time(&[0, 1, 2]).is_err());
     }

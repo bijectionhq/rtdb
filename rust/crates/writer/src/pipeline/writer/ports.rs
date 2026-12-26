@@ -98,7 +98,7 @@ pub(super) enum WriterControl {
     RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
-    EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
+    EditCensusRegister { declaration: rtdb_value::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
     FinishErases(Reply<bool>),
     SettleHoldLease(Reply<bool>),
@@ -1044,7 +1044,7 @@ impl WriterHandle {
     }
 
     /// The census definitions of the applied head. They hold no row.
-    pub async fn applied_census_register(&self) -> Result<rtdb_format::census::CensusRegister> {
+    pub async fn applied_census_register(&self) -> Result<rtdb_value::census::CensusRegister> {
         Ok(self.call_control(WriterControl::AppliedHead).await?.meta.census_register().clone())
     }
 
@@ -1325,7 +1325,7 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RaiseFloor { requested, reply }).await
     }
 
-    pub async fn edit_census_register(&self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+    pub async fn edit_census_register(&self, declaration: rtdb_value::census::CensusRegister) -> Result<()> {
         self.call_control(|reply| WriterControl::EditCensusRegister { declaration, reply }).await
     }
 
