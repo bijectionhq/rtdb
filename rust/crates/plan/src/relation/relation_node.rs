@@ -118,6 +118,19 @@ impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L>
             | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => 1 + input.weight(),
         }
     }
+
+    proof fn edge_decreases(&self, at: int)
+        requires 0 <= at < self.node.inputs().len(),
+        ensures self.node.inputs()[at].weight() < self.weight(),
+    {
+        match self.node {
+            RelationNode::Join { .. } | RelationNode::Set { .. } | RelationNode::Apply { .. }
+            | RelationNode::Mark { .. } | RelationNode::Let { .. } => {
+                if at != 0 { assert(at == 1); }
+            },
+            _ => { assert(at == 0); },
+        }
+    }
 }
 
 impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> Rooted for
@@ -130,16 +143,7 @@ impl<C, E, F, P, O, S, N, J, A, G, I, K, W, U, B, D, L> Rooted for
     proof fn falls(&self) {
         assert forall|at: int| 0 <= at < self.inputs().len() implies
             (#[trigger] self.inputs()[at]).height() < self.height() by {
-            match self.node {
-                RelationNode::Join { .. } | RelationNode::Set { .. } | RelationNode::Apply { .. }
-                | RelationNode::Mark { .. } | RelationNode::Let { .. } => {
-                    if at != 0 { assert(at == 1); }
-                },
-                _ => {
-                    assert(at == 0);
-                    assert(self.inputs()[0].height() < self.height());
-                },
-            }
+            self.edge_decreases(at);
         }
     }
 }

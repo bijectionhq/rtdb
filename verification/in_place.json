@@ -64395,6 +64395,7 @@
         "rtdb_plan::names_once::stays_missing": "rust/crates/plan/src/names_once.rs",
         "rtdb_plan::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+        "rtdb_plan::relation::relation_node::Relation::edge_decreases": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
         "rtdb_plan::relation::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
@@ -65161,7 +65162,7 @@
           "replace": "self.node.push_edges(pending); self.node.push_edges(pending);"
         },
         "plan_level_unary_edge": {
-          "function": "rtdb_plan::relation::relation_node::Relation::falls",
+          "function": "rtdb_plan::relation::relation_node::Relation::edge_decreases",
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "=> 1 + input.weight(),",
           "replace": "=> input.weight(),"

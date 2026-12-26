@@ -13,6 +13,7 @@
   "required_functions": {
     "proof::node_walk::nodes": "rust/crates/plan/src/node_walk.rs",
     "proof::node_walk::push_children": "rust/crates/plan/src/node_walk.rs",
+    "proof::relation_node::Relation::edge_decreases": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::Relation::falls": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::Relation::push_inputs": "rust/crates/plan/src/relation/relation_node.rs",
     "proof::relation_node::RelationNode::child_inputs": "rust/crates/plan/src/relation/relation_node.rs",
@@ -27,7 +28,7 @@
     "level_unary_edge": {
       "defect": "A unary relation has the same weight as its input, so descent could truncate the walk.",
       "mutate": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "find": "=> 1 + input.weight(),", "replace": "=> input.weight(),"}],
-      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "falls", "category": "assertion failed"}]
+      "expect": [{"file": "rust/crates/plan/src/relation/relation_node.rs", "function": "edge_decreases", "category": "postcondition not satisfied"}]
     },
     "skip_let_definition": {
       "defect": "The walk misses the materialized definition before the body.",
