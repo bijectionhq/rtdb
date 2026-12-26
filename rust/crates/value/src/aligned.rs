@@ -10,21 +10,10 @@ mod aligned_step;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
+pub use layout::FrameError;
 use layout::{ENTRY, HEADER, aligned, payload};
 
 const MAGIC: &[u8; 8] = b"RTDBAF01";
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FrameError {
-    Alignment,
-    Magic,
-    Version,
-    Bounds,
-    Directory,
-    Padding,
-    Projection,
-    Capacity,
-}
 
 impl std::fmt::Display for FrameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -69,24 +58,6 @@ fn header_count(bytes: &[u8]) -> Result<usize, FrameError> {
     word(bytes, 12)
 }
 
-fn read_entry(bytes: &[u8], entry: &[u8], mut cursor: usize) -> Result<usize, FrameError> {
-    if !aligned_step::starts_at(word(entry, 0)?, cursor) {
-        return Err(FrameError::Directory);
-    }
-    for at in [4, 8, 12] {
-        let end = word(entry, at)?;
-        if !aligned_step::field_end(cursor, end) {
-            return Err(FrameError::Directory);
-        }
-        cursor = aligned(end).ok_or(FrameError::Bounds)?;
-        let padding = bytes.get(end..cursor).ok_or(FrameError::Bounds)?;
-        if !aligned_step::zero_padding(padding) {
-            return Err(FrameError::Padding);
-        }
-    }
-    layout::epoch_end(cursor, bytes.len()).ok_or(FrameError::Bounds)
-}
-
 fn offsets(entry: &[u8]) -> Result<[usize; 4], FrameError> {
     Ok([word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?])
 }
@@ -97,7 +68,7 @@ impl<'a> AlignedFrameRef<'a> {
         let mut cursor = payload(count).ok_or(FrameError::Bounds)?;
         let directory = bytes.get(HEADER..cursor).ok_or(FrameError::Bounds)?;
         for entry in directory.chunks_exact(ENTRY) {
-            cursor = read_entry(bytes, entry, cursor)?;
+            cursor = layout::read_entry(bytes, cursor, offsets(entry)?)?;
         }
         if !aligned_step::consumed(cursor, bytes.len()) {
             return Err(FrameError::Bounds);
@@ -254,6 +225,24 @@ mod tests {
         assert_eq!(layout::epoch_end(usize::MAX - 7, usize::MAX), None);
         assert_eq!(layout::capacity(usize::MAX), None);
         assert_eq!(layout::capacity(16), Some(23));
+    }
+
+    #[test]
+    fn the_first_invalid_field_precedes_a_missing_epoch() {
+        let mut bytes = [0; 40];
+        let offsets = [8, 9, 17, 25];
+        assert_eq!(layout::read_entry(&bytes, 8, offsets), Ok(40));
+        assert_eq!(layout::read_entry(&bytes[..39], 8, offsets), Err(FrameError::Bounds));
+        assert_eq!(layout::read_entry(&bytes, 0, offsets), Err(FrameError::Directory));
+        for at in [9, 17, 25] {
+            bytes[at] = 1;
+            assert_eq!(layout::read_entry(&bytes[..39], 8, offsets), Err(FrameError::Padding));
+            bytes[at] = 0;
+        }
+        assert_eq!(layout::read_entry(&bytes, 8, [8, 9, 15, 25]), Err(FrameError::Directory));
+        assert_eq!(layout::read_entry(&bytes, 8, [8, 9, 17, 23]), Err(FrameError::Directory));
+        assert_eq!(layout::read_entry(&bytes, 8, [8, 9, 17, usize::MAX]), Err(FrameError::Bounds));
+        assert_eq!(layout::read_entry(&bytes, 8, [8; 4]), Ok(16));
     }
 
     fn sample(epoch: u64) -> FrameRow<'static> {

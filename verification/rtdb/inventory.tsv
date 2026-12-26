@@ -8428,6 +8428,8 @@ rust/crates/value/src/algebra/members.rs	widened_turn	verus	keep	r-w4-query	RTDB
 rust/crates/value/src/aligned.rs	aligned_frame	verus	keep	r-w1-core	RTDB.Read.AlignedFrame: exact directory, padding, epoch and allocation bounds for RTDBAF01	design	active
 rust/crates/value/src/aligned.rs	w22_c20_steps	verus	keep	r-w1-core	W22-C20: Pure decisions for publication claims, aligned frames, operator trace names, top-k windows, pool dues and temporal cells. (w22_c20_steps)	inferred	active
 rust/crates/value/src/aligned/layout.rs	aligned_frame	verus	keep	r-w1-core	RTDB.Read.AlignedFrame advance, directory_length and epoch_room for RTDBAF01, with host and wire bounds (link aligned_frame)	design	active
+rust/crates/value/src/aligned/layout.rs	w22_c20_steps	verus	keep	r-w1-core	Check starts, field order and zero padding for each entry of the aligned frame (w22_c20_steps)	inferred	active
+rust/crates/value/src/aligned_step.rs	aligned_frame	verus	keep	r-w1-core	Contiguous starts, ordered field ends and canonical zero padding for directory recovery (aligned_frame)	design	active
 rust/crates/value/src/aligned_step.rs	w22_c20_steps	verus	keep	r-w1-core	W22-C20: Pure decisions for publication claims, aligned frames, operator trace names, top-k windows, pool dues and temporal cells. (w22_c20_steps)	design	active
 rust/crates/value/src/big_endian.rs	adapter_submit_judge	verus	keep	pass-A	Verified source of the typed erasure receipt position, operation ordinal and exact reserved suffix [P6]	design	active
 rust/crates/value/src/big_endian.rs	backfill_span	verus	keep	r-w4-query	which versions of a typed table show the backfill of a column that a later definition added	design	active

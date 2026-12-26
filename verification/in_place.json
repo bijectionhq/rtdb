@@ -103885,6 +103885,8 @@
         "rtdb_value::aligned::layout::capacity": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::aligned::layout::payload": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
+        "rtdb_value::aligned::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
         "rtdb_value::big_endian::bytes_value": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::bytes_value32": "rust/crates/value/src/big_endian.rs",
         "rtdb_value::big_endian::encode": "rust/crates/value/src/big_endian.rs",

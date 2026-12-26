@@ -1,5 +1,5 @@
 {
-  "summary": "RTDB.Read.AlignedFrame: exact directory, padding, epoch and allocation bounds for RTDBAF01",
+  "summary": "RTDBAF01 admits each directory entry at the prior row's end, checks all three fields and their padding in order, and requires a complete epoch. The reader and writer share checked host and wire bounds.",
   "caller_sources": [
     "rust/crates/value/src/aligned.rs"
   ],
@@ -9,12 +9,42 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::aligned_step::starts_at": "rust/crates/value/src/aligned_step.rs",
+    "proof::aligned_step::field_end": "rust/crates/value/src/aligned_step.rs",
+    "proof::aligned_step::zero_padding": "rust/crates/value/src/aligned_step.rs",
+    "proof::layout::read_entry": "rust/crates/value/src/aligned/layout.rs",
+    "proof::layout::read_field": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::aligned": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::payload": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::epoch_end": "rust/crates/value/src/aligned/layout.rs",
     "proof::layout::capacity": "rust/crates/value/src/aligned/layout.rs"
   },
   "controls": {
+    "a_gap_precedes_the_next_key": {
+      "defect": "The reader loses the preceding row's cursor and accepts a gap.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "starts_at(offsets[0], cursor)", "replace": "starts_at(offsets[0], offsets[0])"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+    },
+    "the_label_ends_with_the_value": {
+      "defect": "The value's exclusive end is reused as the label end.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "read_field(bytes, label, offsets[3])?", "replace": "read_field(bytes, label, offsets[2])?"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+    },
+    "the_epoch_escapes_the_supplied_bytes": {
+      "defect": "An otherwise complete entry consumes an epoch beyond the frame.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "match epoch_end(epoch, bytes.len())", "replace": "match epoch_end(epoch, usize::MAX)"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_entry", "category": "postcondition not satisfied"}]
+    },
+    "nonzero_padding_is_ignored": {
+      "defect": "The padding check ignores every nonempty span.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "if !aligned_step::zero_padding(padding) {", "replace": "if end == next && !aligned_step::zero_padding(padding) {"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
+    },
+    "a_reversed_field_is_truncation": {
+      "defect": "A decreasing offset reports the wrong refusal.",
+      "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Directory);", "replace": "if !aligned_step::field_end(cursor, end) {\n        return Err(FrameError::Bounds);"}],
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "read_field", "category": "postcondition not satisfied"}]
+    },
     "wrong_aligned": {
       "defect": "An aligned field consumes seven extra bytes.",
       "mutate": [

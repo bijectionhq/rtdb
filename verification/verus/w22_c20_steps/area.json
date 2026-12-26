@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/unit-store/src/publication/claims.rs",
     "rust/crates/value/src/aligned.rs",
+    "rust/crates/value/src/aligned/layout.rs",
     "rust/crates/query-operators/src/trace.rs",
     "rust/crates/query-operators/src/window/top_k.rs",
     "rust/crates/cell/src/peer/pool_dues.rs",
