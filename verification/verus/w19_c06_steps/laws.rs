@@ -1,9 +1,32 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{certificate_step, effect_step, ended_step, loss_step, schema_step};
+use crate::ingress_step::{answer, handed_on, loss, witness_headers, Loss};
 use vstd::prelude::*;
 
 verus! {
+
+/// A relayed bounded answer still needs a witness even if the caller did not request its disclosure.
+fn suppressing_the_header_cannot_waive_admission(marker: Option<bool>) {
+    let headers = witness_headers(false, marker);
+    let absent = answer::<u64>(None, false, headers.ask_pool, false);
+    assert(absent is Refuse);
+    assert(headers.report_deadline == (marker == Some(true)));
+}
+
+/// Losing an unknown or mutating call to either deadline or disconnect leaves its outcome open.
+fn neither_loss_settles_a_possible_write(expired: bool, changes: Option<bool>, error: u64) {
+    let claim = handed_on(changes).effect();
+    let lost = loss(expired, claim, error);
+    let retained = match lost {
+        Loss::Deadline(effect) => effect,
+        Loss::Channel(effect, original) => {
+            assert(original == error);
+            effect
+        }
+    };
+    assert((retained is MayHaveApplied) == (changes != Some(false)));
+}
 
 /// Two parameters take the same reservation in either order, and each of them adds to it.
 proof fn a_reservation_ignores_the_order_of_parameters(bytes: nat, one: nat, other: nat)

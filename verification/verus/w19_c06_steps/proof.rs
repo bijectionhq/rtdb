@@ -1,5 +1,16 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
+#[path = "../../../rust/crates/adapter-server/src/protocol/verb/table.rs"]
+mod table;
+mod protocol { pub use crate::table::Verb; }
+#[path = "../../../rust/crates/adapter-server/src/protocol/verb/ingress_step.rs"]
+mod ingress_step;
+
 #[path = "../../../rust/crates/query-operators/src/runtime_schema/schema_step.rs"]
 mod schema_step;
 #[path = "../../../rust/crates/cell-records/src/records/ended/ended_step.rs"]

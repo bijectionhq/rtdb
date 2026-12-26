@@ -2357,6 +2357,8 @@
         "rtdb_adapter_server::protocol::status::status_step::status_before_handoff_is_unappended": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
         "rtdb_adapter_server::protocol::status::write::write_step::leaves_open": "rust/crates/adapter-server/src/protocol/status/write/write_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::witness_headers": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+        "rtdb_adapter_server::protocol::verb::ingress_step::loss": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::answer": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::authorizing_pool": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
         "rtdb_adapter_server::protocol::verb::ingress_step::client_member": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -2674,6 +2676,24 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
           "find": "        Forward::Changes\n",
           "replace": "        Forward::Globals\n"
+        },
+        "ingress_watch_asks_instead": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::witness_headers",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "ask_pool: !watch,",
+          "replace": "ask_pool: watch,"
+        },
+        "ingress_marker_disclosed": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::witness_headers",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "report_deadline: matches!(marker, Some(true))",
+          "replace": "report_deadline: marker.is_some()"
+        },
+        "ingress_discards_pool_error": {
+          "function": "rtdb_adapter_server::protocol::verb::ingress_step::loss",
+          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
+          "find": "if expired { Loss::Deadline(claim) }",
+          "replace": "if !expired { Loss::Deadline(claim) }"
         },
         "closed_channel_reused": {
           "function": "rtdb_adapter_server::protocol::verb::ingress_step::slot_action",

@@ -13,6 +13,41 @@ use rtdb_value::ending::WriteState;
 
 use crate::protocol::Verb;
 
+/// Only watch sessions skip the request for a witness.
+/// A caller sees the witness only when it sent the forwarding marker.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct WitnessHeaders {
+    pub(crate) ask_pool: bool,
+    pub(crate) report_deadline: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.ask_pool <==> !watch,
+        out.report_deadline <==> marker == Some(true),
+))]
+pub(crate) fn witness_headers(watch: bool, marker: Option<bool>) -> WitnessHeaders {
+    WitnessHeaders { ask_pool: !watch, report_deadline: matches!(marker, Some(true)) }
+}
+
+/// Expiry of the local wait is not a refusal from the remote pool.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Loss<C, E> {
+    Deadline(C),
+    Channel(C, E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Deadline <==> expired,
+        out is Channel <==> !expired,
+        out matches Loss::Deadline(c) ==> c == claim,
+        out matches Loss::Channel(c, e) ==> c == claim && e == error,
+))]
+pub(crate) fn loss<C, E>(expired: bool, claim: C, error: E) -> Loss<C, E> {
+    if expired { Loss::Deadline(claim) } else { Loss::Channel(claim, error) }
+}
+
 /// A pending dial is shared just like a live channel. A closed connection cannot lend its handshake to a new dial.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -294,6 +329,22 @@ pub(crate) fn answer<T>(first: Option<T>, extra: bool, bounded: bool, terminal: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forwarding_marker_controls_disclosure_independently_of_the_pool_request() {
+        let direct = witness_headers(false, None);
+        assert!(direct.ask_pool && !direct.report_deadline);
+        let relayed = witness_headers(false, Some(true));
+        assert!(relayed.ask_pool && relayed.report_deadline);
+        let watch = witness_headers(true, Some(false));
+        assert!(!watch.ask_pool && !watch.report_deadline);
+    }
+
+    #[test]
+    fn a_deadline_drops_the_transport_error_and_keeps_the_claim() {
+        assert!(matches!(loss(true, 7, 9), Loss::Deadline(7)));
+        assert!(matches!(loss(false, 7, 9), Loss::Channel(7, 9)));
+    }
 
     #[test]
     fn a_full_cache_shares_pending_dials_but_drops_closed_connections() {

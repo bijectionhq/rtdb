@@ -27,7 +27,7 @@ use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
 
-use crate::protocol::{Verb, ingress_step::{self, KeyClaim, RouteRefusal}, status::{
+use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, RouteRefusal, WitnessHeaders}, status::{
     FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
@@ -150,9 +150,11 @@ impl RoutedIngress {
                 request.uri().path() == rtdb_adapter_api::data_paths::CHANGES,
                 request.uri().path() == rtdb_adapter_api::data_paths::SUBSCRIBE_GLOBAL_CHANGES,
             );
-            let report_deadline = request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).is_some_and(|value| value == "forward");
+            let WitnessHeaders { ask_pool, report_deadline } = ingress_step::witness_headers(
+                watch, request.headers().get(GATEWAY_RELAY_WITNESS_HEADER).map(|value| value == "forward"),
+            );
             request.headers_mut().remove(GATEWAY_RELAY_WITNESS_HEADER);
-            if !watch {
+            if ask_pool {
                 request.headers_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, http::HeaderValue::from_static("forward"));
             }
             use ingress_step::Forward;
@@ -361,28 +363,25 @@ fn passed_deadline(error: &(dyn std::error::Error + 'static)) -> bool {
 
 /// The answer to an open of a change feed that the pool refused or did not answer.
 fn lost_open(pin: FeedPin, error: Status) -> Status {
-    if passed_deadline(&error) {
-        feed_status(pin, deadline_exceeded_status(RefusalEffect::NotApplied))
-    } else {
-        feed_open_status(pin, error)
+    match ingress_step::loss(passed_deadline(&error), pin, error) {
+        Loss::Deadline(pin) => feed_status(pin, deadline_exceeded_status(RefusalEffect::NotApplied)),
+        Loss::Channel(pin, error) => feed_open_status(pin, error),
     }
 }
 
 /// The answer to a subscription that the pool refused or did not answer. It changes nothing.
 fn lost_subscription(error: Status) -> Status {
-    if passed_deadline(&error) {
-        deadline_exceeded_status(RefusalEffect::NotApplied)
-    } else {
-        status_from_external(error, RefusalEffect::NotApplied)
+    match ingress_step::loss(passed_deadline(&error), RefusalEffect::NotApplied, error) {
+        Loss::Deadline(effect) => deadline_exceeded_status(effect),
+        Loss::Channel(effect, error) => status_from_external(error, effect),
     }
 }
 
 /// The answer to a call that the pool did not answer.
 fn lost_call(error: &(dyn std::error::Error + 'static), effect: RefusalEffect) -> Status {
-    if passed_deadline(error) {
-        deadline_exceeded_status(effect)
-    } else {
-        unknown_transport_status("The routed RPC lost its pool connection", effect)
+    match ingress_step::loss(passed_deadline(error), effect, ()) {
+        Loss::Deadline(effect) => deadline_exceeded_status(effect),
+        Loss::Channel(effect, ()) => unknown_transport_status("The routed RPC lost its pool connection", effect),
     }
 }
 

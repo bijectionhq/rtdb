@@ -2637,6 +2637,14 @@ class ProtocolsShellTests(ShellCase):
 
     def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
         for law, original, mutant in (
+            ("ingress strips the caller marker and asks the selected pool for its own witness",
+             "if ask_pool {", "if !ask_pool {"),
+            ("ingress strips the caller marker and asks the selected pool for its own witness",
+             "if !report_deadline {", "if report_deadline {"),
+            ("deadline and disconnect preserve the claim of each handed-off call",
+             "loss(passed_deadline(&error), pin, error)", "loss(passed_deadline(&error), FeedPin::Unasked, error)"),
+            ("deadline and disconnect preserve the claim of each handed-off call",
+             "loss(passed_deadline(error), effect, ())", "loss(passed_deadline(error), RefusalEffect::NotApplied, ())"),
             ("each RPC authorizes its selected route before forwarding to the exact target",
              "let pool = admit_route(&mut request, &client, now, remote)?;", "let pool = sni_pool;"),
             ("each RPC authorizes its selected route before forwarding to the exact target",

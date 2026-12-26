@@ -1546,6 +1546,9 @@ rust/crates/adapter-server/src/ingress.rs	connect	shell	opens the authenticated 
 rust/crates/adapter-server/src/ingress.rs	for_worker	shell	clones the shared ingress dependencies with an empty worker channel map
 rust/crates/adapter-server/src/ingress.rs	forwarded_effect	shell	ingress_step::handed_on decides and WriteState::effect tells it
 rust/crates/adapter-server/src/ingress.rs	ingress_refusal	shell	ingress_step::key_claim decides; each claim names its status; open callees: unsettled_write_status (adapter-server/src/protocol/status.rs)
+rust/crates/adapter-server/src/ingress.rs	lost_call	shell	maps the loss verdict to a deadline or transport status carrying the handed-off effect
+rust/crates/adapter-server/src/ingress.rs	lost_open	shell	passes the loss claim to feed_status on local expiry or feed_open_status on a channel refusal
+rust/crates/adapter-server/src/ingress.rs	lost_subscription	shell	maps the loss of a read-only subscription to a deadline or a translated peer status
 rust/crates/adapter-server/src/ingress.rs	passed_deadline	shell	walks the transport error chain for the tonic timeout type
 rust/crates/adapter-server/src/ingress.rs	send	shell	waits for the channel, publishes the handoff flag before call and passes the selected effect to lost_call
 rust/crates/adapter-server/src/ingress.rs	slot	shell	projects the guarded channel close sample and map size to slot_action and applies its reuse or least-recently-used eviction under the map lock
