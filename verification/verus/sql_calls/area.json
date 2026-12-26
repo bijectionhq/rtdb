@@ -1,5 +1,5 @@
 {
-  "summary": "Each built-in window spelling has one identity and signature. SQL syntax binds to the designated scalar for each session value and period predicate. SQL overrides only designated shared builtins. The catalog recognizes bitwise operators and session-sensitive comparisons by scalar identity.",
+  "summary": "SQL syntax selects the designated aggregate or percentile operator. Its catalog identity determines the displayed symbol and DISTINCT support. Each built-in window spelling has one identity and signature. Session values, period predicates, SQL overrides, bitwise operators and session-sensitive comparisons bind by scalar identity.",
   "caller_sources": [
     "rust/crates/plan/src/relation.rs",
     "rust/crates/lang/src/catalog.rs",
@@ -16,6 +16,8 @@
   ],
   "required_functions": {
     "proof::call_id::window_signatures": "rust/crates/lang/src/call_id.rs",
+    "proof::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::percentile_named": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
     "proof::call_step::visibility": "rust/crates/sql/src/expression/call_step.rs",
@@ -73,6 +75,21 @@
       "defect": "An immediate predecessor is allowed to end before the other period starts.",
       "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "P::ImmediatelyPrecedes => B::PeriodImmediatelyPrecedes,", "replace": "P::ImmediatelyPrecedes => B::PeriodPrecedes,"}],
       "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "period_predicate", "category": "postcondition not satisfied"}]
+    },
+    "generic_sum": {
+      "defect": "SQL SUM loses its finite overflow check.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "Ordinary::Sum => Op::SqlSum,", "replace": "Ordinary::Sum => Op::Sum,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "aggregate_operator", "category": "postcondition not satisfied"}]
+    },
+    "count_expression_as_star": {
+      "defect": "COUNT(expr) includes rows with a null expression.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "Ordinary::Count => Op::Count,", "replace": "Ordinary::Count => Op::CountStar,"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "aggregate_operator", "category": "postcondition not satisfied"}]
+    },
+    "discrete_interpolates": {
+      "defect": "PERCENTILE_DISC interpolates between rows.",
+      "mutate": [{"file": "rust/crates/sql/src/expression/call_step.rs", "find": "return Some(PercentileKind::Discrete);", "replace": "return Some(PercentileKind::Continuous);"}],
+      "expect": [{"file": "rust/crates/sql/src/expression/call_step.rs", "function": "percentile_named", "category": "postcondition not satisfied"}]
     },
     "sample_as_population": {
       "defect": "Sample variance takes the population aggregate's catalog entry.",

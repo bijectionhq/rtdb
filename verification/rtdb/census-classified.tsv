@@ -27549,7 +27549,7 @@ rust/crates/sql/src/expression.rs	object_name_str	shell	thin SQL planner/AST she
 rust/crates/sql/src/expression.rs	parse_signed_i64_literal	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	percentile	shell	Binds the fraction accepted by fraction_fits and the key returned by percentile_order before constructing the ordered aggregate
 rust/crates/sql/src/expression.rs	percentile_fraction	shell	Maps bound parameter and numeric literal forms into plan fractions and propagates signed_i64_literal overflow
-rust/crates/sql/src/expression.rs	percentile_kind	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	percentile_kind	shell	Folds case and delegates the two ordered-set names to percentile_named.
 rust/crates/sql/src/expression.rs	position_unit_function	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	projected_expr	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	references_unqualified_names	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

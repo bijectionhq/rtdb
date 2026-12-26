@@ -845,7 +845,7 @@ impl ExpressionBinder<'_, '_> {
             OperandVerdict::Bind(expr, form) => (self.relational_expr(expr, input, &BTreeMap::new())?, form),
         };
         let argument = self.aggregate_input(input, argument, format!("_aggregate_in_{index}"))?;
-        Ok((aggregate_id(kind), form, Some(argument)))
+        Ok((call_step::aggregate_operator(kind), form, Some(argument)))
     }
 
     fn aggregate_order(
@@ -1334,29 +1334,8 @@ fn aggregate_function(name: &str) -> Option<OrdinaryAggregate> {
     lowering_step::aggregate_named(&name.to_lowercase())
 }
 
-fn aggregate_id(kind: OrdinaryAggregate) -> AggregateFunction {
-    match kind {
-        OrdinaryAggregate::Count => AggregateFunction::Count,
-        OrdinaryAggregate::Sum => AggregateFunction::SqlSum,
-        OrdinaryAggregate::Average => AggregateFunction::Average,
-        OrdinaryAggregate::Min => AggregateFunction::Min,
-        OrdinaryAggregate::Max => AggregateFunction::Max,
-        OrdinaryAggregate::Array => AggregateFunction::ArrayAgg,
-        OrdinaryAggregate::Every => AggregateFunction::Every,
-        OrdinaryAggregate::Any => AggregateFunction::Any,
-        OrdinaryAggregate::VariancePopulation => AggregateFunction::VariancePopulation,
-        OrdinaryAggregate::VarianceSample => AggregateFunction::VarianceSample,
-        OrdinaryAggregate::StddevPopulation => AggregateFunction::StddevPopulation,
-        OrdinaryAggregate::StddevSample => AggregateFunction::StddevSample,
-    }
-}
-
 fn percentile_kind(name: &str) -> Option<PercentileKind> {
-    match name.to_lowercase().as_str() {
-        "percentile_cont" => Some(PercentileKind::Continuous),
-        "percentile_disc" => Some(PercentileKind::Discrete),
-        _ => None,
-    }
+    call_step::percentile_named(&name.to_lowercase())
 }
 
 pub(crate) fn aggregate_notices(expr: &ast::Expr, output: &mut Vec<SqlNotice>) {

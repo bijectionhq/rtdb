@@ -78203,6 +78203,8 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::percentile_named": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::call_name": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::niladic_function": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::uri_component": "rust/crates/sql/src/expression/call_step.rs",
@@ -78895,6 +78897,24 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "if aggregate { WindowModifiers::UnsupportedCall }",
           "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        },
+        "sql_generic_sum": {
+          "function": "rtdb_sql::expression::call_step::aggregate_operator",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "Ordinary::Sum => Op::SqlSum,",
+          "replace": "Ordinary::Sum => Op::Sum,"
+        },
+        "sql_count_expression_as_star": {
+          "function": "rtdb_sql::expression::call_step::aggregate_operator",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "Ordinary::Count => Op::Count,",
+          "replace": "Ordinary::Count => Op::CountStar,"
+        },
+        "sql_discrete_interpolates": {
+          "function": "rtdb_sql::expression::call_step::percentile_named",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "return Some(PercentileKind::Discrete);",
+          "replace": "return Some(PercentileKind::Continuous);"
         },
         "sql_expose_bitwise_calls": {
           "function": "rtdb_sql::expression::call_step::visibility",

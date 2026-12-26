@@ -1,10 +1,74 @@
-//! Scalar identities chosen by SQL syntax and by resolution of a shared builtin name.
+//! Scalar and aggregate identities chosen by SQL syntax and catalog resolution.
 
 use super::expression_step::{Visibility, name_allowed};
+use super::lowering_step::OrdinaryAggregate as Ordinary;
 use rtdb_lang::{Resolved, ScalarId as B, TableFnId};
+use rtdb_plan::{AggregateOp as Op, PercentileKind};
 use rtdb_sql_syntax::ast::{NiladicFunction as N, PeriodPredicateKind as P};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// COUNT(*) has a separate argument rule. SQL SUM must retain its overflow semantics.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Count <==> (kind is Count),
+    out is SqlSum <==> (kind is Sum),
+    out is Average <==> (kind is Average),
+    out is Min <==> (kind is Min),
+    out is Max <==> (kind is Max),
+    out is ArrayAgg <==> (kind is Array),
+    out is Every <==> (kind is Every),
+    out is Any <==> (kind is Any),
+    out is VariancePopulation <==> (kind is VariancePopulation),
+    out is VarianceSample <==> (kind is VarianceSample),
+    out is StddevPopulation <==> (kind is StddevPopulation),
+    out is StddevSample <==> (kind is StddevSample),
+))]
+pub(super) fn aggregate_operator<F>(kind: Ordinary) -> Op<F> {
+    match kind {
+        Ordinary::Count => Op::Count,
+        Ordinary::Sum => Op::SqlSum,
+        Ordinary::Average => Op::Average,
+        Ordinary::Min => Op::Min,
+        Ordinary::Max => Op::Max,
+        Ordinary::Array => Op::ArrayAgg,
+        Ordinary::Every => Op::Every,
+        Ordinary::Any => Op::Any,
+        Ordinary::VariancePopulation => Op::VariancePopulation,
+        Ordinary::VarianceSample => Op::VarianceSample,
+        Ordinary::StddevPopulation => Op::StddevPopulation,
+        Ordinary::StddevSample => Op::StddevSample,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "percentile_cont"@ { Some(PercentileKind::Continuous) }
+        else if name@ == "percentile_disc"@ { Some(PercentileKind::Discrete) }
+        else { None },
+    out is None <==> (name@ != "percentile_cont"@ && name@ != "percentile_disc"@),
+))]
+pub(super) fn percentile_named(name: &str) -> Option<PercentileKind> {
+    if name == "percentile_cont" { return Some(PercentileKind::Continuous); }
+    if name == "percentile_disc" { return Some(PercentileKind::Discrete); }
+    None
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aggregate_names_reach_the_planned_factory() {
+    use super::lowering_step::aggregate_named;
+    for (name, op) in [
+        ("sum", Op::SqlSum), ("count", Op::Count), ("array_agg", Op::ArrayAgg),
+        ("every", Op::Every), ("bool_and", Op::Every), ("bool_or", Op::Any),
+        ("var_pop", Op::VariancePopulation), ("var_samp", Op::VarianceSample),
+        ("stddev_pop", Op::StddevPopulation), ("stddev_samp", Op::StddevSample),
+    ] {
+        assert_eq!(aggregate_named(name).map(aggregate_operator::<()>), Some(op));
+        assert_eq!(percentile_named(name), None);
+    }
+    assert_eq!(percentile_named("percentile_disc"), Some(PercentileKind::Discrete));
+    assert_eq!(percentile_named("percentile_cont"), Some(PercentileKind::Continuous));
+    assert_eq!(percentile_named("pg_catalog.percentile_disc"), None);
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Series {
