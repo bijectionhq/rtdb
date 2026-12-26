@@ -23,6 +23,14 @@ pub struct Negative;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: empty_range = RTDB.Read.SignedCount.intervalStart
+pub open spec fn first_in_interval(after: u64, cut: u64, found: Option<u64>) -> bool {
+    match found {
+        None => cut <= after,
+        Some(first) => first == after + 1 && first <= cut,
+    }
+}
+
 /// `out` is the first of `commits` that adds a row to an empty range. No commit before it changes the count.
 pub open spec fn first_row(commits: Seq<Counted>, out: Result<Option<u64>, Negative>) -> bool {
     match out {
@@ -36,7 +44,14 @@ pub open spec fn first_row(commits: Seq<Counted>, out: Result<Option<u64>, Negat
 
 }
 
-/// The commit that first puts a row in the range, which holds none before `commits`. They are in the order of their positions.
+/// The first version of (after, cut]. An empty interval cannot issue an absence witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures first_in_interval(after, cut, out)))]
+pub fn first_version(after: u64, cut: u64) -> Option<u64> {
+    if after < cut { Some(after + 1) } else { None }
+}
+
+/// Read the initial count as one commit, then the net changes only if that count was zero.
+/// The commits in each call start from zero and are in the order of their positions.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures first_row(commits@, out)))]
 pub fn first_occupied(commits: &[Counted]) -> Result<Option<u64>, Negative> {
     let mut next: usize = 0;
@@ -58,6 +73,18 @@ pub fn first_occupied(commits: &[Counted]) -> Result<Option<u64>, Negative> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_included_version_may_be_the_last_representable_one() {
+        assert_eq!(first_version(4, 3), None);
+        assert_eq!(first_version(u64::MAX, u64::MAX), None);
+        let last = first_version(u64::MAX - 1, u64::MAX).unwrap();
+        assert_eq!(last, u64::MAX);
+        let initial = |rows| first_occupied(&[Counted { at: last, rows }]);
+        assert_eq!(initial(-1), Err(Negative));
+        assert_eq!(initial(0), Ok(None));
+        assert_eq!(initial(1), Ok(Some(last)));
+    }
 
     #[test]
     fn a_row_that_came_and_went_occupied_the_range() {

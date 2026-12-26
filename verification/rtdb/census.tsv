@@ -4530,7 +4530,7 @@ rust/crates/typed/src/read/arrow_answer.rs	rust/crates/typed	kernel+test	9	0	0	0
 rust/crates/typed/src/read/batch_cut.rs	rust/crates/typed	kernel	6	4	0	0	0	0	0	0	0	2	4	0	batch_cut
 rust/crates/typed/src/read/bound_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w19_c04_steps
 rust/crates/typed/src/read/empty_range.rs	rust/crates/typed	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/typed/src/read/empty_range/occupied.rs	rust/crates/typed	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	empty_range
+rust/crates/typed/src/read/empty_range/occupied.rs	rust/crates/typed	kernel+test	4	1	1	0	0	0	0	0	2	0	2	0	empty_range
 rust/crates/typed/src/read/ended_page.rs	rust/crates/typed	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	ended_page
 rust/crates/typed/src/read/first_expiry.rs	rust/crates/typed	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
 rust/crates/typed/src/read/first_expiry/proved.rs	rust/crates/typed	kernel+test	6	3	0	0	0	0	0	0	1	2	3	0	first_expiry

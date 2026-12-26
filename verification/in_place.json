@@ -76824,6 +76824,7 @@
         "rtdb_typed::read::bound_step::read_entries": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::empty_range::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
+        "rtdb_typed::read::empty_range::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::ended_page::page_told": "rust/crates/typed/src/read/ended_page.rs",
         "rtdb_typed::read::first_expiry::proved::earlier": "rust/crates/typed/src/read/first_expiry/proved.rs",
         "rtdb_typed::read::first_expiry::proved::settle": "rust/crates/typed/src/read/first_expiry/proved.rs",
@@ -77430,6 +77431,12 @@
           "file": "rust/crates/typed/src/submit/global_changes/resume.rs",
           "find": "{ if whole { Some(head) } else { last } }",
           "replace": "{ Some(head) }"
+        },
+        "empty_range_skips_the_first_count": {
+          "function": "rtdb_typed::read::empty_range::occupied::first_version",
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "if after < cut { Some(after + 1) }",
+          "replace": "if after < cut { Some(cut) }"
         },
         "a_decimal_sum_starts_anew_for_an_integer": {
           "function": "rtdb_typed::maintained::number_sum::NumberSum::linear",

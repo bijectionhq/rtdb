@@ -30,7 +30,7 @@ pub(super) async fn answer<S: SectionSource>(
     source: &S, defined: &Defined, query: &Query, index: &str, after: Version, lower: &[u8], upper: &[u8],
     cut: TimedCut, budget: &mut S::Budget,
 ) -> Result<(Answer<AdapterRow>, Option<ReadFootprint>)> {
-    let first = after.0.checked_add(1).filter(|first| *first <= cut.basis.position())
+    let first = occupied::first_version(after.0, cut.basis.position())
         .ok_or_else(|| invalid_predicate("The empty-range interval must start below the answering version"))?;
     let place = query.predicate.places.first().ok_or_else(|| invalid_predicate("An empty range names one place"))?;
     let table = query.predicate.table.table_ref();
@@ -60,10 +60,9 @@ fn first_occupied(
 ) -> Result<Option<Version>> {
     let invalid_count = || Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The hash index has an invalid historical count");
     let rows = read.through(first).summary(range, 0).rows;
-    match rows.cmp(&0) {
-        std::cmp::Ordering::Less => return Err(invalid_count()),
-        std::cmp::Ordering::Greater => return Ok(Some(Version(first))),
-        std::cmp::Ordering::Equal => {}
+    let initial = Counted { at: first, rows };
+    if let Some(at) = occupied::first_occupied(&[initial]).map_err(|_| invalid_count())? {
+        return Ok(Some(Version(at)));
     }
     let mut commits = BTreeMap::<u64, i128>::new();
     for entry in read.signed_writes(range, first) {

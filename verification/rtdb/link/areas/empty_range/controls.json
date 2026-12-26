@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_singleton_is_excluded",
+    "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "find": "Some(first) => first == after + 1 && first <= cut,",
+    "replace": "Some(first) => first == after + 1 && first < cut,",
+    "theorem": "link_first_in_interval"
+  }
+]

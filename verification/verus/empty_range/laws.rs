@@ -1,9 +1,31 @@
 // What an empty range says of the rows that it holds at each version.
 
-use crate::occupied::{first_row, Counted, Negative};
+use crate::occupied::{first_in_interval, first_row, Counted, Negative};
 use vstd::prelude::*;
 
 verus! {
+
+/// Checking the initial snapshot and the strict suffix covers every requested version exactly once.
+pub proof fn the_initial_count_separates_the_history(after: u64, cut: u64, first: u64, version: u64)
+    requires first_in_interval(after, cut, Some(first)),
+    ensures
+        after < first <= cut,
+        (after < version <= cut) <==> (version == first || first < version <= cut),
+{
+}
+
+/// Only zero rows in the initial snapshot allow the read to continue into the later commits.
+pub proof fn the_initial_snapshot_decides_unless_empty(initial: Counted, out: Result<Option<u64>, Negative>)
+    requires first_row(seq![initial], out),
+    ensures match out {
+        Ok(None) => initial.rows == 0,
+        Ok(Some(at)) => initial.rows > 0 && at == initial.at,
+        Err(_) => initial.rows < 0,
+    },
+{
+    assert(seq![initial].len() == 1);
+    assert(seq![initial][0] == initial);
+}
 
 /// The commits are in the order of their positions, one entry for each commit.
 pub open spec fn ordered(commits: Seq<Counted>) -> bool {

@@ -7,12 +7,32 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
     "proof::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
+    "proof::laws::the_initial_count_separates_the_history": "verification/verus/empty_range/laws.rs",
+    "proof::laws::the_initial_snapshot_decides_unless_empty": "verification/verus/empty_range/laws.rs",
     "proof::laws::an_empty_range_never_held_a_row": "verification/verus/empty_range/laws.rs",
     "proof::laws::the_named_version_is_the_first_with_a_row": "verification/verus/empty_range/laws.rs",
     "proof::laws::a_refused_count_went_below_zero": "verification/verus/empty_range/laws.rs"
   },
   "controls": {
+    "the_lower_version_is_counted_again": {
+      "defect": "A retraction at the first included version cannot clear a row still present at the excluded version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "find": "if after < cut { Some(after + 1) }",
+          "replace": "if after < cut { Some(after) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/empty_range/occupied.rs",
+          "function": "first_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_corrupt_count_is_passed_over": {
       "defect": "A count below zero is taken for an empty range.",
       "mutate": [
