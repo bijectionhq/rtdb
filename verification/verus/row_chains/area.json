@@ -28,11 +28,17 @@
     "proof::row_chains::Runs::extend": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::keep": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::laws::finish_after_update": "verification/verus/row_chains/laws.rs",
     "proof::laws::a_key_leads_to_exactly_its_rows": "verification/verus/row_chains/laws.rs",
     "proof::laws::a_new_key_starts_its_rows": "verification/verus/row_chains/laws.rs",
     "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
+    "finish_updates_the_first_row": {
+      "defect": "Updating a later row changes the payload at row zero instead.",
+      "mutate": [{"file": "verification/verus/row_chains/laws.rs", "find": "index.keep(at, item);", "replace": "index.keep(0, item);"}],
+      "expect": [{"file": "verification/verus/row_chains/laws.rs", "function": "finish_after_update", "category": "postcondition not satisfied"}]
+    },
     "empty_runs_have_a_tail": {
       "defect": "A tail without a row shifts the first key's end past its starting position.",
       "mutate": [{

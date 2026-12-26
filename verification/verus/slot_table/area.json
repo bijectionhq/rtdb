@@ -14,6 +14,7 @@
     "proof::flat_keys_step::place_word": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::is_flat": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
     "proof::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
+    "proof::laws::a_sized_batch_stays_below_growth": "verification/verus/slot_table/laws.rs",
     "proof::laws::equal_cells_share_a_hash": "verification/verus/slot_table/laws.rs",
     "proof::slot_table::counted": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::counted_one_more": "rust/crates/query-operators/src/slot_table.rs",
@@ -41,6 +42,11 @@
     "proof::slot_table::Vacancy::hash": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
+    "a_batch_is_sized_as_empty": {
+      "defect": "The index ignores the expected row count and can need growth before the batch ends.",
+      "mutate": [{"file": "verification/verus/slot_table/laws.rs", "find": "size_for(expected)", "replace": "size_for(0)"}],
+      "expect": [{"file": "verification/verus/slot_table/laws.rs", "function": "a_sized_batch_stays_below_growth", "category": "assertion failed"}]
+    },
     "empty_table_claims_a_cell": {
       "defect": "The occupancy count includes a cell before the first insertion.",
       "mutate": [{

@@ -1,9 +1,24 @@
 //! An index that starts each new key and extends each known one leads from a key to exactly its rows.
 
-use crate::row_chains::Runs;
+use crate::row_chains::{Row, Runs};
 use vstd::prelude::*;
 
 verus! {
+
+/// A payload updated during the build is read at its original input position after the links are discarded.
+fn finish_after_update<T: Copy>(runs: Runs<T>, at: usize, item: T) -> (rows: Vec<Row<T>>)
+    requires runs.sound(), at < runs.chains().count(),
+    ensures
+        rows@.len() == runs.chains().count(),
+        rows@[at as int].item == item,
+        forall|i: int| 0 <= i < rows@.len() && i != at
+            ==> #[trigger] rows@[i].item == runs.chains().kept(i),
+{
+    let mut index = runs;
+    index.keep(at, item);
+    let chains = index.finish();
+    chains.into_rows()
+}
 
 /// The rows of `key` in input order, where row `i` has the key `keys[i]`.
 pub open spec fn rows_of<K>(keys: Seq<K>, key: K) -> Seq<int>

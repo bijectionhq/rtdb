@@ -1,10 +1,28 @@
 //! What an owner of keys gets from a table of its cells.
 
 use crate::cell::{KeyCell, cell_hash};
-use crate::slot_table::SlotTable;
+use crate::slot_table::{size_for, SlotTable};
 use vstd::prelude::*;
 
 verus! {
+
+/// A table sized for the complete batch needs no growth at any prefix, including the last insertion.
+fn a_sized_batch_stays_below_growth(
+    table: &SlotTable<u64>, of: Ghost<spec_fn(u64) -> u32>, expected: u32,
+)
+    requires table.sound(of@), table.pairs() <= expected,
+{
+    let slots = table.slots();
+    if let Some(size) = size_for(expected) {
+        if slots == size {
+            assert(exists|hash: spec_fn(u64) -> u32| table.sound(hash)) by {
+                assert(table.sound(of@));
+            }
+            let grow = table.crowded();
+            assert(!grow && table.pairs() + 1 < slots);
+        }
+    }
+}
 
 /// Grouping compares bytes by content even when the two pages have different storage.
 proof fn equal_cells_share_a_hash(left: KeyCell<'_>, right: KeyCell<'_>)
