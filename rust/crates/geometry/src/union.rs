@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod contributions;
 use contributions::{Contributions, components_fit};
+#[path = "union_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod union_step;
 
 use crate::{
     Coords,
@@ -44,14 +47,15 @@ fn insert(
     }
     let value = crate::standardize::standardize(value, work)?;
     let bytes = value.wkb_len();
-    work.charge(bytes.saturating_mul(members.len().max(1).ilog2() as usize + 2))?;
+    let log = union_step::search_size(members.len()).ilog2() as usize;
+    work.charge(union_step::search_levels(bytes, log))?;
     work.allocate(bytes)?;
     let key = value.wkb();
     if !members.contains_key(&key) {
-        if !components_fit(members.len(), 1, LARGE.ring_coordinates) {
+        if !union_step::leaf_fits(members.len(), LARGE.ring_coordinates) {
             return Err(LARGE.over("union component bound".into(), TierBound::Components));
         }
-        work.allocate_retained(value.retained_bytes().saturating_add(96))?;
+        work.allocate_retained(union_step::retained_charge(0, value.retained_bytes()))?;
         members.insert(key, value);
     }
     Ok(())
@@ -94,11 +98,9 @@ impl State {
         work.scoped(|work| {
             let mut leaves = BTreeMap::new();
             insert(value, &self.space, &mut leaves, work)?;
+            let log = union_step::search_size(self.members.len()).ilog2() as usize;
             for key in leaves.keys() {
-                work.charge(
-                    key.len()
-                        .saturating_mul(self.members.len().max(1).ilog2() as usize + 2),
-                )?;
+                work.charge(union_step::search_levels(key.len(), log))?;
                 if !self.members.contains_key(key) {
                     return Err(crate::invalid(
                         "Union retraction has no retained contribution",
@@ -152,21 +154,15 @@ impl State {
             })
             .collect::<Vec<_>>();
         let mut added = 0usize;
+        let log = union_step::search_size(self.members.len()).ilog2() as usize;
         for (key, value, count) in &mut members {
-            work.charge(
-                key.len()
-                    .saturating_mul(self.members.len().max(1).ilog2() as usize + 2),
-            )?;
-            if let Some((_, retained)) = self.members.get(key.as_slice()) {
-                *count = retained.combined(*count)
-                    .ok_or_else(|| crate::invalid("Union contribution count exceeds u64"))?;
-            } else {
+            work.charge(union_step::search_levels(key.len(), log))?;
+            let retained = self.members.get(key.as_slice()).map(|(_, held)| *held);
+            *count = union_step::apply_count(retained, *count)
+                .ok_or_else(|| crate::invalid("Union contribution count exceeds u64"))?;
+            if retained.is_none() {
                 added += 1;
-                work.allocate_retained(
-                    key.len()
-                        .saturating_add(value.retained_bytes())
-                        .saturating_add(96),
-                )?;
+                work.allocate_retained(union_step::retained_charge(key.len(), value.retained_bytes()))?;
             }
         }
         if !components_fit(self.members.len(), added, LARGE.ring_coordinates) {
@@ -223,7 +219,7 @@ fn finish(
             space: space.clone(),
             kind: Kind::GeometryCollection,
             coords: Coords::Collection(members.collect()),
-            heights: (!space.is_ground()).then(Vec::new),
+            heights: union_step::needs_heights(space.is_ground()),
         };
         // Re-admission enforces the complete output's coordinate, ring, byte
         // and component bounds, including nested multipart members.
@@ -244,6 +240,16 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn union_charges_include_the_empty_search_and_saturate_at_capacity() {
+        assert_eq!(union_step::search_size(0), 1);
+        assert_eq!(union_step::search_levels(7, 0), 14);
+        assert_eq!(union_step::search_levels(usize::MAX, 1), usize::MAX);
+        assert_eq!(union_step::retained_charge(10, 4), 110);
+        assert_eq!(union_step::retained_charge(1, usize::MAX), usize::MAX);
+        assert!(!union_step::leaf_fits(usize::MAX, usize::MAX));
+    }
 
     #[test]
     fn union_state_retracts_duplicate_contributions_and_refuses_atomically() -> anyhow::Result<()> {

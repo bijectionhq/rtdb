@@ -36335,6 +36335,12 @@
         "rtdb_geometry::union::contributions::Contributions::one": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::Contributions::retracted": "rust/crates/geometry/src/union/contributions.rs",
         "rtdb_geometry::union::contributions::components_fit": "rust/crates/geometry/src/union/contributions.rs",
+        "rtdb_geometry::union::union_step::apply_count": "rust/crates/geometry/src/union_step.rs",
+        "rtdb_geometry::union::union_step::leaf_fits": "rust/crates/geometry/src/union_step.rs",
+        "rtdb_geometry::union::union_step::needs_heights": "rust/crates/geometry/src/union_step.rs",
+        "rtdb_geometry::union::union_step::retained_charge": "rust/crates/geometry/src/union_step.rs",
+        "rtdb_geometry::union::union_step::search_levels": "rust/crates/geometry/src/union_step.rs",
+        "rtdb_geometry::union::union_step::search_size": "rust/crates/geometry/src/union_step.rs",
         "rtdb_geometry::wkb::wkb_step::admits_kind": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::bare_part": "rust/crates/geometry/src/wkb_step.rs",
         "rtdb_geometry::wkb::wkb_step::body_of": "rust/crates/geometry/src/wkb_step.rs",
@@ -37984,6 +37990,42 @@
           "file": "rust/crates/geometry/src/operation_space_step.rs",
           "find": "!matches!(rule, SpaceRule::Wgs84Xy) || wgs84",
           "replace": "true"
+        },
+        "w21_c12_apply_count": {
+          "function": "rtdb_geometry::union::union_step::apply_count",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "None => Some(added),",
+          "replace": "None => None,"
+        },
+        "w21_c12_leaf_fits": {
+          "function": "rtdb_geometry::union::union_step::leaf_fits",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "components_fit(retained, 1, limit)",
+          "replace": "components_fit(retained, 0, limit)"
+        },
+        "w21_c12_needs_heights": {
+          "function": "rtdb_geometry::union::union_step::needs_heights",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "if ground { None } else { Some(Vec::new()) }",
+          "replace": "if !ground { None } else { Some(Vec::new()) }"
+        },
+        "w21_c12_retained_charge": {
+          "function": "rtdb_geometry::union::union_step::retained_charge",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "key.saturating_add(value).saturating_add(96)",
+          "replace": "key.saturating_add(value)"
+        },
+        "w21_c12_search_levels": {
+          "function": "rtdb_geometry::union::union_step::search_levels",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "bytes.saturating_mul(log.saturating_add(2))",
+          "replace": "bytes.saturating_mul(log.saturating_add(1))"
+        },
+        "w21_c12_search_size": {
+          "function": "rtdb_geometry::union::union_step::search_size",
+          "file": "rust/crates/geometry/src/union_step.rs",
+          "find": "if leaves == 0 { 1 } else { leaves }",
+          "replace": "leaves"
         },
         "w21_c13_sphere_axes": {
           "function": "rtdb_geometry::sphere::sphere_step::axes",

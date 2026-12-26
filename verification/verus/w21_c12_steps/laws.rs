@@ -1,6 +1,7 @@
 //! Composition of the production steps at the boundaries between calls.
 
-use crate::{erasure_step, format_step, restoration_step, source_step, top_k_step};
+use crate::contributions::{Contributions, components_fit};
+use crate::{erasure_step, format_step, restoration_step, source_step, top_k_step, union_step};
 use vstd::prelude::*;
 
 verus! {
@@ -21,6 +22,29 @@ fn worker_order_is_arrival_order(base: u64, rows: u64, first: u32, second: u32)
         let right = top_k_step::occurrence(base, second);
         assert(base <= left < right < end);
     }
+}
+
+fn one_retraction_undoes_one_contribution(retained: Option<Contributions>) {
+    let staged = union_step::apply_count(retained, Contributions::one());
+    if let Some(total) = staged {
+        let remaining = total.retracted();
+        match retained {
+            None => { assert(remaining is None); },
+            Some(before) => {
+                assert(before.count() >= 1);
+                assert(remaining is Some);
+                let survivor = remaining.unwrap();
+                assert(survivor.count() == before.count());
+            },
+        }
+    }
+}
+
+fn one_new_leaf_uses_one_component(retained: usize, limit: usize) {
+    let leaf = union_step::leaf_fits(retained, limit);
+    let merge = components_fit(retained, 1, limit);
+    assert(leaf == merge);
+    assert(leaf == (retained + 2 <= limit));
 }
 
 proof fn adjacent_buckets_do_not_share_a_cut(start: i64, width: u64, next: i64, time: i64, end: Option<i64>)
