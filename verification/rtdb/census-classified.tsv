@@ -7567,6 +7567,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	chain_erasures	shell	iterates chain
 rust/crates/erase-ledger/src/erase_ledger.rs	charge	shell	gives back run memory and settles MemoryReservation to cached byte count
 rust/crates/erase-ledger/src/erase_ledger.rs	close	shell	checks wholeness of mark via reread before closing database masking mark
 rust/crates/erase-ledger/src/erase_ledger.rs	closed	shell	forwards to MaskingMarkRegisters::closed
+rust/crates/erase-ledger/src/erase_ledger.rs	closes_one	shell	asks the mask and available runs, folds via own::include_answer and refuses unresolved lookups
 rust/crates/erase-ledger/src/erase_ledger.rs	committed	shell	whole reads the entries; committed_prefix decides over them; open callees: whole (this file), committed_prefix (this file)
 rust/crates/erase-ledger/src/erase_ledger.rs	committed_entry	shell	checks retirement then reads entry covered by live masking mark
 rust/crates/erase-ledger/src/erase_ledger.rs	committed_prefix	shell	truncates listing using verified masking_mark::decision::counted

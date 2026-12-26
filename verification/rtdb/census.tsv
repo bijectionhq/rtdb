@@ -1167,7 +1167,7 @@ rust/crates/erase-ledger/src/closed_units/own.rs	rust/crates/erase-ledger	kernel
 rust/crates/erase-ledger/src/closed_units/pages.rs	rust/crates/erase-ledger	kernel+test	14	9	0	0	0	0	0	0	3	2	9	0	closed_units
 rust/crates/erase-ledger/src/closed_units/relied.rs	rust/crates/erase-ledger	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	closed_units
 rust/crates/erase-ledger/src/closed_units/runs.rs	rust/crates/erase-ledger	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	closed_units
-rust/crates/erase-ledger/src/erase_ledger.rs	rust/crates/erase-ledger	kernel+test	260	0	0	16	0	2	0	168	72	2	0	0	-
+rust/crates/erase-ledger/src/erase_ledger.rs	rust/crates/erase-ledger	kernel+test	260	0	0	16	0	1	0	169	72	2	0	0	-
 rust/crates/erase-ledger/src/erase_ledger/limits.rs	rust/crates/erase-ledger	kernel+test	12	10	0	0	0	0	0	0	1	1	10	0	erase_limits
 rust/crates/erase-ledger/src/failed_read.rs	rust/crates/erase-ledger	kernel+test	6	0	0	0	0	0	0	2	3	1	0	0	-
 rust/crates/erase-ledger/src/finished.rs	rust/crates/erase-ledger	kernel+test	15	8	0	0	0	0	0	0	4	3	8	0	finished_erase
