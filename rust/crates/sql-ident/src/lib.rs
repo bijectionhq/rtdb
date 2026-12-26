@@ -236,11 +236,20 @@ mod tests {
         for first in parts {
             for second in parts {
                 let rendered = format!("{}.{}", quote_ident(first), quote_ident(second));
+                let call = format!("{rendered}(arg.with.dots)");
+                assert_eq!(parse_qualified(&call, true), None, "{call}");
+                assert_eq!(parse_qualified(&call, false), Some(vec![first.to_owned(), second.to_owned()]), "{call}");
                 for strict in [false, true] {
                     assert_eq!(parse_qualified(&rendered, strict), Some(vec![first.to_owned(), second.to_owned()]), "{rendered}");
                     assert_eq!(parse_qualified(&format!("{rendered}."), strict), None, "{rendered}");
                 }
             }
+        }
+        let tight = "a.b.c.d.e";
+        for strict in [false, true] {
+            let names = parse_qualified(tight, strict).unwrap();
+            assert_eq!(names, ["a", "b", "c", "d", "e"]);
+            assert_eq!(2 * names.len(), tight.len() + 1);
         }
         assert_eq!(parse_qualified(" Public . \"T\" ", true), Some(vec!["public".into(), "T".into()]));
         for refused in ["", "a..b", "a.", "\"open", "1a", "a.(b)"] {

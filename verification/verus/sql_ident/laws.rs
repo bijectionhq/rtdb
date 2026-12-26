@@ -5,18 +5,35 @@ use vstd::prelude::*;
 
 verus! {
 
-/// One rendered part consumes exactly its span. A separator commits the parser to reading the suffix.
+/// Prefix mode agrees with every successful strict parse, even with arbitrarily many parts.
+fn qualified_modes(text: &[u8]) {
+    let strict = qualified::parse_qualified_bytes(text, true);
+    let prefix = qualified::parse_qualified_bytes(text, false);
+    assert(strict is Some ==> prefix is Some);
+    assert(prefix matches Some(parts) ==> (0 < parts@.len() && 2 * parts@.len() <= text@.len() + 1));
+    if let (Some(full), Some(head)) = (strict, prefix) {
+        assert(qualified::names_view(full@) == qualified::names_view(head@));
+    }
+}
+
+/// One rendered part consumes exactly its span.
+/// A dot commits the parser to reading the suffix.
 proof fn read_rendered_part(text: Seq<u8>, start: int, end: int, ident: Seq<u8>, strict: bool)
     requires
         0 <= start <= end <= text.len(),
-        end == text.len() || text[end] == qualified::DOT,
+        end == text.len() || (!unquoted::in_word(text[end]) && !unquoted::space(text[end])
+            && text[end] != quoting::QUOTE),
         text.subrange(start, end) == quoting::quoted(ident)
             || (text.subrange(start, end) == ident && unquoted::unquoted_name(ident)),
     ensures
         qualified::parse_qualified_spec(text, start, strict) == if end == text.len() {
             Some(seq![ident])
-        } else {
+        } else if text[end] == qualified::DOT {
             qualified::append_parsed(seq![ident], qualified::parse_qualified_spec(text, end + 1, strict))
+        } else if strict {
+            None
+        } else {
+            Some(seq![ident])
         },
 {
     let part = text.subrange(start, end);
@@ -25,7 +42,7 @@ proof fn read_rendered_part(text: Seq<u8>, start: int, end: int, ident: Seq<u8>,
         assert(end == start + quoting::escaped(ident).len() + 2);
         assert(text[start] == part[0] && part[0] == quoting::QUOTE);
         if end < text.len() {
-            assert(rest[0] == qualified::DOT);
+            assert(rest[0] == text[end]);
         }
         quoting::round_trip(ident, rest);
         assert(text.subrange(start + 1, text.len() as int)
@@ -45,6 +62,26 @@ proof fn read_rendered_part(text: Seq<u8>, start: int, end: int, ident: Seq<u8>,
     qualified::spaces_end_unique(text, start, start);
     qualified::spaces_end_unique(text, end, end);
     reveal(qualified::parse_qualified_spec);
+}
+
+/// A call opener ends the rendered name in prefix mode and invalidates the strict read.
+fn rendered_call(spellings: &[&[u8]], ident: &[u8], args: &[u8]) {
+    let mut text = qualified::quote_ident_bytes(spellings, ident);
+    let ghost name = text@;
+    text.push(b'(');
+    text.extend_from_slice(args);
+    proof {
+        let end = name.len() as int;
+        assert(text@.subrange(0, end) =~= name);
+        assert(text@[end] == b'(');
+        read_rendered_part(text@, 0, end, ident@, true);
+        read_rendered_part(text@, 0, end, ident@, false);
+    }
+    let complete = qualified::parse_qualified_bytes(text.as_slice(), true);
+    let prefix = qualified::parse_qualified_bytes(text.as_slice(), false);
+    assert(complete is None);
+    assert(prefix is Some);
+    assert(prefix matches Some(parts) ==> qualified::names_view(parts@) == seq![ident@]);
 }
 
 /// Quoting and strict or prefix parsing compose even for the empty name and for embedded dots.

@@ -209,8 +209,12 @@ pub fn quote_ident_bytes(spellings: &[&[u8]], ident: &[u8]) -> Vec<u8> {
 }
 
 /// Splits a qualified SQL name over bytes into its identifier parts.
+/// A successful strict read has exactly the same parts as a prefix read.
+/// Each part consumes at least one byte, with a dot between consecutive parts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out matches Some(parts) ==> (0 < parts@.len() && 2 * parts@.len() <= bytes@.len() + 1
+            && parse_qualified_spec(bytes@, 0, false) == Some(names_view(parts@))),
         match parse_qualified_spec(bytes@, 0, strict) {
             Some(parts) => out matches Some(got) && names_view(got@) == parts,
             None => out is None,
@@ -226,12 +230,18 @@ pub fn parse_qualified_bytes(bytes: &[u8], strict: bool) -> Option<Vec<Vec<u8>>>
             Some(parts) => assert(Seq::<Seq<u8>>::empty() + parts =~= parts),
             None => {},
         }
+        match parse_qualified_spec(bytes@, 0, false) {
+            Some(parts) => assert(Seq::<Seq<u8>>::empty() + parts =~= parts),
+            None => {},
+        }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= bytes@.len(),
+            2 * names@.len() <= at <= bytes@.len(),
             parse_qualified_spec(bytes@, 0, strict)
                 == append_parsed(names_view(names@), parse_qualified_spec(bytes@, at as int, strict)),
+            parse_qualified_spec(bytes@, 0, false)
+                == append_parsed(names_view(names@), parse_qualified_spec(bytes@, at as int, false)),
         decreases bytes@.len() - at,
     ))]
     loop {
@@ -278,6 +288,10 @@ pub fn parse_qualified_bytes(bytes: &[u8], strict: bool) -> Option<Vec<Vec<u8>>>
                 let part = names@.last()@;
                 assert(prev_names + seq![part] =~= names_view(names@));
                 match parse_qualified_spec(bytes@, sep as int + 1, strict) {
+                    Some(rest) => assert(prev_names + (seq![part] + rest) =~= names_view(names@) + rest),
+                    None => {},
+                }
+                match parse_qualified_spec(bytes@, sep as int + 1, false) {
                     Some(rest) => assert(prev_names + (seq![part] + rest) =~= names_view(names@) + rest),
                     None => {},
                 }

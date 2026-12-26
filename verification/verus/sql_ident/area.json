@@ -20,6 +20,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::qualified_modes": "verification/verus/sql_ident/laws.rs",
+    "proof::laws::rendered_call": "verification/verus/sql_ident/laws.rs",
     "proof::laws::read_rendered_part": "verification/verus/sql_ident/laws.rs",
     "proof::laws::rendered_name": "verification/verus/sql_ident/laws.rs",
     "proof::laws::rendered_pair": "verification/verus/sql_ident/laws.rs",
@@ -56,6 +58,21 @@
     "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
+    "every_prefix_is_complete": {
+      "defect": "A valid prefix is mistaken for a complete qualified name even when an argument list follows.",
+      "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"assert(strict is Some ==> prefix is Some);","replace":"assert(prefix is Some ==> strict is Some);"}],
+      "expect": [{"file":"verification/verus/sql_ident/laws.rs","function":"qualified_modes","category":"assertion failed"}]
+    },
+    "charge_a_dot_after_the_last_part": {
+      "defect": "The bound charges a separator even after the last part, excluding a.b.c.",
+      "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"2 * parts@.len() <= text@.len() + 1","replace":"2 * parts@.len() <= text@.len()"}],
+      "expect": [{"file":"verification/verus/sql_ident/laws.rs","function":"qualified_modes","category":"assertion failed"}]
+    },
+    "call_prefix_uses_strict_mode": {
+      "defect": "A call opener is treated as an invalid suffix when extracting its name.",
+      "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"let prefix = qualified::parse_qualified_bytes(text.as_slice(), false);","replace":"let prefix = qualified::parse_qualified_bytes(text.as_slice(), true);"}],
+      "expect": [{"file":"verification/verus/sql_ident/laws.rs","function":"rendered_call","category":"assertion failed"}]
+    },
     "raw_identifier_bypasses_quoting": {
       "defect": "The reader receives the raw identifier, exposing embedded dots and folding capitals.",
       "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"    qualified::parse_qualified_bytes(text.as_slice(), strict)\n}","replace":"    qualified::parse_qualified_bytes(ident, strict)\n}"}],
