@@ -1192,7 +1192,7 @@ async fn a_segment_a_failed_parked_drop_left_drops_before_the_woken_writer_admit
     let mut failing = handle.clone();
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
-    failing.maintenance = faults;
+    failing.set_fixture_maintenance(faults);
     let error = writer.write_view().drop_parked_history(&failing, &parked_on, sealed.value.checkpoint().unwrap()).await.unwrap_err();
     assert_eq!(error.code, rtdb_log::errors::LOG_UNAVAILABLE);
     assert!(log.holds_key(parked_on.id), "the parked segment stays undropped");
@@ -1290,7 +1290,7 @@ async fn a_wake_registers_the_parked_seal_before_it_drops_the_parked_segment() {
     let mut won = woken(&handle, capability, won.version, &sealed.value);
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
-    won.log.maintenance = faults;
+    won.log.set_fixture_maintenance(faults);
     let mut reopened = writer_database(&cell).await;
     assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
     assert!(log.holds_key(parked_on.id));
@@ -1377,7 +1377,7 @@ async fn a_reopening_writer_whose_drop_of_the_parked_segment_fails_admits_nothin
     let mut won = woken(&handle, capability, won.version, &sealed.value);
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
-    won.log.maintenance = faults;
+    won.log.set_fixture_maintenance(faults);
     let mut reopened = writer_database(&cell).await;
     assert_eq!(reopened.seat_lifecycle().open_writer(won).await.unwrap_err().code, rtdb_log::errors::LOG_UNAVAILABLE);
     assert!(log.holds_key(parked_on.id));
@@ -1877,11 +1877,11 @@ async fn collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_ne
     let log = log.pool().with_recovery_history(shipper).database(DATABASE);
     let mut writing = log.clone();
     let gate = Arc::new(NeededDrop {
-        maintenance: writing.maintenance.clone(),
+        maintenance: Arc::new(world.handle(&cell, KEY)),
         entered: tokio::sync::Notify::new(),
         release: tokio::sync::Notify::new(),
     });
-    writing.maintenance = gate.clone();
+    writing.set_fixture_maintenance(gate.clone());
 
     let records = CollectionRecords::new(cell.store.as_ref());
     let roots = cell.storage.parent_roots();
@@ -1949,8 +1949,8 @@ async fn a_held_segment_stops_the_rolls_and_refuses_clients_until_it_is_released
     let world = Mem::new();
     let (mut handle, cold) = born(&cell, &world).await;
     handle.limits = rtdb_log::CellLimits::from_quiet_ms(100, 1 << 20, 1 << 20);
-    let hold = Arc::new(Held { maintenance: handle.maintenance.clone(), held: true.into() });
-    handle.maintenance = hold.clone();
+    let hold = Arc::new(Held { maintenance: Arc::new(world.handle(&cell, KEY)), held: true.into() });
+    handle.set_fixture_maintenance(hold.clone());
     let writer = wake(&cell, &handle, cold).await;
     let pipeline = crate::WriterHandle::new(writer);
     let mut segments = BTreeSet::from([segment(&handle).await.id]);
@@ -2038,7 +2038,7 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 
     let reopened = world.log(&cell, KEY, DATABASE);
     let named = reopened.name_checkpoint(coverage, cell.storage.parent_roots().as_ref()).await.unwrap();
-    reopened.maintenance.drop_segment(&segment, &named).await.unwrap();
+    reopened.drop_segment_fixture(&segment, &named).await.unwrap();
     reopened.release_fixture(&segment).await.unwrap();
     assert!(!world.holds_key(segment.id));
     assert!(matches!(reopened.segments.genesis(segment.db(), segment.id, &segment.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
@@ -2245,7 +2245,7 @@ async fn an_ended_log_closes_only_once_no_key_is_left_behind_an_unread_predecess
     let (keys, verifier) = world.roles();
     keys.plant(&reading.db, hidden, HeadVersion(1), &Key32::new([7; 32])).unwrap();
     let named = reading.name_checkpoint(cold.value.checkpoint().unwrap(), cell.storage.parent_roots().as_ref()).await.unwrap();
-    reading.maintenance.drop_segment(&last, &named).await.unwrap();
+    reading.drop_segment_fixture(&last, &named).await.unwrap();
     reading.release_fixture(&last).await.unwrap();
     assert!(matches!(reading.segments.genesis(last.db(), last.id, &last.genesis.members).await, Err(Refusal::NotFound | Refusal::Punctured)));
     reading.heads.seal(SealEnvelope::new(&reading.db, cold.version, rtdb_log::terminal::drop_seal(end))).await.unwrap();
@@ -2368,7 +2368,7 @@ async fn a_resumed_drop_retires_the_key_and_leaves_physical_release_to_the_ledge
     records.settle_segment_drops(&log, |dropped| assert!(dropped.is_empty())).await.unwrap();
     assert!(world.holds_key(segment.id), "settling follows a deletion and never starts one");
     assert_eq!(
-        log.maintenance.release(segment.db(), segment.id, segment.members()).await.unwrap(),
+        logkeeper_contract::Maintenance::release(&world.handle(&cell, KEY), segment.db(), segment.id, segment.members()).await.unwrap(),
         logkeeper_contract::ReleaseAnswer::NotAdmitted,
     );
     writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
@@ -2472,7 +2472,17 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let basis = writer.write_view().trim_basis(&child, rtdb_reclaim_ledger::collection::TrimEvidence::Parked(coverage.clone()), &[]).await.unwrap();
     let above = Lsn(coverage.through.0 + 1);
     assert!(writer.write_view().puncture_segment_records(&child, &segment, above, &basis, &[]).await.is_err(), "nothing above the basis goes");
-    assert!(child.drop_covered_segment(&segment, above, &basis, &[]).await.is_err(), "nor does a segment that ends above it");
+    let rows = rtdb_unit_store::memory::units();
+    let journal = rtdb_reclaim_ledger::collection::CollectionRecords::new(&rows);
+    let mut other = rtdb_log::database_scope::SegmentKeepers::from(&segment);
+    other.segment = SegmentId(segment.id.0 ^ 1);
+    let wrong = journal.journal_fixture(other).await.unwrap();
+    assert!(matches!(
+        child.drop_covered_segment(&segment, coverage.through, &basis, &[], &wrong).await,
+        Err(WriteError::Definite(Refusal::InvalidBasis))
+    ));
+    let receipt = journal.journal_fixture((&segment).into()).await.unwrap();
+    assert!(child.drop_covered_segment(&segment, above, &basis, &[], &receipt).await.is_err(), "nor does a segment that ends above it");
     assert!(log.holds_key(segment.id));
     assert!(writer.db_log.open_frame(&available, at, &segment).await.unwrap().is_some());
     writer.write_view().puncture_segment_records(&child, &segment, coverage.through, &basis, &[]).await.unwrap();
@@ -3004,7 +3014,7 @@ async fn a_fenced_writer_never_rolls_in_place() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "before the fence")).await.unwrap();
     let fenced = segment(&handle).await;
-    handle.maintenance.fence(&fenced).await.expect("a fence of the writer's segment");
+    handle.fence(&fenced).await.expect("a fence of the writer's segment");
     assert!(writer.seat_status().needs_reseal());
 
     assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::Fenced, "it seals onward by teardown");
@@ -4530,7 +4540,7 @@ async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (Database
     assert_eq!(won.tail, vec![s1.clone()]);
     let faults = Arc::new(FaultLog::new(log.handle(cell, KEY)));
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
-    won.log.maintenance = faults;
+    won.log.set_fixture_maintenance(faults);
     let mut second = writer_database(cell).await;
     second.seat_lifecycle().open_writer(won).await.unwrap();
     second.apply_transaction(&put(2, 2, "on S2")).await.unwrap();
@@ -4807,7 +4817,7 @@ async fn a_fenced_empty_segment_cannot_establish_a_current_receipt_answer() {
     let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut database = wake(&cell, &handle, cold).await;
     let before = database.head().cut();
-    handle.maintenance.fence(&segment(&handle).await).await.unwrap();
+    handle.fence(&segment(&handle).await).await.unwrap();
 
     let refused = database.refresh_receipts().await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED);
@@ -4855,7 +4865,7 @@ async fn a_fenced_empty_post_birth_segment_still_withdraws_its_writer_while_keep
     let cold = database.seat_lifecycle().seal_parked(parked).await.unwrap();
     let mut database = wake(&cell, &handle, cold).await;
     let before = database.head().cut();
-    handle.maintenance.fence(&segment(&handle).await).await.unwrap();
+    handle.fence(&segment(&handle).await).await.unwrap();
 
     let refused = database.apply_transaction(&put(1, 1, "fenced")).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::WRITER_FENCED, "{refused:?}");
@@ -5254,7 +5264,7 @@ async fn a_fenced_self_seal_reopens_under_the_epoch_the_register_keeps() {
 
     for turn in 1..=2u8 {
         writer.apply_transaction(&put(turn, i64::from(turn), "before the fence")).await.unwrap();
-        log.maintenance.fence(&segment(&log).await).await.expect("a fence of the writer's segment");
+        log.fence(&segment(&log).await).await.expect("a fence of the writer's segment");
         assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::Fenced);
         let won = reseal(&cell, &mut writer).await;
         assert!(won.version.0 > tenure.writer_epoch.0, "the self-seal moved the head past the tenure's epoch");
@@ -5284,7 +5294,7 @@ async fn a_fenced_degraded_writer_withdraws_during_recovery_without_rolling_in_p
     let mut writer = wake(&cell, &handle, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let fenced = segment(&handle).await;
-    handle.maintenance.fence(&fenced).await.unwrap();
+    handle.fence(&fenced).await.unwrap();
     assert!(writer.seat_status().needs_reseal());
 
     let _ = writer.writes().begin_write_recovery(
@@ -7390,7 +7400,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
 
     // Simulate external/out-of-order Logkeeper drop of S2 while S1 was never journalled.
     let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
-    handle.maintenance.drop_segment(&s2, &named).await.unwrap();
+    handle.drop_segment_fixture(&s2, &named).await.unwrap();
     handle.release_fixture(&s2).await.unwrap();
     assert!(log.holds_key(s1.id), "S1 remains live behind purged S2");
     assert!(!log.holds_key(s2.id), "S2 is regionally tombstoned and purged on keepers");
@@ -7510,7 +7520,7 @@ async fn live_s1_behind_purged_s2_retires_durably_without_collecting_reachable_h
     let (end, _) = rtdb_log::fenced_end(
         handle.verifier.as_ref(),
         &s5,
-        handle.maintenance.fence(&s5).await.unwrap(),
+        handle.fence(&s5).await.unwrap(),
     )
     .unwrap();
     handle
@@ -7587,7 +7597,7 @@ async fn journalled_s1_behind_purged_s2_settles_live_and_advances_collection_fro
     let publish = w3.state().newest_root().unwrap().root_publish.clone();
     let published_cp = PublishedCheckpoint::of(cell.store.as_ref(), DATABASE, &publish).await.unwrap().unwrap();
     let named = handle.name_checkpoint(published_cp.checkpoint(), cell.storage.parent_roots().as_ref()).await.unwrap();
-    handle.maintenance.drop_segment(&s2, &named).await.unwrap();
+    handle.drop_segment_fixture(&s2, &named).await.unwrap();
     handle.release_fixture(&s2).await.unwrap();
     assert!(log.holds_key(s1.id) && !log.holds_key(s2.id) && log.holds_key(s3.id));
 

@@ -473,7 +473,7 @@ async fn corroborated_batch(log: &DatabaseLog, genesis: &SegmentGenesis, held: &
 
 /// Fences `segment` and answers its end, with the batch that ends there unless nothing was appended.
 async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<(Lsn, Option<BatchSeal>)> {
-    let certificate = log.maintenance.fence(segment).await.map_err(|error| match error {
+    let certificate = log.fence(segment).await.map_err(|error| match error {
         WriteError::Definite(refusal) => super::seats::seat_refused(db, refusal),
         unknown => rtdb_log::write_error(unknown),
     })?;
@@ -512,7 +512,7 @@ async fn disputed_tails(
     log: &DatabaseLog, db: Db, genesis: &SegmentGenesis, incident: &QuarantineEvidenceRecord,
 ) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
     let segment = SegmentRef::new(genesis.clone());
-    let empty = match log.maintenance.fence(&segment).await {
+    let empty = match log.fence(&segment).await {
         Ok(certificate) => {
             rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0 == genesis.predecessor_end()
         }
@@ -2293,10 +2293,13 @@ mod tests {
         ).await.unwrap() else { panic!() };
         assert_eq!(segments[0].id(), segment.id);
         keys.set_observe_override(log.db.db, segment.id, Some(Ok(SegmentKeyRetirement::Unsettled)));
-        assert!(log.drop_terminal_segment(&ended_log, &segments[0]).await.is_err());
+        let journal = rtdb_unit_store::memory::units();
+        let ledger = rtdb_reclaim_ledger::collection::CollectionRecords::new(&journal);
+        let receipt = ledger.journal_fixture(segments[0].keepers()).await.unwrap();
+        assert!(log.drop_terminal_segment(&ended_log, &segments[0], &receipt).await.is_err());
         assert_eq!(keys.deletes(), 1);
         keys.set_observe_override(log.db.db, segment.id, None);
-        log.drop_terminal_segment(&ended_log, &segments[0]).await.unwrap();
+        log.drop_terminal_segment(&ended_log, &segments[0], &receipt).await.unwrap();
         assert_eq!(keys.deletes(), 1);
         assert_eq!(heads.selected_drop(db, head.version.0).await.unwrap(), evidence);
     }
@@ -3047,7 +3050,7 @@ mod tests {
         drop(writer);
         let disputed = Disputed::record(world, db, log, segment, seals[0].clone()).await;
         Disputed::silence().await;
-        disputed.log.maintenance.fence(&disputed.segment).await.unwrap();
+        disputed.log.fence(&disputed.segment).await.unwrap();
         assert_eq!(disputed.head_version().await, disputed.version, "a fence alone ends nothing");
 
         disputed.heads(2).drop_selected(db, disputed.version, disputed.evidence(Disputed::drop_record(77)), unmarked()).await.unwrap();

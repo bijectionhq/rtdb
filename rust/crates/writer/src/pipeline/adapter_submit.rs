@@ -113,7 +113,7 @@ impl SeatLifecycle<'_> {
         &self, seat: &rtdb_log::segment_log::SeatedLog,
     ) -> Result<(rtdb_value::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+            seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         let head = self.database.applied_head()?;
         let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
         Ok((cut, super::seat::seat_version(seat).await?.0, schemas))

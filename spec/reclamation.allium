@@ -300,6 +300,9 @@ entity KeeperRelease {
     -- A sweep that finds a key only by listing learns no member from it. It turns the record into a row before it deletes the key. A listed segment without a record or a row was never installed and never held a record.
     -- An ended log settles from its journal alone only when no record is left and no row names a segment outside the journal (release::journal_settles_log). Otherwise the complete key listing settles it.
     -- The segment key is then destroyed in both regions, by a node of any pool of the domain.
+    -- Fencing callers hold no raw maintenance port.
+    -- Covered and terminal segment drops and physical release require the exact journal roster receipt.
+    -- Terminal key listing requires the journaled ending. Pre-barrier retirement requires registration for that key and those bounds.
     -- Key retirement never sends a physical drop.
     -- RTDB requests every attempt, starting with the first, from the segment's own pool for the stores still owed, including after a pool move.
     -- Logkeeper alone admits each attempt against the pool and both key tombstones. A refusal settles nothing, even on an empty request.
@@ -335,11 +338,14 @@ entity KeeperRelease {
     -- After a move, the old pool remains responsible for every installed-keepers entry naming it, even outside the public chain.
     -- Hold cleanup checks the live chain, then installed-keepers, then the pending index.
     -- A parked terminal head at zero on an empty basis or at its inherited fork cap has no local chain.
-    -- Before the final inventory, the installed-keepers counter advances to exclude delayed registrations.
+    -- The final inventory advances the installation directory revision to exclude delayed registrations.
     -- A pass handles at most eight holds and advances each inventory by at most 32 entries including failed attempts.
     -- The old pool journals each candidate and hands over confirmed rosters at the end of each installation page.
     -- The first traversal attempts cancellation, ordinary orphan retirement and confirmation of existing tombstones independently of the prefix journal.
     -- A cancelled private comparison can be at or above a Cold or Hot destination version. Only Logkeeper admits its retirement after confirming the move and the exact envelope.
+    -- The current pool separately scans at most eight route candidates per pass, up to 32 installation names each.
+    -- It journals only private cancellations observed under a later public Cold revision in that pool at or below the attempted version.
+    -- Until handover, repeating this traversal recovers a cancelled turn even when the database never moves.
     -- Only outstanding ordinary candidates can require a second traversal with a settled prefix under the same Cold checkpoint.
     -- Each proof step follows at most 256 predecessor links or reads one page of up to 256 rows. It checks every overlapping copy and rejects competing successors.
     -- The final pending scan advances by one page per pass. A malformed pending name, incomplete inventory or interrupted traversal cannot release the hold.

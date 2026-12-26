@@ -185,10 +185,18 @@ Root collection grants keys through the ranking of the [root retention model](..
   It follows the opaque continuation even on pages with no valid names and starts again after the last page.
   Each listing job remembers its traversal across passes. A repeated continuation or three successive failures to resume cause an incident and restart that job at the first page.
   After the old pool retires, disposal can remove a restored index for a settled journal entry without a keeper call.
-  A departing pool advances the installation counter before its last roster read.
+  The log keeps the raw maintenance port private and exposes fencing for a consistent segment of the same cell, domain and database.
+  This covers segments left in an earlier pool after a move. A private restore checks its exact location.
+  A covered or terminal segment drop and each physical release consume evidence of the exact journal roster.
+  Terminal listing requires the ending whose inventory the journal accepted.
+  Pre-barrier retirement requires a receipt covering the listed key, database, barrier base and drop limit after lease and roster registration.
+  A departing pool checks the directory's pool counts and advances its revision under one tag.
   Each installation reads the register tag before checking the head, so a delayed write must lose the comparison or appear in that inventory.
   Up to seven departures keep their progress and original hold tags across passes. The worker fills free slots in listing order.
-  When those slots are full a second cursor visits one more hold per pass, allowing a short departure to finish. Longer work returns through the first cursor.
+  A separate cursor lets an eighth departure keep its progress for two passes and promotes it with its original hold tag if space opens.
+  If a visit exhausts that allowance the next lookahead traversal doubles it.
+  Otherwise it returns to two passes, as it does when ordinary admission resumes.
+  Expiry gives another hold a turn and leaves the ordinary admission position intact.
   A failed listing leaves ongoing departures eligible to advance.
   Each database examines up to 32 installation names per pass, counting foreign entries and refusals.
   The old pool journals each candidate before requesting retirement. Each page hands over its confirmed rosters in one tagged update against the current register.
@@ -196,7 +204,11 @@ Root collection grants keys through the ranking of the [root retention model](..
   For ordinary orphans Logkeeper checks the public Cold image and walks the retained chain. If the checkpoint key is gone and ordinary work remains, RTDB can supply the exact settled prefix on another traversal.
   Logkeeper checks the checkpoint and its regional retirement independently. An incomplete walk cannot justify retirement.
   A separate case covers a cancelled private restore. The installation records its private turn and expected version.
-  After reading that record, RTDB must observe a public Cold or Hot head in another pool with no pending turn and a version at most the recorded expectation.
+  An independent worker scans pool route references for parked databases, up to eight databases and 32 installation names each per pass.
+  References only suggest work. The worker never releases a pool hold and never journals a public attempt through this path.
+  It can rediscover unfinished work from the installation itself after cancellation, restart or an interrupted handover.
+  After reading that record, RTDB must observe a public Cold head here or a public Cold or Hot head in another pool.
+  No pending turn may remain, the physical revision must have passed the original base and the public version must be at most the recorded expectation.
   Exposure would have advanced beyond that expectation. Logkeeper checks the observed head version, pool, basis and exact key envelope before admitting this evidence through Maintenance.
   The release cursor advances independently of hold cleanup. The worker reports unsettled attempts per traversal and their equivalent in full pages.
   Even an answering keeper can still have a checkpoint in flight, so the count gives no deadline for physical deletion.
@@ -204,7 +216,7 @@ Root collection grants keys through the ranking of the [root retention model](..
   RTDB accepts an operator's destruction record only for that exact store when it stayed silent or only an authenticated replacement answered.
   A failed lookup leaves signed answers available and authorizes no substitution.
   An ended database keeps the same obligations until every store settles.
-  The members come from the segment's genesis, or from the `installed-keepers` object that the head register writes before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
+  The members come from the segment's genesis, or from the paged `installed-keepers` directory that the head register updates before each head swap that installs a segment (`log/src/scoped_head/installed_keepers.rs`).
   The second source covers a segment that is found only by listing its key, because no keeper described a newer one.
   When the old Hot segment is empty, the register also retains its full genesis before replacing the head.
   After a move, every entry naming the old pool keeps that pool open.

@@ -194,11 +194,19 @@ After exposure, the closed claim can have no further private readback.
 Its retirement cutoff is the exposed version, preserving any preparations for a new public seal at that version.
 A failed cleanup can retain old preparations until a later seal advances the cutoff.
 The census lists the head prefix. Preparations, the members of installed segments and retained content-addressed annex evidence live under the separate head-annex prefix.
-A departure rereads the installation register for each page, releasing the register image before checking any private turn.
+The [v5 installation directory](../../rust/crates/log/src/scoped_head/installed_keepers/pages.rs) maps each page's last segment id to its slot, revision and pool counts.
+A v1 slot holds at most 32 entries.
+A point read opens at most one slot and a departure reads just the slots intersecting the requested page.
+Each operation still reads the directory, whose size grows with the number of pages.
+One tagged directory write publishes all replacement pages together.
+Readers use pending pages immediately and any writer can finish installing them before another edit.
+A cleared slot can be reused because conditional writes compare the old slot tag and each new occupant carries a higher revision.
+A reader that encounters a later revision reopens the directory.
+A departure releases the register image before checking any private turn.
 It retains only the last segment name and the number of names left from the initial count.
 Entries in other pools count against that limit, so destination writes cannot extend a traversal indefinitely.
-Before the final inventory after a move or End, the scoped register advances its departure counter so that a late roster write with the old tag fails.
-The final inventory covers the whole register, even when a pass resumed in the middle.
+The final inventory after a move or End checks pool counts across the directory and advances its revision under the same tag.
+A late registration using the earlier tag fails even when a pass resumed in the middle.
 The [keeper journal](reclamation.md) hands the log a `KeeperJournaled<SegmentKeepers>` receipt only after storing or matching the exact roster and indexing any outstanding work.
 The constructor stays in `rtdb-log-release`, alongside the archive and disposal statements.
 The register removes a batch of accepted entries in one tagged write, comparing the database, pool, segment, genesis issue time and ordered membership on every attempt.
@@ -462,11 +470,16 @@ Every additional empty replacement costs exactly one logical version and one phy
 A cancelled turn can therefore leave segment keys whose expected versions exceed the public version even after a pool move.
 The installation register records the exact turn and its expected working version for each private segment before the head swap.
 The register compares the turn against the pending claim under the same head tag and retains it when an empty roster gains its full genesis.
-After reading the roster, a departure can observe the destination's public Cold or Hot head without a turn only once the claim has ended.
+After reading the roster, RTDB needs a public head with no pending turn.
+It accepts a Cold head here or a Cold or Hot head in the destination pool.
+The physical revision must exceed the revision in the turn ticket.
+Every cancellation advances that revision even while restoring the same logical version and writer epoch.
+This rejects delayed comparisons against the private wrapper and prevents a retry with the same digest from reusing the turn.
 If its version is still at or below the private comparison, exposure was impossible because exposure would have published a higher version.
 RTDB pairs that observation with the exact roster and journal receipt.
 Logkeeper checks the current public version, protected references and the key's own identity and expected version before admitting this cancellation through `Maintenance`.
-A wake between observation and admission invalidates the observation. The next traversal can use the new Hot version.
+A wake between observation and admission invalidates the observation.
+Only a destination in a different pool can supply a new Hot observation.
 Public attempts and later observed versions follow ordinary orphan admission.
 The [delivery proof](../../verification/rtdb/dependencies/segment_collection/rollback.rs) constructs this route for arbitrary draft payloads whenever its counters fit.
 It assumes successful comparisons for the constructed route. Concurrent delays and failed comparisons can prevent progress.

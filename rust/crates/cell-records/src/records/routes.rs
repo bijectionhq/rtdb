@@ -954,6 +954,25 @@ impl ControlRecords {
         Err(unavailable(format!("route index key {key} names no database")))
     }
 
+    /// Candidate databases for parked maintenance. A reference can precede
+    /// its route or outlive it. Only the log can establish eligibility.
+    pub async fn pool_reference_page(
+        &self, cell: &Cell, pool: &Pool, after: Option<&rtdb_blob::ListContinuation>, limit: usize,
+    ) -> Result<(Vec<Db>, Option<rtdb_blob::ListContinuation>)> {
+        let prefix = self.pool_reference_prefix(cell, pool)?;
+        let (tags, next) = self.store.scan_page(prefix.as_str(), after, limit).await?;
+        let mut databases = Vec::new();
+        for tag in tags {
+            match self.indexed_reference(cell, pool, tag.key()) {
+                Ok((db, _)) if !databases.contains(&db) => databases.push(db),
+                Ok(_) => {}
+                Err(error) => tracing::error!(target: "rtdb::incident", %pool, code = %error.code,
+                    "Skipping malformed pool reference during parked maintenance"),
+            }
+        }
+        Ok((databases, next))
+    }
+
     /// A database whose route names `pool`, or may name it because it does not decode, if there is one.
     pub async fn route_in_pool(&self, cell: &Cell, pool: &Pool) -> Result<Option<Db>> {
         let prefix = self.pool_reference_prefix(cell, pool)?;

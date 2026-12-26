@@ -208,7 +208,7 @@ impl SeatLifecycle<'_> {
             self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
             let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),
-                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             self.database.writes().withdraw_writer();
             if fenced.end() != end {
                 return Err(tail_moving());
@@ -253,7 +253,7 @@ impl SeatLifecycle<'_> {
             seat.writer.keep_votes().await;
             seat.stand().mark_fenced();
             let (end, chain) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             let (segment, applied) = (seat.segment(), self.database.require_prefix()?);
             let named = applied.consumed().admits_end(segment.id, segment.genesis.base, end, &chain);
             if !fence_follows(applied.head.0, end.0, named) {

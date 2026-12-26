@@ -98,7 +98,7 @@ pub use trim_basis::TrimBasis;
 ///     let _ = rtdb_log::KeeperJournaled(roster);
 /// }
 /// ```
-pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, KeeperJournaled, RetiredParkedPrefix, TrimCut};
+pub use rtdb_log_release::{AccountedHistory, HistoryGivenUp, JournaledEnd, KeeperJournaled, ListedRetirement, RetiredParkedPrefix, TrimCut};
 pub use time::{Due, KeeperTime, Witnessed, WitnessedDeadline};
 pub use logkeeper_contract::{
     BoundedInterval, ClockBounds, DeadlineVerdict, DurableTimeFact, EvidenceOrigin,

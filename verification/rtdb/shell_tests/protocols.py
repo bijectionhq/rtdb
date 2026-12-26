@@ -1153,7 +1153,7 @@ class ProtocolsShellTests(ShellCase):
         keep = ("self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, "
                 "&seat.segment(), end).await?;")
         fence = ("let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-                 "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
+                 "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;")
         mark = "seat.stand().mark_fenced();"
         self.check_rejected_replacements(
             "seal-evidence", law, f"{keep}\n            {mark}\n            {fence}",

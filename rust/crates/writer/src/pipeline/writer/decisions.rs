@@ -2145,7 +2145,7 @@ pub(super) mod tests {
 
         let log = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
         let segment = log.head().await.unwrap().value.segment().unwrap();
-        log.maintenance.fence(&segment).await.unwrap();
+        log.fence(&segment).await.unwrap();
         let retained = displaced.apply_transaction(&request).await.unwrap();
         assert!(retained.replayed);
         assert_eq!(retained.basis, original.basis);

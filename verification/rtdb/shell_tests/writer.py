@@ -2763,10 +2763,10 @@ class WriterShellTests(ShellCase):
             shell, "the journal admits and prepares fresh live drops before recording the sender (SHARD-v2 R1)",
             "prepare().await.map_err(DropCoveredError::Evidence)?;", ("", "let _ = prepare().await;"))
         self.check_rejected_replacements(
-            shell, journal, "self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;", ("",))
+            shell, journal, "self.require_keeper_journal(segment.into()).await", ("",))
         self.check_rejected_replacements(
             shell, "only a stored row takes over a recorded segment",
-            ".into_iter().find(|kept| kept.segment == segment)", (".into_iter().next()",))
+            "            self.require_keeper_journal(kept).await?;", ("let _ = self.require_keeper_journal(kept).await;",))
         self.check_rejected_replacements(
             shell, journal, "self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))",
             ("self.edit_segment_drop(log.database(), id, DropEdit::Observe(extent))",))
@@ -2786,7 +2786,7 @@ class WriterShellTests(ShellCase):
             ("DisposalStep::Deferred | DisposalStep::Remaining { .. } => DisposalProgress::Gone,",))
         for law, original, replacement in (
             ("an ended log hands its recorded segments to the ledger before any key goes and before the log settles",
-             "        self.take_over_installed(log).await?;\n", ""),
+             "        let inventory = self.take_over_installed(log, ended).await?;\n", ""),
             ("an ended log hands its recorded segments to the ledger before any key goes and before the log settles",
              "let outside = self.owes_outside_journal(log.database(), &rows).await?;", "let outside = false;"),
             ("the terminal sweep uses the current ending and the pending row for both settlement routes",
@@ -2809,9 +2809,9 @@ class WriterShellTests(ShellCase):
              "for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {",
              "for kept in log.installed_keepers().await.map_err(rtdb_log::log_error)? {"),
             ("only a stored row takes over a recorded segment",
-             "receipts.push(self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?);", ""),
+             "receipts.push(self.require_keeper_journal(kept).await?);", ""),
             ("a listed key of a live log is owed to its keepers before it goes",
-             "ledger.owe_listed(log, id).await?;", ""),
+             "let receipt = ledger.journal_listed(log, registration).await?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4913,9 +4913,9 @@ class WriterShellTests(ShellCase):
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n"
              "            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-             "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;",
+             "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;",
              "let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &seat.segment(),\n"
-             "                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
+             "                seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;\n"
              "            seat.stand().mark_fenced();"),
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, chain)", "let (end, chain)"),

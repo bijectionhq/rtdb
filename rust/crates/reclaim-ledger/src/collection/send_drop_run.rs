@@ -11,16 +11,16 @@ use super::retirement::{SegmentExtent, SegmentRetirementState, SegmentRetirement
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
 
-/// One act. `G` is the proof that the key is gone from both regions.
-pub enum Act<G> {
+/// One act. `R` is the receipt for the roster and `G` proves that the key is gone from both regions.
+pub enum Act<G, R> {
     /// Name this sender in the segment's row.
     Admit,
     /// Read whether the database still sends drops at all.
     Open,
     /// Store what the keepers owe.
     Owe,
-    /// Destroy the key and tell the keepers.
-    Drop,
+    /// Destroy the key under the exact receipt for its keeper roster.
+    Drop(R),
     /// Settle the row by the proof that the key is gone.
     Settle(G),
     /// Read whether an earlier send destroyed the key, and settle the row if so.
@@ -38,7 +38,7 @@ pub enum Refused<F> {
 }
 
 /// What came of an act. `F` says why one failed.
-pub enum Told<G, F> {
+pub enum Told<G, F, R> {
     /// The row admits no live drop.
     Barred,
     /// The row settled before.
@@ -46,7 +46,7 @@ pub enum Told<G, F> {
     /// The row names this sender. `only` is its generation when no other sender can have sent.
     Admitted { only: Option<u128> },
     Open(bool),
-    Owed,
+    Owed(R),
     Gone(G),
     Refused(Refused<F>),
     Reconciled { settled: bool },
@@ -91,7 +91,7 @@ pub struct SendDropRun<F> {
 }
 
 pub type End<F> = Result<Sent, Unfinished<F>>;
-pub type Turn<G, F> = Next<Act<G>, SendDropRun<F>, End<F>>;
+pub type Turn<G, F, R> = Next<Act<G, R>, SendDropRun<F>, End<F>>;
 
 /// Only a first sender can withdraw, and only its own generation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -102,7 +102,7 @@ pub type Turn<G, F> = Next<Act<G>, SendDropRun<F>, End<F>>;
         _ => out == Told::Barred,
     },
 ))]
-pub fn admission<D, G, F>(state: Option<SegmentRetirementState<D>>) -> Told<G, F> {
+pub fn admission<D, G, F, R>(state: Option<SegmentRetirementState<D>>) -> Told<G, F, R> {
     match state {
         Some(First(generation)) => Told::Admitted { only: Some(generation) },
         Some(Shared) => Told::Admitted { only: None },
@@ -129,7 +129,7 @@ pub uninterp spec fn alone(generation: u128) -> bool;
 /// The lease row was open after `admitted` held.
 pub uninterp spec fn sends_open() -> bool;
 /// Every keeper's debt for the segment is stored.
-pub uninterp spec fn owed() -> bool;
+pub uninterp spec fn owed<R>(receipt: R) -> bool;
 /// `gone` proves that the key is gone from both regions.
 pub uninterp spec fn proves<G>(gone: G) -> bool;
 /// The segment's row is settled.
@@ -143,16 +143,16 @@ pub uninterp spec fn unseen() -> bool;
 
 pub open spec fn known(only: Option<u128>) -> bool { only matches Some(generation) ==> alone(generation) }
 
-pub open spec fn answered<G, F>(act: Act<G>, told: Told<G, F>) -> bool {
+pub open spec fn answered<G, F, R>(act: Act<G, R>, told: Told<G, F, R>) -> bool {
     match (act, told) {
         (_, Told::Failed(_)) => true,
         (Act::Admit, Told::Barred) => barred(),
         (Act::Admit, Told::Settled) => settled(),
         (Act::Admit, Told::Admitted { only }) => admitted() && known(only),
         (Act::Open, Told::Open(yes)) => if yes { sends_open() } else { barred() },
-        (Act::Owe, Told::Owed) => owed(),
-        (Act::Drop, Told::Gone(gone)) => proves(gone),
-        (Act::Drop, Told::Refused(_)) => refused(),
+        (Act::Owe, Told::Owed(receipt)) => owed(receipt),
+        (Act::Drop(_), Told::Gone(gone)) => proves(gone),
+        (Act::Drop(_), Told::Refused(_)) => refused(),
         (Act::Settle(gone), Told::Reconciled { settled: yes }) => yes && (proves(gone) ==> settled()),
         (Act::Reconcile, Told::Reconciled { settled: yes }) => if yes { settled() } else { unseen() },
         (Act::Withdraw(_), Told::Withdrawn) => true,
@@ -160,18 +160,18 @@ pub open spec fn answered<G, F>(act: Act<G>, told: Told<G, F>) -> bool {
     }
 }
 
-pub open spec fn asked<G, F>(act: Act<G>, stage: Stage<F>) -> Turn<G, F> { Next::Ask(act, SendDropRun { stage }) }
+pub open spec fn asked<G, F, R>(act: Act<G, R>, stage: Stage<F>) -> Turn<G, F, R> { Next::Ask(act, SendDropRun { stage }) }
 
-pub open spec fn ended<G, F>(sent: Sent) -> Turn<G, F> { Next::Done(Ok(sent)) }
+pub open spec fn ended<G, F, R>(sent: Sent) -> Turn<G, F, R> { Next::Done(Ok(sent)) }
 
 impl<F> SendDropRun<F> {
     /// The run waits for the answer to `act`, and what `act` stands on is known.
-    pub open spec fn asks<G>(self, act: Act<G>) -> bool {
+    pub open spec fn asks<G, R>(self, act: Act<G, R>) -> bool {
         match (self.stage, act) {
             (Stage::Admitting, Act::Admit) => true,
             (Stage::Opening(only), Act::Open) => admitted() && known(only),
             (Stage::Owing(only), Act::Owe) => admitted() && known(only) && sends_open(),
-            (Stage::Dropping(only), Act::Drop) => admitted() && known(only) && sends_open() && owed(),
+            (Stage::Dropping(only), Act::Drop(receipt)) => admitted() && known(only) && sends_open() && owed(receipt),
             (Stage::Settling, Act::Settle(gone)) => proves(gone),
             (Stage::Reconciling(only, _), Act::Reconcile) => known(only) && refused(),
             (Stage::Withdrawing, Act::Withdraw(generation)) => alone(generation) && refused() && unseen(),
@@ -192,14 +192,14 @@ impl<F> SendDropRun<F> {
     }
 }
 
-impl<G, F> Law<Act<G>, Told<G, F>, End<F>> for SendDropRun<F> {
+impl<G, F, R> Law<Act<G, R>, Told<G, F, R>, End<F>> for SendDropRun<F> {
     type Goal = ();
 
     open spec fn goal(&self) -> () { () }
 
-    open spec fn awaits(&self, request: Act<G>) -> bool { self.asks(request) }
+    open spec fn awaits(&self, request: Act<G, R>) -> bool { self.asks(request) }
 
-    open spec fn answers(request: Act<G>, answer: Told<G, F>) -> bool { answered(request, answer) }
+    open spec fn answers(request: Act<G, R>, answer: Told<G, F, R>) -> bool { answered(request, answer) }
 
     /// The writer forgets a segment that it hears to be dropped.
     open spec fn meets(goal: (), end: End<F>) -> bool {
@@ -218,10 +218,10 @@ impl<G, F> Law<Act<G>, Told<G, F>, End<F>> for SendDropRun<F> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        leads::<Act<G>, Told<G, F>, End<F>, SendDropRun<F>>(out, ()),
-        out == asked::<G, F>(Act::Admit, Stage::Admitting),
+        leads::<Act<G, R>, Told<G, F, R>, End<F>, SendDropRun<F>>(out, ()),
+        out == asked::<G, F, R>(Act::Admit, Stage::Admitting),
 ))]
-pub fn begin<G, F>() -> Turn<G, F> {
+pub fn begin<G, F, R>() -> Turn<G, F, R> {
     Next::Ask(Act::Admit, SendDropRun { stage: Stage::Admitting })
 }
 
@@ -230,42 +230,42 @@ impl<F> SendDropRun<F> {
     /// The next act after `told`, or the end.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            forall|act: Act<G>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
-                ==> leads::<Act<G>, Told<G, F>, End<F>, SendDropRun<F>>(out, ()),
+            forall|act: Act<G, R>| #[trigger] self.asks(act) && #[trigger] answered(act, told)
+                ==> leads::<Act<G, R>, Told<G, F, R>, End<F>, SendDropRun<F>>(out, ()),
             out matches Next::Ask(_, run) ==> fewer(run.rest(), self.rest()),
             match (self.stage, told) {
-                (Stage::Admitting, Told::Barred) => out == ended::<G, F>(Sent::StillNeeded),
-                (Stage::Admitting, Told::Settled) => out == ended::<G, F>(Sent::Dropped),
-                (Stage::Admitting, Told::Admitted { only }) => out == asked::<G, F>(Act::Open, Stage::Opening(only)),
+                (Stage::Admitting, Told::Barred) => out == ended::<G, F, R>(Sent::StillNeeded),
+                (Stage::Admitting, Told::Settled) => out == ended::<G, F, R>(Sent::Dropped),
+                (Stage::Admitting, Told::Admitted { only }) => out == asked::<G, F, R>(Act::Open, Stage::Opening(only)),
                 (Stage::Opening(only), Told::Open(yes)) =>
-                    if yes { out == asked::<G, F>(Act::Owe, Stage::Owing(only)) } else { out == ended::<G, F>(Sent::StillNeeded) },
-                (Stage::Owing(only), Told::Owed) => out == asked::<G, F>(Act::Drop, Stage::Dropping(only)),
-                (Stage::Dropping(_), Told::Gone(gone)) => out == asked::<G, F>(Act::Settle(gone), Stage::Settling),
+                    if yes { out == asked::<G, F, R>(Act::Owe, Stage::Owing(only)) } else { out == ended::<G, F, R>(Sent::StillNeeded) },
+                (Stage::Owing(only), Told::Owed(receipt)) => out == asked::<G, F, R>(Act::Drop(receipt), Stage::Dropping(only)),
+                (Stage::Dropping(_), Told::Gone(gone)) => out == asked::<G, F, R>(Act::Settle(gone), Stage::Settling),
                 (Stage::Dropping(only), Told::Refused(why)) =>
-                    out == asked::<G, F>(Act::Reconcile, Stage::Reconciling(only, why)),
+                    out == asked::<G, F, R>(Act::Reconcile, Stage::Reconciling(only, why)),
                 (Stage::Settling | Stage::Reconciling(_, _), Told::Reconciled { settled: true }) =>
-                    out == ended::<G, F>(Sent::Dropped),
+                    out == ended::<G, F, R>(Sent::Dropped),
                 (Stage::Reconciling(only, why), Told::Reconciled { settled: false }) => match (why, only) {
                     (Refused::Needed, Some(generation)) =>
-                        out == asked::<G, F>(Act::Withdraw(generation), Stage::Withdrawing),
-                    (Refused::Needed, None) => out == ended::<G, F>(Sent::StillNeeded),
-                    (Refused::NotFound, _) => out == ended::<G, F>(Sent::Pending),
+                        out == asked::<G, F, R>(Act::Withdraw(generation), Stage::Withdrawing),
+                    (Refused::Needed, None) => out == ended::<G, F, R>(Sent::StillNeeded),
+                    (Refused::NotFound, _) => out == ended::<G, F, R>(Sent::Pending),
                     (Refused::Other(why), _) =>
-                        out == Next::<Act<G>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
+                        out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
                 },
-                (Stage::Withdrawing, Told::Withdrawn) => out == ended::<G, F>(Sent::StillNeeded),
-                (_, Told::Failed(why)) => out == Next::<Act<G>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
-                _ => out == Next::<Act<G>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Mismatch)),
+                (Stage::Withdrawing, Told::Withdrawn) => out == ended::<G, F, R>(Sent::StillNeeded),
+                (_, Told::Failed(why)) => out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Failed(why))),
+                _ => out == Next::<Act<G, R>, SendDropRun<F>, End<F>>::Done(Err(Unfinished::Mismatch)),
             },
     ))]
-    pub fn on<G>(self, told: Told<G, F>) -> Turn<G, F> {
+    pub fn on<G, R>(self, told: Told<G, F, R>) -> Turn<G, F, R> {
         match (self.stage, told) {
             (Stage::Admitting, Told::Barred) => Next::Done(Ok(Sent::StillNeeded)),
             (Stage::Admitting, Told::Settled) => Next::Done(Ok(Sent::Dropped)),
             (Stage::Admitting, Told::Admitted { only }) => Next::Ask(Act::Open, SendDropRun { stage: Stage::Opening(only) }),
             (Stage::Opening(only), Told::Open(true)) => Next::Ask(Act::Owe, SendDropRun { stage: Stage::Owing(only) }),
             (Stage::Opening(_), Told::Open(false)) => Next::Done(Ok(Sent::StillNeeded)),
-            (Stage::Owing(only), Told::Owed) => Next::Ask(Act::Drop, SendDropRun { stage: Stage::Dropping(only) }),
+            (Stage::Owing(only), Told::Owed(receipt)) => Next::Ask(Act::Drop(receipt), SendDropRun { stage: Stage::Dropping(only) }),
             (Stage::Dropping(_), Told::Gone(gone)) => Next::Ask(Act::Settle(gone), SendDropRun { stage: Stage::Settling }),
             // A refusal bars this delete. It can't undo what an earlier one did.
             (Stage::Dropping(only), Told::Refused(why)) =>
@@ -287,8 +287,8 @@ impl<F> SendDropRun<F> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<G, F> Plan<Act<G>, Told<G, F>, End<F>> for SendDropRun<F> {
-    fn step(self, answer: Told<G, F>) -> Turn<G, F> {
+impl<G, F, R> Plan<Act<G, R>, Told<G, F, R>, End<F>> for SendDropRun<F> {
+    fn step(self, answer: Told<G, F, R>) -> Turn<G, F, R> {
         self.on(answer)
     }
 }

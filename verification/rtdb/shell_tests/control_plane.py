@@ -1773,10 +1773,10 @@ class ControlPlaneShellTests(ShellCase):
              "for unread in &snapshot.unread { self.passes_over(unread.database, pool); }", ("",)),
             ("a hold on a pool is named by its key alone",
              "if self.pool_segment_hold_key(pool, database)?.as_str() != key {", ("if false {",)),
-            ("a full set of unfinished holds leaves one step for discovery",
-             "let traversal = if free == 0 { &mut self.overflow } else { &mut self.admission };",
+            ("one bounded lookahead turn survives saturation without advancing ordinary admission",
+             "let traversal = if free == 0 { &mut self.overflow.traversal } else { &mut self.admission };",
              ("let traversal = &mut self.admission;",)),
-            ("one hold that is not released holds back no other",
+            ("each departure keeps its original tag through promotion and only completion permits release",
              "if let Err(error) = releases.records.release_pool_segments(&held).await {",
              ("releases.records.release_pool_segments(&held).await?; if false {",)),
         ):

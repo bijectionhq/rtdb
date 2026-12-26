@@ -506,12 +506,12 @@ pub(super) struct ResidualSweep {
 
 /// Register before polling the arm. A failed or cancelled arm leaves a
 /// discoverable hold and never returns permission to the deletion callback.
-pub async fn register_segment_for_collection(
+pub async fn register_segment_for_collection<T, F: std::future::Future<Output = Result<T>>>(
     records: &CollectionRecords<'_>, db: uuid::Uuid, id: logkeeper_contract::SegmentId,
-    barrier: Lsn, limit: Lsn, arm: impl std::future::Future<Output = Result<()>>,
-) -> Result<()> {
-    records.register_segment_lease(db, id, barrier, limit).await?;
-    arm.await
+    barrier: Lsn, limit: Lsn, arm: impl FnOnce(rtdb_reclaim_ledger::collection::RegisteredSegment) -> F,
+) -> Result<T> {
+    let registration = records.register_segment_lease(db, id, barrier, limit).await?;
+    arm(registration).await
 }
 
 impl ResidualSweep {
@@ -560,13 +560,13 @@ impl ResidualSweep {
         let ledger = &records;
         let page = log.retire_pre_barrier_keys(
             &self.auth,
-            |id| register_segment_for_collection(ledger, db, id, barrier.base, drop_limit, async move {
-                // A listing names no keeper, so the members recorded at the installation become the row's.
-                ledger.owe_listed(log, id).await?;
+            |id| register_segment_for_collection(ledger, db, id, barrier.base, drop_limit, |registration| async move {
+                let receipt = ledger.journal_listed(log, registration).await?;
                 let reporter = database.options.due_reporter.as_ref().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::FLUSH, "Segment retirement has no collection reporter")
                 })?;
-                reporter.arm_erase_collection(db).await
+                reporter.arm_erase_collection(db).await?;
+                Ok(receipt)
             }),
             &mut attempted, rtdb_log::MAX_KEY_DISCOVERY_PAGE, rtdb_log::MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
         ).await;

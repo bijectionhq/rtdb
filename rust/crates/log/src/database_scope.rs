@@ -628,12 +628,18 @@ pub enum ResumeSeat {
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
+///
+/// ```compile_fail,E0616
+/// fn bypass(log: &rtdb_log::PoolLog) {
+///     let _ = &log.maintenance;
+/// }
+/// ```
 #[derive(Clone)]
 pub struct PoolLog {
     pub heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
-    pub maintenance: Arc<dyn Maintenance>,
+    maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     native: Option<Arc<logkeeper::Log>>,
@@ -897,12 +903,18 @@ impl PoolLog {
 
 /// One database's log: the roles of the pool's log handle, the verifier every head read through it is checked
 /// under, and the cell's limits it is written under ([`PoolLog::database`]).
+///
+/// ```compile_fail,E0616
+/// fn bypass(log: &rtdb_log::DatabaseLog) {
+///     let _ = &log.maintenance;
+/// }
+/// ```
 #[derive(Clone)]
 pub struct DatabaseLog {
     pub heads: HeadActs,
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
-    pub maintenance: Arc<dyn Maintenance>,
+    maintenance: Arc<dyn Maintenance>,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
     segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     native: Option<Arc<logkeeper::Log>>,
@@ -1059,6 +1071,25 @@ fn restore_fence_refused(error: WriteError) -> Anomaly {
 
 impl DatabaseLog {
     pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
+
+    /// A fence is scoped to the database. A move can leave its segment in a different pool of the same domain.
+    pub async fn fence(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
+        if !segment.db().same_database(&self.db) { return Err(Refusal::NotInScope.into()); }
+        if !segment.consistent() { return Err(Refusal::Corrupted.into()); }
+        self.maintenance.fence(segment).await
+    }
+
+    /// Inject failures without exposing the underlying maintenance port.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn set_fixture_maintenance(&mut self, port: Arc<dyn Maintenance>) {
+        self.maintenance = port;
+    }
+
+    /// Simulate an external retirement outside the RTDB journal in recovery tests.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn drop_segment_fixture(&self, segment: &SegmentRef, coverage: &NamedCheckpoint) -> WriteResult<()> {
+        self.maintenance.drop_segment(segment, coverage).await
+    }
 
     /// One read-only quorum-fence round of `segment`, a segment of this database (Logkeeper QUORUM-FENCE-CERT). It
     /// fences, repairs and writes nothing. `Certified` only when the round's certificate verifies again here, against
@@ -1255,8 +1286,12 @@ impl DatabaseLog {
     /// before it sends the delete, and refuses one past the same checkpoint, so a wrong `end` lets nothing more go.
     pub async fn drop_covered_segment(
         &self, segment: &SegmentRef, end: Lsn, basis: &crate::TrimBasis, unheld: &dyn logkeeper_contract::UnheldSource,
+        receipt: &crate::KeeperJournaled<SegmentKeepers>,
     ) -> WriteResult<RegionalSegmentDrop> {
-        if !segment.consistent() || !segment.db().same_database(&self.db) || !basis.covers(segment.db(), end) {
+        self.require_public_head()?;
+        if !segment.consistent() || !segment.db().same_database(&self.db) || !basis.covers(segment.db(), end)
+            || !receipt.roster().names_the_same(&SegmentKeepers::from(segment))
+        {
             return Err(Refusal::InvalidBasis.into());
         }
         self.maintenance.drop_segment_past(segment, basis.named(), unheld).await?;
@@ -1314,8 +1349,12 @@ impl DatabaseLog {
     }
 
     /// Deletes the exact key proved local by the checked ending and its predecessor walk.
-    pub async fn drop_terminal_segment(&self, ended: &EndedLog, segment: &TerminalSegment) -> Result<RegionalSegmentDrop> {
-        if !ended.db().same_database(&self.db) || !segment.db().same_database(&self.db) {
+    pub async fn drop_terminal_segment(
+        &self, ended: &EndedLog, segment: &TerminalSegment, receipt: &crate::KeeperJournaled<SegmentKeepers>,
+    ) -> Result<RegionalSegmentDrop> {
+        if !ended.db().same_database(&self.db) || !segment.db().same_database(&self.db)
+            || !receipt.roster().names_the_same(&segment.keepers())
+        {
             return Err(crate::log_error(Refusal::InvalidBasis));
         }
         let id = segment.id();
@@ -1360,11 +1399,12 @@ impl DatabaseLog {
 
     pub async fn retire_remaining_keys_page(
         &self,
-        ended: &EndedLog,
+        inventory: &crate::JournaledEnd<EndedLog>,
         attempted: &mut Option<SegmentId>,
         page_limit: usize,
         max_deletes: usize,
     ) -> Result<TerminalKeySweepPage> {
+        let ended = inventory.ended();
         let after = *attempted;
         let port = match (crate::scope_step::terminal_sweep_gate(ended.db().same_database(&self.db), self.segment_key_reconciliation.is_some()), &self.segment_key_reconciliation) {
             (crate::scope_step::TerminalSweepGate::ForeignDb, _) => return Err(crate::log_error(Refusal::InvalidBasis)),
@@ -1391,10 +1431,10 @@ impl DatabaseLog {
     /// Convenience single-pass bounded terminal key sweep for [`EndedLog`]. Returns `Ok(true)` ONLY
     /// when a bounded sweep reaches the end of the namespace with zero unretired keys left in either
     /// region; otherwise returns `Ok(false)`.
-    pub async fn retire_remaining_keys(&self, ended: &EndedLog) -> Result<bool> {
+    pub async fn retire_remaining_keys(&self, inventory: &crate::JournaledEnd<EndedLog>) -> Result<bool> {
         let first = self
             .retire_remaining_keys_page(
-                ended,
+                inventory,
                 &mut None,
                 MAX_KEY_DISCOVERY_PAGE,
                 MAX_TERMINAL_KEY_DELETES_PER_PASS,
@@ -1406,7 +1446,7 @@ impl DatabaseLog {
             change_step::Swept::Look => {}
         }
         let verify = self
-            .retire_remaining_keys_page(ended, &mut None, MAX_KEY_DISCOVERY_PAGE, 0)
+            .retire_remaining_keys_page(inventory, &mut None, MAX_KEY_DISCOVERY_PAGE, 0)
             .await?;
         Ok(matches!(change_step::swept(verify.pass()), change_step::Swept::Done))
     }
@@ -1559,7 +1599,17 @@ impl DatabaseLog {
         Ok((work, page_cutoff, has_port))
     }
 
-    async fn reconcile_pre_barrier_item<F: std::future::Future<Output = Result<()>>>(
+    async fn register_pre_barrier_key<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
+        &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F, segment: SegmentId,
+    ) -> Result<()> {
+        let receipt = register(segment).await?;
+        if !receipt.covers(&self.db, segment, auth.barrier.base, auth.drop_limit) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        self.check_retirement_head(auth).await
+    }
+
+    async fn reconcile_pre_barrier_item<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F, segment: SegmentId,
         attempts: &mut usize,
     ) -> Result<Option<bool>> {
@@ -1574,25 +1624,23 @@ impl DatabaseLog {
             key_step::Settle::Reconcile => {}
         }
         *attempts += 1;
-        register(segment).await?;
-        self.check_retirement_head(auth).await?;
+        self.register_pre_barrier_key(auth, register, segment).await?;
         let Some(port) = &self.segment_key_reconciliation else { return Ok(Some(false)); };
         if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) { return Ok(Some(false)); }
         Ok(None)
     }
 
-    async fn delete_pre_barrier_dead_key<F: std::future::Future<Output = Result<()>>>(
+    async fn delete_pre_barrier_dead_key<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
         segment: SegmentId, dead: &logkeeper_contract::DeadKey, attempts: &mut usize,
     ) -> Result<bool> {
         *attempts += 1;
-        register(segment).await?;
-        self.check_retirement_head(auth).await?;
+        self.register_pre_barrier_key(auth, register, segment).await?;
         self.delete_segment_key(dead).await?;
         self.segment_key_state(dead.db(), segment).await.retired()
     }
 
-    async fn finish_pre_barrier_reconcile<F: std::future::Future<Output = Result<()>>>(
+    async fn finish_pre_barrier_reconcile<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
         segment: SegmentId, attempts: &mut usize,
     ) -> Result<Option<bool>> {
@@ -1603,7 +1651,7 @@ impl DatabaseLog {
         }
     }
 
-    async fn run_pre_barrier_entry<F: std::future::Future<Output = Result<()>>>(
+    async fn run_pre_barrier_entry<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
         segment: SegmentId, dead: Option<logkeeper_contract::DeadKey>,
         attempts: &mut usize, retired: &mut Vec<SegmentId>, unfinished: &mut bool,
@@ -1620,7 +1668,7 @@ impl DatabaseLog {
         Ok(())
     }
 
-    async fn run_pre_barrier_work<F: std::future::Future<Output = Result<()>>>(
+    async fn run_pre_barrier_work<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self, auth: &PreBarrierAuthorization, register: impl Fn(SegmentId) -> F,
         work: std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>>,
         attempted: &mut Option<SegmentId>, budget: usize,
@@ -1640,7 +1688,7 @@ impl DatabaseLog {
         Ok((retired, unfinished, stopped))
     }
 
-    pub async fn retire_pre_barrier_keys<F: std::future::Future<Output = Result<()>>>(
+    pub async fn retire_pre_barrier_keys<F: std::future::Future<Output = Result<crate::ListedRetirement>>>(
         &self,
         auth: &PreBarrierAuthorization,
         register: impl Fn(SegmentId) -> F,
@@ -1733,7 +1781,7 @@ impl DatabaseLog {
     async fn restore_end(
         &self, segment: &SegmentRef, refused: fn(WriteError) -> Anomaly,
     ) -> Result<(Lsn, Digest32, FenceCertificate)> {
-        let certificate = self.maintenance.fence(segment).await.map_err(refused)?;
+        let certificate = self.fence(segment).await.map_err(refused)?;
         let (end, chain) = fenced_end(self.verifier.as_ref(), segment, certificate.clone())?;
         Ok((end, chain, certificate))
     }
@@ -1841,7 +1889,7 @@ impl DatabaseLog {
         self.check_head(&working.value).map_err(crate::log_anomaly)?;
         let Some(segment) = working.value.segment() else { return Ok(HiddenRestore::Settles) };
         let private = self.for_restore(&claim).map_err(crate::log_anomaly)?;
-        match private.maintenance.fence(&segment).await {
+        match private.fence(&segment).await {
             Ok(_) => return Ok(HiddenRestore::Settles),
             Err(WriteError::Unknown(unknown)) if matches!(unknown.cause, UnknownCause::Keepers) => {}
             Err(error) => return Err(restore_fence_refused(error)),
@@ -3489,10 +3537,17 @@ mod history_holding_tests {
         auth.observed.writer_epoch = epoch;
         bounded_log.check_retirement_head(&auth).await.unwrap();
 
+        let register = |segment| std::future::ready(Ok(rtdb_log_release::listed_retirement(
+            bounded_log.db.clone(), segment, auth.barrier.base, auth.drop_limit,
+        )));
+        let wrong = |_| register(SegmentId(0));
+        assert!(bounded_log.retire_pre_barrier_keys(&auth, wrong, &mut None, 8, 4).await.is_err());
+        assert!(!custom_keys.is_deleted(SegmentId(1001)));
+
         // Missing reconciliation port fails closed (`reconciliation_complete == false`, `more_remaining == true`)
         // even while bounding live deletions and witnessing an `L_KEY` deadline.
         let no_port = bounded_log_no_port
-            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut None, 8, 4)
+            .retire_pre_barrier_keys(&auth, register, &mut None, 8, 4)
             .await
             .unwrap();
         assert_eq!(no_port.retired.len(), 4);
@@ -3507,7 +3562,7 @@ mod history_holding_tests {
         let mut completed = false;
         for _ in 0..16 {
             let pass = bounded_log
-                .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut cursor, 8, 6)
+                .retire_pre_barrier_keys(&auth, register, &mut cursor, 8, 6)
                 .await
                 .unwrap();
             total_retired += pass.retired.len();
@@ -3548,14 +3603,14 @@ mod history_holding_tests {
         custom_keys.create(&db_p, later, HeadVersion(1), &key_mat).await.unwrap();
         let mut failed_at = None;
         let div_err = bounded_log
-            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&auth, register, &mut failed_at, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(div_err.code, crate::errors::REFUSED_FAULT);
         assert_eq!(failed_at, Some(diverged_seg));
         assert!(!custom_keys.is_deleted(later));
         let suffix = bounded_log.retire_pre_barrier_keys(
-            &auth, |_| std::future::ready(Ok(())), &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
+            &auth, register, &mut failed_at, MAX_KEY_DISCOVERY_PAGE, 1,
         ).await.unwrap();
         assert_eq!(suffix.retired, vec![later]);
         custom_keys.set_observe_override(db_log.db.db, diverged_seg, None);
@@ -3568,7 +3623,7 @@ mod history_holding_tests {
             SealEnvelope::new(&db_log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }),
         ).await.unwrap() else { unreachable!() };
         let fenced_err = bounded_log
-            .retire_pre_barrier_keys(&auth, |_| std::future::ready(Ok(())), &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
+            .retire_pre_barrier_keys(&auth, register, &mut None, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)
             .await
             .unwrap_err();
         assert_eq!(fenced_err.code, crate::errors::NO_WRITER);
@@ -3631,6 +3686,7 @@ mod history_holding_tests {
             panic!("expected ended local log");
         };
 
+        let ended = rtdb_log_release::journaled_end(ended);
         let key_mat = Key32::new([4; 32]);
         let total = MAX_TERMINAL_KEY_DELETES_PER_PASS + 5;
         for i in 1..=total {

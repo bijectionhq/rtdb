@@ -78,8 +78,9 @@ impl DestroyedKeeperStore {
 /// Only a typed register observation binds the payload to the key where it was read.
 ///
 /// ```compile_fail,E0308
-/// # async fn settle(log: &rtdb_log::DatabaseLog, kept: &rtdb_log::database_scope::SegmentKeepers) {
-/// let _ = log.release_members(kept, &kept.members, &kept.members).await;
+/// # async fn settle(log: &rtdb_log::DatabaseLog, receipt: &rtdb_log::KeeperJournaled<rtdb_log::database_scope::SegmentKeepers>) {
+/// let kept = receipt.roster();
+/// let _ = log.release_members(receipt, &kept.members, &kept.members).await;
 /// # }
 /// ```
 #[derive(Debug)]
@@ -352,8 +353,8 @@ impl DatabaseLog {
         if !self.owns_keepers_of(entry) { return Err(crate::log_error(Refusal::NotInScope)); }
         if matches!(self.segment_key_state(&entry.db, entry.segment).await,
             super::SegmentKeyState::Live | super::SegmentKeyState::Unsettled) {
-            let evidence = match (departure.cancelled_private(), prefix) {
-                (Some((expected, public)), _) => ParkedEvidence::CancelledPrivate { expected, public },
+            let evidence = match (departure.cancellation(), prefix) {
+                (Some(evidence), _) => evidence,
                 (None, Some(receipt)) => ParkedEvidence::RetiredPrefix(receipt.checkpoint()),
                 (None, None) => ParkedEvidence::Walk,
             };
@@ -375,13 +376,12 @@ impl DatabaseLog {
         heads.departure_page(&self.db, after, limit).await
     }
 
-    /// The final census starts from the beginning under a fresh departure
-    /// fence. A delayed installation therefore loses its tag or keeps the hold.
+    /// The final census checks all directory counts under the same tag that
+    /// advances the fence. A delayed installation loses its tag or keeps the hold.
     pub async fn fence_departure(&self) -> ReadResult<bool> {
         self.require_public_head()?;
         let heads = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        heads.fence_installations(&self.db).await?;
-        Ok(!heads.installed_keepers(&self.db).await?.iter().any(|entry| entry.db.pool == self.db.pool))
+        heads.installations_clear(&self.db).await
     }
 
     /// One listed segment, or the complete fenced inventory after End. Reading never forgets an entry.
@@ -406,9 +406,16 @@ impl DatabaseLog {
     /// Logkeeper reports the complete attempt for each member. An original-store answer or an
     /// unauthenticated response defeats an operator record even if a later request timed out.
     /// Only a final signed answer from the original store can then settle the duty.
+    ///
+    /// ```compile_fail,E0308
+    /// # async fn unjournaled(log: &rtdb_log::DatabaseLog, kept: &rtdb_log::database_scope::SegmentKeepers) {
+    /// let _ = log.release_members(kept, &kept.members, &[]).await;
+    /// # }
+    /// ```
     pub async fn release_members(
-        &self, kept: &SegmentKeepers, owed: &[Member], recorded: &[RecordedStoreDestruction],
+        &self, receipt: &crate::KeeperJournaled<SegmentKeepers>, owed: &[Member], recorded: &[RecordedStoreDestruction],
     ) -> ReadResult<Option<Vec<MemberReleased>>> {
+        let kept = receipt.roster();
         let valid = step::in_scope(kept.db.same_database(&self.db), valid_requests(&kept.members, owed));
         match release_step::may_ask(valid, self.owns_keepers_of(kept)) {
             release_step::Ask::Asks => {}

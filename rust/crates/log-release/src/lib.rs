@@ -49,3 +49,39 @@ pub fn keeper_journaled<T>(roster: T) -> KeeperJournaled<T> { KeeperJournaled(ro
 impl<T> KeeperJournaled<T> {
     pub fn roster(&self) -> &T { &self.0 }
 }
+
+/// The ledger took over the complete installed inventory of this checked ending.
+/// Carry the ending itself so that a sweep cannot substitute another database.
+pub struct JournaledEnd<T>(T);
+
+pub fn journaled_end<T>(ended: T) -> JournaledEnd<T> { JournaledEnd(ended) }
+
+impl<T> JournaledEnd<T> {
+    pub fn ended(&self) -> &T { &self.0 }
+}
+
+/// The ledger registered this exact listed key under the given retirement bounds
+/// and journaled its roster if it had one. A key need never have opened a segment.
+#[derive(Debug)]
+pub struct ListedRetirement {
+    db: logkeeper_contract::DbRef,
+    segment: logkeeper_contract::SegmentId,
+    barrier: logkeeper_contract::Lsn,
+    limit: logkeeper_contract::Lsn,
+}
+
+pub fn listed_retirement(
+    db: logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+    barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
+) -> ListedRetirement {
+    ListedRetirement { db, segment, barrier, limit }
+}
+
+impl ListedRetirement {
+    pub fn covers(
+        &self, db: &logkeeper_contract::DbRef, segment: logkeeper_contract::SegmentId,
+        barrier: logkeeper_contract::Lsn, limit: logkeeper_contract::Lsn,
+    ) -> bool {
+        &self.db == db && self.segment == segment && self.barrier == barrier && self.limit == limit
+    }
+}

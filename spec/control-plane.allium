@@ -2819,7 +2819,11 @@ rule RetirePoolAtTheSettledRouteTip {
     -- The source node records a hold under the pool before it fences the database for the move, while the route still names the pool.
     -- The hold covers every installed-keepers entry naming that pool, including attempts that never reached the public chain.
     -- Seven departures can retain their original hold tags and scan positions. Every pass refills vacant slots in listing order.
-    -- While full, a separate cursor tries one later hold without advancing the admission cursor. An incomplete visit cannot lift the hold.
+    -- While full, a separate cursor retains one later hold for two passes, preserving its original tag on promotion.
+    -- If a hold exhausted that allowance, the next lookahead traversal doubles it. Ordinary admission resets it.
+    -- Expiry yields the slot without advancing ordinary admission. An incomplete visit cannot lift the hold.
+    -- Independent bounded route-reference scans discover parked private cancellations even before the first move.
+    -- A route reference grants no release authority. These scans never lift a pool hold.
     -- Failure to discover new holds does not cancel already admitted departures.
     -- RTDB records the release in the journal and pending index before removing the installation entry.
     -- Cleanup checks the live chain, then installed-keepers, then the pending index.

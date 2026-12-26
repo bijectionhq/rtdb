@@ -2489,7 +2489,7 @@ async fn a_session_reads_on_across_a_fenced_self_seal() {
     let held = node.seats().held(db).expect("the write seated D");
 
     tokio::time::sleep(Q + Duration::from_millis(200)).await;
-    node.log().maintenance.fence(&fenced).await.expect("a silent writer's segment is fenced");
+    log.fence(&fenced).await.expect("a silent writer's segment is fenced");
     rolled_past(&node, db, fenced.id).await;
 
     let after = log.observe_head().await.unwrap();

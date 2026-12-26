@@ -1608,7 +1608,7 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_only_the_covered_log_calls_reach_a_destruction_of_records(self):
-        drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld).await"
+        drop = "log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld, &receipt).await"
         for law, original, replacement in (
             ("a stored ending is read back from its records, which must agree",
              "disposal_step::agreed(&endings)", "disposal_step::agreed(&endings[..1])"),

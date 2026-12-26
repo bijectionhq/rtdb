@@ -707,7 +707,7 @@ async fn a_roll_that_loses_its_writer_is_told_and_tried_again_though_nobody_asks
     let db = created(&registers, &x, "n").await;
     assert_eq!(x.wake(db).await.expect("wake"), Outcome::Writing { db });
     let segment = head(&x.log, db).await.value.segment().expect("a Hot head names a segment").clone();
-    x.log.database(db.0).maintenance.fence(&segment).await.expect("a fence of the writer's segment");
+    x.log.database(db.0).fence(&segment).await.expect("a fence of the writer's segment");
     storage.lose_erase_entry(db, 5).await;
     let awake = async || {
         let armed = registers.timers().markers_of(&p, &db.to_string()).await.unwrap();

@@ -1754,9 +1754,9 @@ mod tests {
             let records = CollectionRecords::new(&store);
             let entered = tokio::sync::Notify::new();
             let registration = rtdb_writer::flush::register_segment_for_collection(
-                &records, db.0, SegmentId(n), Lsn(3), Lsn(5), async {
+                &records, db.0, SegmentId(n), Lsn(3), Lsn(5), |_| async {
                     entered.notify_one();
-                    std::future::pending().await
+                    std::future::pending::<rtdb_value::error::Result<()>>().await
                 },
             );
             tokio::select! {
@@ -1848,7 +1848,7 @@ mod tests {
         control.claim_route(&cell, "orders", &from, db, true).await.unwrap();
         let result = rtdb_writer::flush::register_segment_for_collection(
             &records, db.0, SegmentId(7), Lsn(3), Lsn(5),
-            async { Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Missing reporter")) },
+            |_| async { Err::<(), _>(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Missing reporter")) },
         ).await;
         assert!(result.is_err());
         control.put_name(&to, "orders", None, &NameRecord::bound(db)).await.unwrap();

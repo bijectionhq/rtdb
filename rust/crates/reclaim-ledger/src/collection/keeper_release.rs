@@ -98,8 +98,75 @@ enum DeparturePhase {
 /// The first traversal attempts every installation without reading the retirement journal.
 /// A second traversal can use the proof only for the exact checkpoint Logkeeper reopens.
 enum InstallationPass {
+    Local,
     Independent { needs_prefix: bool },
     Covered(rtdb_log_release::RetiredParkedPrefix),
+}
+
+impl InstallationPass {
+    /// Local reconciliation never journals an ordinary installation. The public
+    /// chain can still use it, and there is no pool hold to lift on completion.
+    async fn page(
+        &mut self, log: &DatabaseLog, ledger: &CollectionRecords<'_>, after: Option<DepartureCursor>,
+    ) -> Result<(Option<DepartureCursor>, bool)> {
+        let database = log.database();
+        let (entries, next) = log.departure_page(after, DEPARTURE_BATCH).await.map_err(rtdb_log::log_error)?;
+        let mut blocked = false;
+        let mut receipts = Vec::new();
+        for entry in entries {
+            if matches!(self, Self::Local) && !entry.is_local_cancellation() { continue; }
+            let segment = entry.roster().segment;
+            let prefix = match &*self {
+                Self::Local | Self::Independent { .. } => None,
+                Self::Covered(prefix) => Some(prefix),
+            };
+            let receipt = match ledger.journal_keeper_release(entry.roster().clone()).await {
+                Ok(Some(receipt)) => match log.retire_departing_orphan(&entry, &receipt, prefix).await {
+                    Ok(Some(_)) => Ok(Some(receipt)),
+                    Ok(None) => {
+                        if !entry.is_cancelled_private() && let InstallationPass::Independent { needs_prefix } = self {
+                            *needs_prefix = true;
+                        }
+                        Ok(None)
+                    }
+                    Err(error) => Err(error),
+                },
+                other => other,
+            };
+            match receipt {
+                Ok(Some(receipt)) => receipts.push(receipt),
+                Ok(None) => blocked = true,
+                Err(error) => {
+                    tracing::warn!(%database, ?segment, code = %error.code,
+                        "Could not retire an installed segment or register its keeper release");
+                    blocked = true;
+                }
+            }
+        }
+        // Keep at most one page of receipts. A later unreadable journal page
+        // cannot strand an already confirmed cancellation or tombstone.
+        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
+        Ok((next, blocked))
+    }
+}
+
+impl CollectionRecords<'_> {
+    /// A route is only a discovery hint. Reopen the private roster and public
+    /// register on every page, even after a worker restarts or the route moves.
+    pub async fn reconcile_cancelled_page(
+        &self, log: &DatabaseLog, after: Option<DepartureCursor>,
+    ) -> Result<Option<DepartureCursor>> {
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::Busy | Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(rtdb_log::log_error(error)),
+        };
+        if head.pool != log.db.pool || !matches!(head.value, logkeeper_contract::Head::Cold(_)) {
+            return Ok(None);
+        }
+        let (next, _) = InstallationPass::Local.page(log, self, after).await?;
+        Ok(next)
+    }
 }
 
 impl DeparturePhase {
@@ -147,40 +214,8 @@ impl PoolDeparture {
             }
         }
         if let DeparturePhase::Installations { after, mut pass, mut blocked } = phase {
-            let (entries, next) = log.departure_page(after, DEPARTURE_BATCH).await.map_err(rtdb_log::log_error)?;
-            let mut receipts = Vec::new();
-            for entry in entries {
-                let segment = entry.roster().segment;
-                let prefix = match &pass {
-                    InstallationPass::Independent { .. } => None,
-                    InstallationPass::Covered(prefix) => Some(prefix),
-                };
-                let receipt = match ledger.journal_keeper_release(entry.roster().clone()).await {
-                    Ok(Some(receipt)) => match log.retire_departing_orphan(&entry, &receipt, prefix).await {
-                        Ok(Some(_)) => Ok(Some(receipt)),
-                        Ok(None) => {
-                            if !entry.is_cancelled_private() && let InstallationPass::Independent { needs_prefix } = &mut pass {
-                                *needs_prefix = true;
-                            }
-                            Ok(None)
-                        }
-                        Err(error) => Err(error),
-                    },
-                    other => other,
-                };
-                match receipt {
-                    Ok(Some(receipt)) => receipts.push(receipt),
-                    Ok(None) => blocked = true,
-                    Err(error) => {
-                        tracing::warn!(%database, ?segment, code = %error.code,
-                            "Could not retire a departing pool's segment or register its keeper release");
-                        blocked = true;
-                    }
-                }
-            }
-            // Keep at most one page of receipts. A later unreadable journal page
-            // cannot strand an already confirmed cancellation or tombstone.
-            log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
+            let (next, stalled) = pass.page(log, ledger, after).await?;
+            blocked |= stalled;
             if next.is_some() {
                 self.phase = DeparturePhase::Installations { after: next, pass, blocked };
                 return Ok(DepartureProgress::More);
@@ -364,9 +399,15 @@ fn evidence_of(kept: &SegmentKeepers, released: &[MemberReleased]) -> Vec<Member
 }
 
 impl CollectionRecords<'_> {
-    /// Registration alone never forgets the installation. A late retry after sealing has no work.
-    pub(super) async fn owe_keeper_release(&self, kept: SegmentKeepers) -> Result<()> {
-        self.journal_keeper_release(kept).await.map(|_| ())
+    /// A sealed register cannot supply authority for another key deletion.
+    pub(super) async fn require_keeper_journal(&self, kept: SegmentKeepers) -> Result<KeeperJournaled<SegmentKeepers>> {
+        self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)
+    }
+
+    /// Exercise individual log operations against an actual journal in integration tests.
+    #[cfg(feature = "test-support")]
+    pub async fn journal_fixture(&self, kept: SegmentKeepers) -> Result<KeeperJournaled<SegmentKeepers>> {
+        self.require_keeper_journal(kept).await
     }
 
     /// Only a durable create or a matching journal entry can take over an installation.
@@ -441,20 +482,24 @@ impl CollectionRecords<'_> {
 
     /// Record the segment before forgetting its installation. A crash can leave both records.
     /// The retry reads the same journal and preserves the answers it already has.
-    pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<()> {
-        let receipt = self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?;
-        log.hand_over_installed(&[receipt]).await.map_err(rtdb_log::log_error)
+    pub(super) async fn take_over_segment(&self, log: &DatabaseLog, kept: SegmentKeepers) -> Result<KeeperJournaled<SegmentKeepers>> {
+        let receipt = self.require_keeper_journal(kept).await?;
+        log.hand_over_installed(std::slice::from_ref(&receipt)).await.map_err(rtdb_log::log_error)?;
+        Ok(receipt)
     }
 
     /// Does the same for every segment that `log` still records, before a sweep deletes keys that a listing found. Such a
     /// listing names no keeper. For an ended log nothing can be installed later, so the ledger then names every segment
     /// that ever held a record.
-    pub(super) async fn take_over_installed(&self, log: &DatabaseLog) -> Result<()> {
+    pub(super) async fn take_over_installed(
+        &self, log: &DatabaseLog, ended: rtdb_log::database_scope::EndedLog,
+    ) -> Result<rtdb_log::JournaledEnd<rtdb_log::database_scope::EndedLog>> {
         let mut receipts = Vec::new();
         for kept in log.installed_for_handover(None).await.map_err(rtdb_log::log_error)? {
-            receipts.push(self.journal_keeper_release(kept).await?.ok_or_else(malformed_release)?);
+            receipts.push(self.require_keeper_journal(kept).await?);
         }
-        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)
+        log.hand_over_installed(&receipts).await.map_err(rtdb_log::log_error)?;
+        Ok(rtdb_log_release::journaled_end(ended))
     }
 
     /// Node logs have no database disposal. Their owner keeps the node record until the pool's
@@ -462,7 +507,7 @@ impl CollectionRecords<'_> {
     pub async fn release_own_log(&self, log: &DatabaseLog, node: logkeeper_contract::NodeId) -> Result<bool> {
         let ended = log.ended_own_log(node).await?;
         let database = log.database();
-        self.take_over_installed(log).await?;
+        let ended = self.take_over_installed(log, ended).await?;
         if !log.retire_remaining_keys(&ended).await? || self.owes_keeper_releases(database).await? {
             return Ok(false);
         }
@@ -473,10 +518,8 @@ impl CollectionRecords<'_> {
     /// A listing names no keeper. Copy the installed members into the ledger before sending a deletion.
     /// Keep any empty genesis until the pending lease sees both regions retire the key.
     pub async fn owe_listed(&self, log: &DatabaseLog, segment: SegmentId) -> Result<()> {
-        if let Some(kept) = log.installed_keepers().await.map_err(rtdb_log::log_error)?
-            .into_iter().find(|kept| kept.segment == segment)
-        {
-            self.owe_keeper_release(kept).await?;
+        for kept in log.installed_for_handover(Some(segment)).await.map_err(rtdb_log::log_error)? {
+            self.require_keeper_journal(kept).await?;
         }
         Ok(())
     }
@@ -702,7 +745,9 @@ impl CollectionRecords<'_> {
     pub async fn settle_keeper_release(
         &self, log: &DatabaseLog, row: &KeeperRelease, destroyed: &[RecordedStoreDestruction],
     ) -> Result<bool> {
-        let Some(released) = log.release_members(&row.kept, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)? else {
+        // KeeperRelease is opaque outside this module. Only rows read from the unpaid journal reach settlement.
+        let receipt = rtdb_log_release::keeper_journaled(row.kept.clone());
+        let Some(released) = log.release_members(&receipt, &row.owing(), destroyed).await.map_err(rtdb_log::log_error)? else {
             return Ok(false);
         };
         let evidence = evidence_of(&row.kept, &released);
@@ -883,7 +928,7 @@ mod tests {
         assert_eq!(ledger.pending_pool_page(database, "p", &mut rtdb_blob::ListingWalk::begin()).await.unwrap(), DepartureProgress::Waiting);
         let partial = ledger.settle_row_once(database, &key, &first, &[Answered, Silent, StoreDestroyed]).await.unwrap();
         assert_eq!(partial, Some(false));
-        ledger.owe_keeper_release(kept.clone()).await.unwrap();
+        ledger.require_keeper_journal(kept.clone()).await.unwrap();
         let row = ledger.keeper_release(database, &key).await.unwrap().unwrap();
         assert_eq!(row.owing(), [kept.members[1].clone()]);
 
@@ -902,7 +947,7 @@ mod tests {
         assert!(!reopened.owes_keeper_releases(database).await.unwrap());
         let wrong = SegmentKeepers { issued_by_ms: 4, ..kept.clone() };
         assert!(reopened.indexed_release(database, &key).await.unwrap().receipt(&wrong).is_err());
-        assert!(reopened.owe_keeper_release(wrong).await.is_err());
+        assert!(reopened.require_keeper_journal(wrong).await.is_err());
 
         // A crash before index removal and a delayed create of the same name look alike.
         store.create(&key, Bytes::new()).await.unwrap();
@@ -929,7 +974,7 @@ mod tests {
         store.create(&journal, paid.encode().unwrap()).await.unwrap();
         assert!(reopened.journal_keeper_release(kept.clone()).await.unwrap().is_none());
         assert!(store.get_tagged(&journal).await.unwrap().is_none());
-        reopened.owe_keeper_release(kept).await.unwrap();
+        assert!(reopened.require_keeper_journal(kept).await.is_err());
         assert!(store.get_tagged(&journal).await.unwrap().is_none());
         assert!(!reopened.owes_keeper_releases(database).await.unwrap());
     }

@@ -1778,7 +1778,7 @@ mod handoff_tests {
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
         // The handoff fenced the old writer's segment and withdrew it; the successor's seal has not landed.
-        old.maintenance.fence(&segment).await.expect("fence");
+        old_db.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
         successor.heads.seal(logkeeper_contract::SealEnvelope::new(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None })).await.expect("seal");

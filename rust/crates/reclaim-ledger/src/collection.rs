@@ -35,7 +35,7 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{Dated, error::Error as StorageError, key::ObjectKey};
-use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, lost_end::LostEnd, database_scope::{HistoryGivenUp, RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
+use rtdb_log::{AppendAuthority, DatabaseLog, TrimBasis, lost_end::LostEnd, database_scope::{HistoryGivenUp, RegionalSegmentDrop, SegmentKeepers, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use rtdb_keys::names::{KeyringId, LineageId, UnitSeal};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_reclaim::decide_late_birth;
@@ -924,6 +924,16 @@ impl Tombstone {
     }
 }
 
+/// The pending lease is durable. Before the log accepts it, the ledger must
+/// also account for the keepers of the exact key that the listing found.
+#[derive(Debug)]
+pub struct RegisteredSegment {
+    database: Uuid,
+    segment: SegmentId,
+    barrier_base: Lsn,
+    drop_limit: Lsn,
+}
+
 /// Passive IO owner of the unified plaintext `collection/` family.
 pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
@@ -992,6 +1002,8 @@ pub use loss_holds::{
     AboveEnd, AdmittedLossDecision, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, LossRemains, NoneStandsBasis,
 };
 pub use staged_payload::StagedPayloadKey;
+
+type KeeperReceipt = rtdb_log::KeeperJournaled<SegmentKeepers>;
 
 impl SegmentExtent {
     pub fn fenced(genesis: &logkeeper_contract::SegmentGenesis, end: logkeeper_contract::Lsn) -> Self {
@@ -1685,8 +1697,8 @@ impl<'a> CollectionRecords<'a> {
     async fn send_drop_act(
         &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis,
         unheld: &dyn logkeeper_contract::UnheldSource, request: LiveDrop,
-        act: send_drop_run::Act<RegionalSegmentDrop>,
-    ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError>, DropCoveredError> {
+        act: send_drop_run::Act<RegionalSegmentDrop, KeeperReceipt>,
+    ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError, KeeperReceipt>, DropCoveredError> {
         use send_drop_run::{Act, Refused, Told};
         let id = Uuid::from_u128(segment.id.0);
         Ok(match act {
@@ -1699,14 +1711,14 @@ impl<'a> CollectionRecords<'a> {
             // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
             // belongs to another pool, still stores the bytes.
             Act::Owe => {
-                if send_drop_run::keep_genesis(extent) {
-                    self.owe_keeper_release(segment.into()).await.map_err(DropCoveredError::Evidence)?;
+                let receipt = if send_drop_run::keep_genesis(extent) {
+                    self.require_keeper_journal(segment.into()).await
                 } else {
-                    self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
-                }
-                Told::Owed
+                    self.take_over_segment(log, segment.into()).await
+                }.map_err(DropCoveredError::Evidence)?;
+                Told::Owed(receipt)
             }
-            Act::Drop => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld).await {
+            Act::Drop(receipt) => match log.drop_covered_segment(segment, Lsn(extent.end), basis, unheld, &receipt).await {
                 Ok(acknowledgement) => Told::Gone(acknowledgement),
                 Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
                 Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
@@ -1881,11 +1893,11 @@ impl<'a> CollectionRecords<'a> {
         if matches!(drop_step::below_lost_step(settled.contains(&id), false), drop_step::BelowLostStep::Skip) {
             return Ok(());
         }
-        self.take_over_segment(log, candidate.keepers()).await?;
+        let receipt = self.take_over_segment(log, candidate.keepers()).await?;
         let record = self.edit_segment_drop(log.database(), id, DropEdit::End(terminal_extent(&candidate))).await?
             .ok_or_else(malformed_retirement)?;
         if matches!(drop_step::below_lost_step(false, record.state.deadline().is_some()), drop_step::BelowLostStep::Drop) {
-            let acknowledgement = log.drop_terminal_segment(ended, &candidate).await?;
+            let acknowledgement = log.drop_terminal_segment(ended, &candidate, &receipt).await?;
             self.acknowledge_segment_drop(log, record.extent, acknowledgement).await?;
         }
         Ok(())
@@ -1954,7 +1966,7 @@ impl<'a> CollectionRecords<'a> {
         };
         // The chain ends at the first segment that no keeper describes, while the installed record names every segment. The
         // head is a checked End, so no later segment can be installed.
-        self.take_over_installed(log).await?;
+        let inventory = self.take_over_installed(log, ended).await?;
         let terminal = local.first().map(|candidate| Uuid::from_u128(candidate.id().0));
         let settled: BTreeSet<Uuid> = self.segment_retirements(log.database()).await?.into_iter()
             .filter(|(_, row)| row.state.deadline().is_some()).map(|(segment, _)| segment).collect();
@@ -1963,23 +1975,25 @@ impl<'a> CollectionRecords<'a> {
             let id = Uuid::from_u128(candidate.id().0);
             // The keepers' debt is durable before the journal names the segment. Its key can already be gone, and a later
             // pass settles a journalled segment from the tombstone alone.
-            if !settled.contains(&id) {
-                self.owe_keeper_release(candidate.keepers()).await?;
-            }
+            let receipt = if settled.contains(&id) {
+                None
+            } else {
+                Some(self.require_keeper_journal(candidate.keepers()).await?)
+            };
             // Even a named-only predecessor has a checked range. The
             // tagged decision retains any earlier authenticated ancestry.
             let extent = terminal_extent(&candidate);
             let record = self.edit_segment_drop(log.database(), id, DropEdit::End(extent)).await?
                 .ok_or_else(malformed_retirement)?;
             if record.state.deadline().is_none() {
-                pending.push((candidate, record.extent));
+                pending.push((candidate, record.extent, receipt.ok_or_else(malformed_retirement)?));
             }
         }
         // `terminal_segments` walks newest-first from the final head; delete keys oldest-first so
         // an interrupted disposal pass retires older predecessors before newer segments.
         pending.reverse();
-        for (candidate, extent) in pending {
-            let acknowledgement = log.drop_terminal_segment(&ended, &candidate).await?;
+        for (candidate, extent, receipt) in pending {
+            let acknowledgement = log.drop_terminal_segment(inventory.ended(), &candidate, &receipt).await?;
             self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
         }
         // A numeric end cannot distinguish an omitted last empty segment.
@@ -2006,7 +2020,7 @@ impl<'a> CollectionRecords<'a> {
             let prior_work = saved.as_ref().is_some_and(|cursor| cursor.saw_work);
             let mut attempted = after;
             let page = log.retire_remaining_keys_page(
-                &ended,
+                &inventory,
                 &mut attempted,
                 rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                 rtdb_log::MAX_TERMINAL_KEY_DELETES_PER_PASS,
@@ -2042,7 +2056,7 @@ impl<'a> CollectionRecords<'a> {
                 Swept::Again => return self.clear_key_sweep_cursor(log.database(), tag).await,
                 Swept::Verify => {
                     let verify = log.retire_remaining_keys_page(
-                        &ended,
+                        &inventory,
                         &mut None,
                         rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                         0,
@@ -2235,7 +2249,7 @@ impl<'a> CollectionRecords<'a> {
     /// from the walk's original journal snapshot.
     pub async fn register_segment_lease(
         &self, database: Uuid, segment: SegmentId, barrier_base: Lsn, drop_limit: Lsn,
-    ) -> Result<()> {
+    ) -> Result<RegisteredSegment> {
         let key = CollectionKey::SegmentRetirement { database, segment: Uuid::from_u128(segment.0) }.encode()?;
         if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
             let extent = SegmentRetirement::decode(&bytes)?.extent;
@@ -2249,7 +2263,15 @@ impl<'a> CollectionRecords<'a> {
                 return Err(rtdb_log::log_error(Refusal::Busy));
             }
             Ok(())
-        }).await
+        }).await?;
+        Ok(RegisteredSegment { database, segment, barrier_base, drop_limit })
+    }
+
+    pub async fn journal_listed(&self, log: &DatabaseLog, registration: RegisteredSegment) -> Result<rtdb_log::ListedRetirement> {
+        let RegisteredSegment { database, segment, barrier_base, drop_limit } = registration;
+        if database != log.database() { return Err(malformed_retirement()); }
+        self.owe_listed(log, segment).await?;
+        Ok(rtdb_log_release::listed_retirement(log.db.clone(), segment, barrier_base, drop_limit))
     }
 
     /// Probe by name even if a completed delete removed the key from both listings.
@@ -3559,7 +3581,7 @@ mod tests {
         let retry = DropEdit::Send(span, LiveDrop::Retry);
         let deadline = WitnessedDeadline::from_micros(20);
 
-        let admit = |edits: &[DropEdit<WitnessedDeadline>]| admission::<_, (), ()>(run(edits));
+        let admit = |edits: &[DropEdit<WitnessedDeadline>]| admission::<_, (), (), ()>(run(edits));
         assert!(matches!(admit(&[retry]), Told::Barred));
         assert!(matches!(admit(&[prepared, retry]), Told::Admitted { only: None }));
         assert!(matches!(admit(&[prepared, DropEdit::Withdraw(0), prepared]), Told::Admitted { only: Some(1) }));

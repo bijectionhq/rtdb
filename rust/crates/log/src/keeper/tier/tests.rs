@@ -604,9 +604,10 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
     let (second, more) = old.departure_page(more, 3).await.unwrap();
     assert_eq!((second.len(), more.is_some()), (3, false));
     page.extend(second);
-    assert!(page.iter().any(|entry| entry.cancelled_private().is_some_and(|(expected, public)| {
-        expected.0 > public.0 && public == parked.version && entry.roster().segment != last.id
-    })), "a preserved empty predecessor has its original private comparison");
+    assert!(page.iter().any(|entry| matches!(entry.cancellation(),
+        Some(logkeeper_contract::ParkedEvidence::CancelledPrivate { expected, public })
+            if expected.0 > public.0 && public == parked.version && entry.roster().segment != last.id
+    )), "a preserved empty predecessor has its original private comparison");
     assert!(!old.fence_departure().await.unwrap());
     let receipts: Vec<_> = page.iter().map(|entry| rtdb_log_release::keeper_journaled(entry.roster().clone())).collect();
     assert!(old.retire_departing_orphan(&page[0], &receipts[1], None).await.is_err());
@@ -617,7 +618,9 @@ async fn retire_abandoned_private_rolls(wake_destination: bool) {
         let (fresh, next) = old.departure_page(None, 8).await.unwrap();
         assert!(next.is_none());
         let attempt = fresh.iter().find(|entry| entry.roster().segment == last.id).unwrap();
-        assert!(attempt.cancelled_private().is_some_and(|(expected, public)| public == head.version && expected.0 >= public.0));
+        assert!(matches!(attempt.cancellation(),
+            Some(logkeeper_contract::ParkedEvidence::CancelledPrivate { expected, public })
+                if public == head.version && expected.0 >= public.0));
         assert!(old.retire_departing_orphan(attempt, &receipts[index], None).await.unwrap().is_some());
         old.hand_over_installed(&receipts[index..=index]).await.unwrap();
         let still_held = new.installed_keepers().await.unwrap();
@@ -1066,7 +1069,7 @@ async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
     for cycle in 0u8..32 {
         silence().await;
         let segment = hot.value.segment().unwrap();
-        let fence = log.maintenance.fence(&segment).await.unwrap();
+        let fence = log.fence(&segment).await.unwrap();
         let (through, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fence).unwrap();
         let root = Bytes::from(format!("root {cycle}"));
         let park = crate::ParkedRoot::assumed(root, through, chain, Lsn(0));
@@ -2136,7 +2139,7 @@ async fn a_controlled_park_selects_the_standing_at_the_epoch_ending_seal() {
     let Sealed::Hot { head, writer: _writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected a serving epoch"); };
     let segment = head.value.segment().unwrap();
-    let fenced = log.maintenance.fence(&segment).await.unwrap();
+    let fenced = log.fence(&segment).await.unwrap();
     let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
     let park = crate::ParkedRoot::assumed(Bytes::from_static(b"parked"), end, chain, Lsn(0));
     let mut newer = HeadAnnex::default();
@@ -2326,10 +2329,12 @@ async fn serving_database(keepers: &MemoryKeepers, id: u128) -> (crate::Database
 async fn a_quorum_fence_is_certified_at_the_fenced_end_only_once_a_quorum_fenced_and_writes_nothing() {
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(CellId::new("cell").unwrap()).unwrap();
     let (log, segment, _writer) = serving_database(&keepers, 61).await;
+    let other = log.sibling(uuid::Uuid::from_u128(62));
+    assert!(matches!(other.fence(&segment).await, Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotInScope))));
     let before = log.observe_head().await.unwrap().head;
     assert_eq!(log.quorum_fence(&segment).await, Ok(crate::QuorumFenced::Unknown), "an open segment is never certified");
     assert_eq!(log.observe_head().await.unwrap().head, before, "an unknown round fences nothing");
-    let fenced = log.maintenance.fence(&segment).await.unwrap();
+    let fenced = log.fence(&segment).await.unwrap();
     let (end, chain) = crate::fenced_end(log.verifier.as_ref(), &segment, fenced).unwrap();
     assert_eq!(
         log.quorum_fence(&segment).await,
@@ -2794,7 +2799,7 @@ async fn a_crash_between_the_record_and_the_swap_leaves_no_installed_segment_off
 
     // A public advance closes the failed swap even without installing a Hot successor.
     let (page, _) = log.departure_page(None, 1).await.unwrap();
-    assert!(page[0].cancelled_private().is_none());
+    assert!(!page[0].is_cancelled_private());
     let receipt = rtdb_log_release::keeper_journaled(recorded[0].clone());
     assert!(log.retire_departing_orphan(&page[0], &receipt, None).await.unwrap().is_none());
     let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();

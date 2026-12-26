@@ -1703,7 +1703,7 @@ async fn a_superseded_writer_refuses_tenure_signing_and_restore() {
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
-    log_b.maintenance.fence(&segment).await.unwrap();
+    log_b.fence(&segment).await.unwrap();
     crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();
@@ -1833,7 +1833,7 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     let log_b = cell.logs.database_log(Arc::new(cell.logs.handle(2)), DATABASE);
     let head = log_b.head().await.unwrap();
     let segment = head.value.segment().expect("hot head carries segment");
-    log_b.maintenance.fence(&segment).await.unwrap();
+    log_b.fence(&segment).await.unwrap();
     crate::cell_logs::seal_after_quiet(&log_b, head.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await
         .unwrap();

@@ -85,7 +85,7 @@ impl Seats {
         let (hit, reached) = tokio::sync::oneshot::channel();
         let (_hold, release) = tokio::sync::oneshot::channel::<()>();
         let registration = rtdb_writer::flush::register_segment_for_collection(
-            &records, db, id, segment.genesis.base, seat.writer().watch_applied().position(), async move {
+            &records, db, id, segment.genesis.base, seat.writer().watch_applied().position(), |_| async move {
                 let _ = hit.send(());
                 let _ = release.await;
                 reporter.arm_erase_collection(db).await

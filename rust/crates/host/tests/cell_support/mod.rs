@@ -1339,7 +1339,7 @@ impl Node {
         let roots = rtdb_fold_persisted::durable_roots::StoredRoots(store.as_ref());
         let log = self.log().database(rtdb_log::log_address::database(segment.db()));
         let named = log.name_checkpoint(coverage, &roots).await?;
-        log.maintenance.drop_segment(segment, &named).await
+        log.drop_segment_fixture(segment, &named).await
     }
 
     /// Reads `segment` from `from` through this node's log, as a reader of its records does.
