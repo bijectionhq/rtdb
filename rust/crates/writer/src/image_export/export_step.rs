@@ -47,21 +47,42 @@ pub(super) fn tenure_of<T>(prior: Option<T>, at_cut: bool, epoch: T) -> Option<T
     if at_cut { Some(epoch) } else { prior }
 }
 
-/// Without a store only the absence of slots permits an empty deadline image.
+/// Only a retained cut without a store or slots permits an empty deadline image.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+// lean-link: export_checkpoint
 pub(super) enum Deadlines<T> {
     Read(T),
     Empty,
     Unreadable,
+    Retired,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: export_checkpoint = RTDB.Writer.ExportCheckpoint.select
+pub(super) open spec fn deadlines_from_spec<T>(
+    store: Option<T>, slots: bool, version: u64, kept_from: u64,
+) -> Deadlines<T> {
+    if kept_from <= version {
+        match store {
+            Some(objects) => Deadlines::Read(objects),
+            None => if slots { Deadlines::Unreadable } else { Deadlines::Empty },
+        }
+    } else { Deadlines::Retired }
+}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == deadlines_from_spec(store, slots, version, kept_from),
         out matches Deadlines::Read(objects) ==> store == Some(objects),
-        out is Read <==> store is Some,
-        out is Empty <==> store is None && !slots,
-        out is Unreadable <==> store is None && slots,
+        out is Retired <==> version < kept_from,
+        out is Read <==> version >= kept_from && store is Some,
+        out is Empty <==> version >= kept_from && store is None && !slots,
+        out is Unreadable <==> version >= kept_from && store is None && slots,
 ))]
-pub(super) fn deadlines_from<T>(store: Option<T>, slots: bool) -> Deadlines<T> {
+pub(super) fn deadlines_from<T>(store: Option<T>, slots: bool, version: u64, kept_from: u64) -> Deadlines<T> {
+    if version < kept_from { return Deadlines::Retired; }
     match store {
         Some(objects) => Deadlines::Read(objects),
         None if slots => Deadlines::Unreadable,

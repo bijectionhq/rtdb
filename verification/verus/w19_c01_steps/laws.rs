@@ -26,6 +26,14 @@ fn placement_section_round_trip(count: usize, bytes: usize)
     assert(wrote == read);
 }
 
+fn a_retired_cut_never_exports_an_empty_checkpoint(store: Option<u64>, slots: bool, version: u64, floor: u64) {
+    let read = crate::export_step::deadlines_from(store, slots, version, floor);
+    assert(version < floor ==> read is Retired);
+    assert(read is Empty ==> version >= floor && !slots && store is None);
+    assert(version == floor && slots && store is None ==> read is Unreadable);
+    assert(version == floor && store is Some ==> read == crate::export_step::Deadlines::Read(store->0));
+}
+
 /// The inclusive read covers every suffix position and always includes the epoch witness.
 fn an_export_reads_every_record_above_its_root(root: u64, cut: u64, at: u64) {
     let first = crate::export_step::scan_from(root, cut);

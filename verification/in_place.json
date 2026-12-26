@@ -113918,6 +113918,12 @@
           "find": "if position != cut || time != requested {",
           "replace": "if position != cut {"
         },
+        "image_export_no_store_ignores_floor": {
+          "function": "rtdb_writer::image_export::export_step::deadlines_from",
+          "file": "rust/crates/writer/src/image_export/export_step.rs",
+          "find": "if version < kept_from { return Deadlines::Retired; }",
+          "replace": "if version < kept_from && store.is_some() { return Deadlines::Retired; }"
+        },
         "image_export_deadlines_from": {
           "function": "rtdb_writer::image_export::export_step::deadlines_from",
           "file": "rust/crates/writer/src/image_export/export_step.rs",

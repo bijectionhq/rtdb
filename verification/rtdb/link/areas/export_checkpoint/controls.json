@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a_cut_one_below_the_floor_can_export",
+    "file": "rust/crates/writer/src/image_export/export_step.rs",
+    "find": "if kept_from <= version {",
+    "replace": "if kept_from >= version {",
+    "theorem": "link_deadlines_from_spec"
+  },
+  {
+    "name": "the_boundary_checkpoint_is_retired",
+    "file": "rust/crates/writer/src/image_export/export_step.rs",
+    "find": "if kept_from <= version {",
+    "replace": "if kept_from < version {",
+    "theorem": "link_deadlines_from_spec"
+  },
+  {
+    "name": "a_storeless_reader_silently_loses_slots",
+    "file": "rust/crates/writer/src/image_export/export_step.rs",
+    "find": "if slots { Deadlines::Unreadable } else { Deadlines::Empty }",
+    "replace": "Deadlines::Empty",
+    "theorem": "link_deadlines_from_spec"
+  }
+]

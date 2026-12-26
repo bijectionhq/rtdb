@@ -93,6 +93,7 @@ import RTDB.Writer.WidenedTurn
 import RTDB.Writer.Window
 import RTDB.Writer.CutAdmission
 import RTDB.Writer.EraseAdmission
+import RTDB.Writer.ExportCheckpoint
 import RTDB.Writer.RecordShape
 import RTDB.Writer.EndedLabels
 import RTDB.Writer.RootLife

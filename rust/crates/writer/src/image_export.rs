@@ -198,7 +198,10 @@ impl DatabaseOpener {
 
         let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
         let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
-        let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some()) {
+        let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some(), at.0, kept_from.0) {
+            Deadlines::Retired => return Err(Anomaly::from_code(
+                rtdb_row_deadlines::errors::CUT_RETIRED, "The recovery cut is below the retained reaction checkpoints",
+            )),
             Deadlines::Read(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))
                     .with_lineage(&self.lineage_keys(log.database()).await?)
