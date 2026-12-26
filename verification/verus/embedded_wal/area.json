@@ -23,6 +23,36 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "opened_in_group": {
+      "defect": "The first decision waits for a group nobody began.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "grouping: false,", "replace": "grouping: true,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "next_reuses_sequence": {
+      "defect": "A new decision reuses the preceding sequence.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "Some(self.sequence + 1)", "replace": "Some(self.sequence)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "stop_discards_pending": {
+      "defect": "Stopping a writer silently drops pending decisions.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "pub fn stop(&mut self) {\n        self.failed = true;", "replace": "pub fn stop(&mut self) {\n        self.failed = true;\n        self.buffer.clear();"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "stop", "category": "postcondition not satisfied"}]
+    },
+    "begin_stopped_group": {
+      "defect": "A stopped writer starts a group.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.grouping = !self.failed;", "replace": "self.grouping = true;"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "begin_group", "category": "postcondition not satisfied"}]
+    },
+    "install_drops_group": {
+      "defect": "Installing a mirror abandons the current group.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "self.mirror = Some(mirror);\n    }", "replace": "self.mirror = Some(mirror);\n        self.grouping = false;\n    }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "mirror_to", "category": "postcondition not satisfied"}]
+    },
+    "promote_wrong_file": {
+      "defect": "A cancelled mirror replaces the recovery stream.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if switch {\n            self.file = mirror;", "replace": "if !switch {\n            self.file = mirror;"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "end_mirror", "category": "postcondition not satisfied"}]
+    },
     "mirror_status_inverted": {
       "defect": "The caller sees a single recovery file while mirroring is active.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "        self.mirror.is_some()\n    }", "replace": "        self.mirror.is_none()\n    }"}],

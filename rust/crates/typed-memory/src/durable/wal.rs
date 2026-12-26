@@ -24,6 +24,18 @@ verus! {
             holds(self.file) + self.buffer@
         }
 
+        pub closed spec fn pending(&self) -> Seq<u8> {
+            self.buffer@
+        }
+
+        /// The stream a promoted mirror would carry, including pending decisions.
+        pub closed spec fn mirror_stream(&self) -> Seq<u8> {
+            match self.mirror {
+                Some(file) => holds(file) + self.buffer@,
+                None => Seq::empty(),
+            }
+        }
+
         pub closed spec fn decisions(&self) -> u64 {
             self.sequence
         }
@@ -108,9 +120,10 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires settled(file),
         ensures out.wf(), out.decisions() == sequence, !out.has_stopped(), !out.has_mirror(),
+            !out.grouped(), out.answered(), out.accepted() == holds(file),
     ))]
     pub fn opened(file: F, sequence: u64) -> Self {
-        Self {
+        let log = Self {
             file,
             mirror: None,
             buffer: Vec::new(),
@@ -121,7 +134,10 @@ impl<F: Medium> Log<F> {
             sync_count: 0,
             #[cfg(any(test, feature = "test-support"))]
             fail_sync: false,
-        }
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(log.accepted() =~= holds(log.file)); }
+        log
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.decisions()))]
@@ -162,6 +178,9 @@ impl<F: Medium> Log<F> {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).wf(), final(self).has_stopped(), final(self).decisions() == old(self).decisions(),
+        final(self).accepted() == old(self).accepted(), final(self).grouped() == old(self).grouped(),
+        final(self).has_mirror() == old(self).has_mirror(),
+        final(self).mirror_stream() == old(self).mirror_stream(),
     ))]
     pub fn stop(&mut self) {
         self.failed = true;
@@ -205,6 +224,8 @@ impl<F: Medium> Log<F> {
         ensures
             final(self).wf(),
             final(self).grouped() == !old(self).has_stopped(),
+            final(self).has_mirror() == old(self).has_mirror(),
+            final(self).mirror_stream() == old(self).mirror_stream(),
             final(self).has_stopped() == old(self).has_stopped(),
             final(self).accepted() == old(self).accepted(),
             final(self).decisions() == old(self).decisions(),
@@ -302,6 +323,8 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(), settled(mirror),
         ensures final(self).has_mirror(),
+            final(self).mirror_stream() == holds(mirror) + old(self).pending(),
+            final(self).grouped() == old(self).grouped(),
             final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
             final(self).accepted() == old(self).accepted(), final(self).decisions() == old(self).decisions(),
     ))]
@@ -314,6 +337,12 @@ impl<F: Medium> Log<F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).wf(),
         ensures out == old(self).has_mirror(), !final(self).has_mirror(),
+            final(self).accepted() == (if switch && out {
+                old(self).mirror_stream()
+            } else {
+                old(self).accepted()
+            }),
+            final(self).grouped() == old(self).grouped(),
             final(self).wf(), final(self).has_stopped() == old(self).has_stopped(),
             final(self).decisions() == old(self).decisions(),
     ))]
