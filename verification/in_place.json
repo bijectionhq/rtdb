@@ -13384,7 +13384,10 @@
         "rtdb_cell_records::receipt_expiry_step::pass_bound": "rust/crates/cell-records/src/receipt_expiry_step.rs",
         "rtdb_cell_records::receipt_expiry_step::swept_through": "rust/crates/cell-records/src/receipt_expiry_step.rs",
         "rtdb_cell_records::receipt_expiry_step::widening": "rust/crates/cell-records/src/receipt_expiry_step.rs",
+        "rtdb_cell_records::records::admission_floor_step::generation_available": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::admission_floor_step::last_acceptance": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+        "rtdb_cell_records::records::admission_floor_step::opening_floor": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+        "rtdb_cell_records::records::admission_floor_step::replay_candidate": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::admission_floor_step::settling": "rust/crates/cell-records/src/records/admission_floor_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::any_set": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
         "rtdb_cell_records::records::authority_cut::cut_rule_step::can_bootstrap": "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs",
@@ -13748,6 +13751,24 @@
           "file": "rust/crates/cell-records/src/records/founder_step.rs",
           "find": "revision > 0 && revision - 1 == index",
           "replace": "revision > 0 && revision - 1 >= index"
+        },
+        "admission_wraps_generation": {
+          "function": "rtdb_cell_records::records::admission_floor_step::generation_available",
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "    expected != u64::MAX\n",
+          "replace": "    true\n"
+        },
+        "admission_replays_seen_generation": {
+          "function": "rtdb_cell_records::records::admission_floor_step::replay_candidate",
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "    same_revisions && held != expected\n",
+          "replace": "    same_revisions\n"
+        },
+        "admission_forgets_its_floor": {
+          "function": "rtdb_cell_records::records::admission_floor_step::opening_floor",
+          "file": "rust/crates/cell-records/src/records/admission_floor_step.rs",
+          "find": "Some(previous) => previous, None => 0",
+          "replace": "Some(_) => 0, None => 0"
         },
         "a_late_keeper_is_forgotten": {
           "function": "rtdb_cell_records::records::admission_floor_step::last_acceptance",

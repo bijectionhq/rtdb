@@ -510,7 +510,7 @@ rust/crates/cell-records/src/pool_name.rs	rust/crates/cell-records	kernel+test	2
 rust/crates/cell-records/src/receipt_expiry_step.rs	rust/crates/cell-records	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	receipt_expiry
 rust/crates/cell-records/src/receipt_watermark.rs	rust/crates/cell-records	out-of-scope	15	0	0	0	0	0	0	0	15	0	0	0	-
 rust/crates/cell-records/src/records.rs	rust/crates/cell-records	kernel	157	0	0	24	0	1	2	124	0	6	0	0	-
-rust/crates/cell-records/src/records/admission_floor_step.rs	rust/crates/cell-records	kernel	2	2	0	0	0	0	0	0	0	0	2	0	control_words
+rust/crates/cell-records/src/records/admission_floor_step.rs	rust/crates/cell-records	kernel	5	5	0	0	0	0	0	0	0	0	5	0	control_words
 rust/crates/cell-records/src/records/authority_cut.rs	rust/crates/cell-records	kernel+test	41	0	0	3	0	5	0	22	7	4	0	0	-
 rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs	rust/crates/cell-records	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w16_c01_steps
 rust/crates/cell-records/src/records/bounds_step.rs	rust/crates/cell-records	kernel	11	11	0	0	0	0	0	0	0	0	11	0	record_bounds
@@ -576,7 +576,7 @@ rust/crates/cell-records/src/records/routes/routes_step.rs	rust/crates/cell-reco
 rust/crates/cell-records/src/records/routes/tests.rs	rust/crates/cell-records	test	51	0	0	0	0	0	0	0	51	0	0	0	-
 rust/crates/cell-records/src/records/routes/transition.rs	rust/crates/cell-records	kernel	8	0	0	1	0	6	0	0	0	1	0	0	-
 rust/crates/cell-records/src/records/served_logs.rs	rust/crates/cell-records	kernel+test	11	0	0	0	0	4	0	4	3	0	0	0	-
-rust/crates/cell-records/src/records/store_admission.rs	rust/crates/cell-records	kernel+test	13	0	0	1	0	4	0	2	5	1	0	0	-
+rust/crates/cell-records/src/records/store_admission.rs	rust/crates/cell-records	kernel+test	13	0	0	1	0	1	0	5	5	1	0	0	-
 rust/crates/cell-records/src/records/sweep_step.rs	rust/crates/cell-records	kernel	3	3	0	0	0	0	0	0	0	0	3	0	sweep_tenure
 rust/crates/cell-records/src/records/terminal_evidence_cutover.rs	rust/crates/cell-records	kernel+test	7	0	0	0	0	2	0	0	5	0	0	0	-
 rust/crates/cell-records/src/records/terminal_principal_revocations.rs	rust/crates/cell-records	kernel+test	25	0	0	1	0	9	4	2	9	0	0	0	-

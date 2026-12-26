@@ -19,6 +19,28 @@ pub(super) struct NextFloor {
     pub(super) closes_after_micros: Option<i64>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> expected + 1 <= u64::MAX))]
+pub(super) fn generation_available(expected: u64) -> bool {
+    expected != u64::MAX
+}
+
+/// Numbered edits treat equal content at either the seen generation or its successor as a repeat.
+/// For admission only the successor can be a repeat, even if an operator submits the same list.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (held != expected && same_revisions)))]
+pub(super) fn replay_candidate(held: u64, expected: u64, same_revisions: bool) -> bool {
+    same_revisions && held != expected
+}
+
+/// No keeper observation from before an edit can settle the new generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.closes_after_micros is None,
+    out.floor == match current { Some(floor) => floor, None => 0 },
+))]
+pub(super) fn opening_floor(current: Option<u64>) -> NextFloor {
+    let floor = match current { Some(previous) => previous, None => 0 };
+    NextFloor { floor, closes_after_micros: None }
+}
+
 /// The last instant at which a keeper that runs `behind_micros` late may accept an append that was allowed at `hi_micros`
 /// for `term_micros`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

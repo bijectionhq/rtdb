@@ -1,5 +1,6 @@
 // Three records of the control plane that a step rules on.
-use crate::{admission_floor_step::{HeldFloor, settling}, kek_order_step::{ordering, telling}, register::Ruling,
+use crate::{admission_floor_step::{HeldFloor, generation_available, opening_floor, replay_candidate, settling},
+    kek_order_step::{ordering, telling}, register::Ruling,
     roster_step::{HeldSeat, lease_held, seating, stays}};
 use vstd::prelude::*;
 
@@ -32,7 +33,8 @@ fn the_floor_waits_for_every_older_append(
         floor != generation,
         allowed <= first_hi,
 {
-    let held = Some(HeldFloor { generation, floor, closes_after_micros: None });
+    let opened = opening_floor(Some(floor));
+    let held = Some(HeldFloor { generation, floor: opened.floor, closes_after_micros: opened.closes_after_micros });
     let first: Ruling<_, ()> = settling(held, generation, first_lo, first_hi, term, behind);
     assert(first is Write);
     if let Ruling::Write(waits) = first {
@@ -41,6 +43,18 @@ fn the_floor_waits_for_every_older_append(
         let second: Ruling<_, ()> = settling(held, generation, later_lo, later_hi, term, behind);
         assert(second is Write ==> later_lo > allowed + term + behind);
     }
+}
+
+/// CONTROL-WORDS-3: an unchanged list at the seen generation starts a fresh wait.
+/// The same request at its successor can be acknowledged without starting another.
+fn a_new_generation_is_distinct_from_its_replay(seen: u64, current: u64, same: bool) {
+    let available = generation_available(seen);
+    let replay = replay_candidate(current, seen, same);
+    assert(!available <==> seen == u64::MAX);
+    assert(current == seen ==> !replay);
+    assert(current == seen + 1 ==> available && (replay <==> same));
+    let first = opening_floor(None);
+    assert(first.floor == 0 && first.closes_after_micros is None);
 }
 
 /// CONTROL-WORDS-4: a round for a generation that is no longer recorded changes nothing.

@@ -7,7 +7,7 @@ use rtdb_domain::revision::RevisionSet;
 use rtdb_store::register::{Attempts, NumberedEdit, Ruling};
 use serde::{Deserialize, Serialize};
 
-use super::admission_floor_step::{HeldFloor, settling};
+use super::admission_floor_step::{HeldFloor, generation_available, opening_floor, replay_candidate, settling};
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Register, RegisterKey, Result, UpdateOutcome};
 use crate::timing::ForkTimeWitness;
 
@@ -56,16 +56,18 @@ impl ControlRecords {
     pub async fn set_store_admission(
         &self, cell: &Cell, expected: u64, revisions: RevisionSet,
     ) -> Result<StoreAdmissionEdit> {
-        if expected == u64::MAX {
+        if !generation_available(expected) {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The admission generation is exhausted"));
         }
-        // The same builds over the generation that the caller saw are a new generation, so that one is no repeat.
-        let repeats = |record: &StoreAdmissionRecord| record.generation != expected && record.revisions == revisions;
+        let repeats = |record: &StoreAdmissionRecord| replay_candidate(record.generation, expected, record.revisions == revisions);
         let edit = self.store_admissions().edit_numbered(
             &key(cell)?, expected, |record| record.generation, repeats,
-            |current, generation| StoreAdmissionRecord {
-                generation: generation.get(), revisions: revisions.clone(), floor: current.map_or(0, |record| record.floor),
-                closes_after_micros: None,
+            |current, generation| {
+                let next = opening_floor(current.map(|record| record.floor));
+                StoreAdmissionRecord {
+                    generation: generation.get(), revisions: revisions.clone(),
+                    floor: next.floor, closes_after_micros: next.closes_after_micros,
+                }
             },
         ).await?;
         Ok(match edit {
@@ -146,6 +148,12 @@ mod tests {
         let rolled_back = recorded(records.set_store_admission(&cell, 2, set(&['a'])).await.unwrap());
         assert_eq!(rolled_back.generation, 3);
         assert!(rolled_back.admits(&"a".repeat(40)));
+        let same = recorded(records.set_store_admission(&cell, 3, set(&['a'])).await.unwrap());
+        assert_eq!(same.generation, 4);
+        assert_eq!(recorded(records.set_store_admission(&cell, 3, set(&['a'])).await.unwrap()), same);
+        assert_eq!(records.set_store_admission(&cell, u64::MAX, set(&['a'])).await.unwrap_err().code,
+            crate::errors::CONFIGURATION);
+        assert_eq!(records.read_store_admission(&cell).await.unwrap(), Some(same));
     }
 
     #[tokio::test]
