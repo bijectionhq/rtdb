@@ -338,6 +338,22 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("session-state", law, original, (mutant,))
 
+    def test_session_analytical_ranges_reach_the_matching_tickets(self):
+        bounds = "analytical membership compares big-endian identities with both inclusive endpoints"
+        count = "partitioning admits the count and emits each pair in big-endian order"
+        tickets = "analytical tickets preserve each index, range, reader count and mask"
+        for law, original, mutant in (
+            (bounds, "u128::from_be_bytes(self.end.0)", "u128::from_be_bytes(self.start.0)"),
+            (bounds, "contains_id(slice, u128::from_be_bytes(iid.0))", "contains_id(slice, u128::from_le_bytes(iid.0))"),
+            (count, "if !has_slice(0, count)", "if false"),
+            (count, "end: Iid(end.to_be_bytes())", "end: Iid(start.to_be_bytes())"),
+            (tickets, "Ok((0..count)", "Ok((1..count)"),
+            (tickets, ".zip(ranges)\n            .map", ".zip(ranges.into_iter().rev())\n            .map"),
+            (tickets, "iid_range: Some(range),", "iid_range: None,"),
+            (tickets, "                erase_mask_digest,\n            })", "                erase_mask_digest: [0; 32],\n            })"),
+        ):
+            self.check_rejected_replacements("session-state", law, original, (mutant,))
+
     def test_session_arrow_inputs_retain_the_original_page_and_failure(self):
         portal = "portal binding takes a single page and counts its actual rows"
         flight = "Flight conversion validates first and preserves decoder errors"

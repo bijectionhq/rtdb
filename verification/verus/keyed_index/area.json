@@ -20,6 +20,7 @@
     "proof::keyed::set_enter": "rust/crates/value/src/keyed.rs",
     "proof::keyed::set_leave": "rust/crates/value/src/keyed.rs",
     "proof::laws::standard_enter_then_leave": "verification/verus/keyed_index/laws.rs",
+    "proof::laws::standard_edit_history": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_group_starts_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_membership_frame": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_holds": "verification/verus/keyed_index/laws.rs",
@@ -43,6 +44,32 @@
     "proof::laws::a_row_is_found_where_it_counts": "verification/verus/keyed_index/laws.rs"
   },
   "controls": {
+    "duplicate_insert_reports_a_change": {
+      "defect": "The insertion result is reversed so a duplicate appears to change the set.",
+      "mutate": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "find": "            fresh\n        } else {",
+        "replace": "            !fresh\n        } else {"
+      }],
+      "expect": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "function": "standard_edit_history",
+        "category": "assertion failed"
+      }]
+    },
+    "the_first_edit_always_wins": {
+      "defect": "An earlier decision for the same key prevents the latest edit from supplying the answer.",
+      "mutate": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "find": "at < j < end ==> (#[trigger] edits[j]).0 != key",
+        "replace": "0 <= j < at ==> (#[trigger] edits[j]).0 != key"
+      }],
+      "expect": [{
+        "file": "verification/verus/keyed_index/laws.rs",
+        "function": "standard_edit_history",
+        "category": "assertion failed"
+      }]
+    },
     "a_clone_is_of_a_clone": {
       "defect": "The stored key comes from cloning a temporary copy, which need not have the same clone contract as the borrowed input.",
       "mutate": [

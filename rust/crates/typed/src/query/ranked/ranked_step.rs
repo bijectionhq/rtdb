@@ -15,6 +15,92 @@ use vstd::prelude::*;
 /// Fixed per-hit structural overhead accounted on materialized ranked and row pages.
 pub(crate) const RANKED_HIT_OVERHEAD: u64 = 192;
 
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum RankOrder {
+    Ascending,
+    Descending,
+    Fused,
+    Spatial,
+}
+
+/// The order of a projected page at an adapter boundary.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RankedPageOrder {
+    Text,
+    Vector,
+    SpatialDistance,
+    SpatialRegion,
+    Fused,
+}
+
+/// Region order is hidden by projection. Other rankings can check the visible predecessor.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ProjectedStep {
+    Region { repeated: bool, fresh: bool },
+    Ordered(Option<bool>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ascending) == (order is Vector),
+    (out is Descending) == (order is Text),
+    (out is Spatial) == (order is SpatialDistance || order is SpatialRegion),
+    (out is Fused) == (order is Fused),
+))]
+pub(super) fn page_order(order: RankedPageOrder) -> RankOrder {
+    match order {
+        RankedPageOrder::Text => RankOrder::Descending,
+        RankedPageOrder::Vector => RankOrder::Ascending,
+        RankedPageOrder::SpatialDistance | RankedPageOrder::SpatialRegion => RankOrder::Spatial,
+        RankedPageOrder::Fused => RankOrder::Fused,
+    }
+}
+
+/// A missing continuation cannot excuse an invalid lower bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (prior != Some(false) && advanced != Some(false)),
+))]
+pub(super) fn projected_bounds(prior: Option<bool>, advanced: Option<bool>) -> bool {
+    prior.unwrap_or(true) && advanced.unwrap_or(true)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match step {
+        ProjectedStep::Region { repeated, fresh } => !repeated && fresh,
+        ProjectedStep::Ordered(later) => later != Some(false),
+    },
+))]
+pub(super) fn projected_hit(step: ProjectedStep) -> bool {
+    match step {
+        ProjectedStep::Region { repeated, fresh } => fresh && !repeated,
+        ProjectedStep::Ordered(later) => later.unwrap_or(true),
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: served_page = RTDB.Read.PageLaws.projectedEnd
+pub open spec fn projected_end_spec(region: bool, resume: Option<Option<bool>>) -> bool {
+    region || resume == None || resume == Some(Some(true))
+}
+
+}
+
+/// The outer option is a continuation, the inner one a last visible hit to compare with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == projected_end_spec(order is SpatialRegion, resume),
+))]
+pub(super) fn projected_end(order: RankedPageOrder, resume: Option<Option<bool>>) -> bool {
+    match order {
+        RankedPageOrder::SpatialRegion => true,
+        RankedPageOrder::SpatialDistance | RankedPageOrder::Text
+        | RankedPageOrder::Vector | RankedPageOrder::Fused => matches!(resume, None | Some(Some(true))),
+    }
+}
+
 /// Pure tag mirroring `After`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

@@ -5,6 +5,18 @@ namespace RTDB.Link.session_admission
 
 open RTDB.Query
 
+theorem link_contains_id_spec (start stop identity : Nat) :
+    contains_id_spec start stop identity ↔ ExplicitSession.sliceContains start stop identity := by
+  simp [contains_id_spec, ExplicitSession.sliceContains]
+
+theorem link_has_slice_spec (index count : Nat) :
+    has_slice_spec index count ↔ ExplicitSession.readerIndex index count := by
+  unfold has_slice_spec ExplicitSession.readerIndex
+  omega
+
+#print axioms link_contains_id_spec
+#print axioms link_has_slice_spec
+
 theorem link_portal_row (singlePageRows : Option Nat) :
     portal_row singlePageRows ↔ ExplicitSession.portalRow singlePageRows := by
   cases singlePageRows <;> simp [portal_row, ExplicitSession.portalRow]

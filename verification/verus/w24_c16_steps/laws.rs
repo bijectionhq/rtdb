@@ -2,6 +2,7 @@
 
 use crate::{declared, domain_step, effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
 use crate::{key::{is_at, one_row, row_key_spec}, range::{complete, holds, place_key_range, place_of_range, places_of_ranges, selected, whole_range}};
+use crate::selector::Selector;
 use vstd::{prelude::*, view::DeepView};
 
 verus! {
@@ -123,6 +124,27 @@ fn every_accepted_range_names_a_member(ranges: &[(Vec<u8>, Option<Vec<u8>>)], at
     let places = places_of_ranges(ranges).unwrap();
     assert(selected(ranges@, ranges@.len() as int, place@));
     assert(places.deep_view().contains(place@));
+}
+
+/// Once both checks succeed, reversing a conflict check preserves its witness.
+fn checked_overlap_is_symmetric(left: &Selector, right: &Selector)
+    requires left.kept(), right.kept(),
+{
+    if left.check().is_ok() && right.check().is_ok() {
+        let forward = left.overlaps(right);
+        let reverse = right.overlaps(left);
+        proof {
+            if forward {
+                let p = choose|p: Seq<u8>| #[trigger] left.admitted(p) && #[trigger] right.admitted(p);
+                assert(right.admitted(p) && left.admitted(p));
+            }
+            if reverse {
+                let p = choose|p: Seq<u8>| #[trigger] right.admitted(p) && #[trigger] left.admitted(p);
+                assert(left.admitted(p) && right.admitted(p));
+            }
+            assert(forward == reverse);
+        }
+    }
 }
 
 proof fn a_family_digest_includes_the_length_and_every_byte(family: Seq<u8>)

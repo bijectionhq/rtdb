@@ -3844,8 +3844,8 @@ rust/crates/seal/src/record.rs	rust/crates/seal	kernel+test	14	0	0	1	0	0	0	7	5	1
 rust/crates/session/src/admission.rs	rust/crates/session	kernel+test	35	0	0	4	0	0	0	29	1	1	0	0	-
 rust/crates/session/src/admission/admission_step.rs	rust/crates/session	kernel	6	6	0	0	0	0	0	0	0	0	6	0	w14_c09_steps
 rust/crates/session/src/admission/authority.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	1	0	answer_delivery
-rust/crates/session/src/analytical.rs	rust/crates/session	kernel+test	10	0	0	1	0	1	0	5	3	0	0	0	-
-rust/crates/session/src/analytical/slice_step.rs	rust/crates/session	kernel	5	5	0	0	0	0	0	0	0	0	5	0	id_slices
+rust/crates/session/src/analytical.rs	rust/crates/session	kernel+test	11	0	0	1	0	0	0	6	4	0	0	0	-
+rust/crates/session/src/analytical/slice_step.rs	rust/crates/session	kernel	5	2	3	0	0	0	0	0	0	0	5	0	id_slices
 rust/crates/session/src/capture.rs	rust/crates/session	kernel+test	25	0	0	5	0	4	2	13	1	0	0	0	-
 rust/crates/session/src/capture/capture_step.rs	rust/crates/session	kernel+test	7	2	3	0	0	0	0	0	1	1	5	0	w19_c09_steps
 rust/crates/session/src/capture/kind.rs	rust/crates/session	kernel	3	2	0	0	0	0	0	0	0	1	2	0	session_values
@@ -4755,9 +4755,9 @@ rust/crates/typed/src/query/page_admission/page_admission_step.rs	rust/crates/ty
 rust/crates/typed/src/query/pair_page.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0	0	0	0	5	0	pair_page
 rust/crates/typed/src/query/premise.rs	rust/crates/typed	kernel	10	3	0	1	0	0	0	0	0	6	3	0	read_premises
 rust/crates/typed/src/query/query_step.rs	rust/crates/typed	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w9_typed_mem_steps
-rust/crates/typed/src/query/ranked.rs	rust/crates/typed	kernel+test	123	0	0	13	0	8	0	61	36	5	0	0	-
+rust/crates/typed/src/query/ranked.rs	rust/crates/typed	kernel+test	121	0	0	13	0	2	0	66	37	3	0	0	-
 rust/crates/typed/src/query/ranked/page_hits.rs	rust/crates/typed	kernel+test	14	10	0	0	0	0	0	0	3	1	10	0	page_hits
-rust/crates/typed/src/query/ranked/ranked_step.rs	rust/crates/typed	kernel	19	15	3	0	0	0	0	0	0	1	18	0	w11_ttqel_steps
+rust/crates/typed/src/query/ranked/ranked_step.rs	rust/crates/typed	kernel	26	18	4	0	0	0	0	0	0	4	22	0	w11_ttqel_steps
 rust/crates/typed/src/query/region_end.rs	rust/crates/typed	kernel+test	6	2	0	0	0	0	0	0	2	2	2	0	region_end
 rust/crates/typed/src/query/resumable.rs	rust/crates/typed	kernel+test	53	0	0	10	0	0	0	28	11	4	0	0	-
 rust/crates/typed/src/query/resumable/equality.rs	rust/crates/typed	kernel+test	35	0	0	2	0	0	0	24	6	3	0	0	-
@@ -5218,8 +5218,8 @@ rust/crates/value/src/period_relation.rs	rust/crates/value	kernel+test	13	4	4	0	
 rust/crates/value/src/place.rs	rust/crates/value	kernel+test	13	0	0	1	0	2	0	1	9	0	0	0	-
 rust/crates/value/src/place/key.rs	rust/crates/value	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/value/src/place/range.rs	rust/crates/value	kernel+test	5	0	3	0	0	0	0	0	2	0	3	0	-
-rust/crates/value/src/place/selector.rs	rust/crates/value	kernel+test	7	0	0	0	0	5	0	0	1	1	0	0	-
-rust/crates/value/src/place/selector_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps
+rust/crates/value/src/place/selector.rs	rust/crates/value	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w24_c16_steps
+rust/crates/value/src/place/selector_step.rs	rust/crates/value	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w24_c15_steps;w24_c16_steps
 rust/crates/value/src/place_step.rs	rust/crates/value	kernel	9	8	1	0	0	0	0	0	0	0	9	0	w24_c16_steps
 rust/crates/value/src/position.rs	rust/crates/value	kernel+test	9	0	0	1	0	1	0	3	3	1	0	0	-
 rust/crates/value/src/position/key.rs	rust/crates/value	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	event_time;feed_delivery;own_cut;retained_watch_ack;segment_boundary;session_values;system_time

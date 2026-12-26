@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/session/src/analytical.rs"
+      ],
+      "require": {
+        "analytical membership compares big-endian identities with both inclusive endpoints": "fn contains\\(&self, iid: Iid\\) -> bool \\{\\s*let slice = \\(u128::from_be_bytes\\(self\\.start\\.0\\), u128::from_be_bytes\\(self\\.end\\.0\\)\\);\\s*contains_id\\(slice, u128::from_be_bytes\\(iid\\.0\\)\\)\\s*\\}",
+        "partitioning admits the count and emits each pair in big-endian order": "fn partition_uniform\\(count: u32\\) -> Result<Vec<Self>> \\{\\s*if !has_slice\\(0, count\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::INVALID_OPTIONS,\\s*\"[^\"]*\",\\s*\\)\\);\\s*\\}\\s*Ok\\(id_slices\\(count\\)\\.into_iter\\(\\)\\.map\\(\\|\\(start, end\\)\\| Self \\{ start: Iid\\(start\\.to_be_bytes\\(\\)\\), end: Iid\\(end\\.to_be_bytes\\(\\)\\) \\}\\)\\.collect\\(\\)\\)\\s*\\}",
+        "analytical tickets preserve each index, range, reader count and mask": "fn disjoint_slices\\(count: u32, erase_mask_digest: \\[u8; 32\\]\\) -> Result<Vec<Self>> \\{\\s*let ranges = IidRange::partition_uniform\\(count\\)\\?;\\s*Ok\\(\\(0\\.\\.count\\)\\s*\\.zip\\(ranges\\)\\s*\\.map\\(\\|\\(index, range\\)\\| Self \\{\\s*index,\\s*count,\\s*iid_range: Some\\(range\\),\\s*erase_mask_digest,\\s*\\}\\)\\s*\\.collect\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/session/src/inputs.rs"
       ],
       "require": {

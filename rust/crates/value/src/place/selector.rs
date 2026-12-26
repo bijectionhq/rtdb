@@ -11,6 +11,7 @@ mod selector_step;
 
 use std::collections::BTreeSet;
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use serde::{Deserialize, Serialize};
 
 #[cfg(verus_keep_ghost)]
@@ -26,8 +27,8 @@ const MAX_PLACE_BYTES: usize = 65535;
 
 /// The places of one table a census group or a fork filter entry selects: a set of explicit places, or one place
 /// family, which matches every place whose bytes up to the member separator ([`family_of`]) are the family.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "snake_case"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Selector {
     Places(BTreeSet<Vec<u8>>),
@@ -290,6 +291,8 @@ impl Selector {
             exists|place: Seq<u8>| #[trigger] self.admitted(place) && #[trigger] other.admitted(place),
     ))]
     pub fn overlaps(&self, other: &Self) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { byte_strings_are_ordered(); }
         match self {
             Self::Places(left) => match other {
                 Self::Places(right) => {
@@ -360,9 +363,17 @@ mod tests {
         let place = vec![1, 2, 0, 3, 0];
         assert_eq!(family_of(&place), &[1, 2]);
         let places = Selector::Places([place].into());
-        assert!(places.overlaps(&Selector::Family(vec![1, 2])));
-        assert!(!places.overlaps(&Selector::Family(vec![1])));
-        assert!(!places.overlaps(&Selector::Family(vec![1, 3])));
+        for (other, expected) in [
+            (Selector::Family(vec![1, 2]), true),
+            (Selector::Family(vec![1]), false),
+            (Selector::Family(vec![1, 3]), false),
+            (Selector::Places([vec![1, 2, 0, 3], vec![1, 2, 0, 3, 0]].into()), true),
+            (Selector::Places([vec![1, 2, 0, 3]].into()), false),
+        ] {
+            assert!(other.check().is_ok());
+            assert_eq!(places.overlaps(&other), expected);
+            assert_eq!(other.overlaps(&places), expected);
+        }
         assert!(Selector::Family(vec![1, 2, 0]).check().is_err());
         assert!(Selector::Family(Vec::new()).check().is_ok());
     }

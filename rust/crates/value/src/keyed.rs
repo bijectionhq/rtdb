@@ -557,6 +557,8 @@ mod tests {
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>() {
         let (mut set, mut plain) = (S::default(), Vec::<u32>::new());
+        assert!(set.enter(11));
+        plain.push(11);
         let mut before = Vec::new();
         for step in 0..60_u32 {
             if step % 10 == 0 { before.push((set.clone(), plain.clone())); }
@@ -569,10 +571,10 @@ mod tests {
                 assert_eq!(set.enter(item), !there);
                 if !there { plain.push(item); }
             }
-            for item in 0..11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
+            for item in 0..=11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
         }
         for (set, plain) in before {
-            for item in 0..11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
+            for item in 0..=11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
         }
     }
 

@@ -18,6 +18,8 @@ mod key;
 mod index_key;
 #[path = "../../../rust/crates/value/src/place/range.rs"]
 mod range;
+#[path = "../../../rust/crates/value/src/place/selector.rs"]
+mod selector;
 #[path = "../../../rust/crates/tx/src/founder_authority_step.rs"]
 mod founder_authority_step;
 #[path = "../../../rust/crates/value/src/domain_step.rs"]

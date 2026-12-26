@@ -14,7 +14,9 @@ mod page_hits;
 mod ranked_step;
 
 use page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
-use ranked_step::AfterKind;
+use ranked_step::{AfterKind, ProjectedStep, page_order};
+pub(super) use ranked_step::RankOrder;
+pub use ranked_step::RankedPageOrder;
 
 use super::answer_admission as admission;
 use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}, leaf_walk::LeafPlace};
@@ -362,14 +364,6 @@ pub struct RankedPage<R, D = rtdb_index_witness::witness::DerivedFootprint<Summa
     pub meta: Option<RankedPageMeta>,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum RankOrder {
-    Ascending,
-    Descending,
-    Fused,
-    Spatial,
-}
-
 /// The shared ordering prefix. Only the snapshot can contain multiple valid slices.
 pub(crate) fn fused_order<'a>(
     score: F64, table: Option<&'a TableName>, place: &'a [u8], id: &'a [u8],
@@ -448,16 +442,6 @@ impl<'a> RankedHitKey<'a> {
     fn key(self) -> RankKey<'a> { (self.score.into(), self.table, self.id, self.place) }
 }
 
-/// The order of a projected page at an adapter boundary.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum RankedPageOrder {
-    Text,
-    Vector,
-    SpatialDistance,
-    SpatialRegion,
-    Fused,
-}
-
 impl RankedPageOrder {
     pub fn spatial(area: &super::SpatialArea) -> Self {
         match area {
@@ -466,17 +450,8 @@ impl RankedPageOrder {
         }
     }
 
-    fn order(self) -> RankOrder {
-        match self {
-            Self::Text => RankOrder::Descending,
-            Self::Vector => RankOrder::Ascending,
-            Self::SpatialDistance | Self::SpatialRegion => RankOrder::Spatial,
-            Self::Fused => RankOrder::Fused,
-        }
-    }
-
     /// The page limit applied by the native ranked window.
-    pub fn limit(self, requested: u32) -> usize { self.order().limit(requested) }
+    pub fn limit(self, requested: u32) -> usize { page_order(self).limit(requested) }
 
     fn admits_key(self, hit: RankedHitKey<'_>) -> bool {
         ranked_step::ranked_identity(
@@ -496,7 +471,7 @@ impl RankedPageOrder {
         self.admits_position(&next.position) && after.is_none_or(|prior| {
             ranked_step::ranked_successor(
                 self.admits_position(&prior.position), prior.cut == next.cut, prior.generation == next.generation,
-                self.order().compare_positions(&next.position, &prior.position).is_gt(),
+                page_order(self).compare_positions(&next.position, &prior.position).is_gt(),
             )
         })
     }
@@ -508,29 +483,32 @@ impl RankedPageOrder {
         self, after: Option<&'a RankedCursor>, rows: impl IntoIterator<Item = RankedHitKey<'a>>,
         resume: Option<&RankedCursor>,
     ) -> bool {
-        if after.is_some_and(|prior| !self.admits_position(&prior.position))
-            || resume.is_some_and(|next| !self.advances(after, next))
-        {
+        if !ranked_step::projected_bounds(
+            after.map(|prior| self.admits_position(&prior.position)),
+            resume.map(|next| self.advances(after, next)),
+        ) {
             return false;
         }
         let previous = after.map(|prior| RankedHitKey::of(&prior.position));
-        if self == Self::SpatialRegion {
-            let mut seen = BTreeSet::new();
-            return rows.into_iter().all(|hit| {
-                self.admits_key(hit) && Some(hit) != previous && seen.insert((hit.id, hit.place, hit.valid_from))
-            });
-        }
+        let mut seen = BTreeSet::new();
         let mut last: Option<RankedHitKey<'a>> = None;
         for hit in rows {
-            if !self.admits_key(hit) || last.or(previous).is_some_and(|prior| {
-                !self.order().compare_keys(hit.key(), prior.key())
-                    .then_with(|| hit.valid_from.cmp(&prior.valid_from)).is_gt()
-            }) {
-                return false;
-            }
+            if !self.admits_key(hit) { return false; }
+            let step = if self == Self::SpatialRegion {
+                ProjectedStep::Region {
+                    repeated: Some(hit) == previous,
+                    fresh: seen.insert((hit.id, hit.place, hit.valid_from)),
+                }
+            } else {
+                ProjectedStep::Ordered(last.or(previous).map(|prior| {
+                    page_order(self).compare_keys(hit.key(), prior.key())
+                        .then_with(|| hit.valid_from.cmp(&prior.valid_from)).is_gt()
+                }))
+            };
+            if !ranked_step::projected_hit(step) { return false; }
             last = Some(hit);
         }
-        resume.is_none_or(|next| last == Some(RankedHitKey::of(&next.position)))
+        ranked_step::projected_end(self, resume.map(|next| last.map(|hit| hit == RankedHitKey::of(&next.position))))
     }
 }
 
@@ -1125,6 +1103,29 @@ mod tests {
         next.cut = prior.cut;
         next.generation[0] ^= 1;
         assert!(!admits(&next));
+    }
+
+    #[test]
+    fn projected_resumption_requires_the_last_slice_except_for_filtered_regions() {
+        let position = RankedPosition {
+            table: None, score: F64(0.0), cell: 0, id: vec![1], place: vec![2],
+            version: Version(1), ordinal: 0, valid_from: 7,
+        };
+        let resume = RankedCursor {
+            cut: Cut::new([1; 16], 9), generation: GENERATION, ranking: position.binding(GENERATION, RANKING), position,
+        };
+        let last = RankedHitKey::of(&resume.position);
+        let earlier = RankedHitKey { valid_from: 6, ..last };
+        let vector = RankedPageOrder::Vector;
+        assert!(vector.admits_page(None, [earlier, last], Some(&resume)));
+        assert!(!vector.admits_page(None, [earlier], Some(&resume)));
+        assert!(!vector.admits_page(None, [], Some(&resume)));
+        assert!(!vector.admits_page(None, [last, earlier], None));
+        let region = RankedPageOrder::SpatialRegion;
+        assert!(region.admits_page(None, [earlier], Some(&resume)));
+        assert!(region.admits_page(None, [last, earlier], None));
+        assert!(!region.admits_page(None, [earlier, last, earlier], None));
+        assert!(!region.admits_page(Some(&resume), [last], None));
     }
 
     #[test]

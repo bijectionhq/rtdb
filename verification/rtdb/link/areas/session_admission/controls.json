@@ -1,5 +1,19 @@
 [
   {
+    "name": "the_last_identity_goes_unread",
+    "file": "rust/crates/session/src/analytical/slice_step.rs",
+    "find": "    start <= id && id <= stop",
+    "replace": "    start <= id && id < stop",
+    "theorem": "link_contains_id_spec"
+  },
+  {
+    "name": "a_reader_beyond_the_partition_is_accepted",
+    "file": "rust/crates/session/src/analytical/slice_step.rs",
+    "find": "    count > index\n}",
+    "replace": "    count >= index\n}",
+    "theorem": "link_has_slice_spec"
+  },
+  {
     "name": "a_portal_takes_zero_rows",
     "file": "rust/crates/session/src/inputs/input_step.rs",
     "find": "    single_page_rows == Some(1usize)\n}",

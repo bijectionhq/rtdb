@@ -159,11 +159,10 @@ impl PartitionSliceSpec {
     /// each pinned to `erase_mask_digest`.
     pub fn disjoint_slices(count: u32, erase_mask_digest: [u8; 32]) -> Result<Vec<Self>> {
         let ranges = IidRange::partition_uniform(count)?;
-        Ok(ranges
-            .into_iter()
-            .enumerate()
+        Ok((0..count)
+            .zip(ranges)
             .map(|(index, range)| Self {
-                index: index as u32,
+                index,
                 count,
                 iid_range: Some(range),
                 erase_mask_digest,
@@ -206,6 +205,21 @@ mod tests {
             ] {
                 let hits = ranges.iter().filter(|range| range.contains(sample)).count();
                 assert_eq!(hits, 1, "each IID must fall in exactly one slice for count={count}");
+            }
+        }
+    }
+
+    #[test]
+    fn analytical_tickets_keep_every_range_in_order_under_the_same_mask() {
+        let mask = std::array::from_fn(|i| i as u8);
+        assert!(PartitionSliceSpec::disjoint_slices(0, mask).is_err());
+        for count in [1, 3, 7] {
+            let tickets = PartitionSliceSpec::disjoint_slices(count, mask).unwrap();
+            let ranges = IidRange::partition_uniform(count).unwrap();
+            assert_eq!(tickets.len(), count as usize);
+            assert_eq!(tickets.len(), ranges.len());
+            for ((ticket, range), index) in tickets.into_iter().zip(ranges).zip(0..count) {
+                assert_eq!(ticket, PartitionSliceSpec::new(index, count, Some(range), mask).unwrap());
             }
         }
     }

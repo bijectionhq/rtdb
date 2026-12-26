@@ -4,6 +4,35 @@ from shell_tests.base import ShellCase
 
 
 class ProtocolsShellTests(ShellCase):
+    def test_status_admission_keeps_the_exchange_and_both_sources(self):
+        for law, original, mutant in (
+            ("the exchange must fit the operation and open route before projecting its own detail",
+             "self.operation == Operation::Read, granted, self.route, self.error.as_ref().is_some_and(key_is_closed)",
+             "self.operation == Operation::Read, granted, self.route, false"),
+            ("an unverifiable header owns even its missing position",
+             "step::receipt_position(metadata.map(|e| e.receipt_position), body)",
+             "step::receipt_position(None, body)"),
+            ("the selected route controls whether metadata can supplement a decisive body",
+             "step::body_root(route, error)", "error"),
+            ("key failures precede effect admission and an unresolved kind stays open",
+             "error_decides_the_fork(&error), unresolved,", "error_decides_the_fork(&error), false,"),
+            ("status routes use the decoded header and detail of this operation",
+             "select_route(status, operation == Operation::Read, error.as_ref(), reply.as_ref())",
+             "select_route(status, true, error.as_ref(), reply.as_ref())"),
+            ("metadata order follows key closure after checking protobuf fields",
+             "match step::select_header(first, error, closed)", "match step::select_header(None, error, closed)"),
+            ("closed keys act before inspecting the original number of headers and presence of detail",
+             "status.metadata().get_all_bin(ERROR_HEADER).iter().count()", "if error.is_some() { 1 } else { 0 }"),
+            ("the metadata view uses the metadata fork and effect",
+             "decides_fork: error_decides_the_fork(error)", "decides_fork: true"),
+            ("the detail view uses the detail fork and effect",
+             "decides_fork: reply.reason.as_ref().is_some_and(decides_the_fork)", "decides_fork: true"),
+            ("missing diagnostics supply an unspecified effect",
+             "map_or(error_wire::OutcomeEffect::Unspecified as i32, |diagnostics| diagnostics.effect)",
+             "map_or(error_wire::OutcomeEffect::NotApplied as i32, |diagnostics| diagnostics.effect)"),
+        ):
+            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
+
     def test_unary_admission_charges_the_checked_body_before_handoff(self):
         self.check_rejected_replacements(
             "staged-publication", "the shared writer forwards the same admitted request and deadline to its peer",

@@ -117,6 +117,11 @@
     "proof::ranked_step::described_item_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::position_heap_total_bytes": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_score_valid": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::laws::only_regions_admit_hidden_candidates": "verification/verus/w11_ttqel_steps/laws.rs",
+    "proof::ranked_step::page_order": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_bounds": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_end": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "proof::ranked_step::projected_hit": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_identity": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_position": "rust/crates/typed/src/query/ranked/ranked_step.rs",
     "proof::ranked_step::ranked_successor": "rust/crates/typed/src/query/ranked/ranked_step.rs",
@@ -1764,6 +1769,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_vector_orders_the_worst_hit_first": {
+      "defect": "Vector distance uses the descending text ordering.",
+      "mutate": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::Vector => RankOrder::Ascending,", "replace": "RankedPageOrder::Vector => RankOrder::Descending,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "function": "page_order", "category": "postcondition not satisfied"}]
+    },
+    "a_terminal_ranked_page_ignores_the_lower_bound": {
+      "defect": "The page has no continuation and its invalid start is accepted.",
+      "mutate": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "find": "prior.unwrap_or(true) && advanced.unwrap_or(true)", "replace": "advanced.unwrap_or(true)"}],
+      "expect": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "function": "projected_bounds", "category": "postcondition not satisfied"}]
+    },
+    "a_region_replays_the_prior_hit": {
+      "defect": "A previous page boundary can reappear when it first enters the set.",
+      "mutate": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "find": "=> fresh && !repeated,", "replace": "=> fresh,"}],
+      "expect": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "function": "projected_hit", "category": "postcondition not satisfied"}]
+    },
+    "a_filtered_region_cannot_continue": {
+      "defect": "A filtered region requires a last visible hit to continue.",
+      "mutate": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "find": "RankedPageOrder::SpatialRegion => true,", "replace": "RankedPageOrder::SpatialRegion => matches!(resume, None | Some(Some(true))),"}],
+      "expect": [{"file": "rust/crates/typed/src/query/ranked/ranked_step.rs", "function": "projected_end", "category": "postcondition not satisfied"}]
     },
     "ranked_fused_without_table": {
       "defect": "Admits an anonymous leg of a fused page.",
