@@ -49704,6 +49704,9 @@
         "rtdb_lang::regex_work::compile_scratch": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::empty_match": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::name_end": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::reference": "rust/crates/lang/src/regex_work.rs",
+        "rtdb_lang::regex_work::replacement_flags": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::regex_work::search_budget": "rust/crates/lang/src/regex_work.rs",
         "rtdb_lang::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs",
@@ -50277,6 +50280,30 @@
           "file": "rust/crates/lang/src/regex_work.rs",
           "find": "pattern.saturating_mul(8)",
           "replace": "pattern.saturating_mul(2)"
+        },
+        "regex_work_drop_explicit_flags": {
+          "function": "rtdb_lang::regex_work::replacement_flags",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "1 => first_text,",
+          "replace": "1 => Some(empty),"
+        },
+        "regex_work_miss_brace": {
+          "function": "rtdb_lang::regex_work::name_end",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "return Some(at);",
+          "replace": "return None;"
+        },
+        "regex_work_missing_becomes_escape": {
+          "function": "rtdb_lang::regex_work::reference",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "None => Reference::Missing,",
+          "replace": "None => Reference::Escape,"
+        },
+        "regex_work_wrong_reference_group": {
+          "function": "rtdb_lang::regex_work::reference",
+          "file": "rust/crates/lang/src/regex_work.rs",
+          "find": "        Reference::Number(group, used)\n",
+          "replace": "        Reference::Number(0, used)\n"
         },
         "regex_work_capture_past_end": {
           "function": "rtdb_lang::regex_work::extend_capture",

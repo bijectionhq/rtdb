@@ -16,7 +16,7 @@ use rtdb_value::{
 
 use crate::errors::{INVALID_PATTERN, INVALID_REPLACEMENT, PATTERN_LIMIT, UNSUPPORTED_CONSTRUCT};
 use crate::regex_step::unmatched_start;
-use crate::regex_work::{capture_digit, charge_search, search_budget};
+use crate::regex_work::{Reference, charge_search, reference, replacement_flags, search_budget};
 
 pub use crate::regex_step::bytes_like;
 pub use crate::regex_work::PATTERN_BYTES;
@@ -132,16 +132,14 @@ impl<'a> CompiledReplacement<'a> {
         tail: &[&Value],
         allocation: &AllocationScope,
     ) -> Result<Self> {
-        let flags = match tail {
-            [] => "",
-            [Value::Utf8(flags)] => flags,
-            _ => {
-                return Err(Anomaly::from_code(
-                    crate::errors::UNSUPPORTED_CALL_OPTION,
-                    "REGEXP_REPLACE does not support a start position or occurrence",
-                ));
-            }
+        let first = match tail.first() {
+            Some(Value::Utf8(flags)) => Some(flags.as_str()),
+            _ => None,
         };
+        let flags = replacement_flags(tail.len(), first, "").ok_or_else(|| Anomaly::from_code(
+            crate::errors::UNSUPPORTED_CALL_OPTION,
+            "REGEXP_REPLACE does not support a start position or occurrence",
+        ))?;
         let program = RegexProgram::compile(pattern, flags, allocation)?;
         Ok(Self {
             program,
@@ -226,41 +224,40 @@ fn replacement_parts<'a>(
             continue;
         }
         let (prefix, rest) = template.split_at(1);
-        if let Some(next) = rest.bytes().next().and_then(capture_digit) {
-            let (group, consumed) = crate::regex_work::capture_prefix(rest.as_bytes(), regex.captures_len());
-            if consumed == 0 {
+        match reference(prefix == "\\", rest.as_bytes(), regex.captures_len()) {
+            Reference::Number(group, consumed) => {
+                try_push(&mut parts, ReplacementPart::Group(group))?;
+                template = rest.split_at(consumed).1;
+            }
+            Reference::Undefined(next) => {
                 return Err(invalid_replacement(format!(
                     "Replacement references undefined capture group {next}"
                 )));
             }
-            try_push(&mut parts, ReplacementPart::Group(group))?;
-            template = rest.split_at(consumed).1;
-        } else if prefix == "\\" {
-            let Some(ch) = rest.chars().next() else {
-                return Err(invalid_replacement(
-                    "Replacement template ends with a trailing backslash",
-                ));
-            };
-            let (literal, tail) = rest.split_at(ch.len_utf8());
-            try_push(&mut parts, ReplacementPart::Literal(literal))?;
-            template = tail;
-        } else if let Some((name, tail)) =
-            rest.strip_prefix('{').and_then(|rest| rest.split_once('}'))
-        {
-            let group = regex
-                .capture_names()
-                .position(|candidate| candidate == Some(name))
-                .ok_or_else(|| {
-                    invalid_replacement(format!(
+            Reference::Escape => {
+                let Some(ch) = rest.chars().next() else {
+                    return Err(invalid_replacement(
+                        "Replacement template ends with a trailing backslash",
+                    ));
+                };
+                let (literal, tail) = rest.split_at(ch.len_utf8());
+                try_push(&mut parts, ReplacementPart::Literal(literal))?;
+                template = tail;
+            }
+            Reference::Name(end) => {
+                let (before_close, from_close) = rest.split_at(end);
+                let name = before_close.split_at(1).1;
+                let group = regex.capture_names()
+                    .position(|candidate| candidate == Some(name))
+                    .ok_or_else(|| invalid_replacement(format!(
                         "Replacement references undefined capture group {name:?}"
-                    ))
-                })?;
-            try_push(&mut parts, ReplacementPart::Group(group))?;
-            template = tail;
-        } else {
-            return Err(invalid_replacement(
+                    )))?;
+                try_push(&mut parts, ReplacementPart::Group(group))?;
+                template = from_close.split_at(1).1;
+            }
+            Reference::Missing => return Err(invalid_replacement(
                 "Expected a capture reference after '$' in replacement template",
-            ));
+            )),
         }
     }
     Ok(parts)
@@ -349,6 +346,19 @@ mod tests {
         let error = RegexProgram::compile("(a)", "", &tight).unwrap_err();
         assert!(error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn replacement_resolves_groups_and_escapes_only_after_a_match() {
+        let scope = AllocationScope::new(&MemoryBudget::new(1 << 24)).unwrap();
+        let template = r"X${letter}-$12-\1-\🦀";
+        let named = CompiledReplacement::for_call("(?P<letter>a)", template, &[], &scope).unwrap();
+        assert_eq!(named.replace("ba", &scope).unwrap(), "bXa-a2-a-🦀");
+        for invalid in [r"${missing}", r"${open", "$9", "\\"] {
+            let replacement = CompiledReplacement::for_call("a", invalid, &[], &scope).unwrap();
+            assert_eq!(replacement.replace("b", &scope).unwrap(), "b");
+            assert_eq!(replacement.replace("a", &scope).unwrap_err().code, INVALID_REPLACEMENT);
+        }
     }
 
     #[test]

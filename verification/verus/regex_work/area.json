@@ -1,5 +1,5 @@
 {
-  "summary": "Numeric replacement references consume exactly the consecutive digits that keep the index in range. Each admitted regex flag sets its own bit and preserves every earlier bit. Replacement search work starts at a capped linear allowance. Each admitted search consumes its full suffix including the end position. The caller supplies the input length and the next match offset.",
+  "summary": "REGEXP_REPLACE accepts one optional text argument. Both introducers admit decimal references up to the last defined capture prefix. Only a dollar introduces a name, ending at the first closing brace. Each admitted regex flag preserves every earlier bit. Each search consumes its full suffix and end position from the capped linear allowance. The caller supplies lengths, match offsets, text projection and the compiled capture names.",
   "caller_sources": ["rust/crates/lang/src/regex.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
@@ -7,6 +7,9 @@
     "proof::regex_work::capture_digit": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::capture_prefix": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::extend_capture": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::name_end": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::reference": "rust/crates/lang/src/regex_work.rs",
+    "proof::regex_work::replacement_flags": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::RegexFlags::with_flag": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::replacement_capacity": "rust/crates/lang/src/regex_work.rs",
     "proof::regex_work::binary_like_bytes": "rust/crates/lang/src/regex_work.rs",
@@ -15,6 +18,58 @@
     "proof::regex_work::charge_search": "rust/crates/lang/src/regex_work.rs"
   },
   "controls": {
+    "accept_extra_replacement_options": {
+      "defect": "Silently ignore an occurrence after the flags.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "1 => first_text,",
+        "replace": "1 | 2 => first_text,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "replacement_flags",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "include_closing_brace": {
+      "defect": "The closing brace becomes part of the name.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "return Some(at);",
+        "replace": "return Some(at + 1);"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "name_end",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "escape_opens_a_name": {
+      "defect": "A backslash before a brace causes a capture name lookup.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "else if slash {",
+        "replace": "else if !slash {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "reference",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "refuse_whole_match_reference": {
+      "defect": "A reference to capture zero is refused even when the match exists.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "find": "if digit as usize >= count {",
+        "replace": "if digit == 0 || digit as usize >= count {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/regex_work.rs",
+        "function": "reference",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "discard_digit_value": {
       "defect": "Every digit names capture group zero.",
       "mutate": [{

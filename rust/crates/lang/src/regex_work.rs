@@ -18,6 +18,20 @@ pub(crate) fn compile_scratch(bytes: usize) -> Option<usize> {
     if bytes > PATTERN_BYTES { None } else { Some(bytes * 64) }
 }
 
+/// REGEXP_REPLACE admits only an optional text flag argument after its template.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    arity == 0 ==> out == Some(empty),
+    arity == 1 ==> out == first_text,
+    arity > 1 ==> out is None,
+))]
+pub(crate) fn replacement_flags<T>(arity: usize, first_text: Option<T>, empty: T) -> Option<T> {
+    match arity {
+        0 => Some(empty),
+        1 => first_text,
+        _ => None,
+    }
+}
+
 /// Typed flags admitted by RTDB regular expressions (`i`, `s`, `m`, `x`).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
@@ -128,6 +142,20 @@ pub open spec fn capture_number(text: Seq<u8>, n: nat) -> int
     } else { -1 }
 }
 
+pub open spec fn digit_first(text: Seq<u8>) -> bool {
+    text.len() > 0 && 48 <= text[0] <= 57
+}
+
+pub open spec fn braced(text: Seq<u8>) -> bool {
+    text.len() > 0 && text[0] == 123 && exists|i: int| 1 <= i < text.len() && #[trigger] text[i] == 125
+}
+
+pub open spec fn first_close(text: Seq<u8>, end: usize) -> bool {
+    &&& 1 <= end < text.len()
+    &&& text[end as int] == 125
+    &&& forall|i: int| 1 <= i < end ==> #[trigger] text[i] != 125
+}
+
 }
 
 /// Decode the same ASCII digit in a group index and in its undefined-group diagnostic.
@@ -157,6 +185,7 @@ fn extend_capture(group: usize, byte: u8, count: usize) -> Option<usize> {
     out.1 <= text@.len(),
     out.0 == capture_number(text@, out.1 as nat),
     out.1 > 0 ==> out.0 < count,
+    forall|i: int| 0 <= i < out.1 ==> 48 <= #[trigger] text@[i] <= 57,
     out.1 < text@.len() ==> (
         capture_number(text@, out.1 as nat + 1) < 0 ||
         capture_number(text@, out.1 as nat + 1) >= count
@@ -169,6 +198,7 @@ pub(crate) fn capture_prefix(text: &[u8], count: usize) -> (usize, usize) {
             used <= text@.len(),
             group == capture_number(text@, used as nat),
             used > 0 ==> group < count,
+            forall|i: int| 0 <= i < used ==> 48 <= #[trigger] text@[i] <= 57,
         decreases text@.len() - used,
     ))]
     while used < text.len() {
@@ -181,9 +211,104 @@ pub(crate) fn capture_prefix(text: &[u8], count: usize) -> (usize, usize) {
     (group, used)
 }
 
+/// Braces are ASCII delimiters, so the first closing byte ends a complete UTF-8 name.
+#[allow(clippy::indexing_slicing, reason = "Both the first byte and each subsequent byte are guarded by the length.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> braced(text@),
+    out matches Some(end) ==> first_close(text@, end),
+))]
+fn name_end(text: &[u8]) -> Option<usize> {
+    if text.is_empty() || text[0] != b'{' { return None; }
+    let mut at = 1usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= at <= text@.len(),
+            text@[0] == 123,
+            forall|i: int| 1 <= i < at ==> #[trigger] text@[i] != 125,
+        decreases text@.len() - at,
+    ))]
+    while at < text.len() {
+        if text[at] == b'}' {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(exists|i: int| 1 <= i < text@.len() && #[trigger] text@[i] == 125) by {
+                assert(text@[at as int] == 125);
+            } }
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum Reference {
+    Number(usize, usize),
+    Undefined(u8),
+    Escape,
+    Name(usize),
+    Missing,
+}
+
+/// Both introducers take numeric groups. Only a dollar introduces a braced name.
+#[allow(clippy::indexing_slicing, reason = "An empty suffix has no first digit.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Escape) <==> (slash && !digit_first(text@)),
+    (out is Name) <==> (!slash && braced(text@)),
+    (out is Missing) <==> (!slash && !digit_first(text@) && !braced(text@)),
+    (out is Undefined) <==> (digit_first(text@) && text@[0] - 48 >= count),
+    (out is Number) <==> (digit_first(text@) && text@[0] - 48 < count),
+    out matches Reference::Undefined(digit) ==> digit == text@[0] - 48,
+    out matches Reference::Name(end) ==> first_close(text@, end),
+    out matches Reference::Number(group, used) ==> (
+        0 < used <= text@.len() && group < count && group == capture_number(text@, used as nat)
+        && (forall|i: int| 0 <= i < used ==> 48 <= #[trigger] text@[i] <= 57)
+        && (used < text@.len() ==> (capture_number(text@, used as nat + 1) < 0 ||
+            capture_number(text@, used as nat + 1) >= count))),
+))]
+pub(crate) fn reference(slash: bool, text: &[u8], count: usize) -> Reference {
+    let first = if text.is_empty() { None } else { capture_digit(text[0]) };
+    if let Some(digit) = first {
+        if digit as usize >= count { return Reference::Undefined(digit); }
+        let (group, used) = capture_prefix(text, count);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(used > 0) by { reveal_with_fuel(capture_number, 2); } }
+        Reference::Number(group, used)
+    } else if slash {
+        Reference::Escape
+    } else {
+        match name_end(text) {
+            Some(end) => Reference::Name(end),
+            None => Reference::Missing,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_text_argument_is_the_only_supported_tail() {
+        assert_eq!(replacement_flags(0, None, ""), Some(""));
+        assert_eq!(replacement_flags(1, Some("i"), ""), Some("i"));
+        assert_eq!(replacement_flags(1, None, ""), None);
+        assert_eq!(replacement_flags(2, Some("i"), ""), None);
+    }
+
+    #[test]
+    fn numeric_references_precede_escapes_and_names_end_at_the_first_close() {
+        for slash in [false, true] {
+            assert_eq!(reference(slash, b"0129", 13), Reference::Number(12, 3));
+            assert_eq!(reference(slash, b"3", 3), Reference::Undefined(3));
+        }
+        assert_eq!(reference(false, "{é}x}".as_bytes(), 1), Reference::Name(3));
+        assert_eq!(reference(true, b"{x}", 1), Reference::Escape);
+        assert_eq!(reference(false, b"{x", 1), Reference::Missing);
+        assert_eq!(reference(false, b"", 1), Reference::Missing);
+        assert_eq!(reference(false, b"{}", 1), Reference::Name(1));
+    }
 
     #[test]
     fn the_last_admitted_pattern_reserves_four_mib() {
