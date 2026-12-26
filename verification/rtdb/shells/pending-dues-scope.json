@@ -55,7 +55,13 @@
       ],
       "require": {
         "paging hashes only the versioned domain, reader and erasure mask": "fn paging_context\\(&self, erasures: \\[u8; 32\\]\\) -> \\[u8; 32\\] \\{\\s*Sha256::new_with_prefix\\(b\"rtdb\\.cell/pending-dues-context/v1\\\\0\"\\)\\s*\\.chain_update\\(self\\.reader\\.read_fingerprint\\(\\)\\)\\.chain_update\\(erasures\\)\\.finalize\\(\\)\\.into\\(\\)\\s*\\}",
-        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "fn admits_home\\(&self\\) -> bool \\{ self\\.owner\\.is_none_or\\(\\|owner\\| owner == HOME_OWNER\\) \\}"
+        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "fn admits_home\\(&self\\) -> bool \\{\\s*pending_step::admits_owner\\(self\\.owner, HOME_OWNER\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/pending/pending_step.rs"],
+      "require": {
+        "only a matching or unrestricted owner admits Home": "fn admits_owner\\(owner: Option<u32>, home: u32\\) -> bool \\{\\s*match owner \\{\\s*Some\\(owner\\) => owner == home,\\s*None => true,\\s*\\}\\s*\\}"
       }
     },
     {

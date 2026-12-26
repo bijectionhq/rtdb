@@ -670,8 +670,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         for law, original, mutants in (
             ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
-             "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
-             ("true",)),
+             "pending_step::admits_owner(self.owner, HOME_OWNER)",
+             ("true", "pending_step::admits_owner(None, HOME_OWNER)")),
+            ("only a matching or unrestricted owner admits Home",
+             "Some(owner) => owner == home,\n        None => true,",
+             ("Some(owner) => owner != home,\n        None => true,",
+              "Some(_) => true,\n        None => true,",
+              "Some(owner) => owner == home,\n        None => false,")),
             ("never-placed deadline reads open no shard roots",
              "RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(database));",
              ("RowDeadlineIndex::new(access.registers.deadlines(), memory, access.cell.as_str(), Db(other));",)),

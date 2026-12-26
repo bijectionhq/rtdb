@@ -3,10 +3,19 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/continuation.rs"],
       "require": {
-        "only the erase sentinel ends a page for a busy database": "fn busy_loss\\(code: &str\\) -> Option<PageLoss> \\{\\s*\\(code == ERASED_SINCE_BASIS\\.name\\)\\.then_some\\(PageLoss::Erased\\)\\s*\\}",
+        "only the erase sentinel ends a page for a busy database": "fn page_event\\(reason: &Reason\\) -> Event \\{\\s*use Reason::\\*;\\s*match reason \\{\\s*Busy\\(busy\\) => continuation_step::busy_event\\(busy\\.code\\.as_bytes\\(\\), ERASED_SINCE_BASIS\\.name\\.as_bytes\\(\\)\\),",
+        "the classified event selects the corresponding page loss": "fn page_loss\\(reason: &Reason\\) -> Option<PageLoss> \\{\\s*continuation_step::loss\\(page_event\\(reason\\), PageLoss::Erased, PageLoss::Retired, PageLoss::Restored, PageLoss::Differs\\)\\s*\\}",
         "the restarted reason drops the work before leaving": "(?s)fn told_reason\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => reason,\\s*PageTold::BeginAgain => \\{[^}]*?work\\.discard\\(\\);\\s*Reason::RankedContinuationStale\\(Empty \\{\\}\\)",
         "only the custody fields survive the rebuilt refusal": "(?s)fn told\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => refusal,\\s*PageTold::BeginAgain => \\{[^}]*?let Refusal \\{ edep_evidence, registry_owners, \\.\\. \\} = refusal;\\s*Refusal \\{ edep_evidence, registry_owners, \\.\\.Refusal::for_verb\\(verb, Reason::RankedContinuationStale\\(Empty \\{\\}\\), true\\) \\}",
-        "a status restarts through the same refusal and reveals no other message": "(?s)fn told_status\\(.*?match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => status,\\s*PageTold::BeginAgain => status_from_refusal\\(told\\(verb, continues, refusal\\), \"This page cannot be continued\\. Begin the read again\\.\"\\)"
+        "a status restarts through the same refusal and reveals no other message": "fn told_status\\(verb: Verb, continues: bool, status: Status\\) -> Status \\{\\s*let Some\\(refusal\\) = decode_status_refusal\\(&status\\) else \\{ return status \\};\\s*let loss = refusal\\.reason\\.as_ref\\(\\)\\.and_then\\(page_loss\\);\\s*match page_told\\(continues, loss\\) \\{\\s*PageTold::AsItIs => status,\\s*PageTold::BeginAgain => status_from_refusal\\(told\\(verb, continues, refusal\\), continuation_step::restart_message\\(\\)\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/continuation_step.rs"],
+      "require": {
+        "the busy event carries exact code equality": "fn busy_event\\(code: &\\[u8\\], erase_code: &\\[u8\\]\\) -> Event \\{\\s*Event::Busy\\(same_code\\(code, erase_code\\)\\)\\s*\\}",
+        "only an erase or a matching busy code selects erase loss": "fn is_erase\\(event: Event\\) -> bool \\{\\s*matches!\\(event, Event::Erase \\| Event::Busy\\(true\\)\\)\\s*\\}",
+        "restart text is independent of the refusal": "fn restart_message\\(\\) -> &'static str \\{\\s*\"This page cannot be continued\\. Begin the read again\\.\"\\s*\\}"
       }
     },
     {
