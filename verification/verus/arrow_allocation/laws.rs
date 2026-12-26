@@ -2,10 +2,52 @@
 
 use crate::allocation::{block_total, copies, copy_metadata, copy_summed, rounded, summed, CopyCost, BLOCK_ALIGNMENT};
 use crate::message_frame::least_multiple;
-use crate::validity::{flags, null_rows};
+use crate::validity::{decoded_exact, flags, null_rows, observe, omitted, patch_offset, probe_limit};
 use vstd::prelude::*;
 
 verus! {
+
+/// Counting in either order gives the same refusal or the same need for a bitmap.
+fn count_order_does_not_hide_a_bad_node(first: i64, second: i64) {
+    let a = match observe(false, first) {
+        Some(seen) => observe(seen, second),
+        None => None,
+    };
+    let b = match observe(false, second) {
+        Some(seen) => observe(seen, first),
+        None => None,
+    };
+    assert(a == b);
+    assert(a is None <==> first < -1 || second < -1);
+    assert(a == Some(false) <==> first >= 0 && second >= 0);
+}
+
+/// A full node in the metadata leaves exactly its second word for the patch.
+fn a_node_holds_its_count(node: usize, base: usize, size: usize)
+    requires base <= node, node - base + 16 <= size,
+{
+    match patch_offset(node, base) {
+        Some(at) => assert(at == node - base + 8 && at + 8 <= size),
+        None => assert(false),
+    }
+}
+
+/// Stopping after one excess byte never turns a long bitmap into an exact one.
+fn probing_preserves_exactness(expected: usize, actual: usize)
+    requires expected < u64::MAX,
+{
+    let empty = omitted(expected);
+    let exact = decoded_exact(expected, actual);
+    match probe_limit(expected as u64) {
+        Some(limit) => {
+            let seen = if actual as u64 >= limit { limit as usize } else { actual };
+            let accepted = decoded_exact(expected, seen);
+            assert(accepted == exact);
+            assert(empty && accepted ==> actual == 0);
+        },
+        None => assert(false),
+    }
+}
 
 /// Charging a footer once as permanent metadata gives exactly the initial decoder reservation.
 fn footer_is_paid_once(length: usize, base: usize)

@@ -2,7 +2,7 @@ use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema};
 use rtdb_value::error::Result;
-use super::{column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span, invalid, validity::null_rows, within};
+use super::{column_shape::ColumnShape, compressed_buffer_length, decoded_buffer_span, invalid, validity, within};
 
 #[cfg(test)]
 mod tests;
@@ -15,8 +15,9 @@ pub(super) fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Re
         let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));
         let Some(batch) = batch else { return Ok(()); };
         let nodes = batch.nodes().ok_or_else(|| invalid("Arrow batch has no field nodes"))?;
-        if nodes.iter().any(|node| node.null_count() < -1) { return Err(invalid("Arrow null count is below the unknown-count sentinel")); }
-        if !nodes.iter().any(|node| node.null_count() == -1) { return Ok(()); }
+        let unknown = nodes.iter().try_fold(false, |seen, node| validity::observe(seen, node.null_count()))
+            .ok_or_else(|| invalid("Arrow null count is below the unknown-count sentinel"))?;
+        if !unknown { return Ok(()); }
         let mut counts = NullCounts { batch, body, version: message.version(), metadata_base: metadata.as_ptr() as usize,
             node: 0, buffer: 0, variadic: 0, patches: Vec::with_capacity(nodes.len()) };
         if let Some(dictionary) = message.header_as_dictionary_batch() {
@@ -27,8 +28,9 @@ pub(super) fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Re
         } else {
             for field in schema.fields() { counts.field(field.data_type(), 0)?; }
         }
-        if counts.node != nodes.len() || counts.buffer != batch.buffers().map_or(0, |buffers| buffers.len())
-            || counts.variadic != batch.variadicBufferCounts().map_or(0, |counts| counts.len()) {
+        let stated = (nodes.len(), batch.buffers().map_or(0, |buffers| buffers.len()),
+            batch.variadicBufferCounts().map_or(0, |counts| counts.len()));
+        if !validity::exhausted((counts.node, counts.buffer, counts.variadic), stated) {
             return Err(invalid("Arrow schema and field-node inventory disagree"));
         }
         counts.patches
@@ -66,7 +68,7 @@ impl NullCounts<'_> {
                 Some(nulls) => nulls,
                 None => self.validity_count(length)?,
             };
-            let offset = (node.0.as_ptr() as usize).checked_sub(self.metadata_base).and_then(|offset| offset.checked_add(8))
+            let offset = validity::patch_offset(node.0.as_ptr() as usize, self.metadata_base)
                 .ok_or_else(|| invalid("Arrow null-count slot precedes metadata"))?;
             self.patches.push((offset, i64::try_from(count).map_err(invalid)?));
         }
@@ -99,7 +101,7 @@ impl NullCounts<'_> {
         let buffer = buffers.get(self.buffer);
         let compression = self.batch.compression();
         let (span, expected, decompresses) = decoded_buffer_span(buffer, self.body.len(), compression.is_some(), |start| compressed_buffer_length(self.body, start))?;
-        if expected == 0 { return Ok(0); }
+        if validity::omitted(expected) { return Ok(0); }
         let bits = match compression.filter(|_| decompresses) {
             Some(compression) => {
                 let packed = within(self.body, span.start + 8..span.end)?;
@@ -108,7 +110,8 @@ impl NullCounts<'_> {
                 decoded.try_reserve_exact(expected).map_err(invalid)?;
                 match compression.codec() {
                     CompressionType::LZ4_FRAME => {
-                        let limit = u64::try_from(expected).map_err(invalid)?.checked_add(1).ok_or_else(|| invalid("Arrow validity length overflow"))?;
+                        let limit = validity::probe_limit(u64::try_from(expected).map_err(invalid)?)
+                            .ok_or_else(|| invalid("Arrow validity length overflow"))?;
                         let mut decoder = lz4_flex::frame::FrameDecoder::new(packed).take(limit);
                         decoder.read_to_end(&mut decoded).map_err(invalid)?;
                     }
@@ -117,11 +120,11 @@ impl NullCounts<'_> {
                     }
                     _ => return Err(invalid("Unknown Arrow validity compression codec")),
                 }
-                if decoded.len() != expected { return Err(invalid("Arrow validity differs from its declared buffer length")); }
+                if !validity::decoded_exact(expected, decoded.len()) { return Err(invalid("Arrow validity differs from its declared buffer length")); }
                 Cow::Owned(decoded)
             }
             None => Cow::Borrowed(within(self.body, span.end - expected..span.end)?),
         };
-        null_rows(&bits, length).ok_or_else(|| invalid("Arrow validity bitmap is shorter than its field"))
+        validity::null_rows(&bits, length).ok_or_else(|| invalid("Arrow validity bitmap is shorter than its field"))
     }
 }

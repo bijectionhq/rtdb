@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_trailing_byte_is_invisible",
+    "file": "rust/crates/format/src/ipc/validity.rs",
+    "find": "out == (expected == decoded)",
+    "replace": "out == (expected <= decoded)",
+    "theorem": "link_decoded_exact"
+  },
+  {
+    "name": "a_single_byte_counts_as_no_bitmap",
+    "file": "rust/crates/format/src/ipc/validity.rs",
+    "find": "out == (expected == 0)",
+    "replace": "out == (expected <= 1)",
+    "theorem": "link_omitted"
+  }
+]

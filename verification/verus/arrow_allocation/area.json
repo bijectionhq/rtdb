@@ -42,13 +42,52 @@
     "proof::allocation::CopyCost::with": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::CopyCost::total": "rust/crates/format/src/ipc/allocation.rs",
     "proof::allocation::pages_only_add": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::validity::decoded_exact": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::exhausted": "rust/crates/format/src/ipc/validity.rs",
     "proof::validity::null_rows": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::observe": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::omitted": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::patch_offset": "rust/crates/format/src/ipc/validity.rs",
+    "proof::validity::probe_limit": "rust/crates/format/src/ipc/validity.rs",
+    "proof::laws::count_order_does_not_hide_a_bad_node": "verification/verus/arrow_allocation/laws.rs",
+    "proof::laws::a_node_holds_its_count": "verification/verus/arrow_allocation/laws.rs",
+    "proof::laws::probing_preserves_exactness": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::a_copied_block_is_reserved": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::a_lent_block_is_reserved": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::every_message_is_paid": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "invalid_count_hidden_by_unknown": {
+      "defect": "The first unknown count makes a later malformed node acceptable.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "if count < -1 { None }", "replace": "if !unknown && count < -1 { None }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "observe", "category": "postcondition not satisfied"}]
+    },
+    "patch_overwrites_row_count": {
+      "defect": "The patch overwrites the length word in place of its null count.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "relative.checked_add(8)", "replace": "Some(relative)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "patch_offset", "category": "postcondition not satisfied"}]
+    },
+    "trailing_counts_ignored": {
+      "defect": "The walk leaves unused variadic counts.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "used.2 == stated.2", "replace": "used.2 <= stated.2"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "exhausted", "category": "postcondition not satisfied"}]
+    },
+    "one_byte_means_omitted": {
+      "defect": "A one-byte bitmap is treated as all valid.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "{ expected == 0 }", "replace": "{ expected <= 1 }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "omitted", "category": "postcondition not satisfied"}]
+    },
+    "excess_never_observed": {
+      "defect": "The LZ4 reader stops before any excess can be observed.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "expected.checked_add(1)", "replace": "Some(expected)"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "probe_limit", "category": "postcondition not satisfied"}]
+    },
+    "accepts_short_bitmap": {
+      "defect": "Short decoded output can still reach row counting.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "{ decoded == expected }", "replace": "{ decoded <= expected }"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "decoded_exact", "category": "postcondition not satisfied"}]
+    },
     "copy_loses_decoder_base": {
       "defect": "The metadata charge loses the temporary decoder base.",
       "mutate": [{"file": "rust/crates/format/src/ipc/allocation.rs", "find": "addressed(64 * length as u128 + base as u128)", "replace": "addressed(64 * length as u128)"}],

@@ -91,6 +91,48 @@ proof fn one_byte_more(bitmap: Seq<u8>, byte: int, count: int)
 
 }
 
+/// A malformed count takes priority over an earlier request to fill an unknown count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> count < -1,
+    out == Some(true) <==> count >= -1 && (unknown || count == -1),
+    out == Some(false) <==> count >= 0 && !unknown,
+))]
+pub(super) fn observe(unknown: bool, count: i64) -> Option<bool> {
+    if count < -1 { None } else { Some(unknown || count == -1) }
+}
+
+/// The null count is the second eight-byte field of an Arrow field node.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> base <= node && node - base + 8 <= usize::MAX,
+    out matches Some(at) ==> at + base == node + 8,
+))]
+pub(super) fn patch_offset(node: usize, base: usize) -> Option<usize> {
+    let relative = node.checked_sub(base)?;
+    relative.checked_add(8)
+}
+
+/// The schema walk must consume the entire node, buffer and variadic count inventories.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used == stated))]
+pub(super) fn exhausted(used: (usize, usize, usize), stated: (usize, usize, usize)) -> bool {
+    used.0 == stated.0 && used.1 == stated.1 && used.2 == stated.2
+}
+
+/// A zero-length validity buffer denotes an omitted bitmap, including for a compressed batch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expected == 0)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.noSelection
+pub(super) fn omitted(expected: usize) -> bool { expected == 0 }
+
+/// An LZ4 reader must be able to observe the first excess byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> expected < u64::MAX,
+    out matches Some(limit) ==> limit == expected + 1,
+))]
+pub(super) fn probe_limit(expected: u64) -> Option<u64> { expected.checked_add(1) }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expected == decoded)))]
+// lean-link: arrow_validity = RTDB.Read.ValueColumns.sameExtent
+pub(super) fn decoded_exact(expected: usize, decoded: usize) -> bool { decoded == expected }
+
 /// How many of the first `rows` bits are clear. `None` where the bitmap holds fewer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> rows <= 8 * bitmap@.len(),
@@ -135,7 +177,38 @@ pub(super) fn null_rows(bitmap: &[u8], rows: usize) -> Option<usize> {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::null_rows;
+    use super::*;
+
+    #[test]
+    fn a_late_invalid_count_overrides_an_unknown_count() {
+        assert_eq!([0, 3].into_iter().try_fold(false, observe), Some(false));
+        assert_eq!([-1, 3].into_iter().try_fold(false, observe), Some(true));
+        assert_eq!([-1, 3, -2].into_iter().try_fold(false, observe), None);
+        assert_eq!([-2, -1].into_iter().try_fold(false, observe), None);
+    }
+
+    #[test]
+    fn a_count_is_patched_only_at_its_relative_slot() {
+        assert_eq!(patch_offset(usize::MAX, usize::MAX), Some(8));
+        assert_eq!(patch_offset(1, 2), None);
+        assert_eq!(patch_offset(usize::MAX, 8), Some(usize::MAX));
+        assert_eq!(patch_offset(usize::MAX, 7), None);
+        assert!(exhausted((2, 4, 1), (2, 4, 1)));
+        assert!(!exhausted((2, 4, 1), (2, 4, 2)));
+        assert!(!exhausted((2, 5, 1), (2, 4, 1)));
+        assert!(!exhausted((1, 4, 1), (2, 4, 1)));
+    }
+
+    #[test]
+    fn probing_excess_cannot_make_a_long_bitmap_fit() {
+        assert!(omitted(0));
+        assert!(!omitted(1));
+        assert_eq!(probe_limit(u64::MAX), None);
+        assert_eq!(probe_limit(3), Some(4));
+        assert!(!decoded_exact(3, 2));
+        assert!(decoded_exact(3, 3));
+        assert!(!decoded_exact(3, 4));
+    }
 
     #[test]
     fn the_clear_bits_of_the_rows_are_counted_and_no_other() {

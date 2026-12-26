@@ -34918,7 +34918,13 @@
         "rtdb_format::ipc::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
         "rtdb_format::ipc::slice_rules::partial_bitmap_span": "rust/crates/format/src/ipc/slice_rules.rs",
         "rtdb_format::ipc::slice_rules::span_bitmap_matches": "rust/crates/format/src/ipc/slice_rules.rs",
+        "rtdb_format::ipc::validity::decoded_exact": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::exhausted": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::validity::null_rows": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::observe": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::omitted": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::patch_offset": "rust/crates/format/src/ipc/validity.rs",
+        "rtdb_format::ipc::validity::probe_limit": "rust/crates/format/src/ipc/validity.rs",
         "rtdb_format::ipc::write_step::alignment_padding_64": "rust/crates/format/src/ipc/write_step.rs",
         "rtdb_format::ipc::write_step::block_bound_bytes": "rust/crates/format/src/ipc/write_step.rs",
         "rtdb_format::ipc::write_step::byte_limit_admits_position": "rust/crates/format/src/ipc/write_step.rs",
@@ -38481,6 +38487,48 @@
           "file": "rust/crates/format/src/log_record/record_step.rs",
           "find": "        None => Err(Refusal::Beacon),\n",
           "replace": "        None => Err(Refusal::Tag),\n"
+        },
+        "validity_overlong_output": {
+          "function": "rtdb_format::ipc::validity::decoded_exact",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "{ decoded == expected }",
+          "replace": "{ decoded >= expected }",
+          "defect": "Admits the first excess byte."
+        },
+        "validity_unused_buffers": {
+          "function": "rtdb_format::ipc::validity::exhausted",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "used.1 == stated.1",
+          "replace": "used.1 <= stated.1",
+          "defect": "Accepts a schema that leaves trailing buffers."
+        },
+        "validity_unknown_lost": {
+          "function": "rtdb_format::ipc::validity::observe",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "Some(unknown || count == -1)",
+          "replace": "Some(count == -1)",
+          "defect": "A later known null count hides an earlier unknown."
+        },
+        "validity_omits_short_bitmap": {
+          "function": "rtdb_format::ipc::validity::omitted",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "{ expected == 0 }",
+          "replace": "{ expected < 8 }",
+          "defect": "Treats a partial word of bitmap bytes as absent."
+        },
+        "validity_patch_in_next_node": {
+          "function": "rtdb_format::ipc::validity::patch_offset",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "relative.checked_add(8)",
+          "replace": "relative.checked_add(16)",
+          "defect": "The patch lands in the following node."
+        },
+        "validity_probe_truncates": {
+          "function": "rtdb_format::ipc::validity::probe_limit",
+          "file": "rust/crates/format/src/ipc/validity.rs",
+          "find": "expected.checked_add(1)",
+          "replace": "expected.checked_add(0)",
+          "defect": "Bounds the reader before the first excess byte."
         },
         "iid_reverses_words": {
           "function": "rtdb_format::trie::filter_step::halves",
