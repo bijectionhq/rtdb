@@ -1,5 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
+#[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]
+pub mod family;
+
 #[path = "../../../rust/crates/value/src/lex.rs"]
 pub mod lex;
 

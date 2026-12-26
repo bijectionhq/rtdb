@@ -2757,6 +2757,7 @@ rust/crates/format/src/metadata/iid_path.rs	iid_bounds	verus	keep	r-w4-query	RTD
 rust/crates/format/src/metadata/metadata_step.rs	format_col_engine_steps	verus	keep	r-w1-core	FORMAT-COL-ENGINE-STEPS-1..8: pure verified columnar batch, IPC read, metadata, and event batch decision steps (format_col_engine_steps)	design	active
 rust/crates/format/src/ordered_index_key.rs	ordered_selection	verus	keep	r-w4-query	caller of the ordered_selection contracts (RTDB.Repr.Heap; RTDB.Query.Relational index_scan_exact)	design	active
 rust/crates/format/src/ordered_index_key.rs	sql_key_order	verus	keep	r-w4-query	RTDB.Query.IndexBounds range_exact: the order of stored keys is the SQL order of the values (READ-KEY-8)	design	active
+rust/crates/format/src/ordered_index_key/family.rs	sql_key_order	verus	keep	r-w4-query	Canonical ordered family codes and decimal scale round trips	design	active
 rust/crates/format/src/packed_bits.rs	arrow_allocation	verus	keep	r-w1-core	What is reserved for an Arrow message covers what its lengths make the decoder allocate (arrow_allocation)	design	active
 rust/crates/format/src/packed_bits.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
 rust/crates/format/src/packed_bits.rs	closed_units	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): CLOSED-1..19, a unit that a settled erase closed is found for ever in the runs, and an unread page refuses (closed_units)	design	active

@@ -11,10 +11,16 @@
     "laws",
     "--verify-module",
     "float_bits",
+    "--verify-module",
+    "family",
     "--rlimit",
     "90"
   ],
   "required_functions": {
+    "proof::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
+    "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::laws::a_range_answers_sql": "verification/verus/sql_key_order/laws.rs",
     "proof::laws::from_native": "verification/verus/sql_key_order/laws.rs",
     "proof::laws::sql_order": "verification/verus/sql_key_order/laws.rs",
@@ -24,6 +30,40 @@
     "proof::float_bits::bounds_a_range": "rust/crates/value/src/float_bits.rs"
   },
   "controls": {
+    "family_scale_lost": {
+      "defect": "A negative scale loses its sign bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "find": "[8, precision, scale as u8]",
+          "replace": "[8, precision, (scale as u8) & 127]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "function": "code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "family_padding_ignored": {
+      "defect": "An integer family with a nonzero precision byte is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "find": "(1, 0, 0) => Self::Integer",
+          "replace": "(1, _, 0) => Self::Integer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "function": "of_code",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lesser_order_is_read_as_greater": {
       "defect": "the order Less is read as Greater",
       "mutate": [

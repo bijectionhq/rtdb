@@ -23648,6 +23648,10 @@
         "rtdb_format::metadata::metadata_step::sketch_entry_bytes": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::metadata::metadata_step::statistics_assembly_mode": "rust/crates/format/src/metadata/metadata_step.rs",
         "rtdb_format::metadata::metadata_step::valid_time_grain_positive": "rust/crates/format/src/metadata/metadata_step.rs",
+        "rtdb_format::ordered_index_key::family::Family::code": "rust/crates/format/src/ordered_index_key/family.rs",
+        "rtdb_format::ordered_index_key::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
+        "rtdb_format::ordered_index_key::family::canonical": "rust/crates/format/src/ordered_index_key/family.rs",
+        "rtdb_format::ordered_index_key::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
         "rtdb_format::packed_bits::PackedBits::exact": "rust/crates/format/src/packed_bits.rs",
         "rtdb_format::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
         "rtdb_format::packed_bits::PackedBits::is_empty": "rust/crates/format/src/packed_bits.rs",
@@ -24281,6 +24285,18 @@
           "file": "rust/crates/format/src/dod/directory.rs",
           "find": "count == rows && first == low && high ==",
           "replace": "count == rows && first >= low && high =="
+        },
+        "family_scale_lost": {
+          "function": "rtdb_format::ordered_index_key::family::Family::code",
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "find": "[8, precision, scale as u8]",
+          "replace": "[8, precision, (scale as u8) & 127]"
+        },
+        "family_padding_ignored": {
+          "function": "rtdb_format::ordered_index_key::family::Family::of_code",
+          "file": "rust/crates/format/src/ordered_index_key/family.rs",
+          "find": "(1, 0, 0) => Self::Integer",
+          "replace": "(1, _, 0) => Self::Integer"
         },
         "a_kind_may_begin_with_a_digit": {
           "function": "rtdb_format::derived::names::names_kind",

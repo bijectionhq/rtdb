@@ -36,50 +36,9 @@ pub enum Scalar<Text, Binary> {
 pub type Atom = Scalar<String, Vec<u8>>;
 pub type AtomRef<'a> = Scalar<&'a str, &'a [u8]>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    Bool,
-    Integer,
-    Text,
-    Binary,
-    Uuid,
-    Day,
-    InstantMicros,
-    Float,
-    Decimal128(u8, i8),
-}
-
-impl Family {
-    /// The family as an access claim carries it.
-    pub fn code(self) -> [u8; 3] {
-        match self {
-            Self::Bool => [0, 0, 0],
-            Self::Integer => [1, 0, 0],
-            Self::Text => [2, 0, 0],
-            Self::Binary => [3, 0, 0],
-            Self::Uuid => [4, 0, 0],
-            Self::Day => [5, 0, 0],
-            Self::InstantMicros => [6, 0, 0],
-            Self::Float => [7, 0, 0],
-            Self::Decimal128(precision, scale) => [8, precision, scale as u8],
-        }
-    }
-
-    pub fn of_code(code: [u8; 3]) -> Option<Self> {
-        Some(match code {
-            [0, 0, 0] => Self::Bool,
-            [1, 0, 0] => Self::Integer,
-            [2, 0, 0] => Self::Text,
-            [3, 0, 0] => Self::Binary,
-            [4, 0, 0] => Self::Uuid,
-            [5, 0, 0] => Self::Day,
-            [6, 0, 0] => Self::InstantMicros,
-            [7, 0, 0] => Self::Float,
-            [8, precision, scale] => Self::Decimal128(precision, scale as i8),
-            _ => return None,
-        })
-    }
-}
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family;
+pub use family::Family;
 
 impl Atom {
     pub fn of(value: &Value) -> Option<Self> {
@@ -399,6 +358,15 @@ mod tests {
         }
         assert_eq!(Family::of_code([1, 1, 0]), None);
         assert_eq!(Family::of_code([9, 0, 0]), None);
+        for scale in i8::MIN..=i8::MAX {
+            let family = Family::Decimal128(38, scale);
+            assert_eq!(family.code(), [8, 38, scale as u8]);
+            assert_eq!(Family::of_code(family.code()), Some(family));
+        }
+        for tag in 0..8 {
+            assert_eq!(Family::of_code([tag, 0, 1]), None);
+            assert_eq!(Family::of_code([tag, 1, 0]), None);
+        }
     }
 
     #[test]
