@@ -6,6 +6,8 @@
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/interleave.rs",
     "rust/crates/columnar/src/kernel.rs",
+    "rust/crates/columnar/src/memory.rs",
+    "rust/crates/columnar/src/selection.rs",
     "rust/crates/query-operators/src/hash_spill.rs",
     "rust/crates/query-operators/src/keys/selection.rs",
     "rust/crates/query-operators/src/sort/batches.rs",
@@ -20,6 +22,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::selection_step::indices_fit": "rust/crates/columnar/src/selection_step.rs",
+    "proof::selection_step::single_span": "rust/crates/columnar/src/selection_step.rs",
+    "proof::selection_step::bitmap_bound": "rust/crates/columnar/src/selection_step.rs",
     "proof::picks::run_of": "rust/crates/columnar/src/picks.rs",
     "proof::picks::all_held": "rust/crates/columnar/src/picks.rs",
     "proof::picks::laid_out": "rust/crates/columnar/src/picks.rs",
@@ -36,6 +41,45 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "a_missing_row_is_accepted": {
+      "defect": "An index beyond the end of the batch is accepted.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "find": "if indices[at] as usize >= rows { return false; }",
+        "replace": "if indices[at] as usize >= rows { return true; }"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "function": "indices_fit",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "a_later_run_is_dropped": {
+      "defect": "A first run shorter than the full selection replaces it.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "find": "end - start == selected",
+        "replace": "end - start <= selected"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "function": "single_span",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "the_partial_mask_byte_is_free": {
+      "defect": "A mask ending between byte boundaries is undercharged.",
+      "mutate": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "find": "else { bytes + 257 }",
+        "replace": "else { bytes + 256 }"
+      }],
+      "expect": [{
+        "file": "rust/crates/columnar/src/selection_step.rs",
+        "function": "bitmap_bound",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "a_run_goes_over_to_another_page": {
       "defect": "Rows of two pages count as one slice where their places follow one another.",
       "mutate": [

@@ -147,7 +147,7 @@ impl Selection {
         match self {
             Self::All => Ok(()),
             Self::Range { offset, length } => check_slice(*offset, *length, row_count),
-            Self::Indices(indices) if indices.iter().all(|index| (*index as usize) < row_count) => Ok(()),
+            Self::Indices(indices) if crate::selection_step::indices_fit(indices, row_count) => Ok(()),
             Self::Indices(_) => Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Selection index exceeds batch length")),
         }
     }

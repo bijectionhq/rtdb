@@ -14,7 +14,7 @@ pub struct PredicateSelection {
 }
 
 impl PredicateSelection {
-    pub fn bitmap_bound(len: usize) -> usize { len.div_ceil(8) + 256 }
+    pub fn bitmap_bound(len: usize) -> usize { crate::selection_step::bitmap_bound(len) }
 
     pub fn settled(values: BooleanBuffer, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
         let mask = BooleanArray::new(values, None);
@@ -78,7 +78,7 @@ impl PredicateSelection {
 
     pub fn contiguous_span(&self) -> Option<Range<usize>> {
         let (start, end) = self.mask.values().set_slices().next()?;
-        (end - start == self.count).then_some(start..end)
+        crate::selection_step::single_span(start, end, self.count)
     }
 }
 

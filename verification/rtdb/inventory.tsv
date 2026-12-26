@@ -1123,6 +1123,7 @@ rust/crates/columnar/src/kernel.rs	picked_rows	verus	keep	r-w4-query	Rows picked
 rust/crates/columnar/src/kernel.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	inferred	active
 rust/crates/columnar/src/kernel/kernel_step.rs	w13_c04_steps	verus	keep	r-w1-core	W13-C04: columnar kernel bounds, document shapes, interleaving, float vectors, read checks and physical relayout (w13_c04_steps)	design	active
 rust/crates/columnar/src/layout.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
+rust/crates/columnar/src/memory.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
 rust/crates/columnar/src/one_type.rs	one_type	verus	keep	r-w4-query	The cells of a column of scalars have one type, and its texts have offsets (one_type)	design	active
 rust/crates/columnar/src/page.rs	built_rows	verus	keep	r-w4-query	What a column builder writes reads back row by row (built_rows)	design	active
 rust/crates/columnar/src/page.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
@@ -1155,6 +1156,8 @@ rust/crates/columnar/src/rows_only/rows_only_step.rs	w14_c03_steps	verus	keep	r-
 rust/crates/columnar/src/run_ends.rs	value_columns	verus	keep	r-w4-query	RTDB.Read.ValueColumns VALUE-COLUMN-1..2: a row of a dense union reads its own cell, and a row of a run-end column the value of its own run	design	active
 rust/crates/columnar/src/run_slice.rs	run_slice	verus	keep	r-w1-core	the runs of a slice of a run-end encoded column	design	active
 rust/crates/columnar/src/schema.rs	scalar_table	verus	keep	r-w4-query	SCALAR-TABLE-1 to 3: a column has one type, a type one column, and a written type is read back (scalar_table)	inferred	active
+rust/crates/columnar/src/selection.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	inferred	active
+rust/crates/columnar/src/selection_step.rs	picked_rows	verus	keep	r-w4-query	Rows picked from pages: what is lent, copied or renamed reads as the rows that were picked (picked_rows)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/text.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/under_null.rs	under_null	verus	keep	r-w1-core	A column that a writer lends holds nothing but its rows, and two columns with equal rows have equal bytes	design	active

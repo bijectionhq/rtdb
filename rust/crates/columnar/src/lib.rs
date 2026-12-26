@@ -153,6 +153,9 @@ mod float_vector;
 mod float_vectors;
 mod layout;
 mod selection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every selection index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod selection_step;
 pub mod apply;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_step;
