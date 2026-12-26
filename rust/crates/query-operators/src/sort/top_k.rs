@@ -28,6 +28,10 @@ use super::batches::{MemoryRun, Source, cutoff_precedes};
 use super::flat_order::{SortColumn, SortKey, SortKind};
 use super::top_rows::{self, Offer};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod top_k_step;
+use top_k_step::{self as step, BatchFate};
+
 /// One kept row.
 #[derive(Clone, Copy)]
 struct HeapItem {
@@ -141,7 +145,7 @@ impl TopKHeap {
             source_rows: 0,
             live_sources: 0,
             retained_bytes: 0,
-            heap: Vec::with_capacity(limit.min(1024)),
+            heap: Vec::with_capacity(step::first_room(limit)),
             next_seq: 0,
             reservation,
         }))
@@ -164,7 +168,7 @@ impl TopKHeap {
             return Ok(None);
         }
         let context = plan.work.as_ref();
-        if batch.len > u32::MAX as usize {
+        if !step::numbers_rows(batch.len) {
             return Ok(Some(batch));
         }
         let bound: Option<Vec<SortColumn<'_>>> = self.key_columns.iter().zip(&self.keys).map(|(&column, key)| {
@@ -175,10 +179,10 @@ impl TopKHeap {
 
         // Choose a slot before any eviction. Slots released during this pass may
         // be reused by the next batch, never by comparisons against this one.
-        let incoming = self.free_slots.pop().unwrap_or(self.sources.len() as u32);
+        let incoming = step::incoming_slot(self.free_slots.pop(), self.sources.len()).ok_or_else(sort_size_error)?;
         let mut accepted_from_batch = 0usize;
         let base_seq = self.next_seq;
-        let next_seq = base_seq.checked_add(batch.len as u64).ok_or_else(sort_size_error)?;
+        let next_seq = step::next_arrival(base_seq, batch.len as u64).ok_or_else(sort_size_error)?;
         let item = |row: usize| HeapItem {
             batch: incoming, row: row as u32, seq: base_seq + row as u64, word: leading.word(row),
         };
@@ -193,7 +197,7 @@ impl TopKHeap {
             let order = RowOrder {
                 keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: Some((incoming, &columns)),
             };
-            let cutoff = self.heap.first().copied().filter(|_| self.heap.len() == limit);
+            let cutoff = self.heap.first().copied().filter(|_| step::is_full(self.heap.len(), limit));
             let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
             let memory = context.memory();
             let local_bytes = limit.saturating_mul(size_of::<IncomingItem>()).saturating_add(64);
@@ -212,7 +216,7 @@ impl TopKHeap {
                         return Ok(MorselOutcome::Fallback);
                     };
                     Ok(MorselOutcome::Done(LocalWorkerHeap {
-                        items: Vec::with_capacity(limit.min(1024)),
+                        items: Vec::with_capacity(step::first_room(limit)),
                         _res: res,
                     }))
                 },
@@ -240,7 +244,7 @@ impl TopKHeap {
         // Worker and heap iteration order are unrelated to SQL arrival. Keep the
         // reservations with their items and compare the original occurrence last.
         let survivors = worker_heaps.iter().flatten().flat_map(|heap| heap.items.iter().copied().map(whole));
-        let serial_rows = if worker_heaps.is_none() { batch.len } else { 0 };
+        let serial_rows = step::serial_rows(worker_heaps.is_some(), batch.len);
         for (index, item) in survivors.chain((0..serial_rows).map(item)).enumerate() {
             context.check_cancelled_at(index)?;
             let order = RowOrder {
@@ -259,28 +263,31 @@ impl TopKHeap {
         drop(worker_heaps);
         self.next_seq = next_seq;
 
-        // Only retain `batch` if at least one of its rows survived in the heap!
-        if accepted_from_batch > 0 {
-            let batch_bytes = batch.working_set_bytes(context.memory())?;
-            let batch_rows = batch.len;
-            let source = Some(Source { batch, remaining: accepted_from_batch });
-            if let Some(slot) = self.sources.get_mut(incoming as usize) {
-                *slot = source;
-            } else {
-                self.reserve_source_slot()?;
-                self.sources.push(source);
+        match step::batch_fate(accepted_from_batch, incoming as usize, self.sources.len()) {
+            BatchFate::Discard => return Ok(None),
+            BatchFate::Recycle => {
+                self.free_slots.push(incoming);
+                return Ok(None);
             }
-            self.live_sources += 1;
-            self.source_rows += batch_rows;
-            self.retained_bytes = self.retained_bytes.saturating_add(batch_bytes);
-            // Compact if retained batches hold far more rows/bytes than `limit`.
-            let mem_limit = context.options().memory_bytes;
-            if top_rows::needs_compaction(self.retained_bytes, mem_limit, self.live_sources, self.source_rows, self.limit)
-            {
-                self.compact(plan)?;
-            }
-        } else if (incoming as usize) < self.sources.len() {
-            self.free_slots.push(incoming);
+            BatchFate::Retain => {}
+        }
+        let batch_bytes = batch.working_set_bytes(context.memory())?;
+        let batch_rows = batch.len;
+        let source = Some(Source { batch, remaining: accepted_from_batch });
+        if let Some(slot) = self.sources.get_mut(incoming as usize) {
+            *slot = source;
+        } else {
+            self.reserve_source_slot()?;
+            self.sources.push(source);
+        }
+        self.live_sources += 1;
+        self.source_rows += batch_rows;
+        self.retained_bytes = self.retained_bytes.saturating_add(batch_bytes);
+        // Compact if retained batches hold far more rows/bytes than `limit`.
+        let mem_limit = context.options().memory_bytes;
+        if top_rows::needs_compaction(self.retained_bytes, mem_limit, self.live_sources, self.source_rows, self.limit)
+        {
+            self.compact(plan)?;
         }
         Ok(None)
     }
@@ -292,11 +299,11 @@ impl TopKHeap {
             if src.remaining == 0 {
                 let rows = src.batch.len;
                 let bytes = src.batch.working_set_bytes(plan.work.memory())?;
-                self.retained_bytes = self.retained_bytes.saturating_sub(bytes);
+                self.retained_bytes = step::released(self.retained_bytes, bytes);
                 *slot = None;
                 self.free_slots.push(idx as u32);
-                self.live_sources = self.live_sources.saturating_sub(1);
-                self.source_rows = self.source_rows.saturating_sub(rows);
+                self.live_sources = step::released(self.live_sources, 1);
+                self.source_rows = step::released(self.source_rows, rows);
             }
         }
         Ok(())
@@ -306,7 +313,7 @@ impl TopKHeap {
     fn reserve_source_slot(&mut self) -> Result<()> {
         let capacity = self.sources.capacity();
         if self.sources.len() == capacity {
-            let target = capacity.saturating_mul(2).max(4).min(self.limit + 1);
+            let target = step::source_room(capacity, self.limit).ok_or_else(sort_size_error)?;
             let growth = (target - capacity)
                 .checked_mul(size_of::<Option<Source>>() + size_of::<u32>())
                 .ok_or_else(sort_size_error)?;
@@ -321,7 +328,7 @@ impl TopKHeap {
     /// Compacts all `<= limit` surviving rows in the heap into a single compact
     /// `ColumnBatch`, releasing all old bulky source batches.
     fn compact(&mut self, plan: &SortPlan) -> Result<()> {
-        if self.heap.is_empty() || self.live_sources <= 1 {
+        if !step::may_compact(self.heap.len(), self.live_sources) {
             return Ok(());
         }
         let memory = plan.work.memory();
@@ -409,7 +416,7 @@ impl TopKHeap {
         let order = RowOrder { keys: &self.keys, key_columns: &self.key_columns, sources: &self.sources, incoming: None };
         items.sort_unstable_by(|&left, &right| order.compare(left, right));
 
-        let skip = offset.min(items.len());
+        let skip = step::skipped(offset, items.len());
         let (evicted, kept) = items.split_at(skip);
         for evicted in evicted {
             self.decrement_source(evicted.batch as usize, plan)?;

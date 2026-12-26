@@ -73,8 +73,8 @@
     "proof::encounter_step::is_new_pair": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::exceeds": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::cover_parts": "rust/crates/geometry/src/encounters/encounter_step.rs",
-    "proof::top_k_step::admits_plan": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
-    "proof::top_k_step::heap_bytes": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+    "proof::top_rows::heap_layout": "rust/crates/query-operators/src/sort/top_rows.rs",
+    "proof::top_rows::heap_bytes": "rust/crates/query-operators/src/sort/top_rows.rs",
     "proof::top_k_step::first_room": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::numbers_rows": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
     "proof::top_k_step::next_arrival": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
@@ -96,9 +96,198 @@
     "proof::laws::a_fresh_slot_is_anchored": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::a_replay_fits_one_page": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::motions_that_meet_overlap": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::an_admitted_heap_can_stage_one_more_source": "verification/verus/w20_c09_steps/laws.rs",
+    "proof::laws::each_batch_precedes_the_next": "verification/verus/w20_c09_steps/laws.rs",
     "proof::laws::sources_stay_within_the_kept_rows": "verification/verus/w20_c09_steps/laws.rs"
   },
   "controls": {
+    "top_k_allocates_limit": {
+      "defect": "Reserve every slot before seeing any rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if limit <= 1024 { limit } else { 1024 }",
+          "replace": "limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "first_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_rejects_last_row_count": {
+      "defect": "Reject a batch whose count is exactly the largest permitted count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "rows <= u32::MAX as usize",
+          "replace": "rows < u32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "numbers_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_repeats_arrivals": {
+      "defect": "Reuse arrival numbers across batches.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "base.checked_add(rows)",
+          "replace": "Some(base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "next_arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_loses_recycled_slot": {
+      "defect": "Lose the spare slot selected before the first comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "Some(slot) => Some(slot),",
+          "replace": "Some(slot) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "incoming_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_double_scan": {
+      "defect": "Offer rows again after worker selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if selected { 0 } else { rows }",
+          "replace": "rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "serial_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_premature_cutoff": {
+      "defect": "Use a partial heap as the cutoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "    kept == limit\n",
+          "replace": "    kept <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_returns_unallocated_slot": {
+      "defect": "Recycle the unallocated slot of a wholly rejected page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "else if slot < allocated { BatchFate::Recycle }",
+          "replace": "else if slot <= allocated { BatchFate::Recycle }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "batch_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_source_leak": {
+      "defect": "Keep the charge of an evicted source.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "held.saturating_sub(removed)",
+          "replace": "held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_loses_incoming_room": {
+      "defect": "Deny the incoming batch its extra slot when the heap is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "return Some(limit + 1);",
+          "replace": "return Some(limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "source_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_compacts_singleton": {
+      "defect": "Compact a single source.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "kept != 0 && live >= 2",
+          "replace": "kept != 0 && live >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "may_compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_inverts_skip": {
+      "defect": "Skip the larger of the offset and the available rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if offset < rows { offset } else { rows }",
+          "replace": "if offset > rows { offset } else { rows }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c09_sum_special_text": {
       "defect": "Names a negative infinity as the positive one.",
       "mutate": [

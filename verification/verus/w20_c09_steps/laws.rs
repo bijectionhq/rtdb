@@ -1,12 +1,44 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use crate::{believed_step, equality_step, sum_step};
+use crate::{top_k_step, top_rows};
 use vstd::prelude::*;
 
 verus! {
 
+/// Each live source accounts for a survivor, including the batch being considered.
+fn sources_stay_within_the_kept_rows(
+    live: usize, prior: usize, accepted: usize, limit: usize, slot: usize, allocated: usize,
+)
+    requires live <= prior, prior + accepted <= limit,
+{
+    let fate = top_k_step::batch_fate(accepted, slot, allocated);
+    if let top_k_step::BatchFate::Retain = fate {
+        assert(live + 1 <= prior + accepted <= limit);
+    } else {
+        assert(live <= limit && accepted == 0);
+    }
+}
 
+/// A full heap may still need a distinct slot for the next arrival.
+fn an_admitted_heap_can_stage_one_more_source(limit: usize, keys: usize) {
+    let admitted = top_rows::heap_layout(limit, keys, keys, keys);
+    if admitted {
+        let room = top_k_step::source_room(limit, limit);
+        let slot = top_k_step::incoming_slot(None, limit);
+        assert(room is Some && slot is Some);
+        assert(room matches Some(n) ==> n == limit + 1);
+        assert(slot matches Some(i) ==> i == limit);
+    }
+}
 
+fn each_batch_precedes_the_next(base: u64, rows: u64, row: u64)
+    requires row < rows,
+{
+    if let Some(end) = top_k_step::next_arrival(base, rows) {
+        assert(base <= base + row < end);
+    }
+}
 
 /// The count of contributors does not depend on how the parts of a sum are merged.
 proof fn contributors_ignore_the_order_of_parts(one: u64, two: u64, three: u64)
