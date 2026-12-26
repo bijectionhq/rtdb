@@ -51,13 +51,13 @@ impl<'a> WriterRoots<'a> {
 
     /// Whether `winner`, the register's answer, contradicts the root this opening saw covered.
     pub fn overtaken_by(&self, winner: Option<RegisteredRoot>) -> bool {
-        self.newest.is_some_and(|root| self.history.covers(root) && winner != Some(root))
+        self.history.overtaken(self.newest, winner)
     }
 
     /// The newest root while no publication of it is covered: one this writer opened from or published, and which only
     /// a register entry keeps from collection.
     pub(super) fn withheld(&self) -> Option<RegisteredRoot> {
-        self.newest.filter(|root| !self.history.covers(*root))
+        self.history.uncovered_root(self.newest)
     }
 
     #[cfg(any(test, feature = "test-support"))]

@@ -490,6 +490,31 @@ impl RootHistory {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.covered@))]
     pub(crate) fn winners(&self) -> &[CoveredRoot] { &self.covered }
 
+    /// The register must agree with the exact covered image, including its catalog.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires ordered(self.covered@),
+        ensures out <==> (newest matches Some(root) && present(self.covered@, root) && winner != Some(root)),
+    ))]
+    pub(crate) fn overtaken(&self, newest: Option<RegisteredRoot>, winner: Option<RegisteredRoot>) -> bool {
+        let Some(root) = newest else { return false; };
+        if !contains(&self.covered, root) { return false; }
+        let Some(held) = winner else { return true; };
+        held.0 != root.0 || !digest_eq(&held.1, &root.1)
+    }
+
+    /// A root without its publication in the replay still needs the register's hold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires ordered(self.covered@),
+        ensures out == match newest {
+            Some(root) => if present(self.covered@, root) { None } else { Some(root) },
+            None => None,
+        },
+    ))]
+    pub(crate) fn uncovered_root(&self, newest: Option<RegisteredRoot>) -> Option<RegisteredRoot> {
+        let root = newest?;
+        if contains(&self.covered, root) { None } else { Some(root) }
+    }
+
     /// Only an installed predecessor can replace replayed evidence.
     /// Keep the catalog and its object together through the update.
     #[cfg_attr(verus_keep_ghost, verus_spec(

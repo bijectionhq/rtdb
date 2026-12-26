@@ -21736,7 +21736,7 @@ rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collectio
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_segment_lease	shell	thin collection shell; key_sweep::below decides
-rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the roots to edit_roots, which decides; open callees: edit_roots (this file), withheld (reclaim-ledger/src/collection/opening.rs)
+rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the root history and its uncovered root to edit_roots, which decides
 rust/crates/reclaim-ledger/src/collection.rs	registered_epoch	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	registered_root	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	release_claim_key	shell	one delete of the key; open callees: delete_missing_ok (unit-store/src/passthrough.rs)

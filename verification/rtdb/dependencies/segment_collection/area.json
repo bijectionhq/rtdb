@@ -486,6 +486,8 @@
     "proof::validation::same_members": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::validation::placed": "rust/crates/reclaim-ledger/src/collection/validation.rs",
     "proof::validation::before": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+    "proof::coverage::RootHistory::overtaken": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::RootHistory::uncovered_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::edit::RootEdit::staging": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -8017,6 +8019,40 @@
         }
       ]
     },
+    "winner_compares_only_the_cut": {
+      "defect": "A root with a different catalog at the same cut counts as the covered winner.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "held.0 != root.0 || !digest_eq(&held.1, &root.1)",
+          "replace": "held.0 != root.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "overtaken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replayed_root_displaces_an_unpublished_hold": {
+      "defect": "The writer withholds the published root and releases its unpublished one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if contains(&self.covered, root) { None } else { Some(root) }",
+          "replace": "if contains(&self.covered, root) { Some(root) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "uncovered_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "select_any_seal": {
       "defect": "A parked checkpoint is selected without its own seal.",
       "mutate": [
@@ -8382,6 +8418,7 @@
     "rust/crates/reclaim-ledger/Cargo.toml",
     "rust/release/build.py",
     "rust/release/manifest.py",
+    "rust/crates/reclaim-ledger/src/collection/opening.rs",
     "rust/crates/reclaim-ledger/src/root_history.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
