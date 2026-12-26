@@ -1,5 +1,12 @@
 [
   {
+    "name": "partial_work_counts_as_complete",
+    "file": "rust/crates/erasure/src/receipt/window.rs",
+    "find": "Some(incomplete) => !incomplete && !staged,",
+    "replace": "Some(incomplete) => !staged,",
+    "theorem": "link_claim_ready_spec"
+  },
+  {
     "name": "unopened_root_beyond_publication",
     "file": "rust/crates/erasure/src/passes/erasure/joins.rs",
     "find": "opened || (newest matches Some(newest) && at <= newest)",

@@ -9017,6 +9017,7 @@ rust/crates/erasure/src/progress.rs	write	shell	one put of the record under its 
 rust/crates/erasure/src/progress.rs	writers	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/progress.rs	wrote	shell	thin erasure-progress wrapper delegating audit-obligation, disposal, retirement, and counter decisions to progress_step
 rust/crates/erasure/src/receipt.rs	at	shell	Projects the source position from each discharge variant without changing its coordinates
+rust/crates/erasure/src/receipt.rs	completed_claim	shell	Applies window::claim_ready to sweep and staging evidence for each pass, looking up rewrites before clear claims
 rust/crates/erasure/src/settlement.rs	answered	shell	purge_standing decides, and later of settlement_step.rs dates it; reads the lost regions and wraps the answer
 rust/crates/erasure/src/settlement.rs	archive_settled	shell	other_proposal of settlement_step.rs decides the refusal; prepares the receipt, arms and publishes it
 rust/crates/erasure/src/settlement.rs	audit_owed	shell	audit_owed of the evidence decides; open callees: evidence (erasure/src/progress.rs), audit_owed (erasure/src/progress.rs)

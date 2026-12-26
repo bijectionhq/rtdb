@@ -7,6 +7,7 @@
     "rust/crates/erasure/src/receipt.rs"
   ],
   "required_functions": {
+    "proof::production::claim_ready": "rust/crates/erasure/src/receipt/window.rs",
     "proof::production::judge": "rust/crates/erasure/src/receipt/window.rs",
     "proof::production::discharge": "rust/crates/erasure/src/receipt/window.rs",
     "proof::production::shredded": "rust/crates/erasure/src/receipt/window.rs",
@@ -14,6 +15,57 @@
     "proof::a_retired_database_waits_for_its_disposal": "verification/verus/purge_window/proof.rs"
   },
   "controls": {
+    "held_staging_clears_claim": {
+      "defect": "A completed pass excuses held staging.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,",
+          "replace": "Some(lost) => !lost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "claim_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "partial_sweep_clears_claim": {
+      "defect": "A pass that lost pages counts as complete.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,",
+          "replace": "Some(lost) => !staged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "claim_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "missing_sweep_clears_claim": {
+      "defect": "Missing work discharges a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,\n        None => false,",
+          "replace": "Some(lost) => !lost && !staged,\n        None => !staged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "function": "claim_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "bury_staging_debt": {
       "mutate": [
         {

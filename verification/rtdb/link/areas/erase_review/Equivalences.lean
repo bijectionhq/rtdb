@@ -55,6 +55,12 @@ theorem link_next_stop (driven : Bool) (start paging : Int) :
 /-- The model's entry has no staging flag: it only names what an undischarged database owes. -/
 def modelEntry (member : Member) : Review.Entry := ⟨member.retired, member.claimed, member.disposed⟩
 
+theorem link_claim_ready_spec (loss : Option Bool) (staged : Bool) :
+    claim_ready_spec loss staged ↔ Review.ClaimReady loss staged := by
+  cases loss with
+  | none => simp [claim_ready_spec, Review.ClaimReady]
+  | some lost => cases lost <;> cases staged <;> simp [claim_ready_spec, Review.ClaimReady]
+
 theorem link_dischargeable (member : Member) :
     dischargeable member ↔ Review.Entry.Discharged (modelEntry member) := by
   obtain ⟨retired, claimed, disposed, staged⟩ := member
@@ -84,6 +90,7 @@ theorem discharged_window_is_clean {Db : Type} (window : List Db) (entry : Db �
 #print axioms link_starts_clean
 #print axioms link_pages
 #print axioms link_next_stop
+#print axioms link_claim_ready_spec
 #print axioms link_dischargeable
 
 end RTDB.Link.erase_review

@@ -63,6 +63,14 @@ theorem ready_cohort_holds_nothing {Object : Type} {erased : Int} (members : Nat
   obtain ⟨framed, imaged⟩ := ready.2.2.2 db inCohort
   exact ⟨reviewed_frames_are_destroyed (frames db framed), reviewed_images_hold_nothing (images db imaged)⟩
 
+/-- The pass named by a claim finished without loss and held no staging for this database. -/
+def ClaimReady (loss : Option Bool) (staged : Bool) : Prop :=
+  loss = some false ∧ staged = false
+
+theorem a_claim_requires_recorded_work {loss : Option Bool} {staged : Bool}
+    (ready : ClaimReady loss staged) : loss ≠ none ∧ staged = false := by
+  exact ⟨by simp [ready.1], ready.2⟩
+
 /-- `receipt::window::Member`. -/
 structure Entry where
   retired : Bool

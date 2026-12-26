@@ -18505,6 +18505,7 @@
         "rtdb_erasure::progress::work::RewriteWork::add": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::progress::work::RewriteWork::wrote": "rust/crates/erasure/src/progress/work.rs",
         "rtdb_erasure::receipt::standing::still_stands": "rust/crates/erasure/src/receipt/standing.rs",
+        "rtdb_erasure::receipt::window::claim_ready": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::discharge": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::judge": "rust/crates/erasure/src/receipt/window.rs",
         "rtdb_erasure::receipt::window::shredded": "rust/crates/erasure/src/receipt/window.rs",
@@ -18675,6 +18676,24 @@
           "file": "rust/crates/erasure/src/passes/erasure/audit/unnamed_step.rs",
           "find": "            return true;\n",
           "replace": "            return false;\n"
+        },
+        "missing_sweep_clears_claim": {
+          "function": "rtdb_erasure::receipt::window::claim_ready",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,\n        None => false,",
+          "replace": "Some(lost) => !lost && !staged,\n        None => !staged,"
+        },
+        "partial_sweep_clears_claim": {
+          "function": "rtdb_erasure::receipt::window::claim_ready",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,",
+          "replace": "Some(lost) => !staged,"
+        },
+        "held_staging_clears_claim": {
+          "function": "rtdb_erasure::receipt::window::claim_ready",
+          "file": "rust/crates/erasure/src/receipt/window.rs",
+          "find": "Some(lost) => !lost && !staged,",
+          "replace": "Some(lost) => !lost,"
         },
         "bury_staging_debt": {
           "function": "rtdb_erasure::receipt::window::judge",

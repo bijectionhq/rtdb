@@ -35,6 +35,14 @@ pub(super) enum Debt { Disposal, StagingHeld, Rewrite }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    // lean-link: erase_review = RTDB.Erase.Review.ClaimReady
+    pub(super) open spec fn claim_ready_spec(loss: Option<bool>, staged: bool) -> bool {
+        match loss {
+            Some(incomplete) => !incomplete && !staged,
+            None => false,
+        }
+    }
+
     pub(super) open spec fn discharges(member: Member, way: Way) -> bool {
         match way {
             Way::Claimed => member.claimed && !member.retired,
@@ -52,6 +60,17 @@ verus! {
     // lean-link: erase_review = RTDB.Erase.Review.Entry.Discharged
     pub(super) open spec fn dischargeable(member: Member) -> bool {
         member.disposed || (member.claimed && !member.retired)
+    }
+}
+
+/// Only a recorded, lossless sweep with clear staging can support either kind of claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> claim_ready_spec(loss, staged),
+))]
+pub(super) fn claim_ready(loss: Option<bool>, staged: bool) -> bool {
+    match loss {
+        Some(lost) => !lost && !staged,
+        None => false,
     }
 }
 
