@@ -1,0 +1,30 @@
+[
+  {
+    "name": "retry_global_errors",
+    "file": "rust/crates/query-operators/src/batch_join_step.rs",
+    "find": "out == (can_fail && row_error)",
+    "replace": "out == can_fail",
+    "theorem": "link_retry_key_rows"
+  },
+  {
+    "name": "drop_single_sided_residual",
+    "file": "rust/crates/query-operators/src/batch_join_step.rs",
+    "find": "out == ((left_can_fail || right_can_fail) && comparisons_len > key_count)",
+    "replace": "out == ((left_can_fail && right_can_fail) && comparisons_len > key_count)",
+    "theorem": "link_need_beside_keys_residual"
+  },
+  {
+    "name": "lose_anti_probe",
+    "file": "rust/crates/query-operators/src/batch_join_step.rs",
+    "find": "out == (is_anti || preserves_probe)",
+    "replace": "out == preserves_probe",
+    "theorem": "link_reads_probe_alone"
+  },
+  {
+    "name": "ignore_failure_with_build_rows",
+    "file": "rust/crates/query-operators/src/batch_join_step.rs",
+    "find": "out == (build_rows == 0 && !reads_probe_alone)",
+    "replace": "out == (!reads_probe_alone)",
+    "theorem": "link_probe_error_ignored_on_empty_build"
+  }
+]

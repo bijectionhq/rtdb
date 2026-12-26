@@ -297,6 +297,54 @@ theorem failed_key_and_residuals {condition keys residuals : List (Option Truth)
   · rintro ⟨left, right⟩ t ht
     exact (List.mem_append.mp ht).elim (left t) (right t)
 
+/-- Only row-local failures of fallible key projections enter the retry path. -/
+def retryKeyRows (fallible localError : Bool) : Bool := fallible && localError
+
+/-- Comparisons after the projected keys can veto a failed pair. -/
+def needResidual (left right : Bool) (comparisons keys : Nat) : Bool :=
+  (left || right) && decide (keys < comparisons)
+
+/-- At a retried pair, retaining the residual only when the layout asks for it preserves
+the failure of the original ON, including when the failed key moved. -/
+theorem retry_preserves_failure {condition keys residuals : List (Option Truth)}
+    (split : condition.Perm (none :: (keys ++ residuals))) (left right localError : Bool)
+    (retry : retryKeyRows left localError = true ∨ retryKeyRows right localError = true) :
+    let kept := if needResidual left right condition.length (keys.length + 1) then residuals else []
+    condition.foldr every (some (some true)) = none ↔
+      (∀ key ∈ keys, key = none ∨ key = some (some true)) ∧
+      (∀ test ∈ kept, test = none ∨ test = some (some true)) := by
+  have fallible : (left || right) = true := by
+    cases left <;> cases right <;> simp_all [retryKeyRows]
+  have retained : (if needResidual left right condition.length (keys.length + 1) then residuals else []) =
+      residuals := by
+    rw [split.length_eq]
+    cases residuals with
+    | nil => simp
+    | cons test tail =>
+      have more : keys.length + 1 < (none :: (keys ++ test :: tail)).length := by
+        simp only [List.length_cons, List.length_append]
+        omega
+      rw [needResidual, fallible, decide_eq_true more] <;> rfl
+  dsimp only
+  rw [retained]
+  exact failed_key_and_residuals split
+
+/-- An unmatched anti or preserved probe row contributes to an empty build. -/
+def readsProbeAlone (anti kept : Bool) : Bool :=
+  if anti then OuterJoin.keepsMember false false else OuterJoin.extendsProbe kept false
+
+def ignoresProbeError (buildRows : Nat) (alone : Bool) : Bool := buildRows == 0 && !alone
+
+/-- Discarding a probe error requires an empty build and no observable output for the probe row. -/
+theorem empty_build_probe_error {Left Right : Type} (on : Left → Right → Truth)
+    (row : Left) (build : List Right) (anti kept : Bool) :
+    ignoresProbeError build.length (readsProbeAlone anti kept) = true ↔
+      build = [] ∧ (if anti then OuterJoin.antiJoin on [row] build = []
+        else OuterJoin.probeOutput kept on row build = []) := by
+  cases build <;> cases anti <;> cases kept <;>
+    simp [ignoresProbeError, readsProbeAlone, OuterJoin.keepsMember, OuterJoin.extendsProbe,
+      OuterJoin.antiJoin, OuterJoin.matched, OuterJoin.probeOutput]
+
 /-- A false residual must still be checked when a later key fails. -/
 theorem discarding_a_residual_exposes_a_failure :
     [some (some false), none].foldr every (some (some true)) ≠
@@ -892,6 +940,8 @@ theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Opt
 
 #print axioms failed_key_pair
 #print axioms failed_key_and_residuals
+#print axioms retry_preserves_failure
+#print axioms empty_build_probe_error
 #print axioms discarding_a_residual_exposes_a_failure
 #print axioms unknown_vetoes_failed_keys
 #print axioms step_faithful

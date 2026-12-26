@@ -29,8 +29,9 @@ pub(crate) fn failed_key(mask: &[bool], width: usize, columns: usize, row: usize
 
 /// A failed key projection is retried individually only for a row-local error.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (can_fail && row_error),
+    out == (can_fail && row_error),
 ))]
+// lean-link: join_failures = RTDB.Query.Failures.retryKeyRows
 pub(crate) fn retry_key_rows(can_fail: bool, row_error: bool) -> bool {
     can_fail && row_error
 }
@@ -62,8 +63,9 @@ pub(crate) enum KeptRowsStep {
 
 /// Whether a probe row can appear in the answer even when the build side has no rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (is_anti || preserves_probe),
+    out == (is_anti || preserves_probe),
 ))]
+// lean-link: join_failures = RTDB.Query.Failures.readsProbeAlone
 pub(crate) fn reads_probe_alone(is_anti: bool, preserves_probe: bool) -> bool {
     is_anti || preserves_probe
 }
@@ -84,8 +86,9 @@ pub(crate) fn build_exceeds_spill_threshold(rows: usize, threshold: i64) -> bool
 
 /// Whether an error opening or reading the probe side can be suppressed because build is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (build_rows == 0 && !reads_probe_alone),
+    out == (build_rows == 0 && !reads_probe_alone),
 ))]
+// lean-link: join_failures = RTDB.Query.Failures.ignoresProbeError
 pub(crate) fn probe_error_ignored_on_empty_build(
     build_rows: usize,
     reads_probe_alone: bool,
@@ -244,8 +247,9 @@ pub(crate) fn disk_join_rows_fit_i32(acc: usize, batch_len: usize) -> Option<usi
 
 /// Whether `Spec::build` needs to retain the residual condition beside failed keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> ((left_can_fail || right_can_fail) && comparisons_len > key_count),
+    out == ((left_can_fail || right_can_fail) && comparisons_len > key_count),
 ))]
+// lean-link: join_failures = RTDB.Query.Failures.needResidual
 pub(crate) fn need_beside_keys_residual(
     left_can_fail: bool,
     right_can_fail: bool,
@@ -267,6 +271,24 @@ pub(crate) fn gather_side_order(swapped: bool) -> [usize; 2] {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod failure_tests {
     use super::*;
+
+    #[test]
+    fn a_retried_key_keeps_the_residual_on_either_side() {
+        for (left, right) in [(true, false), (false, true), (true, true)] {
+            assert!(need_beside_keys_residual(left, right, 3, 2));
+            assert!(!need_beside_keys_residual(left, right, 2, 2));
+        }
+        assert!(!need_beside_keys_residual(false, false, 3, 2));
+    }
+
+    #[test]
+    fn a_probe_error_matters_to_an_anti_or_preserved_row_even_without_a_build() {
+        for (anti, kept) in [(false, false), (true, false), (false, true), (true, true)] {
+            let alone = reads_probe_alone(anti, kept);
+            assert_eq!(probe_error_ignored_on_empty_build(0, alone), !anti && !kept);
+            assert!(!probe_error_ignored_on_empty_build(1, alone));
+        }
+    }
 
     #[test]
     fn original_columns_and_partial_rows_never_alias_failed_keys() {
