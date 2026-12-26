@@ -1,5 +1,19 @@
 [
   {
+    "name": "rewind_the_register_floor",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "out == (retained <= recorded && recorded <= head)",
+    "replace": "out == (recorded <= head)",
+    "theorem": "link_register_floor"
+  },
+  {
+    "name": "ignore_collection_suffix",
+    "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "find": "trailing == 0 && retained <= recorded",
+    "replace": "retained <= recorded",
+    "theorem": "link_collection_fits"
+  },
+  {
     "name": "replay_the_checkpoint",
     "file": "rust/crates/typed-memory/src/durable/wal.rs",
     "find": "out == (number <= checkpoint)",

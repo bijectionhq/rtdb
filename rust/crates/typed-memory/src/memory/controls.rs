@@ -3,6 +3,7 @@
 //! Only the engine interprets register state, deadline slots and floor evidence.
 
 use super::{MemoryDatabase, Result, ancestry, retention::Retention, snapshot::invalid};
+use super::control_step::{RegisterMotion, advances_clock, collection_request, register_floor, register_motion};
 use rtdb_history::{
     history_pin::{FloorClamp, RaisedFloor},
     row_deadline::{RowAddress, Slots},
@@ -63,7 +64,7 @@ impl MemoryDatabase {
     /// Include the register only if a hold lapses or a fence changes, and only the keys of retired receipts.
     pub fn journal_clock(&self, time: Timestamp) -> Result<Option<Vec<u8>>> {
         self.require_live()?;
-        if self.storage_witness().is_some_and(|lower| time <= lower) { return Ok(None); }
+        if !advances_clock(self.storage_witness().map(|lower| lower.0), time.0) { return Ok(None); }
         let mut next = self.retention.detach_snapshot();
         next.witness(time);
         let expired: Vec<_> = self.receipts.keys().filter(|key| key.expired(Some(time))).map(|key| key.as_bytes()).collect();
@@ -83,7 +84,7 @@ impl MemoryDatabase {
         use rtdb_value::retry_identity::RetryIdentity;
         let mut input = self.control_body(bytes, CLOCK)?;
         let (time, expired, changed): (Timestamp, Vec<Vec<u8>>, bool) = snapshot_read!(&mut input);
-        if self.storage_witness().is_some_and(|lower| time <= lower) { return Err(invalid()); }
+        if !advances_clock(self.storage_witness().map(|lower| lower.0), time.0) { return Err(invalid()); }
         let retired = expired.iter().map(|key| RetryIdentity::decode_ledger_bytes(key)).collect::<Result<Vec<_>>>()?;
         if retired.iter().any(|key| !self.receipts.contains_key(key)) { return Err(invalid()); }
         let register = if changed {
@@ -123,17 +124,18 @@ impl MemoryDatabase {
             return Err(invalid());
         }
         let register = self.register_bytes()?;
-        let at = if prior.head == self.head {
-            if prior.ancestry != self.state.ancestry { return Err(invalid()); }
-            if Sha256::digest(&register)[..] == prior.digest[..] { return Ok(None); }
-            None
-        } else {
-            if prior.head.checked_add(1) != Some(self.head)
-                || prior.ancestry.after(&self.key, &self.id, self.head, self.state.time, &ancestry::Step::Control) != self.state.ancestry
-            {
-                return Err(invalid());
+        let at = match register_motion(prior.head, self.head) {
+            RegisterMotion::Invalid => return Err(invalid()),
+            RegisterMotion::Stationary => {
+                if prior.ancestry != self.state.ancestry { return Err(invalid()); }
+                if Sha256::digest(&register)[..] == prior.digest[..] { return Ok(None); }
+                None
             }
-            Some(self.state.time.ok_or_else(invalid)?)
+            RegisterMotion::Advance => {
+                let expected = prior.ancestry.after(&self.key, &self.id, self.head, self.state.time, &ancestry::Step::Control);
+                if expected != self.state.ancestry { return Err(invalid()); }
+                Some(self.state.time.ok_or_else(invalid)?)
+            }
         };
         let mut body = Vec::new();
         snapshot_write!(&mut body, (REGISTER, prior.ancestry.0, prior.witness, prior.floor, prior.digest, at));
@@ -145,7 +147,7 @@ impl MemoryDatabase {
     pub fn install_register(&mut self, bytes: &[u8]) -> Result<()> {
         let mut input = self.control_body(bytes, REGISTER)?;
         let (floor, prior, at): (u64, Digest, Option<Timestamp>) = snapshot_read!(&mut input);
-        if floor < self.retention.floor || floor > self.head || Sha256::digest(self.register_bytes()?)[..] != prior[..] {
+        if !register_floor(self.retention.floor, floor, self.head) || Sha256::digest(self.register_bytes()?)[..] != prior[..] {
             return Err(invalid());
         }
         let position = at.map(|time| self.next_cut(time)).transpose()?;
@@ -206,8 +208,8 @@ impl MemoryDatabase {
     pub fn install_collection(&mut self, bytes: &[u8]) -> Result<RaisedFloor<TimedCut>> {
         let mut input = self.control_body(bytes, COLLECTION)?;
         let (requested, floor, clamp): (u64, u64, Option<FloorClamp>) = snapshot_read!(&mut input);
-        if !input.is_empty() || requested.max(floor) > self.head || floor < self.retention.floor { return Err(invalid()); }
-        let observed = self.retention.collection_floor(requested.max(floor), self.state.reaction_history_after());
+        let target = collection_request(self.retention.floor, floor, requested, self.head, input.len()).ok_or_else(invalid)?;
+        let observed = self.retention.collection_floor(target, self.state.reaction_history_after());
         if observed != (RaisedFloor { floor, clamp }) { return Err(invalid()); }
         Ok(self.apply_collection(observed))
     }

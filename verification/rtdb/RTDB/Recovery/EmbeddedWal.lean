@@ -14,6 +14,24 @@ def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 def head (previous : Option Nat) (checkpoint : Nat) : Nat :=
   max checkpoint (previous.getD 0)
 
+/-- Replaying from an older checkpoint can encounter an earlier retained floor. -/
+def registerFloor (retained recorded through : Nat) : Prop :=
+  retained ≤ recorded ∧ recorded ≤ through
+
+def collectionFits (retained recorded requested through trailing : Nat) : Prop :=
+  registerFloor retained recorded through ∧ requested ≤ through ∧ trailing = 0
+
+/-- Every checkpoint with extra retained history admits the same collection bounds.
+Its reconstruction target covers the recorded floor without passing the head. -/
+theorem older_checkpoint_replays_collection {earlier retained recorded requested through trailing : Nat}
+    (old : earlier ≤ retained)
+    (fits : collectionFits retained recorded requested through trailing) :
+    collectionFits earlier recorded requested through trailing ∧
+      recorded ≤ max requested recorded ∧ max requested recorded ≤ through := by
+  obtain ⟨⟨kept, bounded⟩, asked, consumed⟩ := fits
+  exact ⟨⟨⟨Nat.le_trans old kept, bounded⟩, asked, consumed⟩,
+    Nat.le_max_right _ _, Nat.max_le.mpr ⟨asked, bounded⟩⟩
+
 theorem advance {previous : Option Nat} {number checkpoint : Nat}
     (valid : follows previous number checkpoint) :
     head (some number) checkpoint =

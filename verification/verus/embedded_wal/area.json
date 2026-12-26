@@ -1,14 +1,21 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
-  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs"],
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs", "rust/crates/typed-memory/src/durable/checkpoint.rs", "rust/crates/typed-memory/src/durable/writer.rs", "rust/crates/typed-memory/src/memory/controls.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "wal",
     "--verify-module",
+    "control_step",
+    "--verify-module",
     "laws"
   ],
   "required_functions": {
+    "proof::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
+    "proof::laws::same_collection_on_older_checkpoint": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::replay_advances_once": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::live_suffix_never_reenters_prefix": "verification/verus/embedded_wal/laws.rs",
     "proof::laws::sequence_read_stays_in_frame": "verification/verus/embedded_wal/laws.rs",
@@ -40,6 +47,26 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "repeat_the_witness": {
+      "defect": "A clock record leaves the witnessed lower bound stationary.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "Some(lower) => offered > lower,", "replace": "Some(lower) => offered >= lower,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "advances_clock", "category": "postcondition not satisfied"}]
+    },
+    "retire_the_recorded_floor": {
+      "defect": "Replay asks for less than the recorded collection floor.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "Some(if requested < recorded { recorded } else { requested })", "replace": "Some(requested)"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "collection_request", "category": "postcondition not satisfied"}]
+    },
+    "register_backwards": {
+      "defect": "A register image revives retired history.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "recorded >= retained && recorded <= head", "replace": "recorded <= head"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_floor", "category": "postcondition not satisfied"}]
+    },
+    "register_skips_a_cut": {
+      "defect": "A register operation advances more than one position.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "find": "previous < u64::MAX && previous + 1 == current", "replace": "previous < current"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/control_step.rs", "function": "register_motion", "category": "postcondition not satisfied"}]
+    },
     "uncertain_rename_answers": {
       "defect": "The writer keeps serving after publication may have replaced the recovery file.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if !self.end_mirror(switch) || matches!(publication, Publication::Uncertain) {", "replace": "if !self.end_mirror(switch) {"}],

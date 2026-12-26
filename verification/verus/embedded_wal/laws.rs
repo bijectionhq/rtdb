@@ -3,6 +3,18 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A retired prefix that reappears after a crash cannot change the collection target.
+fn same_collection_on_older_checkpoint(older: u64, retained: u64, recorded: u64, requested: u64, head: u64)
+    requires older <= retained,
+{
+    let live = crate::control_step::collection_request(retained, recorded, requested, head, 0);
+    let replay = crate::control_step::collection_request(older, recorded, requested, head, 0);
+    if let Some(target) = live {
+        assert(replay == Some(target));
+        assert(recorded <= target && requested <= target && target <= head);
+    }
+}
+
 /// Each continuous frame either belongs to the checkpoint or advances the
 /// recovered sequence by exactly one. This includes the first frame after rotation.
 fn replay_advances_once(previous: Option<u64>, number: u64, checkpoint: u64) {

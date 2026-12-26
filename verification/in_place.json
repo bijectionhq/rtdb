@@ -77848,6 +77848,10 @@
         "rtdb_typed_memory::durable::wal::same_database": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::stamp_matches": "rust/crates/typed-memory/src/durable/wal.rs",
         "rtdb_typed_memory::durable::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs",
+        "rtdb_typed_memory::memory::control_step::advances_clock": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::collection_request": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::register_floor": "rust/crates/typed-memory/src/memory/control_step.rs",
+        "rtdb_typed_memory::memory::control_step::register_motion": "rust/crates/typed-memory/src/memory/control_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::armed_slot_is_due": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::birth_loss_version": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
         "rtdb_typed_memory::memory::deadlines_step::deadline_row_check_window": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
@@ -78018,6 +78022,30 @@
         "rtdb_typed_memory::memory::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs"
       },
       "controls": {
+        "repeat_the_witness": {
+          "function": "rtdb_typed_memory::memory::control_step::advances_clock",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "Some(lower) => offered > lower,",
+          "replace": "Some(lower) => offered >= lower,"
+        },
+        "retire_the_recorded_floor": {
+          "function": "rtdb_typed_memory::memory::control_step::collection_request",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "Some(if requested < recorded { recorded } else { requested })",
+          "replace": "Some(requested)"
+        },
+        "register_backwards": {
+          "function": "rtdb_typed_memory::memory::control_step::register_floor",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "recorded >= retained && recorded <= head",
+          "replace": "recorded <= head"
+        },
+        "register_skips_a_cut": {
+          "function": "rtdb_typed_memory::memory::control_step::register_motion",
+          "file": "rust/crates/typed-memory/src/memory/control_step.rs",
+          "find": "previous < u64::MAX && previous + 1 == current",
+          "replace": "previous < current"
+        },
         "uncertain_rename_answers": {
           "function": "rtdb_typed_memory::durable::wal::Log::complete_publication",
           "file": "rust/crates/typed-memory/src/durable/wal.rs",

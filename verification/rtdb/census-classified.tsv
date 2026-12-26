@@ -27696,6 +27696,12 @@ rust/crates/typed-memory/src/memory.rs	window_versions	shell	thin guard or optio
 rust/crates/typed-memory/src/memory.rs	witness_changes	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-memory/src/memory.rs	witness_verdict	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-memory/src/memory.rs	write	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed-memory/src/memory/controls.rs	firing_basis	shell	Hashes the previous slots in the order of the changed row keys.
+rust/crates/typed-memory/src/memory/controls.rs	journal_collection	shell	Delegates admission and clamping to require_collection and collection_floor and seals the resulting record.
+rust/crates/typed-memory/src/memory/controls.rs	register_basis	shell	Captures the current identity, ancestry, floor, witness and serialized register digest for the live database.
+rust/crates/typed-memory/src/memory/controls.rs	register_bytes	shell	Encodes the frozen retention register into a fresh buffer.
+rust/crates/typed-memory/src/memory/controls.rs	seal_control	shell	Appends the control token returned by the sealer to the encoded body.
+rust/crates/typed-memory/src/memory/controls.rs	seal_entry	shell	Passes the live journal body digest and sequence to the token sealer and appends its output.
 rust/crates/typed-memory/src/memory/deadlines.rs	admit_withdrawn_slots	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	admitted_keyed_place	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
 rust/crates/typed-memory/src/memory/deadlines.rs	apply_all_lane_edits	shell	thin embedded deadline wrapper delegating slot actions, enrollment admission, ordinal/index conversion, lane matching, idle advancement, retention, erase/loss bounds, and due checks to deadlines_step
