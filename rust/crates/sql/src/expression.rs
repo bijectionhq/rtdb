@@ -314,7 +314,7 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Unary { op: ast::UnaryOp::Minus, expr }
                 if matches!(
                     &expr.kind,
-                    ast::ExprKind::Literal(ast::Literal::Number(value)) if value == crate::types::MIN_I64_MAGNITUDE
+                    ast::ExprKind::Literal(ast::Literal::Number(value)) if sql_step::minimum_magnitude(value)
                 ) =>
             {
                 Expr::Literal(Value::I64(i64::MIN))

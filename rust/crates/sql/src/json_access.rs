@@ -7,7 +7,7 @@ use rtdb_value::{
 };
 
 use crate::infix_step::JsonAccess;
-use crate::sql_step::{IndexSigns, PathRefusal, PathStep, path_minus, signed_path};
+use crate::sql_step::{IndexSigns, PathRefusal, PathStep, minimum_magnitude, path_minus, signed_path};
 
 impl JsonAccess {
     pub(crate) fn lower(self, mut object: Expr, argument: &ast::Expr) -> Result<Expr> {
@@ -61,7 +61,7 @@ fn step(mut expression: &ast::Expr) -> Result<PathStep<&str>> {
             break path_literal(kind)?;
         };
         let minimum = matches!(&expr.kind, ast::ExprKind::Literal(ast::Literal::Number(raw))
-            if raw == crate::types::MIN_I64_MAGNITUDE);
+            if minimum_magnitude(raw));
         let Some(next) = path_minus(signs, minimum) else {
             break Some(PathStep::Index(i64::MIN));
         };

@@ -86576,6 +86576,7 @@
         "rtdb_sql::query_bind_step::temporal_clause_admitted": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::query_bind_step::unqualified_wildcard_valid": "rust/crates/sql/src/query_bind_step.rs",
         "rtdb_sql::scoping::scoping": "rust/crates/sql/src/scoping.rs",
+        "rtdb_sql::sql_step::minimum_magnitude": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
@@ -86663,6 +86664,12 @@
           "file": "rust/crates/sql/src/control_step.rs",
           "find": "ast::DiscardTarget::Temp => DiscardTarget::Temporary",
           "replace": "ast::DiscardTarget::Temp => DiscardTarget::All"
+        },
+        "sql_minimum_off_by_one": {
+          "function": "rtdb_sql::sql_step::minimum_magnitude",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "digits == \"9223372036854775808\"",
+          "replace": "digits == \"9223372036854775807\""
         },
         "extract_accepts_date_epoch": {
           "function": "rtdb_sql::sql_step::extraction",

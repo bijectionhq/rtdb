@@ -113,6 +113,7 @@
     "proof::flight_step::set_session_option_error": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::end_transaction_action": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
+    "proof::sql_step::minimum_magnitude": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
@@ -166,6 +167,11 @@
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
   },
   "controls": {
+    "sql_minimum_off_by_one": {
+      "defect": "The most negative i64 is mistaken for the negation of the maximum positive value.",
+      "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"digits == \"9223372036854775808\"","replace":"digits == \"9223372036854775807\""}],
+      "expect": [{"file":"rust/crates/sql/src/sql_step.rs","function":"minimum_magnitude","category":"postcondition not satisfied"}]
+    },
     "extract_accepts_date_epoch": {
       "defect": "EPOCH on a date silently uses the numeric path.",
       "mutate": [{"file":"rust/crates/sql/src/sql_step.rs","find":"Some(ty) => Extraction::DateEpoch(ty),","replace":"Some(ty) => Extraction::Epoch,"}],

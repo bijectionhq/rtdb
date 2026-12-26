@@ -8,9 +8,6 @@ use rtdb_value::{
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
 use crate::sql_step::{self, NumericShape, TemporalSyntax, TemporalTarget, TemporalUnit};
 
-/// This exact token following a minus forms the smallest i64 before ordinary integer parsing.
-pub(crate) const MIN_I64_MAGNITUDE: &str = "9223372036854775808";
-
 pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> Result<rtdb_plan::CastTarget> {
     use ast::DataType as D;
     match data_type {

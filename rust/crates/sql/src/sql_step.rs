@@ -765,6 +765,24 @@ pub(crate) fn parameter_one_based_to_zero_based(index: Option<usize>) -> Option<
     }
 }
 
+/// Only this exact token after a minus bypasses the positive i64 parser.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> digits@ == "9223372036854775808"@,
+))]
+pub(crate) fn minimum_magnitude(digits: &str) -> bool {
+    digits == "9223372036854775808"
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_the_unsigned_magnitude_of_the_signed_minimum_is_special() {
+    assert!(minimum_magnitude("9223372036854775808"));
+    assert!(!minimum_magnitude("9223372036854775807"));
+    assert!(!minimum_magnitude("9223372036854775809"));
+    assert!(!minimum_magnitude("09223372036854775808"));
+    assert!(!minimum_magnitude("-9223372036854775808"));
+}
+
 /// Whether a SQL binary hex literal has an even number of hex characters.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> len % 2 == 0))]
 pub(crate) fn hex_literal_len_valid(len: usize) -> bool {
