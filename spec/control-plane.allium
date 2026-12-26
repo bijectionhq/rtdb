@@ -2446,7 +2446,11 @@ rule AttachPublishesAReservedFork {
     -- All watermarks must cover the key, all receipts must rule out a standing reservation, and no child or lineage evidence may stand.
     -- Before a new preparation receipt and again before dispatch, the serving pool checks every departed pool's watermark.
     -- A later move, including a directory move, cannot reopen a closed key in a pool whose watermark lags.
-    -- The NeverAttached reply on this read requires the exact preparation or its completed receipt and an Expired, Discarding or Discarded disposition.
+    -- For a prepared fork, NeverAttached requires the exact preparation or its completed receipt and an Expired, Discarding or Discarded disposition.
+    -- Before preparation, NeverAttached requires a surviving unprepared birth record, a completed Discarded disposition and the authorized caller's own completed discard receipt under the original retry key.
+    -- The receipt must bind the same cell, reservation pool, child, parent cut, requested feed, filter presence and discard decision as the disposition and the same canonical unborn retirement under the effective feed.
+    -- A conflicting preparation receipt, any published access, any database end or loss, or a surviving route precludes this unborn answer.
+    -- A different principal's discard or a collected discard receipt alone cannot establish the caller's reservation.
     -- A surviving route, a declared loss or a retained end other than a hidden drop of this child in the reservation pool precludes that answer.
     -- It excludes any Attach even if the child was born. An end or spent id alone leaves prior publication open.
     -- It is read from what lasts: the child's lineage register spent the id, or its create-only head slot holds an unborn fence or a drop. So a crash or a lost reply does not change it.

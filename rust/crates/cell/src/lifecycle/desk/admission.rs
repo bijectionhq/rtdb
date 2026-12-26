@@ -242,6 +242,45 @@ impl LifecycleDesk {
         Ok(())
     }
 
+    /// Before any preparation, only a completed discard under this principal's
+    /// retry key can attest to the reservation. Its disposition alone is shared
+    /// by everyone authorized to discard, and even an exact target is insufficient.
+    async fn owns_unborn_discard(
+        &self, key: &ReceiptKey, request: &LifecycleRequest, named: &rtdb_cell_records::records::NamedRecord,
+        disposition: &ForkDisposition,
+    ) -> Result<bool> {
+        use rtdb_cell_records::records::{ForkDiscardFence, ForkRetryKey};
+        use rtdb_history::fence_evidence::{discard_digests, verify_unborn};
+
+        let LifecycleRequest::PrepareFork { pool, parent_db, child, cut, filter, feed_key, reservation, .. } = request
+            else { return Ok(false) };
+        let ForkDisposition::Discarded { order, target, fence } = disposition else { return Ok(false) };
+        let ForkDiscardFence::Unborn(bytes) = fence else { return Ok(false) };
+        let Some(retry) = ForkRetryKey::of_reservation(key) else { return Ok(false) };
+        let id = child.0.as_bytes();
+        let effective = rtdb_value::birth::feed_key(feed_key, id);
+        if retry.receipt_key(&key.principal) != *key
+            || named.statement.is_some() || named.preparation.is_some() || named.birth_access.is_some()
+            || named.fork_reservation_pool.as_ref() != Some(pool) || another_reservation(named, *order, target, effective)
+            || target.parent != *parent_db || target.cut != *cut || target.filtered != filter.is_some()
+            || &target.feed_key != feed_key || order.reservation != *reservation
+            || discard_digests(self.cell.as_str(), pool.as_str(), *id, feed_key, retry.wire_bytes())
+                != (order.reservation, order.decision)
+            || verify_unborn(bytes, self.cell.as_str(), pool.as_str(), *id, effective, order.reservation, order.decision).is_err()
+        {
+            return Ok(false);
+        }
+
+        let discard = LifecycleRequest::DiscardFork {
+            child: DatabaseName::parse(&child.to_string())?, pool: pool.clone(), db: *child, order: *order, target: target.clone(),
+        };
+        let receipt = self.records.receipt_key(pool, &retry.discard_receipt_key(&key.principal))?;
+        let Some(held) = self.records.receipts().read(&receipt).await? else { return Ok(false) };
+        Ok(held.value.issued_at_millis == key.issued_at_millis && held.value.request_fingerprint == discard.fingerprint()?
+            && matches!(&held.value.outcome, Some(LifecycleOutcome::ForkDiscarded { child: db, pool: home, fence: retired })
+                if db == child && home == pool && retired == fence))
+    }
+
     /// Resolve a reservation without beginning a receipt, preparing a child or claiming an Attach.
     /// A disposition is evidence about this caller only while its exact preparation or receipt survives.
     /// Once both have been collected, the ordinary replay can still tell of an end.
@@ -253,23 +292,26 @@ impl LifecycleDesk {
             return Err(rtdb_cell_records::extension::unsupported());
         };
         let named = self.records.named(&self.cell, *child).await?;
-        if self.records.fork_disposition(pool, *child).await?.is_some_and(|state| state.value.never_attached()) {
+        if let Some(state) = self.records.fork_disposition(pool, *child).await?.filter(|state| state.value.never_attached()) {
             let fingerprint = request.fingerprint()?;
             let digest = fork_retry_digest(receipt_key, fingerprint)?;
             let receipt = self.records.receipts().read(&self.records.receipt_key(pool, receipt_key)?).await?;
+            let prepared = receipt.as_ref().is_some_and(|held| held.value.planned == Some(*child)
+                && held.value.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(*child)));
+            let unborn = named.as_ref().is_some_and(|record| record.value.preparation.is_none());
             let own = match named {
+                Some(record) if unborn => !prepared && self.owns_unborn_discard(receipt_key, request, &record.value, &state.value).await?,
                 Some(record) => record.value.fork_reservation_pool.as_ref() == Some(pool)
                     && preparation_matches(record.value.preparation.map(|order| order.retry_digest == digest)),
-                None => receipt.as_ref().is_some_and(|held| held.value.planned == Some(*child)
-                    && held.value.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(*child))),
+                None => prepared,
             };
             // The ending of a published attach is collected. Do not let a late timer
             // contradict its route, loss or retained audience. Disposal writes the end
-            // before removing the route, and a hidden drop agrees with expiry or discard.
+            // before removing the route. An unborn retirement admits no database end.
             if own && receipt.is_none_or(|held| held.value.request_fingerprint == fingerprint)
                 && self.records.read_route(&self.cell, *child).await?.is_none()
                 && self.records.loss_record(&self.cell, *child).await?.is_none()
-                && self.records.ended(&self.cell, *child).await?.is_none_or(|end| end.dropped_while_hidden(*child, *parent_db, pool, feed_key))
+                && self.records.ended(&self.cell, *child).await?.is_none_or(|end| !unborn && end.dropped_while_hidden(*child, *parent_db, pool, feed_key))
             {
                 return Ok(ForkResolution::NeverAttached);
             }

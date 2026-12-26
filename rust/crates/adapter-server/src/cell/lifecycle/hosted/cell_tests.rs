@@ -85,9 +85,19 @@ impl ActDispatcher for RecordingDispatcher {
             LifecycleAct::PrepareFork { parent, child, .. } => Ok(LifecycleOutcome::Forked {
                 child, parent, writer_epoch: 1, pool: pool.clone(), birth_bytes: Vec::new(),
             }),
-            LifecycleAct::DiscardFork { child, .. } => Ok(LifecycleOutcome::ForkDiscarded {
-                child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(b"fence".to_vec()),
-            }),
+            LifecycleAct::DiscardFork { child, order, target } => {
+                use logkeeper_contract::{CellId, DbId, DbRef, DomainId, FeedKey, PoolId, PoolName, UnbornFenceReceipt};
+                let fence = UnbornFenceReceipt {
+                    child: DbRef {
+                        cell: CellId::new("cell-1").unwrap(),
+                        pool: PoolId::new(DomainId::new("domain").unwrap(), PoolName::new(pool.as_str()).unwrap()),
+                        db: DbId(child.0.as_u128()),
+                    },
+                    feed_key: FeedKey::new(rtdb_log::feed_key::at_birth(&target.feed_key, child.0)).unwrap(),
+                    reservation: order.reservation, decision: order.decision,
+                };
+                Ok(LifecycleOutcome::ForkDiscarded { child, pool: pool.clone(), fence: ForkDiscardFence::Unborn(fence.bytes()) })
+            }
             LifecycleAct::DecideLossHolds { loss, decision } => {
                 use rtdb_cell::lifecycle::desk::LossHoldsAnswer;
 
@@ -1620,6 +1630,57 @@ async fn expiry_answers_only_the_exact_reservation_and_never_orders_a_fork() {
     };
     records.receipt_watermarks().create(&records.receipt_watermark_key(&api.pool).unwrap(), &0).await.unwrap();
     assert_eq!(caller.before.fork(never).await.unwrap(), ForkAnswer::NeverAdmitted);
+    assert_eq!(caller.dispatcher.acts.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn an_unprepared_discard_resolves_only_under_its_receipt_and_matching_retirement() {
+    use crate::{cell::lifecycle::ForkAnswer, protocol::decode::cell::DecodedFork};
+    use rtdb_cell_records::records::{ForkDisposition, ForkRetryKey, NamedRecord};
+    use rtdb_history::fork_filter::ForkFilter;
+
+    let caller = Lapsed::new().await;
+    let api = &caller.before.api;
+    let records = api.desk.records();
+    let mut fork = caller.fork();
+    fork.cut.time_micros = Some(9);
+    fork.feed_key.clear();
+    let child = fork.child;
+    let receipt = caller.before.discard_fork(fork.clone()).await.unwrap();
+    let Some(proto::fork_discarded::Fence::RetiredUnborn(bytes)) = receipt.fence else { panic!("expected retirement") };
+    let LifecycleAct::DiscardFork { order, target, .. } = caller.dispatcher.acts.lock()[0].clone() else { panic!("expected discard") };
+    let source = ForkSource { parent: fork.parent, cut: fork.cut };
+    records.create_named(api.desk.cell(), child, &NamedRecord {
+        feed_key: child.0.as_bytes().to_vec(), fork_source: Some(source), fork_reservation_pool: Some(api.pool.clone()),
+        ..NamedRecord::at_birth(None, None)
+    }).await.unwrap().applied().unwrap();
+    let claim = ForkDisposition::Discarding { order, target: target.clone() };
+    records.put_fork_disposition(&api.pool, child, None, &claim).await.unwrap().applied().unwrap();
+    let ask = DecodedFork { mode: Some(proto::ForkMode::ResolveForkExpiry), ..fork };
+    *caller.dispatcher.fork.lock() = Some(LifecycleReadAnswer::ForkBirth(None));
+    assert!(caller.before.fork(ask.clone()).await.is_err());
+
+    let held = records.fork_disposition(&api.pool, child).await.unwrap().unwrap();
+    let done = ForkDisposition::Discarded { order, target, fence: ForkDiscardFence::Unborn(bytes.to_vec()) };
+    records.put_fork_disposition(&api.pool, child, Some(&held), &done).await.unwrap().applied().unwrap();
+    assert_eq!(caller.before.fork(ask.clone()).await.unwrap(), ForkAnswer::NeverAttached);
+    assert!(matches!(caller.after.fork(ask.clone()).await.unwrap_err().reason(), Reason::Forbidden(_)));
+
+    let bob = CallerScope::Pool { principal: "bob".into(), pool: api.pool.clone() };
+    assert!(api.dispatch(&bob, None, None, Request::Fork(ask.clone())).await.is_err());
+    let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"subset").unwrap();
+    let mut other_key = ask.retry_key.wire_bytes();
+    other_key[31] ^= 1;
+    for other in [
+        DecodedFork { retry_key: ForkRetryKey::from_wire(&other_key).unwrap(), ..ask.clone() },
+        DecodedFork { filter: Some(filter), ..ask.clone() },
+        DecodedFork { feed_key: child.0.as_bytes().to_vec(), ..ask.clone() },
+        DecodedFork { cut: TerminalCut { time_micros: Some(10), ..ask.cut }, ..ask.clone() },
+    ] {
+        assert!(caller.before.fork(other).await.is_err());
+    }
+    records.publish_unnamed_route(api.desk.cell(), &api.pool, child).await.unwrap();
+    assert!(caller.before.fork(ask).await.is_err());
     assert_eq!(caller.dispatcher.acts.lock().len(), 1);
 }
 
