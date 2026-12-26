@@ -20,7 +20,7 @@ use super::{Authority, Families, Id, MemoryDatabase, Origin};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
-const FORMAT: u16 = 9;
+const FORMAT: u16 = 10;
 
 struct FamilyDigest;
 impl TokenPayload for FamilyDigest {
@@ -165,8 +165,8 @@ impl Families {
             ) {
                 return Err(invalid());
             }
-            if let Some(birth) = self.retired.get(&id.0).and_then(|entry| entry.closure()).and_then(|closed| closed.birth)
-                && parent != Some((DatabaseId(birth.source.database), Version(birth.source.position)))
+            if !active && self.retired_birth(id.0).and_then(|birth| birth.parent_cut())
+                .map(|cut| (DatabaseId(cut.database), Version(cut.position))) != parent
             { return Err(invalid()); }
             parents.insert(id.0, parent);
         }
@@ -228,11 +228,13 @@ impl Families {
             let Some(entry) = self.members.get(&id) else { continue };
             let db = live(id).ok_or_else(invalid)?;
             if !entry.authority.holds(db) { return Err(invalid()); }
-            if let Origin::Fork { source, filter, .. } = entry.origin {
+            if let Some(source) = entry.origin.parent_cut() {
                 // A retired direct parent can no longer supply its history.
                 // Its edge remains in the authenticated erasure ledger.
                 if *parent != Some((DatabaseId(source.database), Version(source.position)))
-                    || filter.is_some() != db.inherited_restores.is_none()
+                    || self.filter_digest(id).is_some() != db.inherited_restores.is_none()
+                    || matches!(entry.origin, Origin::Kept(_) if db.birth.root != source.position)
+                    || db.history.get(&source.position).is_some_and(|entry| entry.state.time != source.time)
                 { return Err(invalid()); }
                 if let Some(parent) = live(source.database)
                     && parent.history.get(&source.position).map(|entry| entry.state.time) != Some(source.time)

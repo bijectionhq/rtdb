@@ -29,7 +29,7 @@ use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 use rtdb_typed::instant::{Edit, Op, Sample};
 
 use super::erase_turn::{EraseTurn, erase_turn};
-use super::family::transition::{StoredTerminal, Terminal};
+use super::family::transition::{StoredTerminal, Terminal, TerminalAccess};
 use super::purge_step;
 use super::{
     CarryBook, Effects, Entry, ErasedAddresses, Event, EventList, Folded, MemoryDatabase, Result, Shared,
@@ -778,6 +778,10 @@ impl Family {
 
     pub(super) fn seal(&mut self, id: DatabaseId, closing: Terminal) -> TimedCut {
         self.members.get_mut(&id).expect("a memory database is registered").terminal.get_or_insert(closing).cut
+    }
+
+    pub(super) fn observe_terminal(&mut self, id: DatabaseId, now: Timestamp) -> Option<TerminalAccess> {
+        Some(self.members.get_mut(&id)?.terminal.as_mut()?.observe(now))
     }
 
     pub(super) fn seal_record(&self, id: DatabaseId) -> Option<&Terminal> {

@@ -1536,9 +1536,10 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "Detach the single-writer snapshot before adding a family member"));
         }
-        if let Some(seal) = family.seal_record(DatabaseId(self.id)) {
-            if !now.is_some_and(|clock| seal.forkable(clock)) { return Err(Anomaly::gone("The terminal hold has ended")); }
-            if at > seal.cut.basis.position() { return Err(basis_ahead()); }
+        if let Some(cut) = family.terminal(DatabaseId(self.id)) {
+            let access = now.and_then(|clock| family.observe_terminal(DatabaseId(self.id), clock));
+            if !access.is_some_and(|seal| seal.forkable()) { return Err(Anomaly::gone("The terminal hold has ended")); }
+            if at > cut.basis.position() { return Err(basis_ahead()); }
         }
         let mut state = self.inherited_state(family, retained, share)?;
         self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
@@ -1756,7 +1757,7 @@ impl MemoryDatabase {
     /// End writer admission while retaining readable cuts and the obligation to purge inherited copies.
     pub fn seal(&mut self) -> Result<TimedCut> {
         self.require_live()?;
-        let record = family::transition::Terminal { cut: self.cut(), route: family::transition::TerminalRoute::Frozen };
+        let record = family::transition::Terminal { cut: self.cut(), route: family::transition::TerminalRoute::Frozen, expired: false };
         Ok(self.erasures.lock().expect("memory erase ledger").seal(DatabaseId(self.id), record))
     }
 

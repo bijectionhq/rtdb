@@ -314,7 +314,7 @@ mod tests {
         let id = [1; 16];
         let db = MemoryDatabase::create(id, [2; 32]);
         let mut families = Families::default();
-        families.register_root(&db).map_err(io::Error::other)?;
+        families.register_root(&db, None).map_err(io::Error::other)?;
         let record = Arc::<[u8]>::from(&b"receipt"[..]);
         let metadata = FamilyMetadata::changes(&families, vec![1], [((id, 0), Some(record))].into());
         let before = Image::capture(&families, &[&db], &metadata, None)?;

@@ -108,7 +108,7 @@ fn only_an_undone_page_loses_its_watermark_and_a_terminal_image_cannot_fire() {
     assert!(matches!(db.pending_deadlines(public, Some(&hidden), 1, Timestamp(6)).unwrap(), PendingOutcome::Restored(None)));
     db.fire_due_deadlines(Timestamp(6)).unwrap();
     let mut families = crate::memory::family::Families::default();
-    families.register_root(&db).unwrap();
+    families.register_root(&db, None).unwrap();
     let closing = db.family_cut();
     let next = crate::memory::family::KeptCopy { id: [2; 16], token_key: [8; 32] };
     let child = families.fork(&db, closing.position, next, ForkShare::Continue).unwrap();

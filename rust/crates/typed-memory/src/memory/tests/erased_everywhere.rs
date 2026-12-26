@@ -407,7 +407,7 @@ fn family_reclaims_a_descendant_key_at_the_same_floor_after_cursor_release() {
     let mut directory = Families::default();
     let mut db = MemoryDatabase::create(parent, [8; 32]);
     apply(&mut db, 1, vec![definition()]);
-    directory.register_root(&db).unwrap();
+    directory.register_root(&db, None).unwrap();
     let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch(None)).unwrap();
     directory.attach_fork(&branch).unwrap();
     apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);
@@ -456,7 +456,7 @@ fn inherited_purge_cannot_extend_a_sealed_fork_ceiling() {
     let mut directory = Families::default();
     let mut db = MemoryDatabase::create(parent, [8; 32]);
     apply(&mut db, 1, vec![definition()]);
-    directory.register_root(&db).unwrap();
+    directory.register_root(&db, None).unwrap();
     let mut branch = directory.fork(&db, 1, KeptCopy { id: child, token_key: [7; 32] }, ForkShare::Branch(None)).unwrap();
     directory.attach_fork(&branch).unwrap();
     apply(&mut branch, 3, vec![named(ERASED[0], UNIT)]);

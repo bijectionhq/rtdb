@@ -553,7 +553,7 @@ impl MemoryDatabase {
         scope: &ReaderScope, budget: usize, expected: Option<Digest>, now: Timestamp,
     ) -> Result<IndexedSealedChanges> {
         self.require_live()?;
-        if self.terminal().is_none_or(|seal| !seal.readable(now)) {
+        if self.observe_terminal(now).is_none_or(|seal| !seal.readable()) {
             return Err(Anomaly::gone("No retained terminal image"));
         }
         let erased = self.sealed_closed_units()?;

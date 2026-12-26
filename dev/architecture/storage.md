@@ -832,7 +832,7 @@ An unfiltered child carries the full applicable chain, including through a secon
 The evidence retention rule keeps dense frames from the first retained nonzero cut and one cumulative predecessor for sparse evidence.
 A live receipt can outlast its original frame. Expiry needs a witnessed lower bound and a filtered birth inherits no receipts.
 
-The embedded image formats are `RTDBTMEM` 14 for materialized snapshots and `RTDBTFUL` 14 for full snapshots.
+The embedded image formats are `RTDBTMEM` 16 for materialized snapshots and `RTDBTFUL` 16 for full snapshots.
 The engine rejects older directories and never upgrades them in place.
 Checkpoint before dropping old WAL bytes and allow room for a second copy during recovery.
 Images are authenticated, plaintext, and retain old data until collection and checkpoint.
@@ -916,13 +916,18 @@ Reopening rebuilds the key index and pending timers and rejects conflicting or p
 The host matches installation terms, including name and audience, against its own receipt.
 Use `Families::replay_fork` to read native standing from the very same publication.
 
-
-`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 9 to capture the complete live directory, including sealed members, under the caller's exclusive access.
+`Families::export_full_snapshot_bytes` uses `RTDBFAMS` 10 to capture the complete live directory, including sealed members, under the caller's exclusive access.
 It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
 A directory binds each member to its live opening. A matching id, ledger contents and head cannot substitute for that binding.
 Use `Families::fork_members` to obtain a new directory together with its detached members. A metadata clone has no authority over engines.
-The native birth retains its exact timed source and the commitment computed from the actual filter and child key.
-Attach preserves both fields. Split checks them against each live child. Retirement drops the commitment and keeps the identity fenced.
+The directory owns the exact timed parent cut of each fork and copy kept by Restore.
+A kept copy inherits the prior head, even when Restore rewinds the writer.
+The host uses `Families::parent_cut` for custody and `Families::listed_under` for family walks.
+The directory records the optional feed key at Create or Fork and computes the filter commitment from the actual selection and child key.
+Attach preserves these facts.
+Split checks the source and filter commitment against each live child.
+Retirement drops the filter commitment, pending timer and token key.
+The birth kind, source and feed identity remain on the retirement record so recovery can check replay receipts against the original birth.
 The directory records each live route as direct, reserved or attached.
 Roots and retained restore copies are direct.
 `Families::fork` returns the engine for private preparation and linked erasure settlement.
@@ -979,7 +984,7 @@ Reopening issues fresh authority even when no logical transaction has occurred.
 The standalone and hosted openings have separate key domains.
 The checkpoint includes an empty membership directory after the last retirement so retries and retired identities survive.
 
-The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v10` domain.
+The [family journal](../../rust/crates/typed-memory/src/durable/local/family/journal.rs) authenticates a small `family.bin` marker under the `rtdb/typed-memory/durable-family/v11` domain.
 It chooses one file, `family.a` or `family.b`, containing an encrypted checkpoint, an optional same-generation receipt and consecutive changes.
 The [manifest](../../rust/crates/typed-memory/src/durable/local/family/manifest.rs) binds an ordered map of directory, member controls, immutable native cuts and host evidence to one digest.
 A delta addresses one key, with a deletion represented separately from a present empty value.

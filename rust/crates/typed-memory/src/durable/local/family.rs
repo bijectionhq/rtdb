@@ -15,11 +15,11 @@ use rtdb_typed::{purge::ErasureState, submit::Submit};
 use rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
 use super::{Directory, Locked, invalid};
-use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
+use crate::memory::family::{Preparation, transition::{Discard, ForkClosure, ForkOrder, ForkReservation, Retirement, SealError, SplitTarget, TerminalRetention}};
 use rtdb_value::lapse::WitnessedLower;
 use crate::memory::{
     ForkShare, LocalClock, MemoryDatabase, StampRefusal, SubmitOrder,
-    family::{Families, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
+    family::{Birth, Families, KeptCopy, MemberRoute, transaction::Progress, transition::{FamilyCut, FamilyMember, SettlementReport}},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -27,7 +27,7 @@ mod family_step;
 use family_step::{FamilyTurn, Moment, Roster};
 
 const NAME: &str = "family.bin";
-const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v10\0");
+const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v11\0");
 type Id = [u8; 16];
 type Members = BTreeMap<Id, MemoryDatabase>;
 type Opening = BTreeMap<Id, [u8; 32]>;
@@ -127,7 +127,7 @@ impl FamilyState {
     /// Install a new independent root. Its token key need not be the directory key.
     pub fn create_root(&mut self, id: Id, token_key: [u8; 32]) -> io::Result<()> {
         let root = MemoryDatabase::create(id, token_key);
-        self.families.register_root(&root).map_err(io::Error::other)?;
+        self.families.register_root(&root, None).map_err(io::Error::other)?;
         self.members.insert(id, root);
         Ok(())
     }
@@ -151,7 +151,8 @@ impl FamilyState {
         let source = self.members.get(&parent).ok_or_else(|| invalid("missing fork parent"))?;
         let id = child.id;
         let preparation = Preparation { key: None, began_millis: lower.as_micros().div_euclid(1_000) };
-        let copy = self.families.fork_at_time(source, at, child, share, lower.as_timestamp(), preparation)
+        let order = ForkOrder { child, feed_key: None, preparation };
+        let copy = self.families.fork_at_time(source, at, order, share, lower.as_timestamp())
             .map_err(io::Error::other)?;
         self.members.insert(id, copy);
         Ok(())
@@ -282,6 +283,7 @@ struct Member {
     route: MemberRoute,
     admission: Option<crate::memory::family::ForkAdmission>,
     key: [u8; 32],
+    origin: Birth,
     root: Id,
     birth: u64,
     cut: TimedCut,
@@ -301,6 +303,7 @@ impl Published {
         let mut live = BTreeMap::new();
         for db in members {
             let (id, key) = db.family_opening();
+            let origin = families.live_birth(id).ok_or_else(|| invalid("missing family origin"))?;
             let root = families.root(id).ok_or_else(|| invalid("missing family root"))?;
             let route = families.route(id).ok_or_else(|| invalid("missing family route"))?;
             let birth = families.birth(id).ok_or_else(|| invalid("missing family birth"))?;
@@ -312,7 +315,7 @@ impl Published {
             families.check_member(db).map_err(io::Error::other)?;
             let opening = db.publication.membership();
             let admission = families.fork_admission(id);
-            require!(live.insert(id, Member { opening, route, admission, key, root, birth, cut, outstanding }).is_none(), "repeated family member");
+            require!(live.insert(id, Member { opening, route, admission, key, origin, root, birth, cut, outstanding }).is_none(), "repeated family member");
         }
         require!(family_step::roster_is_whole(members.len(), live.len(), families.len()), "incomplete family publication");
         Ok(Self { epoch: families.epoch(), live, retired: families.retirements().clone() })
@@ -329,7 +332,8 @@ impl Published {
         for (id, prior) in &before.live {
             if let Some(next) = self.live.get(id) {
                 require!(family_step::member_identity(
-                    next.key == prior.key, next.birth, prior.birth, next.root == prior.root,
+                    next.key == prior.key && next.origin == prior.origin,
+                    next.birth, prior.birth, next.root == prior.root,
                 ), "family member changed identity");
                 require!(next.route == prior.route || (prior.route == MemberRoute::Reserved && next.route == MemberRoute::Attached),
                     "family member changed its publication");
@@ -345,8 +349,9 @@ impl Published {
                 replace |= next.outstanding > prior.outstanding;
             } else {
                 let entry = self.retired.get(id).ok_or_else(|| invalid("family publication omitted a live member"))?;
-                require!(entry.root() == Some(prior.root) && entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
-                    "family retirement changed its root or fork key");
+                require!(entry.root() == Some(prior.root) && entry.birth() == Some(prior.origin)
+                    && entry.retry_key() == prior.admission.and_then(|a| a.preparation.key),
+                    "family retirement changed its birth or fork key");
             }
         }
         for (id, next) in &self.live {
@@ -657,7 +662,7 @@ mod tests {
             let seal = parent.terminal().unwrap();
             assert_eq!(seal.successor(), Some(successor));
             assert_eq!(seal.retention(), Some(hold));
-            assert!(seal.forkable(Timestamp(29)));
+            assert!(parent.observe_terminal(Timestamp(29)).unwrap().forkable());
             assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
             assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::Open);
             assert!(state.fork(root, 0, copy(5), ForkShare::Branch(None)).is_err());
@@ -670,12 +675,23 @@ mod tests {
         db.transaction(|| Timestamp(30), |state| {
             let parent = state.member(root).unwrap();
             assert_eq!(parent.fork_cut(0, Timestamp(30)), ForkCut::HoldEnded);
+            let expired = parent.observe_terminal(Timestamp(29)).unwrap();
+            assert!(!expired.readable());
+            assert!(!expired.forkable());
+            assert!(!expired.newly_expired());
             assert!(parent.feed_span(Version(0), None, None, &rtdb_value::labels::ReaderScope::Unrestricted).is_err());
-            assert!(!parent.terminal().unwrap().readable(Timestamp(30)));
-            assert!(!parent.terminal().unwrap().forkable(Timestamp(30)));
             assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(30)).is_err());
             assert!(state.member([5; 16]).is_some());
             assert!(state.next_reservation().is_none());
+            Ok(())
+        })?;
+        drop(db);
+        let mut db = LocalFamily::open(&path, root, &key, || Timestamp(29))?;
+        db.transaction(|| Timestamp(29), |state| {
+            let parent = state.member(root).unwrap();
+            assert_eq!(parent.fork_cut(0, Timestamp(29)), ForkCut::HoldEnded);
+            assert!(!parent.observe_terminal(Timestamp(29)).unwrap().readable());
+            assert!(state.prepare_fork(root, 0, copy(6), ForkShare::Branch(None), lower(29)).is_err());
             Ok(())
         })?;
         drop(db);
@@ -881,7 +897,7 @@ mod tests {
             let (scope, key) = ([1; 16], [2; 32]);
             let db = MemoryDatabase::create(scope, [3; 32]);
             let mut families = Families::default();
-            families.register_root(&db).map_err(io::Error::other)?;
+            families.register_root(&db, None).map_err(io::Error::other)?;
             let empty = FamilyMetadata::changes(&families, vec![], BTreeMap::new());
             let mut writer = FamilyDirectory::create(&path, scope, &key, &families, [(scope, &db)], &empty, || Timestamp(1))?;
             let old = families.clone();
@@ -923,7 +939,7 @@ mod tests {
         let (scope, key) = ([1; 16], [2; 32]);
         let db = MemoryDatabase::create(scope, [3; 32]);
         let mut directory = Families::default();
-        directory.register_root(&db).map_err(io::Error::other)?;
+        directory.register_root(&db, None).map_err(io::Error::other)?;
         let mut owner = FamilyDirectory::create(&path, scope, &key, &directory, [(scope, &db)], &FamilyMetadata::default(), || Timestamp(1))?;
         let (_other, copies) = directory.fork_members([&db]).map_err(io::Error::other)?;
         let same_generation = copies.get(&scope).unwrap();
@@ -957,7 +973,7 @@ mod tests {
         assert!(store.snapshot()?.metadata.is_empty());
         let applied = store.transaction(|| Timestamp(100), |state| {
             let parent = MemoryDatabase::create(root, [5; 32]);
-            state.families.register_root(&parent).map_err(io::Error::other)?;
+            state.families.register_root(&parent, None).map_err(io::Error::other)?;
             let branch = state.families.fork(
                 &parent, 0, KeptCopy { id: child, token_key: [6; 32] }, ForkShare::Branch(None),
             ).map_err(io::Error::other)?;

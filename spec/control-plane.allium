@@ -1961,6 +1961,13 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- The frame states the version of the cut, and the seal names log positions. The receipt carries both, and the check of the reply opens the frame under the seal and compares its database and version with the cut.
     -- A database that no writer has opened yet holds no frame of its inherited cut. The order seats it once, its first writer signs the birth record above that cut, and the order is refused HeadMoved with the new head. An order at that head ends the database.
     -- A split at an inherited cut is refused CutUnsealable with the version of the birth, also when it is repeated. A Drop needs no seal of a cut.
+    -- In a local family, a Drop orders after the directory's last entry and no earlier than its admission.
+    -- Its unreadability bound starts at the later of witnessed admission and the terminal hold end.
+    -- Neither a stale nor a future directory order changes a witnessed deadline.
+    -- Only a logical fixture takes the next directory tick as admission.
+    -- The first admitted Drop fixes the deadline across retries and recovery.
+    -- A local DiscardFork ending a prepared child takes its fence deadline from the same retirement calculation.
+    -- An unborn fence names no head and carries no deadline.
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- A terminal seal at another cut than the head, or of a split parent that recorded a decision past the cut, is refused HeadMoved with the head that stands.
     -- One of a suspended database is refused Suspended with the scope and the fence that stand.
@@ -2398,6 +2405,13 @@ rule AttachPublishesAReservedFork {
     -- An Attach of a child that its fork retry key did not fork is refused as one of an unknown child, whatever the grant covers: ForkReservationMissing, or ReceiptExpired for a key at or below the watermark of the pool that was asked.
     -- On Attach, ForkReservationMissing does not end the fork: the caller's own Fork under the same key can still prepare the child. Its effect is MAY_HAVE_APPLIED for an unknown child and for somebody else's alike, so it does not tell which one it is.
     -- Registered members create forks and kept copies only through the family directory.
+    -- The directory owns the direct parent and timed cut for each living copy, including after the parent retires.
+    -- A copy kept by Restore inherits the head immediately before Restore, even when the selection rewinds that head.
+    -- It publishes directly and cannot answer a Fork order.
+    -- Capture and reopen compare that origin with the erasure ledger and the retained history.
+    -- The host reads that same origin for listing children, checking custody and selecting a successor.
+    -- Retirement keeps the birth kind, parent cut and feed identity with the identity fence.
+    -- A retained order may cite only that same birth after retirement.
     -- The local list reports a sealed parent open exactly while its terminal hold admits a new fork.
     -- A standalone freeze never admits a fork, even while the parent remains readable.
     -- A local family persists the preparation instant with its hidden birth and rebuilds the ordered timer index on reopen.

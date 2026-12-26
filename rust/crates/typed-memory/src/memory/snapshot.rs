@@ -12,9 +12,9 @@ mod snapshot_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 15;
+const FORMAT: u16 = 16;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 15;
+const FULL_FORMAT: u16 = 16;
 
 struct SnapshotDigest;
 

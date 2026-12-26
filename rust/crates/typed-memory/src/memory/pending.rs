@@ -168,8 +168,8 @@ impl MemoryDatabase {
         self.require_live()?;
         let limit = page_size(limit)?;
         check_range(&scope.rows)?;
-        let family = self.erasures.lock().expect("memory erase ledger");
-        if family.seal_record(DatabaseId(self.id)).is_some_and(|seal| !seal.readable(now)) {
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        if family.observe_terminal(DatabaseId(self.id), now).is_some_and(|seal| !seal.readable()) {
             return Err(Anomaly::gone("The terminal hold has ended"));
         }
         let context = binding(self.id, scope, &family.closed_units(DatabaseId(self.id)))?;

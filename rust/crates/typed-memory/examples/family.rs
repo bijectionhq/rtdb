@@ -13,7 +13,7 @@ fn main() -> Result<(), Anomaly> {
     let (root, prior, next) = ([1; 16], [2; 16], [3; 16]);
     let mut families = Families::default();
     let db = MemoryDatabase::create(root, [1; 32]);
-    families.register_root(&db)?;
+    families.register_root(&db, None)?;
 
     let write = |n: u8| Submit {
         database_id: LogId::of(DatabaseId(root)).bytes(),

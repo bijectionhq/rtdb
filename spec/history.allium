@@ -1633,6 +1633,9 @@ rule AHoldSurvivesARangeSplitOnlyOnTheParent {
     -- An external clock supplies that reading independently of assigned commit stamps.
     -- Logical fixtures use the directory order including removed members, even when the sealed writer itself never advances.
     -- The same half-open interval governs retained reads, indexed changes, frozen pending deadlines and new forks.
+    -- The first observation at or beyond the deadline closes the embedded hold on its native ledger.
+    -- The installation publishes that closure before returning the observation, including a refusal or a closed fork list.
+    -- An earlier clock sample cannot restore access, including after recovery.
     -- A zero duration permits none of them, and a fork without a clock cannot use a terminal hold.
     -- Ordinary live feeds, witness registrations, reaction lanes, census, query planning and global observations do not open a succeeded or split parent, even while the hold lasts.
     -- The sealed indexed feed checks the observation against the deadline and its upper bound against the recorded closing cut before projecting rows.

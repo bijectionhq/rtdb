@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_history::{basis::RestoreLink, fork_filter::ForkFilter, lineage::{fork_filter_digest, fork_filter_salt}};
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
 
-use super::{ForkAdmission, Families, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
+use super::{Birth, Families, ForkAdmission, ForkShare, Id, KeptCopy, LocalClock, MemberRoute, MemoryDatabase, Origin, Turn, invalid};
 use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -32,12 +32,21 @@ impl FamilyCut {
     }
 }
 
-/// The seal and the order that made it are one immutable ledger entry.
+/// A reservation binds the child and its feed at the same instant.
+/// Attachment consumes only the preparation.
+pub struct ForkOrder {
+    pub child: KeptCopy,
+    pub feed_key: Option<[u8; 32]>,
+    pub preparation: super::Preparation,
+}
+
+/// The order is immutable. Its positive hold can lapse exactly once.
 /// A standalone freeze has no successor and grants no right to fork.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Terminal {
     pub cut: TimedCut,
     pub route: TerminalRoute,
+    pub(in crate::memory) expired: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -74,7 +83,7 @@ impl TerminalRetention {
 
 type StoredSource = (Id, u64, Option<Timestamp>);
 type StoredTargets = Vec<(Id, Option<[u8; 32]>)>;
-pub(in crate::memory) type StoredTerminal = (TimedCut, Option<(Timestamp, u128, Option<StoredSource>, StoredTargets)>);
+pub(in crate::memory) type StoredTerminal = (TimedCut, Option<(Timestamp, u128, bool, Option<StoredSource>, StoredTargets)>);
 
 impl Terminal {
     pub fn successor(&self) -> Option<Id> {
@@ -92,27 +101,26 @@ impl Terminal {
         }
     }
 
-    pub fn readable(&self, now: Timestamp) -> bool {
-        self.retention().is_none_or(|hold| hold.held(now))
-    }
-
-    pub fn admits(&self, position: u64, now: Timestamp) -> bool {
-        self.readable(now) && position <= self.cut.basis.position()
-    }
-
-    /// Listing, cut admission and reservation use the same half-open hold.
-    /// A standalone freeze remains readable but cannot grow the family.
-    pub fn forkable(&self, now: Timestamp) -> bool {
-        self.retention().is_some_and(|hold| hold.held(now))
+    pub(in crate::memory) fn observe(&mut self, now: Timestamp) -> TerminalAccess {
+        let state = match self.retention() {
+            None => HoldState::Frozen,
+            Some(hold) if self.expired || hold.until().is_none() => HoldState::Closed,
+            Some(hold) if hold.held(now) => HoldState::Held,
+            Some(_) => {
+                self.expired = true;
+                HoldState::JustExpired
+            }
+        };
+        TerminalAccess { position: self.cut.basis.position(), state }
     }
 
     pub(in crate::memory) fn store(&self) -> StoredTerminal {
         let terms = match &self.route {
             TerminalRoute::Frozen => None,
             TerminalRoute::Successor { child, retention } =>
-                Some((retention.opened, retention.duration.as_nanos(), None, vec![(*child, None)])),
+                Some((retention.opened, retention.duration.as_nanos(), self.expired, None, vec![(*child, None)])),
             TerminalRoute::Split { source, children, retention } => Some((
-                retention.opened, retention.duration.as_nanos(),
+                retention.opened, retention.duration.as_nanos(), self.expired,
                 source.map(|cut| (cut.database, cut.position, cut.time)),
                 children.iter().map(|target| (target.child, Some(target.filter))).collect(),
             )),
@@ -123,8 +131,8 @@ impl Terminal {
     pub(in crate::memory) fn load(id: Id, (cut, terms): StoredTerminal) -> Result<Self, Anomaly> {
         use crate::memory::snapshot::invalid;
         if cut.basis.database_id() != id { return Err(invalid()); }
-        let Some((opened, nanos, source, targets)) = terms else {
-            return Ok(Self { cut, route: TerminalRoute::Frozen });
+        let Some((opened, nanos, expired, source, targets)) = terms else {
+            return Ok(Self { cut, route: TerminalRoute::Frozen, expired: false });
         };
         let duration = std::time::Duration::new(
             u64::try_from(nanos / 1_000_000_000).map_err(|_| invalid())?, (nanos % 1_000_000_000) as u32,
@@ -148,8 +156,27 @@ impl Terminal {
             })).collect::<Result<Vec<_>, Anomaly>>()?;
             TerminalRoute::Split { source, children, retention }
         };
-        Ok(Self { cut, route })
+        if expired && retention.until().is_none() { return Err(invalid()); }
+        Ok(Self { cut, route, expired })
     }
+}
+
+/// A decision under the erase ledger lock. Publish a new expiry with the
+/// family even when the operation that observed it is refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TerminalAccess {
+    position: u64,
+    state: HoldState,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HoldState { Frozen, Held, JustExpired, Closed }
+
+impl TerminalAccess {
+    pub fn newly_expired(self) -> bool { self.state == HoldState::JustExpired }
+    pub fn readable(self) -> bool { matches!(self.state, HoldState::Frozen | HoldState::Held) }
+    pub fn admits(self, position: u64) -> bool { self.readable() && position <= self.position }
+    pub fn forkable(self) -> bool { self.state == HoldState::Held }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -200,12 +227,16 @@ impl MemoryDatabase {
         self.erasures.lock().expect("memory erase ledger").seal_record(DatabaseId(self.id)).cloned()
     }
 
+    pub fn observe_terminal(&self, now: Timestamp) -> Option<TerminalAccess> {
+        self.erasures.lock().expect("memory erase ledger").observe_terminal(DatabaseId(self.id), now)
+    }
+
     pub fn fork_cut(&self, at: u64, now: Timestamp) -> ForkCut {
         use family_step::ForkAccess;
         use rtdb_history::basis::Selection;
-        let terminal = self.terminal();
-        let held = terminal.as_ref().is_some_and(|seal| seal.forkable(now));
-        match family_step::fork_access(at, terminal.map(|seal| seal.cut.basis.position()), held) {
+        let terminal = self.observe_terminal(now);
+        let held = terminal.is_some_and(TerminalAccess::forkable);
+        match family_step::fork_access(at, terminal.map(|seal| seal.position), held) {
             ForkAccess::HoldEnded => ForkCut::HoldEnded,
             ForkAccess::PastSeal => ForkCut::PastSeal,
             ForkAccess::Open => match self.basis_selection(at) {
@@ -295,16 +326,26 @@ impl ForkClosure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Retirement {
     Unborn(ForkClosure),
-    DroppedFork { root: Id, key: [u8; 32] },
-    Member { root: Id, closure: Option<ForkClosure> },
+    Member { root: Id, birth: Birth, closure: Option<ForkClosure> },
+    DroppedFork { root: Id, source: FamilyCut, feed_key: Option<[u8; 32]>, key: [u8; 32] },
 }
 
-type StoredControl = (StoredSource, u64, u64, bool, i64);
-pub(super) type StoredRetirement = (Option<Id>, Option<[u8; 32]>, Option<(Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>)>);
+// The closure gets its source from the retired fork's immutable birth.
+type StoredControl = (u64, u64, bool, i64);
+type StoredClosure = (Option<[u8; 32]>, Option<StoredControl>, Option<Timestamp>);
+pub(super) type StoredRetirement = (Option<(Id, super::StoredOrigin<()>)>, Option<[u8; 32]>, Option<StoredClosure>);
 
 impl Retirement {
     pub(crate) fn root(self) -> Option<Id> {
         match self { Self::Unborn(_) => None, Self::Member { root, .. } | Self::DroppedFork { root, .. } => Some(root) }
+    }
+
+    pub(crate) fn birth(self) -> Option<Birth> {
+        match self {
+            Self::Unborn(_) => None,
+            Self::Member { birth, .. } => Some(birth),
+            Self::DroppedFork { source, feed_key, .. } => Some(Birth::Fork { source, feed_key }),
+        }
     }
 
     pub(super) fn closure(self) -> Option<ForkClosure> {
@@ -319,34 +360,40 @@ impl Retirement {
     }
 
     pub(super) fn store(self) -> StoredRetirement {
+        let member = self.root().zip(self.birth().map(Birth::stored));
         let dropped = if let Self::DroppedFork { key, .. } = self { Some(key) } else { None };
-        (self.root(), dropped, self.closure().map(|closed| {
-            let birth = closed.birth.map(|b| (
-                (b.source.database, b.source.position, b.source.time), b.first_frame, b.end, b.filtered, b.began_millis,
-            ));
-            (closed.key, birth, closed.expired_at)
+        (member, dropped, self.closure().map(|closed| {
+            let control = closed.birth.map(|b| (b.first_frame, b.end, b.filtered, b.began_millis));
+            (closed.key, control, closed.expired_at)
         }))
     }
 
-    pub(super) fn load(id: Id, (root, dropped, stored): StoredRetirement) -> Option<Self> {
+    pub(super) fn load(id: Id, (member, dropped, stored): StoredRetirement) -> Option<Self> {
+        let member = match member {
+            Some((root, birth)) => Some((root, Birth::reopen(id, root, birth)?)),
+            None => None,
+        };
         if let Some(key) = dropped {
-            let root = root?;
-            if id == [0; 16] || root == id || stored.is_some() { return None; }
-            return Some(Self::DroppedFork { root, key });
+            let (root, Birth::Fork { source, feed_key }) = member? else { return None };
+            if id == [0; 16] || stored.is_some() { return None; }
+            return Some(Self::DroppedFork { root, source, feed_key, key });
         }
         let Some((key, control, expired_at)) = stored else {
-            return Some(Self::Member { root: root?, closure: None });
+            let (root, birth) = member?;
+            return Some(Self::Member { root, birth, closure: None });
         };
-        let birth = control.map(|((database, position, time), first_frame, end, filtered, began_millis)| ControlBirth {
-            source: FamilyCut { database, position, time }, first_frame, end, filtered, began_millis,
-        });
+        let birth = match (member, control) {
+            (Some((_, Birth::Fork { source, .. })), Some((first_frame, end, filtered, began_millis))) =>
+                Some(ControlBirth { source, first_frame, end, filtered, began_millis }),
+            (None, None) => None,
+            _ => return None,
+        };
         let closed = ForkClosure { key, birth, expired_at };
         if id == [0; 16] || !closed.valid() { return None; }
-        match (root, birth) {
-            (Some(root), Some(_)) if root != id => Some(Self::Member { root, closure: Some(closed) }),
-            (None, None) => Some(Self::Unborn(closed)),
-            _ => None,
-        }
+        Some(match member {
+            Some((root, birth)) => Self::Member { root, birth, closure: Some(closed) },
+            None => Self::Unborn(closed),
+        })
     }
 }
 
@@ -516,13 +563,13 @@ impl Families {
     }
 
     /// One independent root, including a directory reopened from its journal.
-    pub fn register_root(&mut self, root: &MemoryDatabase) -> Result<(), Anomaly> {
+    pub fn register_root(&mut self, root: &MemoryDatabase, feed_key: Option<[u8; 32]>) -> Result<(), Anomaly> {
         root.require_live()?;
         self.check_child(root.id)?;
         if !root.erasures.lock().expect("memory erase ledger").is_root(DatabaseId(root.id)) {
             return Err(invalid("A child cannot be registered as a new root"));
         }
-        self.begin()?.register(root, None, Origin::Direct)
+        self.begin()?.register(root, Origin::Root { feed_key })
     }
 
     /// Retire the intake identity and release the ledger's history lease together.
@@ -566,21 +613,21 @@ impl Families {
     pub fn fork(
         &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
     ) -> Result<MemoryDatabase, Anomaly> {
-        self.reserve_fork(parent, at, child, share, None, super::Preparation::logical(parent))
+        let order = ForkOrder { child, feed_key: None, preparation: super::Preparation::logical(parent) };
+        self.reserve_fork(parent, at, order, share, None)
     }
 
     /// The terminal clock is independent of the preparation's retry clock.
     pub fn fork_at_time(
-        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
-        now: Timestamp, preparation: super::Preparation,
+        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare<'_>, now: Timestamp,
     ) -> Result<MemoryDatabase, Anomaly> {
-        self.reserve_fork(parent, at, child, share, Some(now), preparation)
+        self.reserve_fork(parent, at, order, share, Some(now))
     }
 
     fn reserve_fork(
-        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
-        now: Option<Timestamp>, preparation: super::Preparation,
+        &mut self, parent: &MemoryDatabase, at: u64, order: ForkOrder, share: ForkShare<'_>, now: Option<Timestamp>,
     ) -> Result<MemoryDatabase, Anomaly> {
+        let ForkOrder { child, feed_key, preparation } = order;
         self.require_published(parent.id)?;
         self.check_member(parent)?;
         self.check_child(child.id)?;
@@ -598,7 +645,8 @@ impl Families {
             let mut family = parent.erasures.lock().expect("memory erase ledger");
             parent.fork_with_birth_locked(child.id, at, child.token_key, share, &mut family, now)?
         };
-        self.begin()?.register(&db, Some(parent.id), Origin::Fork { source, filter, admission: ForkAdmission { preparation, attached_at: None } })?;
+        let admission = ForkAdmission { preparation, attached_at: None };
+        self.begin()?.register(&db, Origin::Fork { source, filter, feed_key, admission })?;
         Ok(db)
     }
 
@@ -622,12 +670,13 @@ impl Families {
         if let Some(copy) = &keep { self.check_child(copy.id)?; }
         let changed = transition_step::takes_turn(time.is_some(), keep.is_some());
         if changed { self.check_turn()?; }
+        let prior = db.family_cut();
         let (cut, copy) = db.restore_member(selected.position, transition_step::named_or(time, Timestamp::MIN), keep)?;
         if changed {
             // Membership, capacity and prior head were checked under the same exclusive borrow.
             let mut turn = self.begin()?;
             turn.observe(db.id, db.head, db.retention.floor)?;
-            if let Some(child) = &copy { turn.register(child, Some(db.id), Origin::Direct)?; }
+            if let Some(child) = &copy { turn.register(child, Origin::Kept(prior))?; }
         }
         Ok(FamilyRestore { marker: transition_step::restore_marker(time.is_some(), cut), copy })
     }
@@ -749,26 +798,37 @@ impl Families {
     /// token key. An unfiltered fork carries no filter commitment.
     pub fn filter_digest(&self, child: Id) -> Option<[u8; 32]> {
         match self.members.get(&child)?.origin {
-            Origin::Direct => None,
+            Origin::Root { .. } | Origin::Kept(_) => None,
             Origin::Fork { filter, .. } => filter,
         }
     }
 
     pub fn fork_source(&self, child: Id) -> Option<FamilyCut> {
         match self.members.get(&child)?.origin {
-            Origin::Direct => None,
+            Origin::Root { .. } | Origin::Kept(_) => None,
             Origin::Fork { source, .. } => Some(source),
         }
     }
 
+    /// Only the root's original birth can answer Create, including after Drop.
+    pub fn matches_creation(&self, id: Id, feed_key: Option<[u8; 32]>) -> bool {
+        let birth = self.live_birth(id).or_else(|| self.retired_birth(id));
+        birth == Some(Birth::Root { feed_key })
+    }
+
+    /// Expiry, discard and Drop forget the selection but preserve the exact birth.
+    pub fn matches_retired_fork(&self, id: Id, source: FamilyCut, feed_key: Option<[u8; 32]>) -> bool {
+        self.retired_birth(id) == Some(Birth::Fork { source, feed_key })
+    }
+
     /// Check a retained host order without trusting it as evidence of birth.
     pub fn matches_fork(
-        &self, child: &MemoryDatabase, source: FamilyCut, filter: Option<&ForkFilter>,
+        &self, child: &MemoryDatabase, source: FamilyCut, filter: Option<&ForkFilter>, feed_key: Option<[u8; 32]>,
     ) -> Result<bool, Anomaly> {
         self.check_member(child)?;
         let Some(actual) = self.fork_source(child.id) else { return Ok(false) };
         let digest = filter.map(|selection| fork_filter_digest(&fork_filter_salt(&child.key), selection)).transpose()?;
-        Ok(actual.agrees(source) && self.filter_digest(child.id) == digest)
+        Ok(actual.agrees(source) && self.filter_digest(child.id) == digest && self.feed_key(child.id) == feed_key)
     }
 
     /// Only a published, unfiltered child can stand for the whole parent.
@@ -790,7 +850,7 @@ impl Families {
             family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
             family_step::Seal::WrongParent => Err(SealError::WrongParent),
             family_step::Seal::Admit => {
-                family.seal(id, Terminal { cut: parent.cut(), route: TerminalRoute::Successor { child: successor, retention } });
+                family.seal(id, Terminal { cut: parent.cut(), expired: false, route: TerminalRoute::Successor { child: successor, retention } });
                 Ok(parent.cut())
             }
         }
@@ -844,7 +904,7 @@ impl Families {
         }
         let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
         family.seal(id, Terminal {
-            cut: parent.cut(),
+            cut: parent.cut(), expired: false,
             route: TerminalRoute::Split { source: explicit_source.then_some(source), children: children.to_vec(), retention },
         });
         Ok(first)

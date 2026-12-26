@@ -826,7 +826,7 @@ mod tests {
         }).is_err());
         assert_eq!(session.sequence(), 0);
         let mut directory = crate::memory::family::Families::default();
-        directory.register_root(session.database()).map_err(io::Error::other)?;
+        directory.register_root(session.database(), None).map_err(io::Error::other)?;
         for lower in [17, 18] {
             let view = session.database();
             assert!(view.fork([2; 16], 0, [8; 32], ForkShare::Continue).is_err());

@@ -239,7 +239,7 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
         }
         let at = at.unwrap_or(self.head);
-        if self.terminal().is_some_and(|seal| !seal.admits(at, now)) {
+        if self.observe_terminal(now).is_some_and(|seal| !seal.admits(at)) {
             return Err(Anomaly::gone("The cut is outside the terminal hold"));
         }
         let basis = self.open_retained(BasisSelector::Exact(Version(at))).map_err(|error| {
