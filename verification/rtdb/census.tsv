@@ -3824,7 +3824,7 @@ rust/crates/tx/src/time_window/fit.rs	rust/crates/tx	kernel	2	1	0	0	0	0	0	0	0	1	
 rust/crates/tx/src/time_window/opening.rs	rust/crates/tx	kernel	2	0	2	0	0	0	0	0	0	0	2	0	-
 rust/crates/tx/src/transact.rs	rust/crates/tx	kernel	55	0	0	16	0	1	0	37	0	1	0	0	-
 rust/crates/tx/src/transact/adapter_resolve.rs	rust/crates/tx	kernel	3	0	0	1	0	2	0	0	0	0	0	0	-
-rust/crates/tx/src/transact/adapter_resolve/basis_held.rs	rust/crates/tx	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	basis_held
+rust/crates/tx/src/transact/adapter_resolve/basis_held.rs	rust/crates/tx	kernel+test	4	0	3	0	0	0	0	0	1	0	3	0	-
 rust/crates/tx/src/transact/adapter_resolve/binding.rs	rust/crates/tx	kernel	6	0	0	0	0	4	0	1	0	1	0	0	-
 rust/crates/tx/src/transact/adapter_resolve/closing_step.rs	rust/crates/tx	kernel+test	8	1	2	0	0	0	0	0	3	2	3	0	closing_step
 rust/crates/tx/src/transact/adapter_resolve/counted_erase.rs	rust/crates/tx	kernel+test	4	1	0	0	0	0	0	0	3	0	1	0	counted_erase

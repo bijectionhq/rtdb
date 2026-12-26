@@ -105,7 +105,7 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
-          "find": "        out is None <==> reaches(since, raised) && reaches(since, retired),\n",
+          "find": "        out == retired_floor_spec(since, raised, retired, head),\n        out is None <==> reaches(since, raised) && reaches(since, retired),\n",
           "replace": ""
         }
       ],

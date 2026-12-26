@@ -1,0 +1,23 @@
+[
+  {
+    "name": "retire_the_frontier_itself",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+    "find": "Some(edge) => since < edge,",
+    "replace": "Some(edge) => since <= edge,",
+    "theorem": "link_is_before_spec"
+  },
+  {
+    "name": "retry_at_retired_erase",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+    "find": "else if is_before_spec(since, retired) { Some(head) }",
+    "replace": "else if is_before_spec(since, retired) { retired }",
+    "theorem": "link_retired_floor_spec"
+  },
+  {
+    "name": "judge_a_witness_without_erase_history",
+    "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",
+    "find": "!is_before_spec(since, raised) && !is_before_spec(since, retired)",
+    "replace": "!is_before_spec(since, raised)",
+    "theorem": "link_is_held_spec"
+  }
+]

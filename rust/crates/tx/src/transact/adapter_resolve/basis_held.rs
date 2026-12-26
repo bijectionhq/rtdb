@@ -17,10 +17,30 @@ pub(super) open spec fn reaches(since: u64, frontier: Option<u64>) -> bool {
     frontier matches Some(at) ==> at <= since
 }
 
+// lean-link: basis_held = RTDB.Writer.BasisHeld.below
+pub(super) open spec fn is_before_spec(since: u64, frontier: Option<u64>) -> bool {
+    match frontier {
+        Some(edge) => since < edge,
+        None => false,
+    }
+}
+
+// lean-link: basis_held = RTDB.Writer.BasisHeld.retry
+pub(super) open spec fn retired_floor_spec(since: u64, raised: Option<u64>, retired: Option<u64>, head: u64) -> Option<u64> {
+    if is_before_spec(since, raised) { raised }
+    else if is_before_spec(since, retired) { Some(head) }
+    else { None }
+}
+
+// lean-link: basis_held = RTDB.Writer.BasisHeld.held
+pub(super) open spec fn is_held_spec(since: u64, latest: u64, raised: Option<u64>, retired: Option<u64>) -> bool {
+    since <= latest && !is_before_spec(since, raised) && !is_before_spec(since, retired)
+}
+
 } // verus!
 
 /// Whether `since` lies before `frontier`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !reaches(since, frontier)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !reaches(since, frontier), out == is_before_spec(since, frontier)))]
 pub(super) fn is_before(since: u64, frontier: Option<u64>) -> bool {
     match frontier {
         Some(at) => since < at,
@@ -33,6 +53,7 @@ pub(super) fn is_before(since: u64, frontier: Option<u64>) -> bool {
 /// begins, so there the caller starts again at `head`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == retired_floor_spec(since, raised, retired, head),
         out is None <==> reaches(since, raised) && reaches(since, retired),
         !reaches(since, raised) ==> out == raised,
         out matches Some(floor) ==> since < floor || floor == head,
@@ -44,7 +65,8 @@ pub(super) fn retired_floor(since: u64, raised: Option<u64>, retired: Option<u64
 
 /// Whether a witness since `since` can be judged at `latest`: its cut is no later, and the history since then is held.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> since <= latest && reaches(since, raised) && reaches(since, retired),
+    ensures out == is_held_spec(since, latest, raised, retired),
+        out <==> since <= latest && reaches(since, raised) && reaches(since, retired),
 ))]
 pub(super) fn is_held(since: u64, latest: u64, raised: Option<u64>, retired: Option<u64>) -> bool {
     since <= latest && !is_before(since, raised) && !is_before(since, retired)
