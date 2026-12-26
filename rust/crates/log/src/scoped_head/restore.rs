@@ -309,6 +309,52 @@ pub(super) fn owns(
     }
 }
 
+/// A park on a fence must carry the private input of this handle.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match supplied {
+        Some(bytes) => same_database && issued@ == bytes@,
+        None => false,
+    },
+))]
+pub(super) fn park_input(same_database: bool, issued: &[u8], supplied: Option<&[u8]>) -> bool {
+    let Some(bytes) = supplied else { return false; };
+    let equal = issued == bytes;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if equal { assert(issued@ =~= bytes@); }
+        if issued@ == bytes@ { assert(equal); }
+    }
+    same_database && equal
+}
+
+/// Validate a private seal before fencing only on the predecessor it names.
+/// A later head must remain readable for settlement after a lost comparison.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ending == Some(false) && observed == expected),
+))]
+// lean-link: seat_ownership = RTDB.System.PrivateRestore.checksSeal
+pub(super) fn checks_seal(ending: Option<bool>, observed: u64, expected: u64) -> bool {
+    matches!(ending, Some(false)) && observed == expected
+}
+
+/// After the ticket is checked, the caller must still name this precise working image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held@ == retry@ && working == expected && same_pool && same_head && same_annex),
+))]
+// lean-link: seat_ownership = RTDB.System.PrivateRestore.selectedImage
+pub(super) fn selected_image(
+    held: [u8; 32], retry: [u8; 32], working: u64, expected: u64,
+    same_pool: bool, same_head: bool, same_annex: bool,
+) -> bool {
+    let same_retry = &held[..] == &retry[..];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if same_retry { assert(held@ =~= retry@); }
+        if held@ == retry@ { assert(same_retry); }
+    }
+    same_retry && working == expected && same_pool && same_head && same_annex
+}
+
 /// The input of a turn that ends the database at the parked base. It is the revision of the marked object that the turn was
 /// read from, which no later object repeats. A [`TURN`] has another length, so neither passes for the other.
 pub(super) const ENDING: usize = HEADER_SIZE;

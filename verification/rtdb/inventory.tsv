@@ -5354,7 +5354,7 @@ rust/crates/log/src/scoped_head.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENG
 rust/crates/log/src/scoped_head.rs	own_log	verus	keep	r-w1-core	The register takes no segment of a node's probe log that could hold a record, a node's own log takes over nothing, and it ends only after its node (own_log)	design	active
 rust/crates/log/src/scoped_head.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 rust/crates/log/src/scoped_head.rs	seat_ownership	verus	keep	r-w10-system	A Resume selects the parked predecessor of its own pool and carries the explicit prepared annex through installation.	design	active
-rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce	design	active
+rust/crates/log/src/scoped_head.rs	segment_collection	verus	keep	r-w3-reclaim	Exact annex successor and settlement under the same open head and nonce. A private park uses the issued turn and publication checks the selected working image.	design	active
 rust/crates/log/src/scoped_head/annex_records.rs	seal_draft	verus	keep	r-w1-core	What a prepared seal may become	design	active
 rust/crates/log/src/scoped_head/annex_records.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/scoped_head/annex_records.rs	segment_collection	verus	keep	r-w3-reclaim	Bounded control byte and original restore basis applied to stored preparation records	design	active
@@ -5380,7 +5380,7 @@ rust/crates/log/src/scoped_head/replaced_members.rs	w19_c19_steps	verus	keep	r-w
 rust/crates/log/src/scoped_head/replaced_members.rs	w25_c18_steps	verus	keep	r-w1-core	W25-C18: Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges. (w25_c18_steps)	inferred	active
 rust/crates/log/src/scoped_head/replaced_members_step.rs	w25_c18_steps	verus	keep	r-w1-core	W25-C18: Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges. (w25_c18_steps)	design	active
 rust/crates/log/src/scoped_head/replaced_step.rs	w25_c19_steps	verus	keep	r-w1-core	W25-C19: Lifecycle retries, retained bytes, ended logs, head replacement, import erases and writer handoffs. (w25_c19_steps)	design	active
-rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion	design	active
+rust/crates/log/src/scoped_head/restore.rs	segment_collection	verus	keep	r-w3-reclaim	Private restore framing, original and working byte selection, public write exclusion, predecessor checks and exact working image exposure	design	active
 rust/crates/log/src/scoped_head/restore_debt.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/revision.rs	restore_spans	verus	keep	r-w1-core	Restore boundary and exact lookup after installing a scope revision [N-T, A9]	design	active
 rust/crates/log/src/scoped_head/revision.rs	segment_collection	verus	keep	r-w3-reclaim	Strict revision advance for every scoped conditional write, including restore cancellation	design	active

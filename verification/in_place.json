@@ -67842,6 +67842,9 @@
         "rtdb_log::scoped_head::restore::bounded_epoch": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::cancels": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::capture": "rust/crates/log/src/scoped_head/restore.rs",
+        "rtdb_log::scoped_head::restore::checks_seal": "rust/crates/log/src/scoped_head/restore.rs",
+        "rtdb_log::scoped_head::restore::park_input": "rust/crates/log/src/scoped_head/restore.rs",
+        "rtdb_log::scoped_head::restore::selected_image": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::claim_room": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::empty": "rust/crates/log/src/scoped_head/restore.rs",
@@ -68731,6 +68734,24 @@
           "file": "rust/crates/log/src/restorable_floor/release.rs",
           "find": "    if candidate > floor {\n        return Err(invalid);\n    }",
           "replace": "    let _ = (floor, invalid);"
+        },
+        "restore_park_wrong_database": {
+          "function": "rtdb_log::scoped_head::restore::park_input",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "    same_database && equal",
+          "replace": "    equal"
+        },
+        "restore_wrong_predecessor": {
+          "function": "rtdb_log::scoped_head::restore::checks_seal",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "matches!(ending, Some(false)) && observed == expected",
+          "replace": "matches!(ending, Some(false)) && observed >= expected"
+        },
+        "restore_wrong_annex": {
+          "function": "rtdb_log::scoped_head::restore::selected_image",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "same_retry && working == expected && same_pool && same_head && same_annex",
+          "replace": "same_retry && working == expected && same_pool && same_head"
         },
         "restore_authority_skips_a_version": {
           "function": "rtdb_log::scoped_head::restore::next_writer",

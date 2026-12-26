@@ -171,6 +171,10 @@
     "proof::restore::decode": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::recover": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::select": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::park_input": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::checks_seal": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::restore::selected_image": "rust/crates/log/src/scoped_head/restore.rs",
+    "proof::working_selection": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::basis": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::nested_ticket": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -560,6 +564,21 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "restore_park_wrong_database": {
+      "defect": "A private input of another database suffices for a park.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/restore.rs","find":"    same_database && equal","replace":"    equal"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/restore.rs","function":"park_input","category":"postcondition not satisfied"}]
+    },
+    "restore_wrong_predecessor": {
+      "defect": "Recheck the private seal even when a later version is read back.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/restore.rs","find":"matches!(ending, Some(false)) && observed == expected","replace":"matches!(ending, Some(false)) && observed >= expected"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/restore.rs","function":"checks_seal","category":"postcondition not satisfied"}]
+    },
+    "restore_wrong_annex": {
+      "defect": "Exposure accepts the right head with a different annex.",
+      "mutate": [{"file":"rust/crates/log/src/scoped_head/restore.rs","find":"same_retry && working == expected && same_pool && same_head && same_annex","replace":"same_retry && working == expected && same_pool && same_head"}],
+      "expect": [{"file":"rust/crates/log/src/scoped_head/restore.rs","function":"selected_image","category":"postcondition not satisfied"}]
+    },
     "a_standing_predecessor_credits_the_replacement": {
       "defect": "A proposal still in flight is credited as if its exact bytes were read back.",
       "mutate": [{

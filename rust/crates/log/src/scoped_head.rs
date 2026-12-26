@@ -664,7 +664,9 @@ impl Heads for ScopedHeads {
         &self, envelope: SealEnvelope, fence: Box<logkeeper_contract::ParkCheckpoint>,
     ) -> BoxFuture<'_, WriteResult<Versioned<Head>>> {
         match &self.register_input {
-            Some((db, input)) if db == envelope.db() && envelope.register_input() == Some(input) =>
+            Some((db, input)) if restore::park_input(
+                db == envelope.db(), input, envelope.register_input().map(|bytes| bytes.as_ref()),
+            ) =>
                 self.inner.park_from_fence(envelope, fence),
             _ => Box::pin(std::future::ready(Err(Refusal::InvalidBasis.into()))),
         }
@@ -1339,8 +1341,10 @@ impl ScopedHeadRegisters {
         let (working, writer, cut, raw, last_seal) = decode(pending.working).ok_or_else(corrupt)?;
         for head in [&base, &working] { written_under(head, Some(self.replication)).map_err(crate::log_error)?; }
         if !restore::owns(Some(&pending), Some(&turn.input), working.db == *db)
-            || pending.retry != retry || working.version != expected.version || working.db.pool != expected.pool
-            || working.head != expected.value || working.annex != expected.annex
+            || !restore::selected_image(
+                pending.retry, retry, working.version.0, expected.version.0,
+                working.db.pool == expected.pool, working.head == expected.value, working.annex == expected.annex,
+            )
         {
             return Err(busy());
         }
@@ -2011,7 +2015,9 @@ impl ScopedHeadRegisters {
         let (head, epoch, _, raw, _) = visible(&bytes, HeadView::Current(turn))?;
         // After the comparison loses, Logkeeper must still read the
         // new version to settle the earlier seal without fencing again.
-        if turn.is_some_and(|turn| !turn.ends()) && let Some(envelope) = seal && head.version == envelope.expected() {
+        if let Some(envelope) = seal
+            && restore::checks_seal(turn.map(RestoreTurn::ends), head.version.0, envelope.expected().0)
+        {
             private_seal(&bytes, &head, epoch, envelope, None)?;
         }
         Ok(Some((Bytes::copy_from_slice(raw), tag)))
@@ -3774,6 +3780,27 @@ mod tests {
         assert_eq!(error, Refusal::Corrupted);
         assert_eq!(registers.read(&db, None).await.unwrap().head, record.into());
         assert!(registers.pending_restore(&db).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn only_the_working_turn_checks_its_own_predecessor_and_exposes_the_selected_image() {
+        let held = [9; 32];
+        let mut other = held;
+        other[31] ^= 1;
+        assert!(restore::park_input(true, &held, Some(&held)));
+        assert!(!restore::park_input(false, &held, Some(&held)));
+        assert!(!restore::park_input(true, &held, Some(&other)));
+        assert!(!restore::park_input(true, &held, None));
+        assert!(restore::checks_seal(Some(false), 7, 7));
+        assert!(!restore::checks_seal(Some(false), 8, 7));
+        assert!(!restore::checks_seal(Some(true), 7, 7));
+        assert!(!restore::checks_seal(None, 7, 7));
+        assert!(restore::selected_image(held, held, 7, 7, true, true, true));
+        assert!(!restore::selected_image(held, other, 7, 7, true, true, true));
+        assert!(!restore::selected_image(held, held, 7, 8, true, true, true));
+        for (pool, head, annex) in [(false, true, true), (true, false, true), (true, true, false)] {
+            assert!(!restore::selected_image(held, held, 7, 7, pool, head, annex));
+        }
     }
 
     #[tokio::test]

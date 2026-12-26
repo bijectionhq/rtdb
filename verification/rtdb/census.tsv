@@ -3113,7 +3113,7 @@ rust/crates/log/src/restorable_floor/release.rs	rust/crates/log	kernel	1	1	0	0	0
 rust/crates/log/src/restorable_floor_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c20_steps
 rust/crates/log/src/retry.rs	rust/crates/log	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/log/src/scope_step.rs	rust/crates/log	kernel	25	16	0	0	0	0	0	0	0	9	16	0	log_engine_steps
-rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	226	0	0	12	0	12	7	119	70	6	0	0	-
+rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	227	0	0	12	0	9	7	122	71	6	0	0	-
 rust/crates/log/src/scoped_head/annex_records.rs	rust/crates/log	kernel+test	40	0	0	0	0	0	1	32	7	0	0	0	-
 rust/crates/log/src/scoped_head/annex_records/annex_records_step.rs	rust/crates/log	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c08_steps
 rust/crates/log/src/scoped_head/annex_step.rs	rust/crates/log	kernel	13	12	0	0	0	0	0	0	0	1	12	0	segment_collection
@@ -3131,7 +3131,7 @@ rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	13	0	0	7	0	0	
 rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel+test	5	0	0	0	0	0	0	4	1	0	0	0	-
 rust/crates/log/src/scoped_head/replaced_members_step.rs	rust/crates/log	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w25_c18_steps
 rust/crates/log/src/scoped_head/replaced_step.rs	rust/crates/log	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c19_steps
-rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	29	23	4	0	0	0	0	0	0	2	27	0	segment_collection
+rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	32	24	6	0	0	0	0	0	0	2	30	0	segment_collection
 rust/crates/log/src/scoped_head/restore_debt.rs	rust/crates/log	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	restore_spans
 rust/crates/log/src/scoped_head/revision.rs	rust/crates/log	kernel	5	4	0	0	0	0	0	0	0	1	4	0	restore_spans;segment_collection
 rust/crates/log/src/seal_pack.rs	rust/crates/log	kernel+test	29	0	0	0	0	0	0	16	12	1	0	0	-

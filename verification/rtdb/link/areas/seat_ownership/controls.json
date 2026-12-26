@@ -238,6 +238,20 @@
     "theorem": "link_next_writer"
   },
   {
+    "name": "fence_again_on_a_later_readback",
+    "file": "rust/crates/log/src/scoped_head/restore.rs",
+    "find": "ending == Some(false) && observed == expected",
+    "replace": "ending == Some(false) && observed >= expected",
+    "theorem": "link_checks_seal"
+  },
+  {
+    "name": "expose_another_retry_of_the_same_version",
+    "file": "rust/crates/log/src/scoped_head/restore.rs",
+    "find": "held@ == retry@ && working == expected",
+    "replace": "held@ == held@ && working == expected",
+    "theorem": "link_selected_image"
+  },
+  {
     "name": "nonempty_restore_cancelled",
     "file": "rust/crates/log/src/scoped_head/restore.rs",
     "find": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1\n",

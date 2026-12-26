@@ -1547,6 +1547,21 @@ fn restore_readback(
     Some(restore::owns(Some(&held), Some(requested), same_database))
 }
 
+/// A park admitted by the same handle that supplied the private read
+/// selects the original claim. An exposure cannot substitute another retry.
+fn working_selection(
+    pending: &restore::PendingRestore<'_>, supplied: &[u8], same_database: bool,
+    retry: [u8; 32], observed: u64, expected: u64, pool: bool, head: bool, annex: bool,
+) {
+    let Some(issued) = restore::issue(pending) else { return; };
+    let park = restore::park_input(same_database, &issued, Some(supplied));
+    let owned = restore::owns(Some(pending), Some(supplied), same_database);
+    assert(park == owned);
+    let check = restore::checks_seal(Some(false), observed, expected);
+    let selected = restore::selected_image(pending.retry, retry, observed, expected, pool, head, annex);
+    assert(selected ==> check && pending.retry@ == retry@ && pool && head && annex);
+}
+
 /// Every prefix containing the private tag, up through the end of the
 /// base, either is the entire claim or refuses both views. In particular
 /// removing the whole working image of an edit cannot release it.

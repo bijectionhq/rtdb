@@ -21638,6 +21638,7 @@ rust/crates/log/src/scoped_head.rs	ends	shell	thin predicate/accessor over log s
 rust/crates/log/src/scoped_head.rs	epoch_predecessor	shell	head_step::told_predecessor decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	eq	shell	thin predicate/accessor over log state
 rust/crates/log/src/scoped_head.rs	evidence_too_large	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	expose_restore	shell	Checks the turn and selected_image before serving_epoch chooses the writer and write_head exposes the decoded working bytes.
 rust/crates/log/src/scoped_head.rs	feed_key	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fenced_page	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
@@ -21672,6 +21673,7 @@ rust/crates/log/src/scoped_head.rs	observe_under	shell	head_step::parked_elsewhe
 rust/crates/log/src/scoped_head.rs	open_move_control	shell	annex_step::selects decides; thin async I/O shell over log ports
 rust/crates/log/src/scoped_head.rs	opened_by	shell	thin predicate/accessor over log state
 rust/crates/log/src/scoped_head.rs	order_time	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	park_from_fence	shell	Delegates the unchanged park and fence only on the matching restore::park_input.
 rust/crates/log/src/scoped_head.rs	pending_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	prepare_move_control	shell	annex_step::selects decides; thin async I/O shell over log ports
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
@@ -21684,6 +21686,7 @@ rust/crates/log/src/scoped_head.rs	read	shell	thin async I/O shell delegating to
 rust/crates/log/src/scoped_head.rs	read_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	read_damaged_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	read_error	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	read_head_slot	shell	Reads the selected slot. checks_seal selects the predecessor for private_seal and leaves later versions readable for settlement.
 rust/crates/log/src/scoped_head.rs	read_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	read_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	read_view	shell	thin async I/O shell delegating to head, segment, or keeper ports

@@ -86,6 +86,28 @@ theorem Rested.same {s u : Sys Nat W R X} (rested : Rested s u) : u = s := by
   | evidence same => exact same
   | restore mine v outside after => exact after.trans (rest_of_private mine outside)
 
+/-- A private read before fencing checks only the matching predecessor of a working turn.
+Reading a later version settles the failed comparison without another fence. -/
+def checksSeal (ending : Option Bool) (observed expected : Nat) : Prop :=
+  ending = some false ∧ observed = expected
+
+theorem later_readback {observed expected : Nat} (later : expected < observed) (ending : Option Bool) :
+    ¬ checksSeal ending observed expected := by
+  intro checked
+  exact Nat.ne_of_lt later checked.2.symm
+
+/-- A ticket selects one claim, but several private working images can have the same claim.
+Publication also needs the retry and the exact head, including its pool and annex. -/
+def selectedImage (held retry : Vector UInt8 32) (working expected : Nat)
+    (samePool sameHead sameAnnex : Bool) : Prop :=
+  held = retry ∧ working = expected ∧ samePool = true ∧ sameHead = true ∧ sameAnnex = true
+
+theorem one_image_per_exposure {held first second : Vector UInt8 32} {working a b : Nat}
+    (left : selectedImage held first working a true true true)
+    (right : selectedImage held second working b true true true) :
+    first = second ∧ a = b :=
+  ⟨left.1.symm.trans right.1, left.2.1.symm.trans right.2.1⟩
+
 /-! ## The cancel -/
 
 /-- `restore::cancels`. `held` is the segment and the first position of the working head that the cancel replaces, and
