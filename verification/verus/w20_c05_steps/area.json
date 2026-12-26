@@ -47,6 +47,8 @@
     "proof::reply_step::decision_opens": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::names_erasures": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::page_is_whole": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::reply_step::answer_work": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+    "proof::laws::each_reported_slot_preserves_its_receipt": "verification/verus/w20_c05_steps/laws.rs",
     "proof::reply_step::spans_undone": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "proof::reply_step::within_inheritance": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
@@ -96,6 +98,16 @@
     "proof::laws::a_longer_probe_reserves_no_less": "verification/verus/w20_c05_steps/laws.rs"
   },
   "controls": {
+    "missing_answer_is_unreported": {
+      "defect": "A page without work reporting omits the answer at a counted slot.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","find":"(Some(_), false, None) => AnswerWork::Unreported","replace":"(_, false, None) => AnswerWork::Unreported"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","function":"answer_work","category":"postcondition not satisfied"}]
+    },
+    "plan_on_describe": {
+      "defect": "Metadata receives the data plan rule and a data answer loses it.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","find":"AnswerWork::Check(receipt, !metadata)","replace":"AnswerWork::Check(receipt, metadata)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/verbs/data/reply_step.rs","function":"answer_work","category":"postcondition not satisfied"}]
+    },
     "a_sort_with_an_offset_supplies_the_full_order": {
       "defect": "A skipped prefix is treated as if all rows were present.",
       "mutate": [{"file":"rust/crates/plan/src/physical_step.rs","find":"if is_whole_sort(offset, fetch)","replace":"if is_whole_sort(false, fetch)"}],

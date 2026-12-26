@@ -102,23 +102,26 @@ pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(
 }
 
 pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work: bool) -> Result<(), Status> {
+    use reply_step::AnswerWork;
+
+    let invalid = || internal("invalid adapter read page");
     if !reply_step::page_is_whole(
         query_count, page.answers.len(), page.register_version, page.register_digest.len(), report_work, page.work.len(),
-    ) || page.answers.iter().any(|answer| answer.answer.is_none()) {
-        return Err(internal("invalid adapter read page"));
+    ) {
+        return Err(invalid());
     }
-    if report_work {
-        for (work, answer) in page.work.iter().zip(&page.answers) {
-            let expect_plan = !matches!(answer.answer, Some(proto::answer::Answer::Described(_)));
-            if rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).is_err() {
-                return Err(internal("invalid adapter read page"));
+    for (index, answer) in page.answers.iter().enumerate() {
+        let described = answer.answer.as_ref().map(|value| matches!(value, proto::answer::Answer::Described(_)));
+        match reply_step::answer_work(described, report_work, page.work.get(index)) {
+            AnswerWork::Unreported => {}
+            AnswerWork::Check(work, expect_plan) => {
+                let _ = rtdb_adapter_api::typed::work::validate_wire_read_query_work(work, expect_plan).map_err(|_| invalid())?;
             }
+            AnswerWork::Invalid => return Err(invalid()),
         }
     }
-    if let Some(bounds) = &page.clock_bounds
-        && rtdb_adapter_api::evidence::clock_bounds::decode_bounds(bounds).is_err()
-    {
-        return Err(internal("invalid adapter read page"));
+    if let Some(bounds) = &page.clock_bounds {
+        rtdb_adapter_api::evidence::clock_bounds::decode_bounds(bounds).map_err(|_| invalid())?;
     }
     Ok(())
 }

@@ -4042,6 +4042,7 @@
         "rtdb_adapter_server::verbs::change_step::page_proof": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
         "rtdb_adapter_server::verbs::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
+        "rtdb_adapter_server::verbs::data::reply_step::answer_work": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::decision_opens": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::is_of_database": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
         "rtdb_adapter_server::verbs::data::reply_step::may_name_events": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
@@ -4901,6 +4902,12 @@
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "find": "    proved && through != after",
           "replace": "    proved"
+        },
+        "page_exempts_data_plan": {
+          "function": "rtdb_adapter_server::verbs::data::reply_step::answer_work",
+          "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
+          "find": "AnswerWork::Check(receipt, !metadata)",
+          "replace": "AnswerWork::Check(receipt, false)"
         },
         "page_loses_answer": {
           "function": "rtdb_adapter_server::verbs::data::reply_step::page_is_whole",

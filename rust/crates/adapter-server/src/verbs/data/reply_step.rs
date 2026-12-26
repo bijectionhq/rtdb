@@ -37,6 +37,29 @@ pub(super) fn page_is_whole(
     answers == queries && version != 0 && digest == 32 && work == if report { queries } else { 0 }
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AnswerWork<T> {
+    Unreported,
+    Check(T, bool),
+    Invalid,
+}
+
+/// A missing answer never qualifies for the Describe exemption from a plan receipt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unreported <==> described is Some && !report && work is None,
+    out is Check <==> described is Some && report && work is Some,
+    out matches AnswerWork::Check(receipt, plan) ==> work == Some(receipt) && described == Some(!plan),
+    out is Invalid <==> described is None || (report != (work is Some)),
+))]
+pub(super) fn answer_work<T>(described: Option<bool>, report: bool, work: Option<T>) -> AnswerWork<T> {
+    match (described, report, work) {
+        (Some(_), false, None) => AnswerWork::Unreported,
+        (Some(metadata), true, Some(receipt)) => AnswerWork::Check(receipt, !metadata),
+        (None, _, _) | (Some(_), false, Some(_)) | (Some(_), true, None) => AnswerWork::Invalid,
+    }
+}
+
 /// Both positions must be stated, including a cap at genesis.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (marker is Some && cap is Some && cap->0 < marker->0 && same_database && same_time),
@@ -104,6 +127,18 @@ mod tests {
         assert!(!page_is_whole(2, 2, 1, 32, true, 1));
         assert!(!page_is_whole(2, 2, 1, 32, false, 1));
         assert!(!page_is_whole(0, 0, 0, 32, false, 0));
+    }
+
+    #[test]
+    fn a_missing_answer_cannot_be_described_or_unreported() {
+        assert_eq!(answer_work(None, true, Some(7)), AnswerWork::Invalid);
+        assert_eq!(answer_work::<u8>(None, false, None), AnswerWork::Invalid);
+        for metadata in [false, true] {
+            assert_eq!(answer_work(Some(metadata), true, Some(7)), AnswerWork::Check(7, !metadata));
+            assert_eq!(answer_work(Some(metadata), false, Some(7)), AnswerWork::Invalid);
+            assert_eq!(answer_work::<u8>(Some(metadata), true, None), AnswerWork::Invalid);
+            assert_eq!(answer_work::<u8>(Some(metadata), false, None), AnswerWork::Unreported);
+        }
     }
 
     #[test]

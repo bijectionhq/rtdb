@@ -649,6 +649,17 @@ class ProtocolsShellTests(ShellCase):
             "adapter-controls", "a refusal of a write that is made of a bare reason or a bare status",
             "impl WriteRefused {", ("impl From<Reason> for WriteRefused {",))
 
+    def test_read_work_is_bound_to_the_corresponding_answer(self):
+        for original, mutation in (
+            ("page.work.get(index)", "page.work.first()"),
+            ("answer_work(described, report_work,", "answer_work(Some(true), report_work,"),
+            ("validate_wire_read_query_work(work, expect_plan)", "validate_wire_read_query_work(work, false)"),
+            ("AnswerWork::Invalid => return Err(invalid()),", "AnswerWork::Invalid => continue,"),
+        ):
+            self.check_rejected_replacements(
+                "adapter-controls", "read work checks the original receipt at every answer index", original, (mutation,),
+            )
+
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
             ("raise floor dispatches the admitted cut and checks the same decoded request",

@@ -20,6 +20,20 @@ fn what_lies_above_a_record_is_past_the_empty_cut(at: u64, later: u64, digest: u
     assert(frame && at < later ==> at > 0 && needs_seal);
 }
 
+fn each_reported_slot_preserves_its_receipt(queries: usize, answers: usize, work: usize, index: usize, described: Option<bool>) {
+    let whole = reply_step::page_is_whole(queries, answers, 1, 32, true, work);
+    if whole && index < answers {
+        let slot = if index < work { Some(index) } else { None };
+        let route = reply_step::answer_work(described, true, slot);
+        assert(route is Invalid <==> described is None);
+        assert(!(route is Unreported));
+        if let reply_step::AnswerWork::Check(original, plan) = route {
+            assert(original == index && original < queries);
+            assert(plan <==> described == Some(false));
+        }
+    }
+}
+
 fn every_reported_answer_gets_one_work_receipt(queries: usize, answers: usize, work: usize, version: u32, digest: usize) {
     let whole = reply_step::page_is_whole(queries, answers, version, digest, true, work);
     assert(whole ==> work == answers && answers == queries);
