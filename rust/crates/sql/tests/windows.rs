@@ -397,6 +397,7 @@ async fn lead_and_lag_preserve_offset_and_modifier_diagnostics() {
 
         for (call_suffix, code, message) in [
             ("(v, 9223372036854775808)", "rtdb.sql/sql-error", "Window offset exceeds signed 64 bits"),
+            ("(v, 18446744073709551616)", "rtdb.sql/sql-error", "Window offset exceeds signed 64 bits"),
             ("(v, ?)", "rtdb.sql/sql-error", "Errors parsing SQL statement:\n  - A window offset other than an unsigned integer literal is not part of the XTDB SQL grammar"),
             ("(v, -1)", "rtdb.sql/sql-error", "Errors parsing SQL statement:\n  - A window offset other than an unsigned integer literal is not part of the XTDB SQL grammar"),
             ("(v, 1, 0) IGNORE NULLS", "rtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),

@@ -1,5 +1,12 @@
 [
   {
+    "name": "binder_refuses_last_signed_offset",
+    "file": "rust/crates/sql/src/sql_step.rs",
+    "find": "out == (offset <= 9223372036854775807)",
+    "replace": "out == (offset < 9223372036854775807)",
+    "theorem": "link_offset_fits"
+  },
+  {
     "name": "lead_reads_inclusive",
     "file": "rust/crates/query-operators/src/window_target.rs",
     "find": "    index + offset < upper\n",

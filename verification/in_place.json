@@ -59077,6 +59077,7 @@
         "rtdb_sql::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::mixes_byte_kind_masks": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::offset_fits": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::overlaps_arity_valid": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::prepare_child_is_nested": "rust/crates/sql/src/sql_step.rs",
@@ -59091,6 +59092,7 @@
         "rtdb_sql::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::window_offset": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::subquery::subquery_step::constructs_row": "rust/crates/sql/src/subquery/subquery_step.rs",
         "rtdb_sql::subquery::subquery_step::is_single": "rust/crates/sql/src/subquery/subquery_step.rs",
         "rtdb_sql::subquery::subquery_step::joins_once": "rust/crates/sql/src/subquery/subquery_step.rs",
@@ -59516,6 +59518,18 @@
           "file": "rust/crates/sql/src/sql_step.rs",
           "find": "    same_partition && same_order_len && all_orders_match && all_keys_match\n}",
           "replace": "    same_partition && same_order_len && all_orders_match\n}"
+        },
+        "sql_offset_excludes_last": {
+          "function": "rtdb_sql::sql_step::offset_fits",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "    offset <= i64::MAX as u64",
+          "replace": "    offset < i64::MAX as u64"
+        },
+        "sql_offset_omission_is_zero": {
+          "function": "rtdb_sql::sql_step::window_offset",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "match written {\n        None => Some(1),",
+          "replace": "match written {\n        None => Some(0),"
         },
         "sql_window_grammar": {
           "function": "rtdb_sql::sql_step::window_modifiers",

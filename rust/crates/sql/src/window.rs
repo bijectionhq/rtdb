@@ -217,7 +217,7 @@ pub(crate) fn bind_window(
             let Some(&value) = arguments.first() else {
                 return Err(grammar_rejected("LEAD/LAG without one to three arguments"));
             };
-            let offset = arguments.get(1).map(|argument| offset(argument)).transpose()?.unwrap_or(1);
+            let offset = offset(arguments.get(1).copied())?;
             let Expr::Column { id: column, .. } = expressions.expr_in(value, input.scope(), replacements)? else {
                 return Err(Anomaly::from_code(crate::errors::LEAD_LAG_EXPR, "LEAD/LAG currently only supports column references, not arbitrary expressions"));
             };
@@ -322,11 +322,11 @@ pub(crate) fn grammar_window_name(name: &ast::ObjectName) -> Result<String> {
     }
 }
 
-fn offset(expression: &ast::Expr) -> Result<u64> {
-    offset_literal(expression)?
-        .parse::<i64>()
-        .map(|offset| offset as u64)
-        .map_err(|_| error("Window offset exceeds signed 64 bits"))
+fn offset(expression: Option<&ast::Expr>) -> Result<u64> {
+    let overflow = || error("Window offset exceeds signed 64 bits");
+    let written = expression.map(offset_literal).transpose()?
+        .map(str::parse::<u64>).transpose().map_err(|_| overflow())?;
+    sql_step::window_offset(written).ok_or_else(overflow)
 }
 
 pub(crate) fn offset_literal(expression: &ast::Expr) -> Result<&str> {

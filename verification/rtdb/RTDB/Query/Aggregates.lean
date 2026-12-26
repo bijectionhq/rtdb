@@ -933,6 +933,25 @@ theorem lag_undoes_lead (lower upper index offset t : Nat) (start : lower ≤ in
 `window_target::lead_refused`, the decision of `window_target::lead_refuses`. -/
 def leadRefused (index offset : Nat) : Bool := decide (9223372036854775808 ≤ index + offset)
 
+/-- The SQL binder accepts a written offset exactly when it fits a signed row position. -/
+def offsetFits (offset : Nat) : Bool := decide (offset < 9223372036854775808)
+
+/-- Every rejected offset overflows at every row.
+An accepted offset can still overflow later in the partition. -/
+theorem offsetFits_iff_safe_row (offset : Nat) :
+    offsetFits offset = true ↔ ∃ index : Nat, leadRefused index offset = false := by
+  simp only [offsetFits, leadRefused, decide_eq_true_eq, decide_eq_false_iff_not]
+  constructor
+  · intro h
+    exact ⟨0, by omega⟩
+  · rintro ⟨index, h⟩
+    omega
+
+theorem Controls.last_offset_crosses_on_second_row :
+    offsetFits 9223372036854775807 = true ∧
+    leadRefused 1 9223372036854775807 = true ∧
+    offsetFits 9223372036854775808 = false := by decide
+
 /-- Refusal grows with the row: a row after a refused one is refused too. -/
 theorem leadRefused_mono (index later offset : Nat) (h : index ≤ later)
     (refused : leadRefused index offset = true) : leadRefused later offset = true := by

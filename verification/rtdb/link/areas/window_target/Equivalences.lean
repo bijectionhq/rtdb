@@ -3,6 +3,12 @@ import RTDB.Query.Aggregates
 
 namespace RTDB.Link.window_target
 
+theorem link_offset_fits (offset : Nat) :
+    offset_fits offset ↔ RTDB.Query.Aggregates.offsetFits offset = true := by
+  unfold offset_fits RTDB.Query.Aggregates.offsetFits
+  rw [decide_eq_true_eq]
+  omega
+
 /-- `window_target::lead_reads`, the decision of `lead`, is `Aggregates.leadReads`. -/
 theorem link_lead_reads (upper index offset : Nat) :
     RTDB.Link.window_target.lead_reads upper index offset
@@ -47,6 +53,7 @@ theorem link_run_reads (lead : Bool) (lower upper start len offset : Nat) :
     RTDB.Query.Aggregates.lagReads RTDB.Query.Aggregates.leadRefused
   cases lead <;> simp <;> omega
 
+#print axioms link_offset_fits
 #print axioms link_lead_reads
 #print axioms link_lag_reads
 #print axioms link_lead_refused

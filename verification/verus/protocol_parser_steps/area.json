@@ -128,6 +128,8 @@
     "proof::sql_step::derived_window_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::window_append_compatible": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::lead_lag_arity_verdict": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::offset_fits": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_offset": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
@@ -148,6 +150,32 @@
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
   },
   "controls": {
+    "sql_offset_excludes_last": {
+      "defect": "Refuse the largest signed offset.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "    offset <= i64::MAX as u64",
+        "replace": "    offset < i64::MAX as u64"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "offset_fits",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "sql_offset_omission_is_zero": {
+      "defect": "Read the current row on an omitted LEAD or LAG offset.",
+      "mutate": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "find": "match written {\n        None => Some(1),",
+        "replace": "match written {\n        None => Some(0),"
+      }],
+      "expect": [{
+        "file": "rust/crates/sql/src/sql_step.rs",
+        "function": "window_offset",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "sql_window_grammar": {
       "defect": "Report aggregate call modifiers as malformed grammar.",
       "mutate": [

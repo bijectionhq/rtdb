@@ -306,6 +306,40 @@ pub(crate) fn lead_lag_arity_verdict(arg_count: usize, has_null_treatment: bool)
     }
 }
 
+/// A LEAD or LAG offset must fit a signed position even when the partition is empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (offset <= 9223372036854775807),
+))]
+// lean-link: window_target = RTDB.Query.Aggregates.offsetFits
+pub(crate) fn offset_fits(offset: u64) -> bool {
+    offset <= i64::MAX as u64
+}
+
+/// Omission advances by one, while an explicit zero reads the current row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match written {
+        None => Some(1u64),
+        Some(n) => if n <= i64::MAX { Some(n) } else { None },
+    },
+))]
+pub(crate) fn window_offset(written: Option<u64>) -> Option<u64> {
+    match written {
+        None => Some(1),
+        Some(n) => if offset_fits(n) { Some(n) } else { None },
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn omitted_zero_and_unrepresentable_offsets_are_distinct() {
+    assert_eq!(window_offset(None), Some(1));
+    assert_eq!(window_offset(Some(0)), Some(0));
+    let last = i64::MAX as u64;
+    assert_eq!(window_offset(Some(last)), Some(last));
+    assert_eq!(window_offset(Some(last + 1)), None);
+    assert_eq!(window_offset(Some(u64::MAX)), None);
+}
+
 /// Converts a 1-based SQL parameter index (`$1`, `$2`, ...) to its 0-based slot index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(z) ==> (index matches Some(one) && one >= 1 && z == one - 1),
