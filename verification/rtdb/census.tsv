@@ -2808,7 +2808,7 @@ rust/crates/log-release/src/trim_cut.rs	rust/crates/log-release	kernel	4	3	1	0	0
 rust/crates/log/src/append_capacity.rs	rust/crates/log	kernel+test	27	0	0	10	0	1	0	8	7	1	0	0	-
 rust/crates/log/src/append_capacity/pacing.rs	rust/crates/log	kernel	20	18	2	0	0	0	0	0	0	0	20	0	append_pacing
 rust/crates/log/src/append_capacity/samples.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	append_pacing
-rust/crates/log/src/authority.rs	rust/crates/log	kernel	3	0	0	2	0	1	0	0	0	0	0	0	-
+rust/crates/log/src/authority.rs	rust/crates/log	kernel+test	4	0	0	3	0	0	0	0	1	0	0	0	-
 rust/crates/log/src/clock_envelope.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
 rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	262	0	0	43	0	7	0	187	12	13	0	0	-
@@ -2904,7 +2904,7 @@ rust/crates/log/src/scoped_head/own_log.rs	rust/crates/log	kernel	5	3	0	0	0	0	0	
 rust/crates/log/src/scoped_head/ownership.rs	rust/crates/log	kernel+test	24	10	6	0	0	0	0	0	5	3	16	0	seat_ownership
 rust/crates/log/src/scoped_head/replaced.rs	rust/crates/log	kernel	14	0	0	6	0	4	2	1	0	1	0	0	-
 rust/crates/log/src/scoped_head/replaced_members.rs	rust/crates/log	kernel	4	0	0	0	0	4	0	0	0	0	0	0	-
-rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	28	25	1	0	0	0	0	0	0	2	26	0	segment_collection
+rust/crates/log/src/scoped_head/restore.rs	rust/crates/log	kernel	29	25	2	0	0	0	0	0	0	2	27	0	segment_collection
 rust/crates/log/src/scoped_head/restore_debt.rs	rust/crates/log	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	restore_spans
 rust/crates/log/src/scoped_head/revision.rs	rust/crates/log	kernel	5	4	0	0	0	0	0	0	0	1	4	0	restore_spans;segment_collection
 rust/crates/log/src/seal_pack.rs	rust/crates/log	kernel+test	24	0	0	0	0	7	0	4	12	1	0	0	-

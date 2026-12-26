@@ -41,7 +41,7 @@ use revision::WIDTH as HEADER_SIZE;
 #[cfg(test)]
 use revision::PREFIX;
 pub use restore::RestoreEnd;
-pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore, settled as settled_restore};
+pub(crate) use restore::{RestoreObservation, capture as capture_restore, empty as empty_restore, next_writer, settled as settled_restore};
 use own_log::{Opens, OwnLog};
 pub(crate) use annex_step::ControlBasis;
 pub use annex_records::{checked_control_body, control_record_key};

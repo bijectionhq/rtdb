@@ -182,6 +182,13 @@
     "theorem": "link_ends_unplaced"
   },
   {
+    "name": "a_restore_can_open_past_the_last_version",
+    "file": "rust/crates/log/src/scoped_head/restore.rs",
+    "find": "out == if base < u64::MAX { Some((base as int + 1) as u64) } else { None },",
+    "replace": "out == if base <= u64::MAX { Some((base as int + 1) as u64) } else { None },",
+    "theorem": "link_next_writer"
+  },
+  {
     "name": "nonempty_restore_cancelled",
     "file": "rust/crates/log/src/scoped_head/restore.rs",
     "find": "        held.0 == fenced.0 && held.1 == fenced.1 && end as int + 1 == held.1\n",

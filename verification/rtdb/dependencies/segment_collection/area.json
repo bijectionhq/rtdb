@@ -227,6 +227,7 @@
     "proof::batch_wire::BatchSeal::bytes": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
     "proof::batch_wire::BatchSeal::decode": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
     "proof::batch_wire::BatchSeal::same_encoding": "verification/rtdb/dependencies/segment_collection/batch_wire.rs",
+    "proof::restore::next_writer": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::restore::serving_epoch": "rust/crates/log/src/scoped_head/restore.rs",
     "proof::parked_receipt": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::masking_witness": "verification/rtdb/dependencies/segment_collection/proof.rs",
@@ -550,6 +551,11 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "restore_authority_reuses_the_exhausted_epoch": {
+      "defect": "A parked base at the final version supplies an authority for another writer.",
+      "mutate": [{"file": "rust/crates/log/src/scoped_head/restore.rs", "find": "    base.checked_add(1)\n}", "replace": "    Some(base.saturating_add(1))\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scoped_head/restore.rs", "function": "next_writer", "category": "postcondition not satisfied"}]
+    },
     "park_without_admission": {
       "defect": "A stored object alone authorizes a park for a cut or writer the register never admitted.",
       "mutate": [
@@ -8470,6 +8476,7 @@
     }
   },
   "caller_sources": [
+    "rust/crates/log/src/authority.rs",
     "rust/crates/log/src/lib.rs",
     "rust/crates/log/src/time.rs",
     "rust/crates/log/src/scoped_head.rs",

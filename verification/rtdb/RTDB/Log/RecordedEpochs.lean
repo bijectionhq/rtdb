@@ -45,6 +45,28 @@ def sealedEpoch (rolls : Option Bool) (held opened : Nat) : Option Nat :=
   | none => some opened
   | some own => if own then some held else none
 
+/-- The writer a restore can name while the parked base still occupies the register. -/
+def nextWriter (base : Nat) : Option Nat :=
+  if base < 18446744073709551615 then some (base + 1) else none
+
+/-- No epoch already installed at the base can be the new writer.
+The comparison also excludes a wrapped successor at word exhaustion. -/
+theorem nextWriter_after {base held writer : Nat} (old : held ≤ base)
+    (opened : nextWriter base = some writer) :
+    writer = base + 1 ∧ held < writer ∧ writer < 2 ^ 64 := by
+  unfold nextWriter at opened
+  split at opened
+  · have eq := Option.some.inj opened
+    refine ⟨eq.symm, ?_, ?_⟩ <;> omega
+  · cases opened
+
+/-- A replacement staging the same writer cannot have selected a different parked version. -/
+theorem nextWriter_same_base {first second writer : Nat}
+    (one : nextWriter first = some writer) (two : nextWriter second = some writer) : first = second := by
+  have a := (nextWriter_after (Nat.le_refl first) one).1
+  have b := (nextWriter_after (Nat.le_refl second) two).1
+  omega
+
 /-- Whether a write that judged no mark may replace the public head: it keeps the recorded epoch, the last seal and the
 head, or it ends a private restore. -/
 def unsealed (before next : Nat × Nat) (sameHead wasPrivate stillPrivate : Bool) : Bool :=

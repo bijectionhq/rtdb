@@ -1783,6 +1783,9 @@ fn parked_receipt(
     let held = signed_batch(batch);
     let stamp = restore::serving_epoch(base, next, predecessor, writer, seal, None);
     let rewind = restore::serving_epoch(base, next, predecessor, writer, seal, Some((marker, first, &held)));
+    let authority = restore::next_writer(base.version);
+    assert((stamp is Some || rewind is Some) ==> authority == Some(writer));
+    assert(rewind is Some ==> rewind == authority);
     (stamp, rewind)
 }
 
@@ -1866,6 +1869,8 @@ fn private_writer(
             && (again == (version + 4 <= u64::MAX)),
 {
     let writer = restore::staging_epoch(pending, base, version, epoch, hot, None)?;
+    let authority = restore::next_writer(base.version);
+    assert(authority == Some(writer));
     if !restore::installed(base, None, true, first, masking) { return None; }
     let next = restore::PendingRestore {
         retry: pending.retry, base: pending.base, working,

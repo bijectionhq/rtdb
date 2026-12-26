@@ -49152,6 +49152,7 @@
         "rtdb_log::scoped_head::restore::issue": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::issue_end": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::marked": "rust/crates/log/src/scoped_head/restore.rs",
+        "rtdb_log::scoped_head::restore::next_writer": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::owns": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::predecessor": "rust/crates/log/src/scoped_head/restore.rs",
         "rtdb_log::scoped_head::restore::resumes": "rust/crates/log/src/scoped_head/restore.rs",
@@ -49655,6 +49656,12 @@
           "file": "rust/crates/log/src/feed_key/selection.rs",
           "find": "    bounds.is_proper()",
           "replace": "    true"
+        },
+        "restore_authority_skips_a_version": {
+          "function": "rtdb_log::scoped_head::restore::next_writer",
+          "file": "rust/crates/log/src/scoped_head/restore.rs",
+          "find": "    base.checked_add(1)\n}",
+          "replace": "    base.checked_add(2)\n}"
         },
         "keeper_release_accepts_another_end": {
           "function": "rtdb_log::database_scope::release_step::newest",

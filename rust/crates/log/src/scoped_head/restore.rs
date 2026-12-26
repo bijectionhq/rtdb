@@ -451,6 +451,15 @@ pub(super) open spec fn can_stage(
 }
 }
 
+/// Every writer of one private restore uses the first version after its parked base.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if base < u64::MAX { Some((base as int + 1) as u64) } else { None },
+))]
+// lean-link: seat_ownership = RTDB.Log.RecordedEpochs.nextWriter
+pub(crate) fn next_writer(base: u64) -> Option<u64> {
+    base.checked_add(1)
+}
+
 /// A private working head can wake, replace an empty writer, or
 /// park the singleton. The first cold image must still be the entire
 /// claimed base. A later cold image is ready for publication only.
@@ -463,7 +472,7 @@ pub(super) fn staging_epoch(
     pending: &PendingRestore<'_>, base: Parked, version: u64, epoch: u64,
     hot: Option<(u64, u64)>, park: Option<(u64, u64)>,
 ) -> Option<u64> {
-    let writer = base.version.checked_add(1)?;
+    let writer = next_writer(base.version)?;
     let at = base.through.checked_add(1)?;
     let prior = predecessor(pending)?;
     if !bounded_epoch(prior, base.version)
@@ -563,7 +572,7 @@ pub(super) fn serving_epoch(
     base: Parked, next: Parked, predecessor: u64, writer: u64, seal: u64, marker: Option<(u64, u64, &BatchSeal)>,
 ) -> Option<u64> {
     if !bounded_epoch(predecessor, base.version)
-        || base.version.checked_add(1) != Some(writer) || next.version <= writer || next.version != seal
+        || next_writer(base.version) != Some(writer) || next.version <= writer || next.version != seal
         || base.masking > base.through || base.through.checked_add(1) != Some(next.through) || next.through == u64::MAX
     {
         return None;

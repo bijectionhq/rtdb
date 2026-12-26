@@ -63,6 +63,15 @@ theorem link_unsealed (before next : Nat × Nat) (same_head was_private still_pr
 
 /-! `log/src/scoped_head/restore.rs`. -/
 
+theorem link_next_writer (base : Nat) :
+    next_writer base = RTDB.Log.RecordedEpochs.nextWriter base := by
+  unfold next_writer RTDB.Log.RecordedEpochs.nextWriter
+  have cast : ((base : Int) + 1) = ((base + 1 : Nat) : Int) := by omega
+  rw [cast]
+  split
+  · rw [clipUnsigned_nat 64 _ (by omega)]
+  · rfl
+
 theorem link_cancels (held fenced : Nat × Nat) (stop : Nat) (same_genesis same_writer : Bool) :
     cancels held fenced stop same_genesis same_writer <->
       RTDB.System.PrivateRestore.cancels held fenced stop same_genesis same_writer = true := by
@@ -281,6 +290,7 @@ theorem link_move_refusal (ended retired quarantined : Bool) (selected : Option 
 #print axioms link_held_back
 #print axioms link_sealed_epoch
 #print axioms link_unsealed
+#print axioms link_next_writer
 #print axioms link_cancels
 #print axioms link_binds_spec
 #print axioms link_names_spec

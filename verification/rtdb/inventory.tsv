@@ -4185,6 +4185,7 @@ rust/crates/log/Cargo.toml	segment_collection	verus	keep	r-w3-reclaim	Expiry of 
 rust/crates/log/src/append_capacity.rs	append_pacing	verus	keep	r-w1-core	What a seat may have in flight: a claim gives back exactly what it took, one failed round shrinks the budget once, and samples count for a minute (append_pacing)	design	active
 rust/crates/log/src/append_capacity/pacing.rs	append_pacing	verus	keep	r-w1-core	What a seat may have in flight: a claim gives back exactly what it took, one failed round shrinks the budget once, and samples count for a minute (append_pacing)	design	active
 rust/crates/log/src/append_capacity/samples.rs	append_pacing	verus	keep	r-w1-core	What a seat may have in flight: a claim gives back exactly what it took, one failed round shrinks the budget once, and samples count for a minute (append_pacing)	design	active
+rust/crates/log/src/authority.rs	segment_collection	verus	keep	r-w1-log-link	The prepublication writer authority, private staging and restore seal use the same checked epoch successor	design	active
 rust/crates/log/src/clock_envelope.rs	packet_cover	verus	keep	r-w1-log-link	Shared input of packet_cover: the clock bounds that the handles of one log share	inferred	active
 rust/crates/log/src/database_scope.rs	dead_key_sweep	verus	keep	r-w1-core	When the data key of a segment may go in a sweep	design	active
 rust/crates/log/src/database_scope.rs	head_gives_way	verus	keep	r-w1-core	When a head may give way	design	active
