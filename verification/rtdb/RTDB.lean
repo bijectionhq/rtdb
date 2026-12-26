@@ -117,6 +117,7 @@ import RTDB.Serve.ScopedDelivery
 import RTDB.Serve.SealEvidence
 import RTDB.Serve.TerminalSuccessor
 import RTDB.Liveness.Default
+import RTDB.Read.LonLatBox
 import RTDB.Read.Ack
 import RTDB.Read.Changes
 import RTDB.Read.DataAdmission
