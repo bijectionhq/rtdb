@@ -1,0 +1,37 @@
+[
+  {
+    "name": "a_zero_weight_is_free",
+    "file": "rust/crates/budget/src/lru_step.rs",
+    "find": "    if weight == 0 { 1 } else { weight }\n}",
+    "replace": "    if weight == 0 { 0 } else { weight }\n}",
+    "theorem": "link_charged"
+  },
+  {
+    "name": "an_exact_fit_is_refused",
+    "file": "rust/crates/budget/src/lru_step.rs",
+    "find": "    weight <= capacity\n",
+    "replace": "    weight < capacity\n",
+    "theorem": "link_is_admissible"
+  },
+  {
+    "name": "a_full_cache_evicts_one_more_entry",
+    "file": "rust/crates/budget/src/lru_step.rs",
+    "find": "used > capacity - weight",
+    "replace": "used >= capacity - weight",
+    "theorem": "link_is_crowded"
+  },
+  {
+    "name": "the_cache_accepts_a_charge_without_room",
+    "file": "rust/crates/budget/src/lru_step.rs",
+    "find": "used + (if requested == 0 { 1 } else { requested }) <= capacity",
+    "replace": "(if requested == 0 { 1 } else { requested }) <= capacity",
+    "theorem": "link_stores_spec"
+  },
+  {
+    "name": "an_exhausted_clock_reuses_its_last_age",
+    "file": "rust/crates/budget/src/lru_step.rs",
+    "find": "if last == u128::MAX { Some(live as u128) }",
+    "replace": "if last == u128::MAX { Some(last) }",
+    "theorem": "link_compact_to"
+  }
+]

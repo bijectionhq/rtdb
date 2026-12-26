@@ -12,14 +12,21 @@ verus! {
 /// What an entry of a stated weight takes from the budget. None is free, so the budget bounds the number of entries.
 pub open spec fn charge(weight: usize) -> usize { if weight == 0 { 1 } else { weight } }
 
+// lean-link: weighted_cache = RTDB.System.WeightedCache.stores
+pub open spec fn stores_spec(used: nat, requested: nat, capacity: nat) -> bool {
+    used + (if requested == 0 { 1 } else { requested }) <= capacity
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charge(weight)))]
+// lean-link: weighted_cache = RTDB.System.WeightedCache.charge
 fn charged(weight: usize) -> usize {
     if weight == 0 { 1 } else { weight }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> weight <= capacity))]
+// lean-link: weighted_cache = RTDB.System.WeightedCache.fits
 fn is_admissible(weight: usize, capacity: usize) -> bool {
     weight <= capacity
 }
@@ -36,6 +43,7 @@ pub(super) fn admitted(weight: usize, capacity: usize) -> Option<usize> {
 
 /// Whether an entry has to go before one of `weight` fits beside what is `used`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used + weight > capacity))]
+// lean-link: weighted_cache = RTDB.System.WeightedCache.crowded
 pub(super) fn is_crowded(used: usize, weight: usize, capacity: usize) -> bool {
     weight > capacity || used > capacity - weight
 }
@@ -70,6 +78,7 @@ pub(super) enum Insertion {
     out is TooHeavy <==> charge(requested) > capacity,
     out is EvictOldest <==> charge(requested) <= capacity && used + charge(requested) > capacity,
     out is Store <==> used + charge(requested) <= capacity,
+    out is Store <==> stores_spec(used as nat, requested as nat, capacity as nat),
     out matches Insertion::Store { charged: taken, total: after } ==>
         taken == charge(requested) && after == used + taken && after <= capacity,
 ))]
@@ -85,6 +94,7 @@ pub(super) fn insertion(used: usize, requested: usize, capacity: usize) -> Inser
     out is Some <==> last == u128::MAX,
     out matches Some(base) ==> base == live && base < u128::MAX,
 ))]
+// lean-link: weighted_cache = RTDB.System.WeightedCache.compact
 pub(super) fn compact_to(last: u128, live: usize) -> Option<u128> {
     if last == u128::MAX { Some(live as u128) } else { None }
 }
