@@ -41,7 +41,7 @@ pub(crate) fn expand_list_column(batch: &ColumnBatch, list: (&Column, &Arc<Memor
     };
     let runs = Arc::clone(&expansion.runs);
     if runs.len() == 0 {
-        let width = batch.columns.len().checked_add(1 + usize::from(ordinality.is_some())).ok_or_else(size_error)?;
+        let width = crate::batch_shape::unnest_width(batch.columns.len(), ordinality.is_some()).ok_or_else(size_error)?;
         return ColumnBatch::empty_with_width(width, context.memory()).map(Some);
     }
     let elements = expansion.elements(&runs);
@@ -189,11 +189,10 @@ pub fn compatible_unnest_argument(batch: &ColumnBatch, position: usize, expected
 pub(crate) fn finish_filtered_unnest(batch: &ColumnBatch, expansion: &UnnestExpansion, runs: &Arc<UnnestRows>, ordinality: Option<&str>,
     context: &dyn BatchWork) -> Result<ColumnBatch> {
     let memory = context.memory();
-    let mut output = expand_unnest_parents(batch, runs, 1 + usize::from(ordinality.is_some()), context)?;
+    let mut output = expand_unnest_parents(batch, runs, ordinality.is_some(), context)?;
     output.append_funded_column(expansion.elements(runs), Arc::clone(&expansion.custody), memory)?;
     if let Some(name) = ordinality {
-        let bytes = runs.len().checked_mul(size_of::<i64>() + 1)
-            .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
+        let bytes = crate::batch_shape::ordinal_bytes(runs.len(), size_of::<i64>(), name.len()).ok_or_else(size_error)?;
         let custody = memory.reserve(bytes)?;
         let mut values = arrow_array::builder::Int64Builder::with_capacity(runs.len());
         for (index, group) in runs.runs().enumerate() {
@@ -216,10 +215,10 @@ pub(crate) fn finish_filtered_unnest(batch: &ColumnBatch, expansion: &UnnestExpa
     Ok(output)
 }
 
-fn expand_unnest_parents(batch: &ColumnBatch, runs: &Arc<UnnestRows>, dependent_width: usize, context: &dyn BatchWork) -> Result<ColumnBatch> {
+fn expand_unnest_parents(batch: &ColumnBatch, runs: &Arc<UnnestRows>, ordinality: bool, context: &dyn BatchWork) -> Result<ColumnBatch> {
     let memory = context.memory();
     let rows = runs.len();
-    let width = batch.columns.len().checked_add(dependent_width).ok_or_else(size_error)?;
+    let width = crate::batch_shape::unnest_width(batch.columns.len(), ordinality).ok_or_else(size_error)?;
     let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
     let parents = RowExpansion::UnnestParents(Arc::clone(runs));
     for (position, column) in batch.columns.iter().enumerate() {
@@ -234,11 +233,10 @@ fn finish_unnest(batch: &ColumnBatch, runs: Arc<UnnestRows>, (elements, custody)
     ordinality: Option<&str>, outer: bool, context: &dyn BatchWork) -> Result<ColumnBatch> {
     let memory = context.memory();
     let rows = runs.len();
-    let mut output = expand_unnest_parents(batch, &runs, 1 + usize::from(ordinality.is_some()), context)?;
+    let mut output = expand_unnest_parents(batch, &runs, ordinality.is_some(), context)?;
     output.append_column(elements, custody, memory)?;
     if let Some(name) = ordinality {
-        let bytes = rows.checked_mul(size_of::<i32>() + 1)
-            .and_then(|bytes| bytes.checked_add(name.len())).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
+        let bytes = crate::batch_shape::ordinal_bytes(rows, size_of::<i32>(), name.len()).ok_or_else(size_error)?;
         let charge = memory.reserve(bytes)?;
         let mut builder = Int32Builder::with_capacity(rows);
         for (index, group) in runs.runs().enumerate() {

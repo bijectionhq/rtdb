@@ -1,4 +1,4 @@
-//! How SQL operators read dates from a stream of batches. The Verus area is `batch_shape`.
+//! Batch date interpretation and page expansion bounds. The Verus area is `batch_shape`.
 
 #![allow(unexpected_cfgs)]
 
@@ -26,5 +26,83 @@ impl BatchShape {
             (Self::Native, Self::Native) => Self::Native,
             _ => Self::Projected,
         }
+    }
+}
+
+/// A cross product must fit both the machine and the signed page row count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> left * right <= usize::MAX && left * right <= i32::MAX,
+        out matches Some(rows) ==> rows == left * right,
+))]
+pub(crate) fn product_rows(left: usize, right: usize) -> Option<usize> {
+    match left.checked_mul(right) {
+        Some(rows) if (rows as u128) <= 2_147_483_647 => Some(rows),
+        _ => None,
+    }
+}
+
+/// Number of columns after appending the dependent columns to their parent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> parent + dependent <= usize::MAX,
+        out matches Some(width) ==> width == parent + dependent,
+))]
+pub(crate) fn joined_width(parent: usize, dependent: usize) -> Option<usize> {
+    parent.checked_add(dependent)
+}
+
+/// Empty and populated UNNEST pages have the same schema.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> parent + (if ordinality { 2int } else { 1int }) <= usize::MAX,
+        out matches Some(width) ==> width == parent + (if ordinality { 2int } else { 1int }),
+))]
+pub(crate) fn unnest_width(parent: usize, ordinality: bool) -> Option<usize> {
+    joined_width(parent, if ordinality { 2 } else { 1 })
+}
+
+/// The ordinal column charges one validity byte per value, the field name and a fixed allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> rows * width + rows + name + 512 <= usize::MAX,
+        out matches Some(bytes) ==> bytes == rows * width + rows + name + 512,
+))]
+pub(crate) fn ordinal_bytes(rows: usize, width: usize, name: usize) -> Option<usize> {
+    let values = match rows.checked_mul(width) {
+        Some(values) => values,
+        None => return None,
+    };
+    let cells = match values.checked_add(rows) {
+        Some(cells) => cells,
+        None => return None,
+    };
+    match cells.checked_add(name) {
+        Some(named) => named.checked_add(512),
+        None => None,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod expansion_tests {
+    use super::*;
+
+    #[test]
+    fn product_and_width_have_independent_bounds() {
+        assert_eq!(product_rows(usize::MAX, 0), Some(0));
+        assert_eq!(product_rows(i32::MAX as usize, 1), Some(i32::MAX as usize));
+        assert_eq!(product_rows(i32::MAX as usize, 2), None);
+        assert_eq!(joined_width(usize::MAX, 0), Some(usize::MAX));
+        assert_eq!(unnest_width(usize::MAX - 1, false), Some(usize::MAX));
+        assert_eq!(unnest_width(usize::MAX - 1, true), None);
+    }
+
+    #[test]
+    fn ordinal_charge_includes_nulls_and_metadata() {
+        assert_eq!(ordinal_bytes(2, 4, 3), Some(525));
+        assert_eq!(ordinal_bytes(2, 8, 3), Some(533));
+        assert_eq!(ordinal_bytes(0, 8, usize::MAX - 512), Some(usize::MAX));
+        assert_eq!(ordinal_bytes(1, 8, usize::MAX - 512), None);
+        assert_eq!(ordinal_bytes(usize::MAX, 8, 0), None);
     }
 }

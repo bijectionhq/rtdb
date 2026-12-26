@@ -1,15 +1,21 @@
 {
-  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order.",
+  "summary": "How SQL operators read the dates of a stream of batches. Two inputs are read as projected as soon as one of them is, in either order. Cross products and UNNEST pages check their row, column and ordinal storage bounds.",
   "caller_sources": [
     "rust/crates/query/src/operators.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/query-operators/src/batch_join.rs",
+    "rust/crates/query-operators/src/cross.rs",
+    "rust/crates/query-operators/src/unnest.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::batch_shape::BatchShape::admits_dates": "rust/crates/query-operators/src/batch_shape.rs",
-    "proof::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs"
+    "proof::batch_shape::BatchShape::merge": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::product_rows": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::joined_width": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::unnest_width": "rust/crates/query-operators/src/batch_shape.rs",
+    "proof::batch_shape::ordinal_bytes": "rust/crates/query-operators/src/batch_shape.rs"
   },
   "controls": {
     "the_first_input_decides": {
@@ -42,6 +48,74 @@
         {
           "file": "rust/crates/query-operators/src/batch_shape.rs",
           "function": "admits_dates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "product_rows_defect": {
+      "defect": "Discard the largest supported page.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(rows) if (rows as u128) <= 2_147_483_647",
+          "replace": "Some(rows) if (rows as u128) < 2_147_483_647"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "product_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "joined_width_defect": {
+      "defect": "Drop dependent columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "parent.checked_add(dependent)",
+          "replace": "Some(parent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "joined_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnest_width_defect": {
+      "defect": "Drop the ordinal column.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "joined_width(parent, if ordinality { 2 } else { 1 })",
+          "replace": "joined_width(parent, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "unnest_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ordinal_bytes_defect": {
+      "defect": "Omit the fixed allocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "find": "Some(named) => named.checked_add(512)",
+          "replace": "Some(named) => Some(named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/batch_shape.rs",
+          "function": "ordinal_bytes",
           "category": "postcondition not satisfied"
         }
       ]

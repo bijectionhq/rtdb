@@ -68,7 +68,7 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
 
 pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, context: &dyn BatchWork) -> Result<ColumnBatch> {
     let memory = context.memory();
-    let width = left.columns.len().checked_add(right.columns.len()).ok_or_else(column_size_error)?;
+    let width = crate::batch_shape::joined_width(left.columns.len(), right.columns.len()).ok_or_else(column_size_error)?;
     if rows == 0 { return ColumnBatch::empty_with_width(width, memory); }
     let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
     for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
@@ -83,7 +83,7 @@ pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, 
 }
 
 fn product(left: usize, right: usize) -> Result<usize> {
-    left.checked_mul(right).filter(|count|*count <= i32::MAX as usize).ok_or_else(size_error)
+    crate::batch_shape::product_rows(left, right).ok_or_else(size_error)
 }
 
 fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::CROSS_JOIN_SIZE,"Cross join page exceeds its supported row or allocation size") }
