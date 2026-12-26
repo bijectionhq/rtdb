@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "disposal checks the source, effective feed, original reservation and filter presence before admission": "(?s)step::another_reservation\\(\\s*record\\.feed_key == feed_key,\\s*record\\.fork_source == Some\\(ForkSource \\{ parent: target\\.parent, cut: target\\.cut \\}\\),\\s*record\\.preparation\\.is_none_or\\(\\|prepared\\| prepared\\.reservation == order\\.reservation && prepared\\.filtered == target\\.filtered\\),\\s*\\).*?another_reservation\\(&named\\.value, \\*order, target, &expected_feed_key\\)"
+        "disposal checks the source, effective feed, original reservation and filter presence before admission": "(?s)fn another_reservation\\(.*?\\) -> bool \\{\\s*step::another_reservation\\(\\s*record\\.feed_key == feed_key,\\s*record\\.fork_source == Some\\(ForkSource \\{ parent: target\\.parent, cut: target\\.cut \\}\\),\\s*record\\.preparation\\.map\\(\\|prepared\\| \\(prepared\\.reservation == order\\.reservation, prepared\\.filtered == target\\.filtered\\)\\),\\s*\\)\\s*\\}.*?if step::filter_lacks_time\\(target\\.filtered, target\\.cut\\.time_micros\\.is_some\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::FORK_EVIDENCE, [^;]+;\\s*\\}\\s*let expected_feed_key = rtdb_log::feed_key::at_birth\\(&target\\.feed_key, db\\.0\\);\\s*if let Some\\(named\\) = self\\.records\\.named\\(&self\\.cell, \\*db\\)\\.await\\?\\s*&& another_reservation\\(&named\\.value, \\*order, target, &expected_feed_key\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::FORK_DISPOSITION, [^;]+;\\s*\\}\\s*LifecycleAct::DiscardFork \\{ child: \\*db, order: \\*order, target: target\\.clone\\(\\) \\}"
       }
     },
     {

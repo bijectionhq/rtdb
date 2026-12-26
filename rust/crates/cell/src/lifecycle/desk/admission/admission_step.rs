@@ -9,6 +9,11 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.discardConflict
+pub open spec fn discard_conflict_spec(same_feed: bool, same_source: bool, preparation: Option<(bool, bool)>) -> bool {
+    !(same_feed && same_source && (preparation == None || preparation == Some((true, true))))
+}
+
 /// The end of a reservation that began at `began`, as far as the clock reaches.
 pub open spec fn ends_at(began: i64) -> int {
     if began + 300_000 > i64::MAX { i64::MAX as int } else { began + 300_000 }
@@ -33,18 +38,25 @@ pub(super) fn expired_through(watermark: Option<i64>) -> i64 {
 
 /// Whether a filtered fork lacks the exact time of its cut, by which the filter judges the rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> filtered && !timed,
+    ensures out == (filtered && !timed),
 ))]
+// lean-link: receipt_step = RTDB.Cell.ReceiptRace.missingFilterTime
 pub(super) fn filter_lacks_time(filtered: bool, timed: bool) -> bool {
     filtered && !timed
 }
 
 /// Whether a discard names another fork than the one that was reserved.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> same_feed && same_source && same_preparation,
+    ensures
+        out == discard_conflict_spec(same_feed, same_source, preparation),
+        !out <==> same_feed && same_source && (preparation is None || preparation == Some((true, true))),
 ))]
-pub(super) fn another_reservation(same_feed: bool, same_source: bool, same_preparation: bool) -> bool {
-    !same_feed || !same_source || !same_preparation
+pub(super) fn another_reservation(same_feed: bool, same_source: bool, preparation: Option<(bool, bool)>) -> bool {
+    let mismatch = match preparation {
+        None => false,
+        Some((reservation, filtered)) => !reservation || !filtered,
+    };
+    !same_feed || !same_source || mismatch
 }
 
 /// When the reservation of a fork ends that a keeper's clock saw begin at `began`. It never ends before it began.

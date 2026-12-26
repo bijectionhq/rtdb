@@ -374,6 +374,57 @@
         }
       ]
     },
+    "w16_c03_admission_filter_changed": {
+      "defect": "A discard can drop the preparation filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "!reservation || !filtered",
+          "replace": "!reservation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "another_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_order_changed": {
+      "defect": "A discard can replace the original reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "!reservation || !filtered",
+          "replace": "!filtered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "another_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w16_c03_admission_unborn": {
+      "defect": "A discard cannot fence an unprepared child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "another_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w16_c03_admission_another_reservation": {
       "defect": "A discard with another feed key passes for the reserved fork.",
       "mutate": [

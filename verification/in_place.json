@@ -15305,6 +15305,24 @@
           "find": "split {\n        Stands::Split\n",
           "replace": "split {\n        Stands::Gone\n"
         },
+        "w16_c03_admission_filter_changed": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::another_reservation",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "!reservation || !filtered",
+          "replace": "!reservation"
+        },
+        "w16_c03_admission_order_changed": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::another_reservation",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "!reservation || !filtered",
+          "replace": "!filtered"
+        },
+        "w16_c03_admission_unborn": {
+          "function": "rtdb_cell::lifecycle::desk::admission::admission_step::another_reservation",
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        },
         "w16_c03_admission_another_reservation": {
           "function": "rtdb_cell::lifecycle::desk::admission::admission_step::another_reservation",
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",

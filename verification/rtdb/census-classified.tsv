@@ -6093,6 +6093,7 @@ rust/crates/cell/src/lifecycle/desk/admission.rs	admit	shell	admits under the st
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_placed	shell	admits with the node that brought the order; open callees: admit_publication (this file)
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_scoped_drop	shell	reads the original plan or stamps a new one, and admits it; in_pool and DropHolds::ordered decide
 rust/crates/cell/src/lifecycle/desk/admission.rs	admit_until	shell	passes the call to admit_publication without a publication; open callees: admit_publication (this file)
+rust/crates/cell/src/lifecycle/desk/admission.rs	another_reservation	shell	projects feed and source equality and the optional reservation and filter comparison pair for the desk and the winning birth under fork-discard-fence
 rust/crates/cell/src/lifecycle/desk/admission.rs	authorize	shell	gives each answer of in_pool its refusal
 rust/crates/cell/src/lifecycle/desk/admission.rs	check_fork_preparation	shell	Reads the named child, leaves a missing record unsettled and maps preparation_matches on the original retry digest to the typed claimed-ID refusal.
 rust/crates/cell/src/lifecycle/desk/admission.rs	complete_receipt	shell	records the outcome; finish_receipt_step decides

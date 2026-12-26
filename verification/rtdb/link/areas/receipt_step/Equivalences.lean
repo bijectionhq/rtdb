@@ -67,4 +67,16 @@ theorem link_preparation_matches_spec (preparation : Option Bool) :
 #print axioms link_fork_replay_spec
 #print axioms link_preparation_matches_spec
 
+theorem link_discard_conflict_spec (feed source : Bool) (preparation : Option (Bool × Bool)) :
+    discard_conflict_spec feed source preparation ↔ RTDB.Cell.ReceiptRace.discardConflict feed source preparation := by
+  cases feed <;> cases source <;> rcases preparation with _ | ⟨(_ | _), (_ | _)⟩ <;>
+    simp [discard_conflict_spec, RTDB.Cell.ReceiptRace.discardConflict]
+
+theorem link_filter_lacks_time (filtered timed : Bool) :
+    filter_lacks_time filtered timed ↔ RTDB.Cell.ReceiptRace.missingFilterTime filtered timed := by
+  cases timed <;> simp [filter_lacks_time, RTDB.Cell.ReceiptRace.missingFilterTime]
+
+#print axioms link_discard_conflict_spec
+#print axioms link_filter_lacks_time
+
 end RTDB.Link.receipt_step

@@ -1792,10 +1792,24 @@ class ControlPlaneShellTests(ShellCase):
              "fence.child.db != DbId(u128::from_be_bytes(child))", ("false",)),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, mutants)
-        self.check_rejected_replacements(
-            "fork-discard-fence", "a discard runs only for the matching reservation feed key and source",
-            "record.fork_source != Some(expected_source)", ("false",),
-        )
+        for original in (
+            "record.feed_key == feed_key",
+            "record.fork_source == Some(ForkSource { parent: target.parent, cut: target.cut })",
+            "prepared.reservation == order.reservation",
+            "prepared.filtered == target.filtered",
+        ):
+            self.check_rejected_replacements(
+                "fork-discard-fence", "disposal checks the source, effective feed, original reservation and filter presence before admission",
+                original, ("true",),
+            )
+        for original in (
+            "record.fork_reservation_pool != named.fork_reservation_pool",
+            "crate::lifecycle::desk::another_reservation(record, order, target, expected_feed_key)",
+        ):
+            self.check_rejected_replacements(
+                "fork-discard-fence", "a discard runs only for the matching reservation feed key and source",
+                original, ("false",),
+            )
         self.check_rejected_replacements(
             "fork-discard-fence", "a discard writes no birth record for a fork that already ended",
             "|| self.heads.database_end(child).await?.is_some()),", ("|| false),",),

@@ -68,8 +68,22 @@ pub(in crate::lifecycle) fn another_reservation(
     step::another_reservation(
         record.feed_key == feed_key,
         record.fork_source == Some(ForkSource { parent: target.parent, cut: target.cut }),
-        record.preparation.is_none_or(|prepared| prepared.reservation == order.reservation && prepared.filtered == target.filtered),
+        record.preparation.map(|prepared| (prepared.reservation == order.reservation, prepared.filtered == target.filtered)),
     )
+}
+
+#[cfg(test)]
+#[test]
+fn an_unprepared_discard_still_checks_the_source_and_effective_feed() {
+    assert!(!step::another_reservation(true, true, None));
+    assert!(step::another_reservation(false, true, None));
+    assert!(step::another_reservation(true, false, None));
+    assert!(!step::another_reservation(true, true, Some((true, true))));
+    assert!(step::another_reservation(true, true, Some((true, false))));
+    assert!(step::another_reservation(true, true, Some((false, true))));
+    assert!(step::another_reservation(true, true, Some((false, false))));
+    assert!(step::filter_lacks_time(true, false));
+    assert!(!step::filter_lacks_time(false, false));
 }
 
 impl LifecycleDesk {

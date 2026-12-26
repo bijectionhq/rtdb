@@ -83,6 +83,26 @@ def forkReplay (born : Bool) (same : Option Bool) : ReplayEvidence :=
   | some false => .conflict
   | _ => if born then .preparation else .reservation
 
+/-- A discard can precede preparation.
+After preparation it must match both the original reservation and the presence of a filter. -/
+def discardConflict (feed source : Bool) (preparation : Option (Bool × Bool)) : Prop :=
+  feed = false ∨ source = false ∨
+    match preparation with
+    | none => False
+    | some (order, filter) => order = false ∨ filter = false
+
+def missingFilterTime (filtered timed : Bool) : Prop :=
+  filtered = true ∧ timed = false
+
+theorem prepared_discard_keeps_the_order_and_filter (feed source order filter : Bool) :
+    ¬ discardConflict feed source (some (order, filter)) ↔
+      feed = true ∧ source = true ∧ order = true ∧ filter = true := by
+  cases feed <;> cases source <;> cases order <;> cases filter <;> simp [discardConflict]
+
+theorem unborn_discard_keeps_the_birth_identity (feed source : Bool) :
+    ¬ discardConflict feed source none ↔ feed = true ∧ source = true := by
+  cases feed <;> cases source <;> simp [discardConflict]
+
 def preparationMatches (preparation : Option Bool) : Prop :=
   preparation = some true
 
