@@ -5,7 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::pacing::{second_of, whole};
+use crate::append_capacity_step::{duration_seconds, timed_sample};
+use super::pacing::whole;
 #[cfg(verus_keep_ghost)]
 use super::pacing::{is_whole, less, more};
 #[cfg(verus_keep_ghost)]
@@ -260,8 +261,8 @@ impl Window {
         }),
     ))]
     pub(super) fn record(&mut self, now: u64, bytes: u64, elapsed: u64, submits: Option<usize>) {
-        if elapsed == 0 { return; }
-        let second = second_of(now);
+        if !timed_sample(elapsed) { return; }
+        let second = duration_seconds(now);
         let at = (second % 60) as usize;
         let held = self.buckets[at];
         let mut next = if held.second == second {
@@ -355,7 +356,7 @@ impl Window {
         }),
     ))]
     pub(super) fn estimate(&self, now: u64, budget: u64, cap: usize) -> Option<Shown> {
-        let sum = self.sum(second_of(now));
+        let sum = self.sum(duration_seconds(now));
         let newest = match sum.newest { Some(newest) => newest, None => return None };
         if sum.elapsed == 0 { return None; }
         let groups = beside(budget, sum.count, sum.bytes, cap);

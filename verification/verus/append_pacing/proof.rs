@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/value/src/budget.rs"]
 mod budget;
 
+#[path = "../../../rust/crates/log/src/append_capacity_step.rs"]
+mod append_capacity_step;
+
 #[path = "../../../rust/crates/log/src/append_capacity/pacing.rs"]
 mod pacing;
 

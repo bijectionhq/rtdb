@@ -6,6 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::append_capacity_step::{clamp_ticks, timed_sample};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::budget::count_admits_one;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
@@ -139,17 +140,11 @@ proof fn a_whole_part(x: int, n: int, out: u64)
 ))]
 pub(super) fn whole(x: u128, n: u128) -> u64 {
     let exact = x / n;
-    let out = if exact > u64::MAX as u128 { u64::MAX } else { exact as u64 };
+    let out = clamp_ticks(exact);
     #[cfg(verus_keep_ghost)]
     proof! { a_whole_part(x as int, n as int, out); }
     out
 }
-
-/// Time since startup, capped at the last tick the sampling window can represent.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if nanos as int > u64::MAX { u64::MAX as int } else { nanos as int },
-))]
-pub(super) fn tick(nanos: u128) -> u64 { whole(nanos, 1) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if a < b { b } else { a }))]
 fn larger(a: u64, b: u64) -> u64 { if a < b { b } else { a } }
@@ -206,10 +201,6 @@ fn peak_after(held: Option<Peak>, seen: u64, now: u64) -> Peak {
         None => Peak { rate: seen, at: now },
     }
 }
-
-/// The full second of a time.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out * 1_000_000_000 <= nanos < (out + 1) * 1_000_000_000))]
-pub(super) fn second_of(nanos: u64) -> u64 { nanos / 1_000_000_000 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Claim {
@@ -390,7 +381,7 @@ impl Pace {
     ))]
     pub(super) fn acknowledge(&mut self, claim: &Claim, elapsed: u64, now: u64) {
         self.delivered = self.delivered.saturating_add(claim.bytes);
-        if elapsed == 0 { return; }
+        if !timed_sample(elapsed) { return; }
         let carried = larger(self.delivered.saturating_sub(claim.delivered), claim.bytes);
         let peak = peak_after(self.peak, rate(carried, elapsed), now);
         self.peak = Some(peak);

@@ -1,6 +1,7 @@
 //! What a seat holds in flight is exactly the claims that did not end, in whatever order they end.
 
-use crate::pacing::{Claim, Occupied, Pace, backoff, next_generation, tick};
+use crate::append_capacity_step::clamp_ticks;
+use crate::pacing::{Claim, Occupied, Pace, backoff, next_generation};
 use crate::samples::{live, Bucket};
 use vstd::prelude::*;
 
@@ -97,8 +98,8 @@ fn one_failed_round_shrinks_once(pace: &mut Pace, first: &Claim, second: &Claim)
 fn elapsed_never_retreats(claim: &Claim, early: u128, late: u128)
     requires early <= late,
 {
-    let first = claim.elapsed(tick(early));
-    let last = claim.elapsed(tick(late));
+    let first = claim.elapsed(clamp_ticks(early));
+    let last = claim.elapsed(clamp_ticks(late));
     assert(first <= last);
 }
 

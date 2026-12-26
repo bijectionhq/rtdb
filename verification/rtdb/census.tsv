@@ -2860,9 +2860,10 @@ rust/crates/log-release/src/account.rs	rust/crates/log-release	kernel	2	0	0	1	0	
 rust/crates/log-release/src/account_step.rs	rust/crates/log-release	kernel	1	1	0	0	0	0	0	0	0	0	1	0	small_crates_rules
 rust/crates/log-release/src/ending.rs	rust/crates/log-release	kernel	4	0	0	4	0	0	0	0	0	0	0	0	-
 rust/crates/log-release/src/trim_cut.rs	rust/crates/log-release	kernel	4	3	1	0	0	0	0	0	0	0	3	0	segment_collection
-rust/crates/log/src/append_capacity.rs	rust/crates/log	kernel+test	27	0	0	10	0	1	0	8	7	1	0	0	-
-rust/crates/log/src/append_capacity/pacing.rs	rust/crates/log	kernel	20	18	2	0	0	0	0	0	0	0	20	0	append_pacing
+rust/crates/log/src/append_capacity.rs	rust/crates/log	kernel+test	29	0	0	7	0	1	0	12	8	1	0	0	-
+rust/crates/log/src/append_capacity/pacing.rs	rust/crates/log	kernel	18	16	2	0	0	0	0	0	0	0	18	0	append_pacing
 rust/crates/log/src/append_capacity/samples.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	append_pacing
+rust/crates/log/src/append_capacity_step.rs	rust/crates/log	kernel	8	8	0	0	0	0	0	0	0	0	8	0	append_pacing;w22_c14_steps
 rust/crates/log/src/authority.rs	rust/crates/log	kernel+test	4	0	0	3	0	0	0	0	1	0	0	0	-
 rust/crates/log/src/clock_envelope.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-

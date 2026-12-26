@@ -56,12 +56,21 @@ proof fn reported_time_recovers_the_pacing_clock(nanos: u64)
     ensures clock::bounded(clock::ticks(clock::parts(nanos).0, clock::parts(nanos).1)) == nanos,
 {
     vstd::arithmetic::div_mod::lemma_fundamental_div_mod(nanos as int, 1_000_000_000);
+    vstd::arithmetic::div_mod::lemma_mod_pos_bound(nanos as int, 1_000_000_000);
 }
 
 proof fn a_later_tick_cannot_reduce_the_budget_clock(one: u64, two: u64, a: u32, b: u32)
     requires one < two, a < 1_000_000_000,
     ensures clock::bounded(clock::ticks(one, a)) <= clock::bounded(clock::ticks(two, b)),
 {
+}
+
+fn round_trip_preserves_sample_eligibility(nanos: u64) {
+    let (seconds, fraction) = clock::duration_parts(nanos);
+    let time = clock::pacing_time(seconds, fraction);
+    let eligible = clock::timed_sample(time);
+    assert(time == nanos);
+    assert(eligible <==> nanos > 0);
 }
 
 proof fn taking_a_shorter_prefix_twice_is_stable(short: usize, long: usize, count: usize)

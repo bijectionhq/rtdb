@@ -11,6 +11,8 @@ pub mod register {
 mod fixed;
 #[path = "../../../rust/crates/cell-records/src/records/receipt_write_step.rs"]
 mod receipt_write_step;
+#[path = "../../../rust/crates/log/src/append_capacity_step.rs"]
+mod append_capacity_step;
 #[path = "../../../rust/crates/tx/src/transact/checked_step.rs"]
 mod checked_step;
 #[path = "../../../rust/crates/blob/src/publish_step.rs"]

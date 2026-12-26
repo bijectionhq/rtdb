@@ -52374,8 +52374,6 @@
         "rtdb_log::append_capacity::pacing::peak_after": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::quarter_more": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::rate": "rust/crates/log/src/append_capacity/pacing.rs",
-        "rtdb_log::append_capacity::pacing::second_of": "rust/crates/log/src/append_capacity/pacing.rs",
-        "rtdb_log::append_capacity::pacing::tick": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::pacing::whole": "rust/crates/log/src/append_capacity/pacing.rs",
         "rtdb_log::append_capacity::samples::Totals::add": "rust/crates/log/src/append_capacity/samples.rs",
         "rtdb_log::append_capacity::samples::Window::empty": "rust/crates/log/src/append_capacity/samples.rs",
@@ -52386,6 +52384,14 @@
         "rtdb_log::append_capacity::samples::later": "rust/crates/log/src/append_capacity/samples.rs",
         "rtdb_log::append_capacity::samples::left_of": "rust/crates/log/src/append_capacity/samples.rs",
         "rtdb_log::append_capacity::samples::the_newest_of_one_more": "rust/crates/log/src/append_capacity/samples.rs",
+        "rtdb_log::append_capacity_step::clamp_ticks": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::clock_ticks": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::duration_fraction": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::duration_parts": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::duration_seconds": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::pacing_time": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::timed_sample": "rust/crates/log/src/append_capacity_step.rs",
+        "rtdb_log::append_capacity_step::whole_nanos": "rust/crates/log/src/append_capacity_step.rs",
         "rtdb_log::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs",
         "rtdb_log::clock_envelope::ClockEnvelope::fleet_bounds": "rust/crates/log/src/clock_envelope.rs",
         "rtdb_log::clock_envelope::ClockEnvelope::new": "rust/crates/log/src/clock_envelope.rs",
@@ -53129,6 +53135,54 @@
         "rtdb_log::writer_seal::codec::finish": "rust/crates/log/src/writer_seal/codec.rs"
       },
       "controls": {
+        "w22_c14_append_undercounts_seconds": {
+          "function": "rtdb_log::append_capacity_step::whole_nanos",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "{ seconds as u128 * 1_000_000_000 }",
+          "replace": "{ seconds as u128 * 1_000_000 }"
+        },
+        "w22_c14_append_loses_fraction": {
+          "function": "rtdb_log::append_capacity_step::clock_ticks",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "whole_nanos(seconds) + fraction as u128",
+          "replace": "whole_nanos(seconds)"
+        },
+        "w22_c14_append_wraps_clock": {
+          "function": "rtdb_log::append_capacity_step::clamp_ticks",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "if nanos > u64::MAX as u128 { u64::MAX }",
+          "replace": "if nanos > u64::MAX as u128 { 0 }"
+        },
+        "w22_c14_append_ignores_whole_seconds": {
+          "function": "rtdb_log::append_capacity_step::pacing_time",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "clamp_ticks(clock_ticks(seconds, fraction))",
+          "replace": "clamp_ticks(clock_ticks(0, fraction))"
+        },
+        "w22_c14_append_files_by_millisecond": {
+          "function": "rtdb_log::append_capacity_step::duration_seconds",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "{ nanos / 1_000_000_000 }",
+          "replace": "{ nanos / 1_000_000 }"
+        },
+        "w22_c14_append_drops_milliseconds": {
+          "function": "rtdb_log::append_capacity_step::duration_fraction",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "{ (nanos % 1_000_000_000) as u32 }",
+          "replace": "{ (nanos % 1_000_000) as u32 }"
+        },
+        "w22_c14_append_truncates_report": {
+          "function": "rtdb_log::append_capacity_step::duration_parts",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "(duration_seconds(nanos), duration_fraction(nanos))",
+          "replace": "(duration_seconds(nanos), 0)"
+        },
+        "w22_c14_append_counts_zero_time": {
+          "function": "rtdb_log::append_capacity_step::timed_sample",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "find": "{ elapsed != 0 }",
+          "replace": "{ true }"
+        },
         "annex_ignores_present_field": {
           "function": "rtdb_log::head_annex::optional::optional",
           "file": "rust/crates/log/src/head_annex/optional.rs",

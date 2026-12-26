@@ -17,7 +17,7 @@
         "rust/crates/log/src/append_capacity.rs"
       ],
       "require": {
-        "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback": "let elapsed = round\\.claim\\.elapsed\\(now\\);\\s*state\\.demand\\.record\\(second_of\\(now\\), database, 1\\);\\s*state\\.totals\\.add\\(round\\.claim\\.overlapping, elapsed, submits\\);"
+        "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback": "let elapsed = round\\.claim\\.elapsed\\(now\\);\\s*state\\.demand\\.record\\(duration_seconds\\(now\\), database, 1\\);\\s*state\\.totals\\.add\\(round\\.claim\\.overlapping, elapsed, submits\\);\\s*state\\.window\\.record\\(now, round\\.claim\\.bytes, elapsed, submits\\);\\s*state\\.pace\\.acknowledge\\(&round\\.claim, elapsed, now\\);"
       }
     },
     {

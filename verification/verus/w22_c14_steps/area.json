@@ -4,6 +4,8 @@
     "rust/crates/tx/src/transact/checked.rs",
     "rust/crates/cell-records/src/records/receipts.rs",
     "rust/crates/log/src/append_capacity.rs",
+    "rust/crates/log/src/append_capacity/pacing.rs",
+    "rust/crates/log/src/append_capacity/samples.rs",
     "rust/crates/text/src/score/stability.rs",
     "rust/crates/blob/src/publish.rs",
     "rust/crates/fold-persisted/src/history/global_generations.rs"
@@ -73,6 +75,7 @@
     "proof::laws::one_reservation_cannot_have_two_times": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::reported_time_recovers_the_pacing_clock": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::a_later_tick_cannot_reduce_the_budget_clock": "verification/verus/w22_c14_steps/laws.rs",
+    "proof::laws::round_trip_preserves_sample_eligibility": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::taking_a_shorter_prefix_twice_is_stable": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::a_missing_score_certifies_only_a_tie": "verification/verus/w22_c14_steps/laws.rs",
     "proof::laws::a_rival_conflict_is_observed_and_overrides_unknown": "verification/verus/w22_c14_steps/laws.rs",
@@ -82,6 +85,46 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "w22_c14_append_undercounts_seconds": {
+      "defect": "A full second advances the pacing clock by only one millisecond.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"{ seconds as u128 * 1_000_000_000 }","replace":"{ seconds as u128 * 1_000_000 }"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"whole_nanos","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_loses_fraction": {
+      "defect": "Ticks within a second are indistinguishable.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"whole_nanos(seconds) + fraction as u128","replace":"whole_nanos(seconds)"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"clock_ticks","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_wraps_clock": {
+      "defect": "A timestamp beyond the last tick resets the clock to zero.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"if nanos > u64::MAX as u128 { u64::MAX }","replace":"if nanos > u64::MAX as u128 { 0 }"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"clamp_ticks","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_ignores_whole_seconds": {
+      "defect": "Admission sees only the subsecond portion of each clock reading.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"clamp_ticks(clock_ticks(seconds, fraction))","replace":"clamp_ticks(clock_ticks(0, fraction))"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"pacing_time","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_files_by_millisecond": {
+      "defect": "The demand and feedback windows advance once per millisecond.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"{ nanos / 1_000_000_000 }","replace":"{ nanos / 1_000_000 }"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"duration_seconds","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_drops_milliseconds": {
+      "defect": "The duration report keeps only the fractional part of a millisecond.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"{ (nanos % 1_000_000_000) as u32 }","replace":"{ (nanos % 1_000_000) as u32 }"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"duration_fraction","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_truncates_report": {
+      "defect": "Cumulative round time and valid durations lose all fractional seconds.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"(duration_seconds(nanos), duration_fraction(nanos))","replace":"(duration_seconds(nanos), 0)"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"duration_parts","category":"postcondition not satisfied"}]
+    },
+    "w22_c14_append_counts_zero_time": {
+      "defect": "Zero-duration acknowledgements enter rate feedback.",
+      "mutate": [{"file":"rust/crates/log/src/append_capacity_step.rs","find":"{ elapsed != 0 }","replace":"{ true }"}],
+      "expect": [{"file":"rust/crates/log/src/append_capacity_step.rs","function":"timed_sample","category":"postcondition not satisfied"}]
+    },
     "zero_frequency_still_has_weight": {
       "defect": "The lower score bound can exclude a term that disappears from the corpus.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"bool { self.min == 0 }","replace":"bool { self.min < 0 }"}],

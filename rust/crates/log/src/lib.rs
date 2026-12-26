@@ -12,6 +12,8 @@
 use rtdb_value::big_endian as head_word;
 
 pub mod append_capacity;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod append_capacity_step;
 mod authority;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod clock_envelope;

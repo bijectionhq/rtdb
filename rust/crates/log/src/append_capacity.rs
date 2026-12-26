@@ -20,11 +20,17 @@ mod pacing;
 mod samples;
 
 pub use pacing::MIN_INFLIGHT_BYTES;
-use pacing::{Claim, Occupied, Pace, second_of};
+use crate::append_capacity_step::{duration_parts, duration_seconds, pacing_time};
+use pacing::{Claim, Occupied, Pace};
 use samples::{Shown, ShownGrouping, Totals, Window};
 
 pub const DEFAULT_BURST_CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
+
+fn reported_duration(nanos: u64) -> Duration {
+    let (seconds, fraction) = duration_parts(nanos);
+    Duration::new(seconds, fraction)
+}
 
 /// A batch from RTDB's writer queue has exactly one record per staged submit, even after a log-limit split.
 #[derive(Clone, Copy)]
@@ -60,7 +66,7 @@ impl AppendTotals {
             overlapping_groups: totals.overlapping_groups,
             submit_groups: totals.submit_groups,
             submits: totals.submits,
-            elapsed: Duration::from_nanos(totals.elapsed),
+            elapsed: reported_duration(totals.elapsed),
         }
     }
 }
@@ -103,7 +109,7 @@ impl Estimate {
     fn of(shown: Shown) -> Self {
         Self {
             appends_per_second: shown.appends_per_second,
-            valid_for: Duration::from_nanos(shown.valid_for),
+            valid_for: reported_duration(shown.valid_for),
             grouping: shown.grouping.map(Grouping::of),
         }
     }
@@ -119,7 +125,7 @@ pub struct Grouping {
 
 impl Grouping {
     fn of(shown: ShownGrouping) -> Self {
-        Self { submits_per_batch_milli: shown.submits_per_batch_milli, valid_for: Duration::from_nanos(shown.valid_for) }
+        Self { submits_per_batch_milli: shown.submits_per_batch_milli, valid_for: reported_duration(shown.valid_for) }
     }
 }
 
@@ -144,7 +150,10 @@ impl AppendCapacity {
     pub fn pipeline_depth(&self) -> NonZeroUsize { self.cap }
 
     /// The nanoseconds since this capacity was made.
-    fn now(&self) -> u64 { pacing::tick((self.clock.now() - self.origin).as_nanos()) }
+    fn now(&self) -> u64 {
+        let elapsed = self.clock.now() - self.origin;
+        pacing_time(elapsed.as_secs(), elapsed.subsec_nanos())
+    }
 
     /// Current per-seat in-flight byte budget, initialized to [`MIN_INFLIGHT_BYTES`] and adapted by BDP.
     pub fn in_flight_byte_budget(&self) -> u64 { self.state.lock().pace.budget }
@@ -185,7 +194,7 @@ impl AppendCapacity {
         let mut state = self.state.lock();
         let now = self.now();
         let elapsed = round.claim.elapsed(now);
-        state.demand.record(second_of(now), database, 1);
+        state.demand.record(duration_seconds(now), database, 1);
         state.totals.add(round.claim.overlapping, elapsed, submits);
         state.window.record(now, round.claim.bytes, elapsed, submits);
         state.pace.acknowledge(&round.claim, elapsed, now);
@@ -196,7 +205,7 @@ impl AppendCapacity {
         self.state.try_lock().map(|state| AppendTotals::of(state.totals))
     }
 
-    pub fn demand(&self) -> ObservedCounts<u128> { self.state.lock().demand.observe(second_of(self.now())) }
+    pub fn demand(&self) -> ObservedCounts<u128> { self.state.lock().demand.observe(duration_seconds(self.now())) }
 
     /// Per-seat batch capacity and mean grouping from the current and previous 59 completion-second buckets.
     pub fn estimate(&self) -> Option<Estimate> {
@@ -221,8 +230,18 @@ mod tests {
         assert_eq!((pace.generation, pace.budget), (0, 5 * MIN_INFLIGHT_BYTES / 2));
         pace.unknown(&claim);
         assert_eq!((pace.generation, pace.budget), (0, 5 * MIN_INFLIGHT_BYTES / 2));
-        assert_eq!(pacing::tick(u64::MAX as u128 - 1), u64::MAX - 1);
-        assert_eq!(pacing::tick(u64::MAX as u128 + 1), u64::MAX);
+    }
+
+    #[test]
+    fn reported_time_round_trips_even_at_the_last_tick() {
+        for nanos in [0, 1, 999_999_999, 1_000_000_000, u64::MAX - 1, u64::MAX] {
+            let shown = reported_duration(nanos);
+            assert_eq!(shown, Duration::from_nanos(nanos));
+            assert_eq!(pacing_time(shown.as_secs(), shown.subsec_nanos()), nanos);
+        }
+        let beyond = Duration::from_nanos(u64::MAX) + Duration::from_nanos(1);
+        assert_eq!(pacing_time(beyond.as_secs(), beyond.subsec_nanos()), u64::MAX);
+        assert_eq!(pacing_time(u64::MAX, 999_999_999), u64::MAX);
     }
 
     #[test]

@@ -11,14 +11,15 @@
   ],
   "required_functions": {
     "proof::pacing::whole": "rust/crates/log/src/append_capacity/pacing.rs",
-    "proof::pacing::tick": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::append_capacity_step::clamp_ticks": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::duration_seconds": "rust/crates/log/src/append_capacity_step.rs",
+    "proof::append_capacity_step::timed_sample": "rust/crates/log/src/append_capacity_step.rs",
     "proof::laws::elapsed_never_retreats": "verification/verus/append_pacing/laws.rs",
     "proof::pacing::larger": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::rate": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::held_by_pipe": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::quarter_more": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::peak_after": "rust/crates/log/src/append_capacity/pacing.rs",
-    "proof::pacing::second_of": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Claim::elapsed": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Occupied::claim": "rust/crates/log/src/append_capacity/pacing.rs",
     "proof::pacing::Occupied::release": "rust/crates/log/src/append_capacity/pacing.rs",
@@ -51,8 +52,13 @@
   "controls": {
     "sampling_clock_runs_slow": {
       "defect": "Sample timestamps advance by only half the elapsed nanoseconds.",
-      "mutate": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "find": "{ whole(nanos, 1) }", "replace": "{ whole(nanos, 2) }"}],
-      "expect": [{"file": "rust/crates/log/src/append_capacity/pacing.rs", "function": "tick", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/log/src/append_capacity_step.rs", "find": "else { nanos as u64 }", "replace": "else { (nanos / 2) as u64 }"}],
+      "expect": [{"file": "rust/crates/log/src/append_capacity_step.rs", "function": "clamp_ticks", "category": "postcondition not satisfied"}]
+    },
+    "one_tick_is_ignored": {
+      "defect": "A one-nanosecond group supplies neither a sample nor pacing feedback.",
+      "mutate": [{"file": "rust/crates/log/src/append_capacity_step.rs", "find": "{ elapsed != 0 }", "replace": "{ elapsed > 1 }"}],
+      "expect": [{"file": "rust/crates/log/src/append_capacity_step.rs", "function": "timed_sample", "category": "postcondition not satisfied"}]
     },
     "failed_round_divides_by_three": {
       "defect": "A failed round leaves less than half the budget even above the floor.",
@@ -544,15 +550,15 @@
       "defect": "A time is filed under a finer unit.",
       "mutate": [
         {
-          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
           "find": "{ nanos / 1_000_000_000 }",
           "replace": "{ nanos / 1_000_000 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/log/src/append_capacity/pacing.rs",
-          "function": "second_of",
+          "file": "rust/crates/log/src/append_capacity_step.rs",
+          "function": "duration_seconds",
           "category": "postcondition not satisfied"
         }
       ]
