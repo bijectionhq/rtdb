@@ -347,6 +347,17 @@ fn steps_once(one: DatabaseId, next: DatabaseId, at: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FenceLineage {
+    /// Enrollment at the opening and an active issuer of this exact lineage are both necessary.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (open_enrolled && active == Some(self)),
+    ))]
+    pub(crate) fn permits_claim(self, open_enrolled: bool, active: Option<Self>) -> bool {
+        match active {
+            Some(lineage) => open_enrolled && lineage == self,
+            None => false,
+        }
+    }
+
     /// The lineage that a ledger begins with.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (FenceLineage { ledger, marker: 0, epoch: 0 })))]
     pub const fn first(ledger: DatabaseId) -> Self {

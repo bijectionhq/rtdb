@@ -15,8 +15,10 @@ pub fn judge_fence_claims(
     claims: &[FenceClaim],
 ) -> Result<(), FenceRefusal> {
     let observed: Vec<_> = claims.iter().map(|&FenceClaim { fence, value }| Observed {
-        enrolled: open_enrolled && predecessor.claim_enrollment(fence.namespace, fence.key.lineage.ledger)
-            .is_some_and(|tag| tag.lineage == fence.key.lineage),
+        enrolled: fence.key.lineage.permits_claim(
+            open_enrolled,
+            predecessor.claim_enrollment(fence.namespace, fence.key.lineage.ledger).map(|tag| tag.lineage),
+        ),
         confirmed: predecessor.confirms(fence, incarnation),
         current: predecessor.get(fence).and_then(|state| match state.value {
             FenceValue::At(current) => Some(current.get()),

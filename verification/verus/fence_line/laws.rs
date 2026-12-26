@@ -43,6 +43,14 @@ fn stale_activation_has_no_effect(held: Stand, offered: Stand, was_active: bool)
     let next = enrolled(Some((held, was_active)), offered, true);
     assert(next is Some);
     assert(next->0.keeps && next->0.active == was_active);
+    if let Some(after) = next {
+        let issuer = if after.keeps { held } else { offered };
+        let active = if after.active { Some(issuer.lineage) } else { None };
+        let stale = offered.lineage.permits_claim(true, active);
+        let closed = held.lineage.permits_claim(false, active);
+        assert(stale == (was_active && offered.lineage == held.lineage));
+        assert(!closed);
+    }
 }
 
 // LAW: the seal of one lineage shuts out its writers alone. The lineage after it, which the owner moves to, stays open.

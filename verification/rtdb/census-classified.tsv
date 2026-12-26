@@ -33602,6 +33602,7 @@ rust/crates/typed/src/judge/bounds.rs	versions	shell	thin bounds judge wrapper d
 rust/crates/typed/src/judge/bounds.rs	write_totals	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	write_touch	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/typed/src/judge/fence.rs	judge_fence_claims	shell	Projects each predecessor observation with FenceLineage::permits_claim and maps the first_refused index and reason back to its fence.
 rust/crates/typed/src/judge/stage_rights.rs	is_admitted	shell	Routes each change through the lazy label gates and the stored version judge.
 rust/crates/typed/src/judge/stage_rights.rs	of	shell	Projects mutation fields into the unit write selected by the Stage gate.
 rust/crates/typed/src/judge/stage_rights.rs	standing_row	shell	Finds the first valid live row at the supplied time.

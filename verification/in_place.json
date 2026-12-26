@@ -100603,6 +100603,7 @@
         "rtdb_typed::fence::lineage::FenceLineage::eq": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::first": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::partial_cmp": "rust/crates/typed/src/fence/lineage.rs",
+        "rtdb_typed::fence::lineage::FenceLineage::permits_claim": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::precedes": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceLineage::upper": "rust/crates/typed/src/fence/lineage.rs",
         "rtdb_typed::fence::lineage::FenceSpan::contains": "rust/crates/typed/src/fence/lineage.rs",
@@ -102810,6 +102811,13 @@
           "file": "rust/crates/typed/src/fence/issuer_order.rs",
           "find": "    if !ids_kept { return false; }\n",
           "replace": ""
+        },
+        "a_late_enrollment_reopens_a_claim": {
+          "function": "rtdb_typed::fence::lineage::FenceLineage::permits_claim",
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "open_enrolled && lineage == self,",
+          "replace": "lineage == self,",
+          "defect": "The current enrollment overrides the missing enrollment at open."
         },
         "a_left_row_without_a_bucket_has_a_partner": {
           "function": "rtdb_typed::maintained::joined_buckets::has_partner",

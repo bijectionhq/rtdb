@@ -2,7 +2,8 @@
   "summary": "The line of fence lineages and the span of it that one seal takes. Lineages stand by ledger, marker and epoch, and that order is lawful. A range is admitted where it names some lineages of one ledger, and its span takes exactly those. The seal of one lineage takes that lineage alone, ranges that meet leave none between them, and the first lineage of the next ledger ends a ledger only where no ledger stands between the two.",
   "caller_sources": [
     "rust/crates/typed/src/fence.rs",
-    "rust/crates/typed/src/fence/authority.rs"
+    "rust/crates/typed/src/fence/authority.rs",
+    "rust/crates/typed/src/judge/fence.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -39,6 +40,7 @@
     "proof::lineage::neighbouring": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::steps_once": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::FenceLineage::eq": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::permits_claim": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::FenceLineage::partial_cmp": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::FenceLineage::cmp": "rust/crates/typed/src/fence/lineage.rs",
     "proof::lineage::FenceLineage::first": "rust/crates/typed/src/fence/lineage.rs",
@@ -56,6 +58,11 @@
     "proof::laws::no_lineage_stands_before_the_first": "verification/verus/fence_line/laws.rs"
   },
   "controls": {
+    "a_replaced_lineage_can_claim_its_ledger": {
+      "defect": "An active enrollment for another marker or epoch on the same ledger admits the old claim.",
+      "mutate": [{"file": "rust/crates/typed/src/fence/lineage.rs", "find": "open_enrolled && lineage == self,", "replace": "open_enrolled && lineage.ledger.same(self.ledger),"}],
+      "expect": [{"file": "rust/crates/typed/src/fence/lineage.rs", "function": "permits_claim", "category": "postcondition not satisfied"}]
+    },
     "equal_cuts_are_ordered": {
       "defect": "Two equal lineage cuts compare as strictly increasing.",
       "mutate": [{"file": "rust/crates/typed/src/fence/reseal.rs", "find": "matches!(one.cmp(&other), Ordering::Less)", "replace": "!matches!(one.cmp(&other), Ordering::Greater)"}],
