@@ -416,19 +416,28 @@ mod tests {
         let (mut map, mut plain) = (imbl::OrdMap::<u32, u32>::default(), Plain::default());
         let mut before = Vec::new();
         agrees_table(&map, &plain);
-        for step in 0..96_u32 {
+        for step in 0..168_u32 {
             if step % 16 == 0 { before.push((map.clone(), plain.clone())); }
             let key = step * 7 % 24;
-            match step % 6 {
-                0..=2 => { map.set(key, step); plain.put(key, Some(step)); }
-                3 => { assert_eq!(map.take(&key), plain.get(key)); plain.put(key, None); }
-                // The entry of the key, or a new one.
-                4 => {
-                    alter(&mut map, key, |held| Some(held.unwrap_or_default() + 1));
-                    plain.put(key, Some(plain.get(key).unwrap_or_default() + 1));
+            let held = plain.get(key);
+            match (step + step / 24) % 6 {
+                0 | 2 => { Tables::set(&mut map, key, step); plain.put(key, Some(step)); }
+                1 => {
+                    let result = change_one(&mut map, key, |previous| previous.map_or(Ok(step), |value| Err(*value)));
+                    assert_eq!(result, held.map_or(Ok(()), Err));
+                    if held.is_none() { plain.put(key, Some(step)); }
                 }
-                _ => { alter(&mut map, key, |held| held.filter(|value| value % 2 == 0)); plain.put(key, plain.get(key).filter(|value| value % 2 == 0)); }
+                3 => {
+                    alter(&mut map, key, |previous| Some(previous.unwrap_or_default() + 1));
+                    plain.put(key, Some(held.unwrap_or_default() + 1));
+                }
+                4 => {
+                    alter(&mut map, key, |previous| previous.filter(|value| value % 2 == 0));
+                    plain.put(key, held.filter(|value| value % 2 == 0));
+                }
+                _ => { assert_eq!(Rows::take(&mut map, &key), held); plain.put(key, None); }
             }
+            assert_eq!(map.len(), plain.0.len());
             agrees_table(&map, &plain);
         }
         for (map, plain) in &before { agrees_table(map, plain); }
@@ -458,9 +467,11 @@ mod tests {
         assert_eq!((Tables::get(&map, &&one), Tables::get(&map, &&other)), (Some(&1), None));
     }
 
-    fn a_set_is_a_list<S: Members<u32> + Default>() {
+    fn a_set_is_a_list<S: Members<u32> + Default + Clone>() {
         let (mut set, mut plain) = (S::default(), Vec::<u32>::new());
+        let mut before = Vec::new();
         for step in 0..60_u32 {
+            if step % 10 == 0 { before.push((set.clone(), plain.clone())); }
             let item = step * 5 % 11;
             let there = plain.contains(&item);
             if step % 3 == 0 {
@@ -470,6 +481,9 @@ mod tests {
                 assert_eq!(set.enter(item), !there);
                 if !there { plain.push(item); }
             }
+            for item in 0..11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
+        }
+        for (set, plain) in before {
             for item in 0..11 { assert_eq!(set.holds(&item), plain.contains(&item), "{item}"); }
         }
     }
@@ -485,7 +499,10 @@ mod tests {
         assert!(set.enter(&one) && !set.enter(&one) && set.holds(&&one) && !set.holds(&&other));
         assert!(!set.leave(&&other) && set.leave(&&one) && !set.leave(&&one) && !set.holds(&&one));
         assert!(pairs.enter((1, &one)) && !pairs.enter((1, &one)) && pairs.enter((2, &one)));
-        assert!(!pairs.leave(&(1, &other)) && pairs.leave(&(1, &one)) && !pairs.holds(&(1, &one)) && pairs.holds(&(2, &one)));
+        assert!(!pairs.leave(&(1, &other)) && pairs.enter((1, &other)));
+        let equal = one.clone();
+        assert!(!pairs.enter((1, &equal)) && pairs.leave(&(1, &equal)));
+        assert!(!pairs.holds(&(1, &one)) && pairs.holds(&(2, &one)) && pairs.holds(&(1, &other)));
     }
 
     #[test]
