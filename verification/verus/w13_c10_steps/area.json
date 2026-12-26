@@ -31,6 +31,11 @@
     "proof::rows_step::system_prefix": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::read_has_time": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
     "proof::rows_step::list_length": "rust/crates/adapter-api/src/typed/rows/rows_step.rs",
+    "proof::pool_watch_step::terminal_form": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::open_terminal": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::pool_watch_step::checkpoint_at": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+    "proof::laws::terminal_round_trip": "verification/verus/w13_c10_steps/laws.rs",
+    "proof::laws::terminal_reencodes": "verification/verus/w13_c10_steps/laws.rs",
     "proof::pool_watch_step::counter_scope": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::head_progress": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::pool_watch_step::observe_head": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
@@ -421,6 +426,21 @@
         "function": "retry_head",
         "category": "postcondition not satisfied"
       }]
+    },
+    "terminal_drops_held_batch": {
+      "defect": "A terminal answer with a held batch is reported as genesis alone.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"Some(batch) => TerminalFrame::Exact(genesis, batch),","replace":"Some(batch) => TerminalFrame::Covering(genesis),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"terminal_form","category":"postcondition not satisfied"}]
+    },
+    "terminal_missing_exact_batch": {
+      "defect": "An exact tag is accepted on an empty seal.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"if exact != batch.is_some()","replace":"if !exact && batch.is_some()"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"open_terminal","category":"postcondition not satisfied"}]
+    },
+    "parked_chain_substitution": {
+      "defect": "The checkpoint supplies the expected position on a different chain.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","find":"through == at && same_chain && sealed","replace":"through == at && sealed"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs","function":"checkpoint_at","category":"postcondition not satisfied"}]
     },
     "w13_c10_pool_watch_counter_scope": {
       "defect": "counter_scope returns `None` instead of enforcing its decision rule.",

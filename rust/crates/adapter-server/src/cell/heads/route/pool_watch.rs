@@ -29,7 +29,7 @@ use rtdb_value::key_range::KeyRange;
 
 use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
-use pool_watch_step::Applied;
+use pool_watch_step::{Applied, TerminalFrame};
 
 const PER_SOURCE: usize = 64;
 const CHANGE_BYTES: usize = 4 * 1024 * 1024;
@@ -812,16 +812,14 @@ pub(super) fn wire_head(
         }) => {
             let evidence = basis
                 .checkpoint()
-                .filter(|checkpoint| checkpoint.through == *through && checkpoint.chain == *chain)
-                .and_then(|checkpoint| match &checkpoint.evidence {
-                    CheckpointEvidence::Sealed { .. } => {
-                        Some(proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
-                            writer_epoch: observed.writer_epoch.0,
-                            checkpoint: checkpoint.bytes().into(),
-                        }))
-                    }
-                    CheckpointEvidence::Committed { .. } => None,
-                });
+                .filter(|checkpoint| pool_watch_step::checkpoint_at(
+                    matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }),
+                    checkpoint.through.0, through.0, checkpoint.chain == *chain,
+                ))
+                .map(|checkpoint| proto::parked_head::Evidence::FenceBacked(proto::FenceBacked {
+                    writer_epoch: observed.writer_epoch.0,
+                    checkpoint: checkpoint.bytes().into(),
+                }));
             WireHead::Parked(proto::ParkedHead {
                 through: at,
                 chain: Bytes::copy_from_slice(chain),
@@ -841,10 +839,11 @@ pub(super) fn wire_head(
                     successor: successor.as_ref().map(destination),
                 }),
                 EndCause::Terminal { last, held, .. } => Cause::Terminal(Terminal {
-                    last_segment: match (last.as_deref(), held.as_deref()) {
-                        (Some(genesis), Some(batch)) => Some(seal_evidence(genesis, Some(batch), proto::SealKind::Exact)),
-                        (last, None) => last.map(genesis_only),
-                        (None, Some(_)) => return Err(incomplete()),
+                    last_segment: match pool_watch_step::terminal_form(last.as_deref(), held.as_deref()) {
+                        TerminalFrame::Exact(genesis, batch) => Some(seal_evidence(genesis, Some(batch), proto::SealKind::Exact)),
+                        TerminalFrame::Covering(genesis) => Some(genesis_only(genesis)),
+                        TerminalFrame::Absent => None,
+                        TerminalFrame::Orphan => return Err(incomplete()),
                     },
                 }),
                 EndCause::Split { successors } => Cause::Split(Split {
@@ -973,16 +972,18 @@ pub(super) fn cursor_head(
                 Cause::Terminal(terminal) => {
                     let (last, held) = match &terminal.last_segment {
                         None => (None, None),
-                        Some(evidence) if evidence.kind == proto::SealKind::Covering as i32 =>
-                            (Some(Box::new(inline_genesis(evidence)?)), None),
-                        Some(evidence) if evidence.kind == proto::SealKind::Exact as i32 => {
+                        Some(evidence) => {
+                            let exact = match proto::SealKind::try_from(evidence.kind).map_err(|_| incomplete())? {
+                                proto::SealKind::Exact => true,
+                                proto::SealKind::Covering => false,
+                            };
                             let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
-                            let seal = seal.ok_or_else(incomplete)?;
+                            let (genesis, held) = pool_watch_step::open_terminal(exact, genesis, seal)
+                                .ok_or_else(incomplete)?;
                             if &genesis.db != db { return Err(incomplete()); }
                             verifier.verify_genesis(&genesis).map_err(unverified)?;
-                            (Some(Box::new(genesis)), Some(Box::new(seal)))
+                            (Some(Box::new(genesis)), held.map(Box::new))
                         }
-                        Some(_) => return Err(incomplete()),
                     };
                     EndCause::Terminal { last, held, memo: Bytes::new() }
                 }

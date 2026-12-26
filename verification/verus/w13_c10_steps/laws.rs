@@ -5,6 +5,36 @@ use vstd::prelude::*;
 
 verus! {
 
+/// M59 for terminal segment framing, with the authenticated payloads left opaque.
+fn terminal_round_trip<G: Copy, B: Copy>(last: Option<G>, held: Option<B>) {
+    match watch::terminal_form(last, held) {
+        watch::TerminalFrame::Orphan => assert(last is None && held is Some),
+        watch::TerminalFrame::Absent => assert(last is None && held is None),
+        watch::TerminalFrame::Covering(genesis) => {
+            let opened = watch::open_terminal(false, genesis, None::<B>);
+            assert(last == Some(genesis) && opened == Some((genesis, held)));
+        },
+        watch::TerminalFrame::Exact(genesis, batch) => {
+            let opened = watch::open_terminal(true, genesis, Some(batch));
+            assert(last == Some(genesis) && opened == Some((genesis, held)));
+        },
+    }
+}
+
+fn terminal_reencodes<G: Copy, B: Copy>(exact: bool, genesis: G, seal: Option<B>) {
+    match watch::open_terminal(exact, genesis, seal) {
+        None => assert(exact != (seal is Some)),
+        Some((last, held)) => {
+            let form = watch::terminal_form(Some(last), held);
+            match form {
+                watch::TerminalFrame::Covering(g) => assert(!exact && g == genesis && seal is None),
+                watch::TerminalFrame::Exact(g, b) => assert(exact && g == genesis && seal == Some(b)),
+                _ => assert(false),
+            }
+        },
+    }
+}
+
 /// A sweep never repairs a gap with an overdue observation or retries past an undelivered segment.
 fn repair_requires_a_fresh_head_and_a_consumed_predecessor(
     overdue: bool, change: Option<u64>, cursor: Option<u64>, first: watch::Applied, rest: watch::Applied,

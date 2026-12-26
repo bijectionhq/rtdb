@@ -327,6 +327,13 @@ async fn pool_watch_preserves_the_selected_held_batch_and_refuses_a_missing_exac
     };
     let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(ended.value));
+    for kind in [proto::SealKind::Covering as i32, i32::MAX] {
+        let mut changed = cursor.clone();
+        let Some(proto::pool_watch_head::Head::Ended(end)) = &mut changed.head.as_mut().unwrap().head else { panic!() };
+        let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
+        terminal.last_segment.as_mut().unwrap().kind = kind;
+        assert!(cursor_head(&verifier, &db, &changed).is_err());
+    }
     let Some(proto::pool_watch_head::Head::Ended(end)) = &mut cursor.head.as_mut().unwrap().head else { panic!() };
     let Some(proto::pool_watch_ended::Cause::Terminal(terminal)) = &mut end.cause else { panic!() };
     let evidence = terminal.last_segment.as_mut().unwrap();

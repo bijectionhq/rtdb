@@ -31,6 +31,52 @@ pub(super) enum Applied {
     PageFull,
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum TerminalFrame<G, B> {
+    Orphan,
+    Absent,
+    Covering(G),
+    Exact(G, B),
+}
+
+/// A held batch without the genesis needed to check it cannot be published.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (last, held) {
+        (None, None) => TerminalFrame::Absent,
+        (None, Some(_)) => TerminalFrame::Orphan,
+        (Some(g), None) => TerminalFrame::Covering(g),
+        (Some(g), Some(b)) => TerminalFrame::Exact(g, b),
+    },
+))]
+pub(crate) fn terminal_form<G, B>(last: Option<G>, held: Option<B>) -> TerminalFrame<G, B> {
+    match last {
+        None => if held.is_some() { TerminalFrame::Orphan } else { TerminalFrame::Absent },
+        Some(genesis) => match held {
+            Some(batch) => TerminalFrame::Exact(genesis, batch),
+            None => TerminalFrame::Covering(genesis),
+        },
+    }
+}
+
+/// A present terminal segment carries a batch exactly when the tag says Exact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if exact == (batch is Some) { Some((genesis, batch)) } else { None },
+))]
+pub(crate) fn open_terminal<G, B>(exact: bool, genesis: G, batch: Option<B>) -> Option<(G, Option<B>)> {
+    if exact != batch.is_some() { return None; }
+    Some((genesis, batch))
+}
+
+/// A committed checkpoint or one at another cut does not supply fence evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sealed && through == at && same_chain),
+))]
+pub(crate) fn checkpoint_at(sealed: bool, through: u64, at: u64, same_chain: bool) -> bool {
+    through == at && same_chain && sealed
+}
+
 /// An undelivered prior advance takes precedence even over a missing observation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if overdue { Err(incomplete) } else { Ok(change) },
@@ -193,6 +239,23 @@ pub(crate) fn database_bytes(bytes: &[u8]) -> Option<[u8; 16]> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_frames_preserve_the_batch_and_refuse_both_tag_mismatches() {
+        use TerminalFrame::*;
+        assert_eq!(terminal_form(None::<u8>, None::<u8>), Absent);
+        assert_eq!(terminal_form(None::<u8>, Some(5)), Orphan);
+        assert_eq!(terminal_form(Some(3), None::<u8>), Covering(3));
+        assert_eq!(terminal_form(Some(3), Some(5)), Exact(3, 5));
+        assert_eq!(open_terminal(true, 3, Some(5)), Some((3, Some(5))));
+        assert_eq!(open_terminal(false, 3, None::<u8>), Some((3, None)));
+        assert_eq!(open_terminal(false, 3, Some(5)), None);
+        assert_eq!(open_terminal(true, 3, None::<u8>), None);
+        assert!(checkpoint_at(true, 0, 0, true));
+        assert!(!checkpoint_at(false, 0, 0, true));
+        assert!(!checkpoint_at(true, 0, 1, true));
+        assert!(!checkpoint_at(true, 0, 0, false));
+    }
 
     #[test]
     fn a_gap_must_be_filled_before_the_new_head_can_be_retried() {

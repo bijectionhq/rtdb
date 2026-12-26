@@ -1204,6 +1204,7 @@ rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	u128_of	shell	asse
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	unverified	shell	maps a failed genesis verification using the evidence disposition
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_change_kind	shell	assembles directory feed fields and maps keeper results to wire answers
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_event	shell	assembles directory feed fields and maps keeper results to wire answers
+rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_head	shell	packs the observed head, cut and placed scope into protobuf fields, selecting parked evidence with checkpoint_at and terminal evidence with terminal_form
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_horizons	shell	puts each value in the field that names it; open callees: claim (adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs)
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	apply_head	shell	reads the held hot segment when predecessor selects it and reapplies the new head only on retry_head
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/head_reads.rs	held_point	shell	projects optional protobuf cursor fields into held_version and head_progress and packs the resulting feed point
