@@ -1,9 +1,16 @@
 // What a union that is built from the cells of others relies on.
 
-use crate::union_legs::{all_read, reads, record_leg, LegMap, LegPicks, LegPlan};
+use crate::union_legs::{all_read, child_slot, reads, record_leg, LegMap, LegPicks, LegPlan};
 use vstd::prelude::*;
 
 verus! {
+
+fn repeated_picks_are_stable(first: usize, later: usize) {
+    let mut position = None;
+    let (a, fresh) = child_slot(&mut position, first);
+    let (b, fresh_again) = child_slot(&mut position, later);
+    assert(fresh && !fresh_again && a == first && b == a);
+}
 
 /// Conflicting names stay conflicting even when the next occurrence agrees with the last.
 fn a_conflict_survives_later_legs(prior: LegPlan, next: Option<bool>, null_leg: bool, nullable: bool) {

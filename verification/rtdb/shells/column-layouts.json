@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/columnar/src/documents/union.rs"
+      ],
+      "require": {
+        "only a first pick loads its source and every pick gets that source's slot": "for \\(source, _\\) in picks\\.iter_mut\\(\\) \\{\\s+let \\(slot, fresh\\) = child_slot\\(&mut positions\\[\\*source\\], arrays\\.len\\(\\)\\);\\s+if fresh \\{\\s+arrays\\.push\\(aligned_child\\(sources\\.get\\(\\*source\\), target, memory, &mut reservations\\)\\?\\);\\s+\\}\\s+\\*source = slot;\\s+\\}",
+        "a relaid child is funded and must match its requested physical type": "let bound = arrow_relayout_bound\\(array\\.as_ref\\(\\), field, target\\)\\?;\\s+reservations\\.push\\(memory\\.reserve\\(bound\\)\\?\\);\\s+let \\(physical, child\\) = relayout_arrow_column\\(Arc::clone\\(array\\), field, target\\)\\?;\\s+if physical\\.data_type\\(\\) != target\\.data_type\\(\\) \\{ return Err\\(invalid\\(",
+        "lending requires a sole source and the actual number of relayouts": "if let \\[array\\] = arrays\\.as_slice\\(\\) && identity_child\\(picks, array\\.len\\(\\), reservations\\.len\\(\\)\\) \\{\\s+return Ok\\(Arc::clone\\(array\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/columnar/src/values_funded.rs"
       ],
       "require": {

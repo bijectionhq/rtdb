@@ -1083,6 +1083,14 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
+            ("only a first pick loads its source and every pick gets that source's slot",
+             "child_slot(&mut positions[*source], arrays.len())", "child_slot(&mut positions[0], arrays.len())"),
+            ("only a first pick loads its source and every pick gets that source's slot",
+             "aligned_child(sources.get(*source), target,", "aligned_child(sources.first(), target,"),
+            ("a relaid child is funded and must match its requested physical type",
+             "if physical.data_type() != target.data_type()", "if physical.data_type() != field.data_type()"),
+            ("lending requires a sole source and the actual number of relayouts",
+             "identity_child(picks, array.len(), reservations.len())", "identity_child(picks, array.len(), 0)"),
             ("a funded union takes the first admitting leg of the current value and pads only undefined children",
              "writing_leg(matches!(value, Value::Undefined), admissions.len(),",
              "writing_leg(matches!(value, Value::Null), admissions.len(),"),

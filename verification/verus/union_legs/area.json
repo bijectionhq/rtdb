@@ -17,6 +17,8 @@
     "proof::union_legs::keeps_leg": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::record_leg": "rust/crates/columnar/src/union_legs.rs",
     "proof::union_legs::identity_child": "rust/crates/columnar/src/union_legs.rs",
+    "proof::union_legs::child_slot": "rust/crates/columnar/src/union_legs.rs",
+    "proof::laws::repeated_picks_are_stable": "verification/verus/union_legs/laws.rs",
     "proof::laws::a_conflict_survives_later_legs": "verification/verus/union_legs/laws.rs",
     "proof::laws::null_leg_and_nullable_leg": "verification/verus/union_legs/laws.rs",
     "proof::union_legs::only_one": "rust/crates/columnar/src/union_legs.rs",
@@ -32,6 +34,16 @@
     "proof::laws::a_leg_is_found_again": "verification/verus/union_legs/laws.rs"
   },
   "controls": {
+    "repeat_appends_another_child": {
+      "defect": "A repeated pick appends another child even though the source already has a slot.",
+      "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "Some(held) => (held, false)", "replace": "Some(held) => (held, true)"}],
+      "expect": [{"file": "rust/crates/columnar/src/union_legs.rs", "function": "child_slot", "category": "postcondition not satisfied"}]
+    },
+    "forget_child_between_picks": {
+      "defect": "The position is lost between two requests for the same source.",
+      "mutate": [{"file": "verification/verus/union_legs/laws.rs", "find": "let (b, fresh_again) = child_slot", "replace": "position = None;\n    let (b, fresh_again) = child_slot"}],
+      "expect": [{"file": "verification/verus/union_legs/laws.rs", "function": "repeated_picks_are_stable", "category": "assertion failed"}]
+    },
     "refuse_accepted_cell": {
       "defect": "The writer discards the first accepting leg as if all legs refused.",
       "mutate": [{"file": "rust/crates/columnar/src/union_legs.rs", "find": "if accepts(at) { return Some(at); }", "replace": "if accepts(at) { return None; }"}],

@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_repeated_source_moves_to_the_end",
+    "file": "rust/crates/columnar/src/union_legs.rs",
+    "find": "Some(held) => held,",
+    "replace": "Some(held) => next,",
+    "theorem": "link_child_slot_spec"
+  },
+  {
     "name": "a_union_can_be_retyped_by_its_mask",
     "file": "rust/crates/columnar/src/column_presence.rs",
     "find": "out == (!absent && !encoded)",

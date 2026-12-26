@@ -3,12 +3,12 @@ use std::{collections::BTreeMap, sync::Arc};
 use arrow_array::{Array, ArrayRef, UnionArray, cast::AsArray};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use crate::{FundedBufferBuilder, FundedColumn, arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, to_field};
-use rtdb_budget::{credit::Credit, memory::MemoryBudget};
+use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use rtdb_budget::allocation::allocation_overflow as overflow;
 
-use crate::union_legs::{LegPicks, LegPlan, identity_child, record_leg};
+use crate::union_legs::{LegPicks, LegPlan, child_slot, identity_child, record_leg};
 
 use super::{compatible_document_field, normalized_document_array, normalized_field};
 
@@ -108,34 +108,41 @@ pub(super) fn normalize(input: &ArrayRef, memory: &Arc<MemoryBudget>) -> Result<
 
 type Child = (i8, Field, ArrayRef, LogicalType, String);
 
+fn aligned_child(
+    source: Option<&Child>, target: &Field, memory: &Arc<MemoryBudget>,
+    reservations: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<ArrayRef> {
+    match source {
+        Some((_, field, array, ..)) if field.data_type() == target.data_type() => Ok(Arc::clone(array)),
+        Some((_, field, array, ..)) => {
+            let bound = arrow_relayout_bound(array.as_ref(), field, target)?;
+            reservations.push(memory.reserve(bound)?);
+            let (physical, child) = relayout_arrow_column(Arc::clone(array), field, target)?;
+            if physical.data_type() != target.data_type() { return Err(invalid("Dense union child differs from its canonical layout")); }
+            Ok(child)
+        }
+        None => {
+            let null = Field::new(target.name(), DataType::Null, true);
+            let array = Arc::new(arrow_array::NullArray::new(1));
+            reservations.push(memory.reserve(arrow_relayout_bound(array.as_ref(), &null, target)?)?);
+            Ok(relayout_arrow_column(array, &null, target)?.1)
+        }
+    }
+}
+
 #[allow(clippy::indexing_slicing, reason = "`normalize` picks one of the sources or the slot after them for nulls, and each position names a pushed array.")]
 fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child], memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     if picks.is_empty() { return Ok(arrow_array::new_empty_array(target.data_type())); }
     let mut arrays = Vec::new();
     let mut reservations = Vec::new();
-    let mut positions = vec![usize::MAX; sources.len() + 1];
+    // At most 128 distinct Arrow tags, plus the synthesized null child.
+    let mut positions = [None; 129];
     for (source, _) in picks.iter_mut() {
-        if positions[*source] == usize::MAX {
-            let array = match sources.get(*source) {
-                Some((_, field, array, ..)) if field.data_type() == target.data_type() => Arc::clone(array),
-                Some((_, field, array, ..)) => {
-                    let bound = arrow_relayout_bound(array.as_ref(), field, target)?;
-                    reservations.push(memory.reserve(bound)?);
-                    let (physical, child) = relayout_arrow_column(Arc::clone(array), field, target)?;
-                    if physical.data_type() != target.data_type() { return Err(invalid("Dense union child differs from its canonical layout")); }
-                    child
-                }
-                None => {
-                    let null = Field::new(target.name(), DataType::Null, true);
-                    let array = Arc::new(arrow_array::NullArray::new(1));
-                    reservations.push(memory.reserve(arrow_relayout_bound(array.as_ref(), &null, target)?)?);
-                    relayout_arrow_column(array, &null, target)?.1
-                }
-            };
-            positions[*source] = arrays.len();
-            arrays.push(array);
+        let (slot, fresh) = child_slot(&mut positions[*source], arrays.len());
+        if fresh {
+            arrays.push(aligned_child(sources.get(*source), target, memory, &mut reservations)?);
         }
-        *source = positions[*source];
+        *source = slot;
     }
     if let [array] = arrays.as_slice() && identity_child(picks, array.len(), reservations.len()) {
         return Ok(Arc::clone(array));

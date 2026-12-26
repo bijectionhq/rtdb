@@ -62,6 +62,35 @@ pub(crate) fn record_leg(prior: LegPlan, same: Option<bool>, null_leg: bool, nul
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_cell = RTDB.Read.ValueColumns.childSlot
+pub open spec fn child_slot_spec(prior: Option<usize>, next: usize) -> usize {
+    match prior {
+        Some(held) => held,
+        None => next,
+    }
+}
+}
+
+/// Record the index of the first copy and tell the caller whether to append it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == child_slot_spec(*old(slot), next),
+    out.1 <==> (*old(slot)) is None,
+    *final(slot) == Some(out.0),
+    (*old(slot)) matches Some(held) ==> out.0 == held,
+    out.1 ==> out.0 == next,
+))]
+pub(crate) fn child_slot(slot: &mut Option<usize>, next: usize) -> (usize, bool) {
+    match *slot {
+        Some(held) => (held, false),
+        None => {
+            *slot = Some(next);
+            (next, true)
+        }
+    }
+}
+
 /// After remapping to a sole child, every offset must be its original row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (relayouts == 0 && picks@.len() == rows &&
@@ -350,6 +379,15 @@ mod tests {
         assert_eq!(record_leg(Repack, None, false, false), Repack);
         assert_eq!(record_leg(Repack, Some(false), false, false), ConflictingLayouts);
         assert_eq!(record_leg(ConflictingLayouts, Some(true), false, true), ConflictingLayouts);
+    }
+
+    #[test]
+    fn a_repeated_source_keeps_its_slot_after_another_child_is_added() {
+        let (mut original, mut other) = (None, None);
+        assert_eq!(child_slot(&mut original, 0), (0, true));
+        assert_eq!(child_slot(&mut other, 1), (1, true));
+        assert_eq!(child_slot(&mut original, 2), (0, false));
+        assert_eq!(child_slot(&mut other, usize::MAX), (1, false));
     }
 
     #[test]

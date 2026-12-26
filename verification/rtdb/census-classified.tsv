@@ -7520,6 +7520,8 @@ rust/crates/columnar/src/documents/stored.rs	copied	shell	folds add_estimate ove
 rust/crates/columnar/src/documents/stored.rs	stored_field	shell	retype_column protects encoded layouts and visible_presence chooses nullability from the combined and parent masks
 rust/crates/columnar/src/documents/stored.rs	stored_layout	shell	walks structural children, passing the parent mask to records and expanding it by the funded writer's padding for fixed lists
 rust/crates/columnar/src/documents/stored.rs	stored_page	shell	validates each Arrow column, reuses only canonical_mutation_scalar buffers and delegates type decisions to stored_field
+rust/crates/columnar/src/documents/union.rs	aligned_child	shell	lends an equal Arrow type or reserves the relayout bound and checks the physical result, using a one-cell null array for the synthetic source
+rust/crates/columnar/src/documents/union.rs	copy_children	shell	child_slot records each first use and identity_child requires every original offset before lending, otherwise cell_charge adds each picked cell estimate
 rust/crates/columnar/src/documents/union.rs	invalid	shell	Wraps the supplied error text in the typed DOCUMENT_SCHEMA anomaly.
 rust/crates/columnar/src/entity_id.rs	borrow_id_scalar	shell	reads one raw cell and borrows what id_step::leg selects
 rust/crates/columnar/src/entity_id.rs	borrow_leg	shell	borrows the payload of the leg that id_step::leg selected

@@ -64,6 +64,15 @@ def keepsLeg (repeated nullLeg nullable : Bool) : Prop :=
 theorem nullable_leg_is_null {repeated nullLeg : Bool} (kept : keepsLeg repeated nullLeg true) :
     nullLeg = true := kept.2 rfl
 
+/-- The first request appends its array, and later requests reuse that position. -/
+def childSlot (prior : Option Nat) (next : Nat) : Nat := prior.getD next
+
+theorem repeated_child_reads_first_copy (before after : List V) (child : V) :
+    (before ++ (child :: after))[childSlot (some (childSlot none before.length))
+      (before.length + 1 + after.length)]? = some child := by
+  change (before ++ (child :: after))[before.length]? = some child
+  rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, List.getElem?_cons_zero]
+
 /-- The high bit has weight minus its place value, and lower bits keep their weight. -/
 def signedCell (bits sign : Int) : Int :=
   if sign ≤ bits then (bits - sign) - sign else bits

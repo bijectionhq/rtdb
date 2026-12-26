@@ -5,6 +5,19 @@ namespace RTDB.Link.column_cell
 
 open RTDB.Read.ValueColumns
 
+theorem link_child_slot_spec (prior : Option Nat) (next : Nat) :
+    child_slot_spec prior next = childSlot prior next := by
+  cases prior <;> rfl
+
+theorem repeated_pick_reads_its_first_array {V : Type} (before after : List V) (child : V) :
+    (before ++ (child :: after))[child_slot_spec (some (child_slot_spec none before.length))
+      (before.length + 1 + after.length)]? = some child := by
+  rw [link_child_slot_spec, link_child_slot_spec]
+  exact repeated_child_reads_first_copy before after child
+
+#print axioms link_child_slot_spec
+#print axioms repeated_pick_reads_its_first_array
+
 theorem link_retype_column (absent encoded : Bool) :
     retype_column absent encoded ↔ retypeColumn absent encoded := by
   cases absent <;> cases encoded <;> simp [retype_column, retypeColumn]
