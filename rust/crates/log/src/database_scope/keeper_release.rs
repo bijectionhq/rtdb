@@ -63,7 +63,7 @@ pub(crate) fn header_issued_ms(header: &SegmentHeader) -> u64 { (header.nonce >>
 /// it. The second step covers how far the clocks of two keepers can lie apart.
 pub(crate) fn predecessor_issued_by_ms(successor: &SegmentGenesis) -> u64 {
     let margin = D_SEG.saturating_add(MAX_WITNESS_STEP.saturating_mul(2));
-    successor.issued_ms().saturating_add(u64::try_from(margin.as_millis()).unwrap_or(u64::MAX))
+    release_step::issued_by(successor.issued_ms(), margin.as_millis())
 }
 
 /// Shows that one genesis member stores nothing of one segment. Only [`DatabaseLog::release_members`] makes one, from
@@ -162,7 +162,9 @@ impl DatabaseLog {
     pub(crate) async fn members_not_empty(
         &self, db: &DbRef, segment: SegmentId, members: &[Member], issued_by_ms: u64,
     ) -> ReadResult<Vec<Owing>> {
-        let Some(keepers) = self.own_keepers.as_ref().filter(|_| db.same_database(&self.db) && db.pool == self.db.pool) else {
+        let Some(keepers) = release_step::inspection(
+            self.own_keepers.as_ref(), db.same_database(&self.db), db.pool == self.db.pool,
+        ) else {
             return Err(Refusal::NotInScope);
         };
         let (monotonic, verifier) = (self.monotonic.as_ref(), self.verifier.as_ref());
@@ -175,7 +177,9 @@ impl DatabaseLog {
 
     /// Whether this node's pool is the one that must ask the keepers of `kept`.
     pub fn owns_keepers_of(&self, kept: &SegmentKeepers) -> bool {
-        self.own_keepers.is_some() && kept.db.same_database(&self.db) && kept.db.pool == self.db.pool
+        release_step::inspection(
+            self.own_keepers.as_ref(), kept.db.same_database(&self.db), kept.db.pool == self.db.pool,
+        ).is_some()
     }
 
     /// Whether a segment of this handle's pool still has a live key, for a database that now lives in another pool or was
@@ -297,6 +301,19 @@ mod tests {
     use logkeeper_contract::{KeeperId, StoreIncarnation, Zone};
 
     use super::*;
+
+    #[test]
+    fn release_scope_and_issue_clock_boundaries() {
+        use release_step::{inspection, issued_by};
+        assert_eq!(inspection(Some(7), true, true), Some(7));
+        assert_eq!(inspection(Some(7), false, true), None);
+        assert_eq!(inspection(Some(7), true, false), None);
+        assert_eq!(inspection(None::<u8>, true, true), None);
+        assert_eq!(issued_by(7, 9), 16);
+        assert_eq!(issued_by(u64::MAX - 1, 1), u64::MAX);
+        assert_eq!(issued_by(u64::MAX - 1, 2), u64::MAX);
+        assert_eq!(issued_by(1, u128::MAX), u64::MAX);
+    }
 
     #[test]
     fn a_record_of_a_destroyed_store_stands_only_for_a_silent_member() {

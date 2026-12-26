@@ -49,3 +49,16 @@ fn a_split_never_had_no_segment(rests: Rests, end: u64) -> (never: bool)
 }
 
 }
+
+verus! {
+
+/// Even with erasure evidence and a matching member set, the port must
+/// exist in this pool for this database before a drop request can leave.
+fn release_authority(port: Option<u64>, database: bool, pool: bool, erased: bool, members: bool) {
+    let own = inspection(port, database, pool);
+    let request = may_ask(erased, members, own.is_some());
+    assert((request is Asks) == (erased && members && database && pool && port is Some));
+    assert(request is Asks ==> own == port);
+}
+
+}

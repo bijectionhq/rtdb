@@ -16566,6 +16566,11 @@ rust/crates/log/src/database_scope/head_acts.rs	birth	shell	passes the call to t
 rust/crates/log/src/database_scope/head_acts.rs	retire_unborn	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	seal	shell	passes the call to the inner heads
 rust/crates/log/src/database_scope/head_acts.rs	set_annex	shell	passes the call to the inner heads
+rust/crates/log/src/database_scope/keeper_release.rs	hand_over_installed	shell	forwards the ledger callback to the optional head register
+rust/crates/log/src/database_scope/keeper_release.rs	installed_keepers	shell	reads the optional head register or returns its empty inventory
+rust/crates/log/src/database_scope/keeper_release.rs	names_the_same	shell	projects database, segment and member equality into release_step::same_duty
+rust/crates/log/src/database_scope/keeper_release.rs	owns_keepers_of	shell	projects port availability and identity comparisons into release_step::inspection
+rust/crates/log/src/database_scope/keeper_release.rs	with_own_keepers	shell	wraps the supplied keeper port in an inspection handle
 rust/crates/log/src/deadline.rs	at_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	cancel_over_head	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become
 rust/crates/log/src/deadline.rs	cancel_unwritten_over	shell	head reads and writes around the deadline roots; append_step, step and pending decide what a reservation and its roots become

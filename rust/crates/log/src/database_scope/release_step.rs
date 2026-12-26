@@ -133,3 +133,22 @@ pub(super) fn newest(ended: Ended, rests: Rests, end: u64) -> Newest {
         _ => Newest::Unconfirmed,
     }
 }
+
+/// Only the owning pool can inspect or release this database's segment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_database && same_pool { port } else { None },
+))]
+pub(super) fn inspection<T>(port: Option<T>, same_database: bool, same_pool: bool) -> Option<T> {
+    if same_database && same_pool { port } else { None }
+}
+
+/// Clamp the entire elapsed margin before narrowing it to the issue clock.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        successor + margin <= u64::MAX ==> out == successor + margin,
+        successor + margin > u64::MAX ==> out == u64::MAX,
+        out >= successor,
+))]
+pub(super) fn issued_by(successor: u64, margin: u128) -> u64 {
+    if margin > (u64::MAX - successor) as u128 { u64::MAX } else { successor + margin as u64 }
+}

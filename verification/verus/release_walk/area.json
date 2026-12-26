@@ -12,6 +12,9 @@
     "rust/crates/log/src/database_scope/terminal_segments.rs"
   ],
   "required_functions": {
+    "proof::release_step::inspection": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::release_step::issued_by": "rust/crates/log/src/database_scope/release_step.rs",
+    "proof::laws::release_authority": "verification/verus/release_walk/laws.rs",
     "proof::release_step::seen": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::answered": "rust/crates/log/src/database_scope/release_step.rs",
     "proof::release_step::may_ask": "rust/crates/log/src/database_scope/release_step.rs",
@@ -22,6 +25,40 @@
     "proof::laws::a_split_never_had_no_segment": "verification/verus/release_walk/laws.rs"
   },
   "controls": {
+    "inspect_foreign_pool": {
+      "defect": "Allow a matching database in another pool to release the segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "if same_database && same_pool { port } else { None }\n}",
+          "replace": "if same_database { port } else { None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "inspection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_clock_margin_on_overflow": {
+      "defect": "Allow early release when the witness margin overflows.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "find": "as u128 { u64::MAX } else { successor + margin as u64 }",
+          "replace": "as u128 { successor } else { successor + margin as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/release_step.rs",
+          "function": "issued_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_live_key_ends_the_walk_as_gone": {
       "defect": "A live key of this pool counts as an older one.",
       "mutate": [
