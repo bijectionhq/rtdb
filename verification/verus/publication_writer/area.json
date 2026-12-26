@@ -10,6 +10,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::publication_step::admit_terminal": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::publication_step::pin_settlement": "rust/crates/adapter-server/src/data/publication_step.rs",
+    "proof::laws::only_a_definite_publish_refusal_reaches_the_pin": "verification/verus/publication_writer/laws.rs",
     "proof::publication_step::writer_lookup": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::publication_step::name_fits": "rust/crates/adapter-server/src/data/publication_step.rs",
     "proof::laws::a_writer_answers_only_the_addressed_database": "verification/verus/publication_writer/laws.rs",
@@ -31,6 +34,16 @@
     "proof::laws::a_successor_must_support_a_requested_turn": "verification/verus/publication_writer/laws.rs"
   },
   "controls": {
+    "publish_drops_erasing_terminal": {
+      "defect": "An erasing terminal is silently dropped and the rest of the publication proceeds.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/publication_step.rs","find":"Some((part, true)) => Err(part),","replace":"Some((_, true)) => Ok(None),"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/publication_step.rs","function":"admit_terminal","category":"postcondition not satisfied"}]
+    },
+    "publish_settles_an_open_key": {
+      "defect": "Pins are settled even though an earlier write could have applied.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/publication_step.rs","find":"    if open { Err(refusal) } else { Ok((refusal, key)) }\n","replace":"    Ok((refusal, key))\n"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/publication_step.rs","function":"pin_settlement","category":"postcondition not satisfied"}]
+    },
     "receipt_crosses_a_rebound_name": {
       "defect": "A Publish seeks the receipt in another database with the same name.",
       "mutate": [{"file":"rust/crates/adapter-server/src/data/publication_step.rs","find":"if named != serving {","replace":"if named != serving && !matches!(step, Step::Publish) {"}],

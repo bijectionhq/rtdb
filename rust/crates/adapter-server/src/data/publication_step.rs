@@ -130,6 +130,30 @@ pub(super) fn is_asked(asked: Option<u64>, serving: u64) -> bool {
     }
 }
 
+/// A publication can omit its terminal. An erasing terminal must never be treated as an omitted one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match terminal {
+        None => out == Ok(None),
+        Some((part, false)) => out == Ok(Some(part)),
+        Some((part, true)) => out == Err(part),
+    },
+))]
+pub(super) fn admit_terminal<T>(terminal: Option<(T, bool)>) -> Result<Option<T>, T> {
+    match terminal {
+        None => Ok(None),
+        Some((part, false)) => Ok(Some(part)),
+        Some((part, true)) => Err(part),
+    }
+}
+
+/// Only a definite refusal can settle pins. Keep the exact key paired with that refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if open { Err(refusal) } else { Ok((refusal, key)) },
+))]
+pub(super) fn pin_settlement<E, K>(open: bool, refusal: E, key: K) -> Result<(E, K), E> {
+    if open { Err(refusal) } else { Ok((refusal, key)) }
+}
+
 /// A retired cut cannot settle a publication whose earlier use of the key is unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (cut_retired && prior_use_unknown),
@@ -229,6 +253,19 @@ mod tests {
                 assert_eq!(writer_lookup(step, 1, 1, epoch), WriterLookup::Ask(asks_at(step, epoch)));
             }
         }
+    }
+
+    #[test]
+    fn only_a_non_erasing_terminal_can_be_attached() {
+        assert_eq!(admit_terminal::<u8>(None), Ok(None));
+        assert_eq!(admit_terminal(Some((9, false))), Ok(Some(9)));
+        assert_eq!(admit_terminal(Some((9, true))), Err(9));
+    }
+
+    #[test]
+    fn an_open_publication_never_asks_to_release_the_pins() {
+        assert_eq!(pin_settlement(true, 5, 9), Err(5));
+        assert_eq!(pin_settlement(false, 5, 9), Ok((5, 9)));
     }
 
     #[test]

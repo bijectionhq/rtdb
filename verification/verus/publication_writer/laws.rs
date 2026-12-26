@@ -4,6 +4,17 @@ use crate::publication_step::{asks_at, is_asked, writer_lookup, Step, WriterLook
 
 verus! {
 
+pub(crate) fn only_a_definite_publish_refusal_reaches_the_pin<E, K>(
+    retired: bool, unknown: bool, unresolved: bool, refusal: E, key: K,
+) {
+    let missing = crate::publication_step::missing_receipt(unknown, retired);
+    if !missing {
+        let settlement = crate::publication_step::pin_settlement(unresolved, refusal, key);
+        assert(settlement is Ok <==> !(retired && unknown) && !unresolved);
+        assert(settlement matches Ok((e, k)) ==> e == refusal && k == key);
+    }
+}
+
 /// A dedicated reservation cannot bypass turn checks even when the publication follows a writer change.
 pub(crate) fn a_successor_must_support_a_requested_turn(epoch: u64, successor: u64, ticket: bool, reserve: bool)
     requires epoch != successor, ticket || reserve,

@@ -19,7 +19,7 @@ use tonic::Status;
 
 use crate::verbs::submitted::{Ordered, submit_reply};
 use crate::data::publication_step::{
-    ReplySeal, StageField, Step, WriterLookup, is_asked, missing_receipt, name_fits, reply_seal, requires_turn,
+    ReplySeal, StageField, Step, WriterLookup, admit_terminal, is_asked, missing_receipt, name_fits, pin_settlement, reply_seal, requires_turn,
     stage_inputs, take_page, terminal_update, writer_lookup,
 };
 use crate::data::writer_step::{publication_verb, verb_of};
@@ -259,9 +259,10 @@ impl WriteCall {
             .map_err(rtdb_adapter_api::status::field_refused)?;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
         let terminal = terminal.map(|part| lower_part(Verb::Publish, target, part, wire_bytes, memory)).transpose()?;
-        if terminal.as_ref().is_some_and(Part::carries_erasure) {
-            return Err(unsupported_status("publication-erase", "A publication cannot carry erasure"));
-        }
+        let terminal = admit_terminal(terminal.map(|part| {
+            let erases = part.carries_erasure();
+            (part, erases)
+        })).map_err(|_| unsupported_status("publication-erase", "A publication cannot carry erasure"))?;
         let (change, writer, id) = self.publication_binding(Step::Publish, target).await?;
         if self.principal.capability().is_some() {
             // Authenticate the grant's pool against the serving writer.
@@ -299,7 +300,8 @@ impl WriteCall {
                     return Err(left_open(unsettled_write_reason(writer.database, &error)));
                 }
                 let ended = WriteStatus::answered(Verb::Publish, error);
-                if !ended.leaves_open() && self.key_applied(&change, &retry_key).await {
+                let (ended, key) = pin_settlement(ended.leaves_open(), ended, &retry_key)?;
+                if self.key_applied(&change, key).await {
                     return Err(WriteStatus::unsettled(ended.into_status()));
                 }
                 return Err(ended);

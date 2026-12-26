@@ -34,7 +34,7 @@
       ],
       "require": {
         "a staged part and the terminal part of a publication ask the rights of a typed write of them": "(?s)fn part_rights\\(part: Option<&Part>\\) -> RightSet \\{\\s*RightSet::of_write\\(WritePath::Typed, WriteUse \\{ erases: false, writes: true, reads: part\\.is_some_and\\(Part::reads_rows\\) \\}\\).*?let \\(visibility, _\\) = self\\.submit_admission\\(part_rights\\(Some\\(&part\\)\\), None\\).*?id, key, expected, part, visibility, &self\\.cancellation,.*?self\\.submit_admission\\(part_rights\\(terminal\\.as_ref\\(\\)\\), tag\\)",
-        "public staging and publication reject erasing branches before storage dispatch": "(?s)fn stage_body\\(.*?if part\\.carries_erasure\\(\\) \\{\\s*return Err\\(unsupported_status\\(\"publication-erase\".*?async fn publish_order\\(.*?if terminal\\.as_ref\\(\\)\\.is_some_and\\(Part::carries_erasure\\)\\s*\\{\\s*return Err\\(unsupported_status\\(\"publication-erase\".*?let \\(change, writer, id\\) = self\\.publication_binding"
+        "public staging and publication reject erasing branches before storage dispatch": "(?s)fn stage_body\\(.*?if part\\.carries_erasure\\(\\) \\{\\s*return Err\\(unsupported_status\\(\"publication-erase\".*?async fn publish_order\\(.*?let terminal = admit_terminal\\(terminal\\.map\\(\\|part\\| \\{\\s*let erases = part\\.carries_erasure\\(\\);\\s*\\(part, erases\\)\\s*\\}\\)\\)\\.map_err\\(\\|_\\| unsupported_status\\(\"publication-erase\", \"A publication cannot carry erasure\"\\)\\)\\?;\\s*let \\(change, writer, id\\) = self\\.publication_binding"
       }
     },
     {
