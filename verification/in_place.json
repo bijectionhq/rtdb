@@ -181,7 +181,9 @@
         "rtdb_adapter_api::evidence::seal_step::is_seal": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::evidence::seal_step::seal_items": "rust/crates/adapter-api/src/evidence/seal_step.rs",
         "rtdb_adapter_api::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
+        "rtdb_adapter_api::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::class_number": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
         "rtdb_adapter_api::status::anomaly::anomaly_step::cut_told": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -1441,6 +1443,18 @@
           "find": "    with_list(with_list(guards as u64, claims), expectations)\n",
           "replace": "    with_list(guards as u64, claims)\n",
           "defect": "Leaves the global expectations out of the conditions."
+        },
+        "status_reverses_effects": {
+          "function": "rtdb_adapter_api::message_step::effect_tag",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "if may_have_applied(recorded, uncertain) { 2 } else { 1 }",
+          "replace": "if may_have_applied(recorded, uncertain) { 1 } else { 2 }"
+        },
+        "status_unspecified_is_definite": {
+          "function": "rtdb_adapter_api::message_step::status_effect",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(true, 1) => Some(false),",
+          "replace": "(true, 0) => Some(false),"
         },
         "w17_c05_message_may_have_applied": {
           "function": "rtdb_adapter_api::message_step::may_have_applied",

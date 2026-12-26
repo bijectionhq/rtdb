@@ -42,3 +42,26 @@ pub(crate) fn conditions(guards: usize, claims: usize, expectations: usize) -> u
 pub(crate) fn may_have_applied(recorded: bool, uncertain: bool) -> bool {
     uncertain && !recorded
 }
+
+/// The two non-default tags of Refusal.Effect.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if uncertain && !recorded { 2i32 } else { 1i32 }),
+))]
+pub(crate) fn effect_tag(recorded: bool, uncertain: bool) -> i32 {
+    if may_have_applied(recorded, uncertain) { 2 } else { 1 }
+}
+
+/// An unknown tag cannot settle a write, even on a refusal with a readable reason.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(false) <==> (reason && tag == 1),
+        out == Some(true) <==> (reason && tag == 2),
+        out is None <==> (!reason || (tag != 1 && tag != 2)),
+))]
+pub(crate) fn status_effect(reason: bool, tag: i32) -> Option<bool> {
+    match (reason, tag) {
+        (true, 1) => Some(false),
+        (true, 2) => Some(true),
+        _ => None,
+    }
+}

@@ -96,7 +96,8 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
     }
     let refusal = retired_wire::decode_refusal(status.details())?;
     refusal.admitted_edep().map_err(edep_refusal)?;
-    Ok((refusal.reason.is_some() && refusal.effect() != refusal::Effect::Unspecified).then_some(refusal))
+    let effect = crate::message_step::status_effect(refusal.reason.is_some(), refusal.effect);
+    Ok(effect.map(|_| refusal))
 }
 
 pub(crate) fn edep_refusal(error: Anomaly) -> Status {
@@ -109,4 +110,27 @@ pub(crate) fn edep_refusal(error: Anomaly) -> Status {
     Status::with_details_and_metadata(
         status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_details_preserve_both_effects_and_require_a_known_tag_and_reason() {
+        let decode = |refusal: &Refusal| {
+            decode_refusal(&Status::with_details(Code::InvalidArgument, "refused", refusal.encode_to_vec().into())).unwrap()
+        };
+        for effect in [RefusalEffect::NotApplied, RefusalEffect::MayHaveApplied] {
+            let mut value = Refusal::new(Reason::InvalidRequest(Default::default()), effect);
+            assert_eq!(value.effect(), refusal::Effect::from(effect));
+            assert_eq!(decode(&value).as_ref(), Some(&value));
+            value.reason = None;
+            assert!(decode(&value).is_none());
+        }
+        for effect in [i32::MIN, 0, 3, i32::MAX] {
+            let value = Refusal { effect, reason: Some(Reason::InvalidRequest(Default::default())), ..Default::default() };
+            assert!(decode(&value).is_none());
+        }
+    }
 }

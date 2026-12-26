@@ -5,6 +5,19 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The status projection inverts every emitted effect and has no alternative spelling.
+fn refusal_effect_crosses(recorded: bool, uncertain: bool, tag: i32) {
+    let written = message_step::effect_tag(recorded, uncertain);
+    let read = message_step::status_effect(true, written);
+    assert(read == Some(uncertain && !recorded));
+    let missing = message_step::status_effect(false, written);
+    assert(missing is None);
+    if let Some(unsettled) = message_step::status_effect(true, tag) {
+        let encoded = message_step::effect_tag(false, unsettled);
+        assert(encoded == tag);
+    }
+}
+
 /// Two splits of a duplicate run count the same rows as one split of both parts.
 proof fn two_splits_count_as_one(emitted: usize, one: usize, other: usize)
     requires emitted + one + other <= usize::MAX,

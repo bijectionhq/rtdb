@@ -5,6 +5,7 @@
     "rust/crates/fold-persisted/src/history/reservation.rs",
     "rust/crates/sql-syntax/src/lexer.rs",
     "rust/crates/adapter-api/src/lib.rs",
+    "rust/crates/adapter-api/src/status.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/fold-persisted/src/census.rs",
     "rust/crates/query-operators/src/keys/equality.rs",
@@ -59,6 +60,9 @@
     "proof::message_step::with_list": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::conditions": "rust/crates/adapter-api/src/message_step.rs",
     "proof::message_step::may_have_applied": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::message_step::effect_tag": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::message_step::status_effect": "rust/crates/adapter-api/src/message_step.rs",
+    "proof::laws::refusal_effect_crosses": "verification/verus/w17_c05_steps/laws.rs",
     "proof::census_step::fits_register": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::counter_after": "rust/crates/fold-persisted/src/census/census_step.rs",
     "proof::census_step::counters_together": "rust/crates/fold-persisted/src/census/census_step.rs",
@@ -92,6 +96,21 @@
     "proof::laws::a_hash_goes_on_from_its_beginning": "verification/verus/w17_c05_steps/laws.rs"
   },
   "controls": {
+    "status_loses_uncertainty": {
+      "defect": "The writer reports a potentially applied write as definite.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/message_step.rs","find":"if may_have_applied(recorded, uncertain) { 2 } else { 1 }","replace":"if may_have_applied(recorded, uncertain) { 1 } else { 1 }"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/message_step.rs","function":"effect_tag","category":"postcondition not satisfied"}]
+    },
+    "status_unknown_definite": {
+      "defect": "The reader treats an unknown effect as not applied.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/message_step.rs","find":"(true, 1) => Some(false),","replace":"(true, 1 | 3) => Some(false),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/message_step.rs","function":"status_effect","category":"postcondition not satisfied"}]
+    },
+    "status_missing_reason": {
+      "defect": "A known tag without a reason is accepted as a refusal.",
+      "mutate": [{"file":"rust/crates/adapter-api/src/message_step.rs","find":"(true, 2) => Some(true),","replace":"(_, 2) => Some(true),"}],
+      "expect": [{"file":"rust/crates/adapter-api/src/message_step.rs","function":"status_effect","category":"postcondition not satisfied"}]
+    },
     "w17_c05_resumable_run_total": {
       "defect": "Forgets the rows that a page emitted.",
       "mutate": [

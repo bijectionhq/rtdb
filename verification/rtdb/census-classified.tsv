@@ -274,9 +274,14 @@ rust/crates/adapter-api/src/lib.rs	of	shell	one variant for a value and one for 
 rust/crates/adapter-api/src/lib.rs	open	shell	asks for a window without either end
 rust/crates/adapter-api/src/lib.rs	placed	shell	gives each argument the field of its own name
 rust/crates/adapter-api/src/lib.rs	recorded	shell	a refusal with its recorded cut, which is never uncertain
-rust/crates/adapter-api/src/lib.rs	said	shell	`may_have_applied` decides the effect; the other fields are empty
+rust/crates/adapter-api/src/lib.rs	said	shell	effect_tag decides the effect from recording and uncertainty, leaving the other fields empty
 rust/crates/adapter-api/src/lib.rs	told	shell	hands the variant that was said to the proved `limit_of`
 rust/crates/adapter-api/src/lib.rs	whole	shell	asks the proved `present` and `agrees` with what `entries` answers
+rust/crates/adapter-api/src/status.rs	chain_too_long_status	shell	copies the header limit into the capability chain refusal
+rust/crates/adapter-api/src/status.rs	decode_refusal	shell	walks nonempty details and checks custody evidence before status_effect admits the reason and raw tag
+rust/crates/adapter-api/src/status.rs	field_refused	shell	forwards the field diagnostic to invalid_request_status
+rust/crates/adapter-api/src/status.rs	invalid_request_status	shell	encodes an invalid request with a definite effect before admission
+rust/crates/adapter-api/src/status.rs	unread_field_status	shell	copies the unread message and field number into the invalid request details
 rust/crates/adapter-api/src/status/anomaly.rs	absent_database	shell	lists the leaves that mean an absent database
 rust/crates/adapter-api/src/status/anomaly.rs	absent_reason	shell	absent_database decides first; names each other leaf
 rust/crates/adapter-api/src/status/anomaly.rs	anomaly_refusal	shell	gives a busy kind to busy_refusal and every other to non_busy_anomaly_refusal

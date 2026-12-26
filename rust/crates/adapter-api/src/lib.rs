@@ -163,6 +163,10 @@ pub mod data {
             }
         }
 
+        const _: () = assert!(
+            refusal::Effect::NotApplied as i32 == 1 && refusal::Effect::MayHaveApplied as i32 == 2
+        );
+
         impl Refusal {
             /// Construct a wire refusal with an explicit non-unspecified effect.
             pub fn new(reason: refusal::Reason, effect: RefusalEffect) -> Self {
@@ -175,15 +179,11 @@ pub mod data {
             }
 
             fn said(reason: refusal::Reason, recorded_cut: Option<Cut>, uncertain: bool) -> Self {
-                let effect = if crate::message_step::may_have_applied(recorded_cut.is_some(), uncertain) {
-                    RefusalEffect::MayHaveApplied
-                } else {
-                    RefusalEffect::NotApplied
-                };
+                let effect = crate::message_step::effect_tag(recorded_cut.is_some(), uncertain);
                 Self {
                     reason: Some(reason),
                     recorded_cut,
-                    effect: refusal::Effect::from(effect).into(),
+                    effect,
                     work: Vec::new(),
                     edep_evidence: None,
                     registry_owners: Vec::new(),
