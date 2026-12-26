@@ -49348,9 +49348,12 @@
         "rtdb_lang::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::integer_interval": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::interval_scratch": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
+        "rtdb_lang::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::interval_fields::with_days": "rust/crates/lang/src/interval_fields.rs",
         "rtdb_lang::kernel_step::Source::call": "rust/crates/lang/src/kernel_step.rs",
@@ -49833,6 +49836,30 @@
           "file": "rust/crates/lang/src/interval_fields.rs",
           "find": "field_digits(text, 9)",
           "replace": "field_digits(text, 8)"
+        },
+        "interval_fields_hours_as_days": {
+          "function": "rtdb_lang::interval_fields::integer_interval",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "IntervalField::Hour => fields.hours = value,",
+          "replace": "IntervalField::Hour => fields.days = value,"
+        },
+        "interval_fields_undercharge_text": {
+          "function": "rtdb_lang::interval_fields::interval_scratch",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "bytes.checked_mul(8)",
+          "replace": "bytes.checked_mul(4)"
+        },
+        "interval_fields_skip_exact_discard": {
+          "function": "rtdb_lang::interval_fields::second_scale",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "(scale - 9) as u64 >= bits",
+          "replace": "(scale - 9) as u64 > bits"
+        },
+        "interval_fields_skip_overflow": {
+          "function": "rtdb_lang::interval_fields::second_scale",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "else if scale < -10 {",
+          "replace": "else if scale < -11 {"
         },
         "interval_fields_refuse_largest_interval": {
           "function": "rtdb_lang::interval_fields::fitting_nanos",

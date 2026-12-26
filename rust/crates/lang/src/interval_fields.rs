@@ -5,6 +5,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::interval_field::IntervalField;
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -27,6 +29,36 @@ pub struct Fields {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IntervalParts { pub months: i32, pub days: i32, pub nanos: i64 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum SecondScale { Zero, Overflow, Truncate }
+
+/// Avoid constructing a power of ten for extreme exponents.
+/// A nonzero b-bit magnitude is less than 10^b, so discarding b decimal places leaves zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Zero) <==> (bits == 0 || scale >= 9 + bits as int),
+    (out is Overflow) <==> (bits > 0 && scale < -10),
+    (out is Truncate) <==> (bits > 0 && -10 <= scale < 9 + bits as int),
+))]
+pub(crate) fn second_scale(bits: u64, scale: i64) -> SecondScale {
+    if bits == 0 || scale > 9 && (scale - 9) as u64 >= bits {
+        SecondScale::Zero
+    } else if scale < -10 {
+        SecondScale::Overflow
+    } else {
+        SecondScale::Truncate
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> 8 * bytes <= usize::MAX,
+    out matches Some(charge) ==> charge == 8 * bytes,
+))]
+pub(crate) fn interval_scratch(bytes: usize) -> Option<usize> {
+    bytes.checked_mul(8)
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -37,6 +69,21 @@ pub open spec fn all_months(fields: Fields) -> int { 12 * fields.years + fields.
 pub open spec fn all_seconds(fields: Fields) -> int { 3600 * fields.hours + 60 * fields.minutes + fields.seconds }
 
 pub open spec fn all_nanos(fields: Fields) -> int { 1_000_000_000 * all_seconds(fields) + fields.billionths }
+
+pub(crate) open spec fn whole_months(field: IntervalField, value: int) -> int {
+    if field is Year { 12 * value } else if field is Month { value } else { 0 }
+}
+
+pub(crate) open spec fn whole_days(field: IntervalField, value: int) -> int {
+    if field is Day { value } else { 0 }
+}
+
+pub(crate) open spec fn whole_nanos(field: IntervalField, value: int) -> int {
+    if field is Hour { 3_600_000_000_000 * value }
+    else if field is Minute { 60_000_000_000 * value }
+    else if field is Second { 1_000_000_000 * value }
+    else { 0 }
+}
 
 pub open spec fn at_precision(nanos: int, micros: bool) -> int {
     if !micros { nanos }
@@ -179,9 +226,58 @@ pub fn measured(negative: bool, fields: Fields) -> Option<IntervalParts> {
     Some(IntervalParts { months: months as i32, days: days as i32, nanos: nanos as i64 })
 }
 
+/// A single field contributes to exactly one storage component, in that component's units.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i32::MIN <= whole_months(field, value as int) <= i32::MAX
+        && i32::MIN <= whole_days(field, value as int) <= i32::MAX
+        && i64::MIN <= whole_nanos(field, value as int) <= i64::MAX,
+    out matches Some(parts) ==> parts.months == whole_months(field, value as int)
+        && parts.days == whole_days(field, value as int)
+        && parts.nanos == whole_nanos(field, value as int),
+))]
+pub(crate) fn integer_interval(value: i64, field: IntervalField) -> Option<IntervalParts> {
+    let mut fields = Fields { years: 0, months: 0, days: 0, hours: 0, minutes: 0, seconds: 0, billionths: 0 };
+    match field {
+        IntervalField::Year => fields.years = value,
+        IntervalField::Month => fields.months = value,
+        IntervalField::Day => fields.days = value,
+        IntervalField::Hour => fields.hours = value,
+        IntervalField::Minute => fields.minutes = value,
+        IntervalField::Second => fields.seconds = value,
+    }
+    measured(false, fields)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_intervals_preserve_sign_and_refuse_overflow_in_the_selected_unit() {
+        use IntervalField::*;
+        for (field, months, days, nanos) in [
+            (Year, -24, 0, 0), (Month, -2, 0, 0), (Day, 0, -2, 0),
+            (Hour, 0, 0, -7_200_000_000_000), (Minute, 0, 0, -120_000_000_000), (Second, 0, 0, -2_000_000_000),
+        ] {
+            assert_eq!(integer_interval(-2, field), Some(IntervalParts { months, days, nanos }));
+            assert_eq!(integer_interval(i64::MIN, field), None);
+            assert_eq!(integer_interval(i64::MAX, field), None);
+        }
+        assert!(integer_interval(i64::from(i32::MIN), Day).is_some());
+        assert!(integer_interval(i64::from(i32::MAX) / 12 + 1, Year).is_none());
+    }
+
+    #[test]
+    fn seconds_short_circuit_extreme_scales_before_rounding() {
+        assert_eq!(second_scale(0, i64::MIN), SecondScale::Zero);
+        assert_eq!(second_scale(1, i64::MIN), SecondScale::Overflow);
+        assert_eq!(second_scale(1, -10), SecondScale::Truncate);
+        assert_eq!(second_scale(1, 9), SecondScale::Truncate);
+        assert_eq!(second_scale(1, 10), SecondScale::Zero);
+        assert_eq!(second_scale(u64::MAX, i64::MAX), SecondScale::Truncate);
+        assert_eq!(interval_scratch(usize::MAX / 8), Some(usize::MAX - 7));
+        assert_eq!(interval_scratch(usize::MAX / 8 + 1), None);
+    }
 
     #[test]
     fn whole_fields_accept_leading_zeroes_and_refuse_overflow_before_signing() {

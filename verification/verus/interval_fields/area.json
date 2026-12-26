@@ -1,5 +1,5 @@
 {
-  "summary": "Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Assigning regex captures to fields remains a caller obligation.",
+  "summary": "Compound intervals accept whole fields from zero through i32::MAX. Fractional seconds use nine decimal places, padding or truncating on the right. Fields sum under one sign. Single integers scale into the selected component or overflow. Text scratch is eight times the byte length. Decimal seconds select zero, overflow or truncation by bit length and scale. Duration casts cut toward zero before narrowing. A qualifier without a DAY field combines whole days and cut nanoseconds exactly or refuses overflow. Regex captures and BigDecimal arithmetic remain caller obligations.",
   "caller_sources": [
     "rust/crates/lang/src/interval_cast.rs"
   ],
@@ -10,6 +10,9 @@
     "proof::interval_fields::duration_nanos": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::field_digits": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::fitting_nanos": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::integer_interval": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::interval_scratch": "rust/crates/lang/src/interval_fields.rs",
+    "proof::interval_fields::second_scale": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::refused_prefix": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::second_fraction": "rust/crates/lang/src/interval_fields.rs",
     "proof::interval_fields::whole_field": "rust/crates/lang/src/interval_fields.rs",
@@ -17,6 +20,58 @@
     "proof::interval_fields::measured": "rust/crates/lang/src/interval_fields.rs"
   },
   "controls": {
+    "minutes_as_seconds": {
+      "defect": "A minute contributes only one second of nanoseconds.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "IntervalField::Minute => fields.minutes = value,",
+        "replace": "IntervalField::Minute => fields.seconds = value,"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "integer_interval",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "undercharge_interval_text": {
+      "defect": "Charge only half of the interval parser reservation.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "bytes.checked_mul(8)",
+        "replace": "bytes.checked_mul(4)"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "interval_scratch",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "zero_coefficient_can_overflow": {
+      "defect": "An extreme negative scale rejects a zero coefficient.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "if bits == 0 || scale > 9",
+        "replace": "if scale > 9"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "second_scale",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "premature_seconds_overflow": {
+      "defect": "Reject a nonzero coefficient at scale -9 without truncation and narrowing.",
+      "mutate": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "find": "else if scale < -10 {",
+        "replace": "else if scale < -8 {"
+      }],
+      "expect": [{
+        "file": "rust/crates/lang/src/interval_fields.rs",
+        "function": "second_scale",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "discard_completed_digits": {
       "defect": "Return zero after reading a valid field.",
       "mutate": [{

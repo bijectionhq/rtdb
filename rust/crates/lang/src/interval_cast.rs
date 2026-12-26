@@ -16,7 +16,10 @@ use rtdb_value::{
 use crate::{
     EvalContext, IntervalField as F, IntervalQualifier,
     errors::{self, overflow},
-    interval_fields::{Fields, IntervalParts, duration_nanos, measured, second_fraction, whole_field, with_days},
+    interval_fields::{
+        Fields, IntervalParts, SecondScale, duration_nanos, integer_interval, interval_scratch, measured,
+        second_fraction, second_scale, whole_field, with_days,
+    },
 };
 
 pub(crate) fn cast(
@@ -31,14 +34,11 @@ pub(crate) fn cast(
     };
     let parts = if let Value::Utf8(text) = value {
         let scratch = context.allocation.scratch();
-        scratch.reserve(text.len().checked_mul(8).ok_or_else(overflow)?)?;
+        scratch.reserve(interval_scratch(text.len()).ok_or_else(overflow)?)?;
         let read = if qualifier.end.is_some() { multi(text, qualifier)? } else { single(text, qualifier.start)? };
         normalize(read, qualifier)?
     } else if let Some(value) = integer(value) {
-        integer_interval(
-            i64::try_from(value).map_err(|_| overflow())?,
-            qualifier.start,
-        )?
+        integer_interval(i64::try_from(value).map_err(|_| overflow())?, qualifier.start).ok_or_else(overflow)?
     } else if let Value::Duration { value, unit } = value {
         let micros = matches!(target, ScalarType::IntervalMonthDayMicro);
         let nanos = duration_nanos(unit.nanos(*value), micros).ok_or_else(overflow)?;
@@ -86,18 +86,6 @@ pub(crate) fn cast(
     })
 }
 
-fn integer_interval(value: i64, field: F) -> Result<IntervalParts> {
-    let none = Fields::default();
-    measured(false, match field {
-        F::Year => Fields { years: value, ..none },
-        F::Month => Fields { months: value, ..none },
-        F::Day => Fields { days: value, ..none },
-        F::Hour => Fields { hours: value, ..none },
-        F::Minute => Fields { minutes: value, ..none },
-        F::Second => Fields { seconds: value, ..none },
-    }).ok_or_else(overflow)
-}
-
 fn single(text: &str, field: F) -> Result<IntervalParts> {
     if field != F::Second {
         let invalid = || {
@@ -105,26 +93,22 @@ fn single(text: &str, field: F) -> Result<IntervalParts> {
         };
         let normalized = rtdb_value::decimal_text::decimal_spelling(text).map_err(|_| invalid())?;
         let value = normalized.ascii().parse::<i32>().map_err(|_| invalid())?;
-        return integer_interval(i64::from(value), field);
+        return integer_interval(i64::from(value), field).ok_or_else(overflow);
     }
     let decimal = rtdb_value::decimal_text::parse_decimal(text).map_err(|_| {
         Anomaly::from_code(errors::INVALID_INTERVAL, "Parse error. SECOND INTERVAL string must contain a positive or negative integer or decimal.")
             .with_context("interval", text.into())
     })?;
     let (coefficient, scale) = decimal.as_bigint_and_scale();
-    let nanos = if coefficient.bits() == 0 || scale > 9 && (scale - 9) as u64 >= coefficient.bits()
-    {
-        0
-    } else {
-        if scale < -10 {
-            return Err(overflow());
-        }
-        decimal
+    let nanos = match second_scale(coefficient.bits(), scale) {
+        SecondScale::Zero => 0,
+        SecondScale::Overflow => return Err(overflow()),
+        SecondScale::Truncate => decimal
             .with_scale_round(9, RoundingMode::Down)
             .into_bigint_and_exponent()
             .0
             .to_i64()
-            .ok_or_else(overflow)?
+            .ok_or_else(overflow)?,
     };
     Ok(IntervalParts {
         months: 0,
