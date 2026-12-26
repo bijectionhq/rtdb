@@ -8686,6 +8686,9 @@ rust/crates/database/src/serving.rs	watch_applied	shell	thin serving wrapper del
 rust/crates/database/src/serving.rs	withheld	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	written_stream	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving/family_member.rs	incomplete	shell	constructs INCOMPLETE for an uncovered intake ceiling
+rust/crates/database/src/standing_holds.rs	listed	shell	passes the distinct count to more_holds before taking the ordered prefix at the same limit
+rust/crates/database/src/standing_holds.rs	look_for_holds	shell	combines census entries and wake enrollments and passes both coverage observations to hold_scan_complete
+rust/crates/database/src/standing_holds.rs	standing_holds	shell	logs a failed search and passes an empty incomplete observation to listed
 rust/crates/database/src/transaction.rs	decides_restricted	shell	reads the visibility and the request; transaction_step::decides_restricted decides
 rust/crates/database/src/transaction.rs	encode_peer	shell	transaction_step::forward decides; then the refusal it names or the peer encoding
 rust/crates/database/src/transaction.rs	from_native	shell	takes the client anchor out of the request; native_transaction builds the rest

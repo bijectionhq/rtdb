@@ -12,7 +12,7 @@ pub use rtdb_erasure::CensusEntry;
 use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
 
-use super::{DatabaseHandle, read_capture::UnopenedHead};
+use super::{DatabaseHandle, handle_step, read_capture::UnopenedHead};
 
 /// The most holds one answer names.
 const LISTED: usize = 32;
@@ -40,7 +40,7 @@ pub enum StandingHold {
 impl StandingHolds {
     /// Bounds the list. What it leaves out counts as more.
     fn listed(holds: BTreeSet<StandingHold>, whole: bool) -> Self {
-        let more = !whole || holds.len() > LISTED;
+        let more = handle_step::more_holds(whole, holds.len(), LISTED);
         Self { holds: holds.into_iter().take(LISTED).collect(), more }
     }
 }
@@ -51,7 +51,7 @@ impl DatabaseHandle {
     pub(crate) async fn standing_holds(&self, position: u64, head: &UnopenedHead) -> StandingHolds {
         self.look_for_holds(position, head).await.unwrap_or_else(|error| {
             tracing::warn!(position, code = %error.code.name, "What can hold a pending erase could not be read, so its status names none");
-            StandingHolds { holds: BTreeSet::new(), more: true }
+            StandingHolds::listed(BTreeSet::new(), false)
         })
     }
 
@@ -62,15 +62,13 @@ impl DatabaseHandle {
         ).await?;
         let tables: BTreeSet<TableRef> = named.places.iter().map(|(table, _)| table.clone()).collect();
         let places = head.erased_places(named.places);
-        let mut whole = named.whole;
         let mut holds = BTreeSet::new();
-        match site.standing_wakes(Version(position), &places, &tables, SLOTS, LISTED).await? {
-            Some(wakes) => {
-                whole &= wakes.whole;
+        let wakes = site.standing_wakes(Version(position), &places, &tables, SLOTS, LISTED).await?
+            .map(|wakes| {
                 holds.extend(wakes.enrollments.into_iter().map(|enrollment| StandingHold::Wake { enrollment }));
-            }
-            None => whole = false,
-        }
+                wakes.whole
+            });
+        let whole = handle_step::hold_scan_complete(named.whole, wakes);
         holds.extend(head.census_names_of(position, &named.subjects, &places).into_iter().map(StandingHold::Census));
         Ok(StandingHolds::listed(holds, whole))
     }
@@ -79,6 +77,18 @@ impl DatabaseHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_report_requires_both_scans_to_rule_out_further_holds() {
+        for ledger in [false, true] {
+            for wakes in [None, Some(false), Some(true)] {
+                let whole = handle_step::hold_scan_complete(ledger, wakes);
+                let report = StandingHolds::listed(BTreeSet::new(), whole);
+                assert!(report.holds.is_empty());
+                assert_eq!(report.more, !(ledger && wakes == Some(true)));
+            }
+        }
+    }
 
     #[test]
     fn a_list_that_leaves_a_hold_out_says_that_more_stand() {

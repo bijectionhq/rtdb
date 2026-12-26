@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_partial_ledger_is_ignored",
+    "file": "rust/crates/database/src/handle_step.rs",
+    "find": "ledger && wakes == Some(true)",
+    "replace": "wakes == Some(true)",
+    "theorem": "link_hold_scan_complete_spec"
+  },
+  {
+    "name": "an_incomplete_scan_is_reported_as_final",
+    "file": "rust/crates/database/src/handle_step.rs",
+    "find": "!whole || limit < found",
+    "replace": "limit < found",
+    "theorem": "link_more_holds_spec"
+  }
+]

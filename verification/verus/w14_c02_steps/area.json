@@ -4,6 +4,7 @@
     "rust/crates/database/src/read_files.rs",
     "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
+    "rust/crates/database/src/standing_holds.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
     "rust/crates/erasure/src/passes/erasure/content.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
@@ -18,6 +19,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::handle_step::hold_scan_complete": "rust/crates/database/src/handle_step.rs",
+    "proof::handle_step::more_holds": "rust/crates/database/src/handle_step.rs",
+    "proof::laws::a_complete_hold_report_requires_both_scans": "verification/verus/w14_c02_steps/laws.rs",
     "proof::content_step::leave_open": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::require_lost_route": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::a_partial_search_never_caches_a_clean_answer": "verification/verus/w14_c02_steps/laws.rs",
@@ -81,6 +85,24 @@
     "proof::laws::a_cap_is_recorded_only_past_the_beginning": "verification/verus/w14_c02_steps/laws.rs"
   },
   "controls": {
+    "missing_wake_index_is_empty": {
+      "defect": "A complete ledger hides an unavailable wake index.",
+      "mutate": [{
+        "file": "rust/crates/database/src/handle_step.rs",
+        "find": "Some(whole) => whole && ledger,\n        None => false,",
+        "replace": "Some(whole) => whole && ledger,\n        None => ledger,"
+      }],
+      "expect": [{"file": "rust/crates/database/src/handle_step.rs", "function": "hold_scan_complete", "category": "postcondition not satisfied"}]
+    },
+    "full_hold_list_is_truncated": {
+      "defect": "Exactly as many holds as fit are reported as truncated.",
+      "mutate": [{
+        "file": "rust/crates/database/src/handle_step.rs",
+        "find": "found > limit || !whole",
+        "replace": "found >= limit || !whole"
+      }],
+      "expect": [{"file": "rust/crates/database/src/handle_step.rs", "function": "more_holds", "category": "postcondition not satisfied"}]
+    },
     "keyed_history_accepts_unsigned": {
       "defect": "A head without signed addresses admits keyed changes.",
       "mutate": [

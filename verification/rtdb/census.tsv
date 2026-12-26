@@ -1130,13 +1130,13 @@ rust/crates/database/src/feeds/line_point.rs	rust/crates/database	kernel	5	1	4	0
 rust/crates/database/src/feeds/noted_erases.rs	rust/crates/database	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	page_chain
 rust/crates/database/src/feeds/opening.rs	rust/crates/database	kernel+test	9	4	1	0	0	0	0	0	3	1	5	0	page_chain
 rust/crates/database/src/feeds/page_end.rs	rust/crates/database	kernel+test	13	6	0	0	0	0	0	0	4	3	6	0	feed_delivery;w19_c07_steps;w20_c09_steps
-rust/crates/database/src/feeds/page_span.rs	rust/crates/database	kernel+test	14	5	5	0	0	0	0	0	4	0	10	0	page_chain
+rust/crates/database/src/feeds/page_span.rs	rust/crates/database	kernel+test	14	4	6	0	0	0	0	0	4	0	10	0	page_chain
 rust/crates/database/src/feeds/page_start.rs	rust/crates/database	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	feed_delivery;page_chain
 rust/crates/database/src/feeds/range_change.rs	rust/crates/database	kernel+test	7	2	2	0	0	0	0	0	2	1	4	0	range_change
 rust/crates/database/src/feeds/row_change.rs	rust/crates/database	kernel+test	15	9	0	0	0	0	0	0	4	2	9	0	row_change
 rust/crates/database/src/feeds/row_commit.rs	rust/crates/database	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
 rust/crates/database/src/feeds/window_events.rs	rust/crates/database	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	window_events
-rust/crates/database/src/handle_step.rs	rust/crates/database	kernel	7	6	0	0	0	0	0	0	0	1	6	0	w14_c02_steps
+rust/crates/database/src/handle_step.rs	rust/crates/database	kernel	9	6	2	0	0	0	0	0	0	1	8	0	w14_c02_steps
 rust/crates/database/src/head_choice.rs	rust/crates/database	kernel+test	9	3	0	0	0	0	0	0	4	2	3	0	head_choice
 rust/crates/database/src/head_source.rs	rust/crates/database	kernel	4	3	0	0	0	0	0	0	0	1	3	0	read_selection
 rust/crates/database/src/held_read.rs	rust/crates/database	kernel	14	0	0	4	0	2	0	8	0	0	0	0	-
@@ -1181,7 +1181,7 @@ rust/crates/database/src/serving/feed_wait.rs	rust/crates/database	kernel+test	6
 rust/crates/database/src/serving/owner_counters.rs	rust/crates/database	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/database/src/serving/role.rs	rust/crates/database	kernel	2	1	0	0	0	0	0	0	0	1	1	0	attachment_access
 rust/crates/database/src/serving/serving_step.rs	rust/crates/database	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w7_db_cell_sql_steps
-rust/crates/database/src/standing_holds.rs	rust/crates/database	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
+rust/crates/database/src/standing_holds.rs	rust/crates/database	kernel+test	6	0	0	0	0	0	0	3	2	1	0	0	-
 rust/crates/database/src/transaction.rs	rust/crates/database	kernel+test	27	0	0	13	0	0	0	12	2	0	0	0	-
 rust/crates/database/src/transaction/native_request.rs	rust/crates/database	kernel+test	8	0	0	1	0	1	0	4	2	0	0	0	-
 rust/crates/database/src/transaction_step.rs	rust/crates/database	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w22_c07_steps

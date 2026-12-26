@@ -21485,6 +21485,8 @@
         "rtdb_database::feeds::row_commit::RowCommit::replaced_hidden": "rust/crates/database/src/feeds/row_commit.rs",
         "rtdb_database::feeds::window_events::oldest_first": "rust/crates/database/src/feeds/window_events.rs",
         "rtdb_database::handle_step::follower_finished": "rust/crates/database/src/handle_step.rs",
+        "rtdb_database::handle_step::hold_scan_complete": "rust/crates/database/src/handle_step.rs",
+        "rtdb_database::handle_step::more_holds": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::governing": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::holds_writer": "rust/crates/database/src/handle_step.rs",
         "rtdb_database::handle_step::kept_refusal": "rust/crates/database/src/handle_step.rs",
@@ -22337,6 +22339,18 @@
           "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
           "find": "    observes_place || (!has_place && watches_witness_table)\n}",
           "replace": "    observes_place || watches_witness_table\n}"
+        },
+        "missing_wake_index_is_empty": {
+          "function": "rtdb_database::handle_step::hold_scan_complete",
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "Some(whole) => whole && ledger,\n        None => false,",
+          "replace": "Some(whole) => whole && ledger,\n        None => ledger,"
+        },
+        "full_hold_list_is_truncated": {
+          "function": "rtdb_database::handle_step::more_holds",
+          "file": "rust/crates/database/src/handle_step.rs",
+          "find": "found > limit || !whole",
+          "replace": "found >= limit || !whole"
         },
         "w14_c02_handle_step_follower_finished": {
           "function": "rtdb_database::handle_step::follower_finished",

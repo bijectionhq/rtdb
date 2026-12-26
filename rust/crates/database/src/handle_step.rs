@@ -1,4 +1,4 @@
-//! Which head a database handle answers from, and what it says of a writer that it lost.
+//! Which head a database handle answers from, what it says of a lost writer and how it reports erase holds.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -17,6 +17,16 @@ pub(crate) enum SeatHead<H, E> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: standing_holds = RTDB.Erase.StandingHolds.complete
+pub(crate) open spec fn hold_scan_complete_spec(ledger: bool, wakes: Option<bool>) -> bool {
+    ledger && wakes == Some(true)
+}
+
+// lean-link: standing_holds = RTDB.Erase.StandingHolds.more
+pub(crate) open spec fn more_holds_spec(whole: bool, found: usize, limit: usize) -> bool {
+    !whole || limit < found
+}
+
 pub(crate) open spec fn finished(ended: bool, faulted: bool) -> bool {
     ended || faulted
 }
@@ -26,6 +36,21 @@ pub(crate) open spec fn writes(epoch: Option<u64>) -> bool {
 }
 
 } // verus!
+
+/// An unavailable wake index is different from a complete index containing no wakes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == hold_scan_complete_spec(ledger, wakes)))]
+pub(crate) fn hold_scan_complete(ledger: bool, wakes: Option<bool>) -> bool {
+    match wakes {
+        Some(whole) => whole && ledger,
+        None => false,
+    }
+}
+
+/// Count distinct holds before truncation. An exactly full answer can be complete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == more_holds_spec(whole, found, limit)))]
+pub(crate) fn more_holds(whole: bool, found: usize, limit: usize) -> bool {
+    found > limit || !whole
+}
 
 /// Whether a followed replica applies nothing more.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
