@@ -1,6 +1,6 @@
 //! A receipt says no more than was done.
 
-use super::disposal_step::{Completion, DisposalEnd, Receipt, agreed, completion, end_of};
+use super::disposal_step::{Completion, DisposalEnd, Receipt, agreed, completion, end_of, publishable};
 use vstd::prelude::*;
 
 verus! {
@@ -49,6 +49,17 @@ fn no_lease_outlasts_the_receipt(
     let Some(prepared) = completion(ending, unjournalled, proof, false, first) else { return None };
     let Some(sealed) = prepared.joined(false, last) else { return None };
     a_receipt_is_never_shortened(sealed, Some(prepared))
+}
+
+/// DISPOSAL-RECEIPT-7: A fresh read cannot lose a late lease between sealing and publication.
+fn the_final_read_covers_the_seal(prepared: Completion, pending: bool, leases: Option<i64>, fresh: Completion)
+    -> (publish: bool)
+    ensures
+        publish ==> !pending && fresh.end == prepared.end && prepared.until <= fresh.until
+            && (leases matches Some(last) ==> last <= fresh.until),
+{
+    let Some(bound) = prepared.joined(pending, leases) else { return false };
+    publishable(bound, fresh)
 }
 
 /// DISPOSAL-RECEIPT-5: a segment key that nobody confirmed keeps the receipt away, also at the seal.

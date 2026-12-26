@@ -25,7 +25,9 @@
     "proof::laws::a_receipt_is_never_shortened": "verification/verus/disposal_step/laws.rs",
     "proof::laws::no_lease_outlasts_the_receipt": "verification/verus/disposal_step/laws.rs",
     "proof::laws::an_unconfirmed_key_keeps_the_receipt_away": "verification/verus/disposal_step/laws.rs",
-    "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs"
+    "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs",
+    "proof::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "proof::laws::the_final_read_covers_the_seal": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
     "unborn_releases_a_lost_log": {
@@ -347,6 +349,40 @@
         {
           "file": "verification/verus/disposal_step/laws.rs",
           "function": "a_recorded_segment_needs_its_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fresh_end_changes": {
+      "defect": "A different terminal position supplies the disposal receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "fresh.end == bound.end && fresh.until >= bound.until",
+          "replace": "fresh.until >= bound.until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "publishable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sealed_deadline_falls": {
+      "defect": "The final read loses a lease joined before the seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "fresh.end == bound.end && fresh.until >= bound.until",
+          "replace": "fresh.end == bound.end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "function": "publishable",
           "category": "postcondition not satisfied"
         }
       ]

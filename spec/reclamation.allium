@@ -809,6 +809,7 @@ rule EraseImageRetirement {
     -- Read sealed leases as one unbounded deadline from a subsequent fresh Ready read, refusing missing or unreadable evidence.
     -- A racing registration either precedes the seal or fails, including on retry after a stale observation.
     -- Sweep journals only after observing closure and reread DisposalReady before publishing DisposalSettled.
+    -- Refuse the reread if its end changed or its deadline is earlier than the prepared receipt or any lease joined during this seal, including earlier attempts.
     -- Releasing the child marker transfers evidence to the permanent receipt and does not establish lease expiry.
     -- A disposal closes the claims of its database for ever and reads them after that. A writer writes its claim, or its custody of a staged payload, and asks for that mark afterwards, so the last sweep lists every claim that was admitted and a later writer is refused before it stores anything.
     -- A root object, a unit of the erase ledger and a progress record are announced by the admission of their name, which the sweep lists too. Their writer asks for the mark after that admission and before the send.

@@ -25784,6 +25784,7 @@ rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fe
 rust/crates/reclaim-ledger/src/collection.rs	fenced	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	finish_disposal	shell	Reads the existing receipt or waits for tombstones, retirements, births, roots and drops. The floor-evidence shell pins closure and journal sweep before publishable checks the fresh Ready record.
 rust/crates/reclaim-ledger/src/collection.rs	finish_segment_drops	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	forget_left_child	shell	thin collection shell; lineage::has_child decides
 rust/crates/reclaim-ledger/src/collection.rs	forget_tombstones	shell	thin async I/O shell over verified collection steps

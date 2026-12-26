@@ -27,4 +27,13 @@ theorem an_opening_implies_a_read (sealed nothingAbove : Bool) (version requeste
     corroborates sealed nothingAbove version none := by
   simp [corroborates, ok.1]
 
+/-- A sealed deadline can advance only on the same log. -/
+def Ready (bound fresh : Nat × Int) : Prop :=
+  bound.1 = fresh.1 ∧ bound.2 ≤ fresh.2
+
+theorem publication_covers_both_lease_reads (pos : Nat) (prepared late : Int) (fresh : Nat × Int)
+    (accepted : Ready (pos, max prepared late) fresh) :
+    fresh.1 = pos ∧ prepared ≤ fresh.2 ∧ late ≤ fresh.2 := by
+  exact ⟨accepted.1.symm, Int.max_le.mp accepted.2⟩
+
 end RTDB.Reclaim.LossRecord

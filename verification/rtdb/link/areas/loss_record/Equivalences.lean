@@ -17,6 +17,12 @@ theorem link_corroborates_spec (sealed nothingAbove : Bool) (stored : Nat) (requ
   cases sealed <;> cases nothingAbove <;> cases requested <;>
     simp [corroborates_spec, LossRecord.corroborates]
 
+theorem link_publishable_spec (bound fresh : Nat × Int) :
+    publishable_spec bound fresh ↔ LossRecord.Ready bound fresh := by
+  simp [publishable_spec, LossRecord.Ready]
+
+#print axioms link_publishable_spec
+#print axioms LossRecord.publication_covers_both_lease_reads
 #print axioms link_same_loss_name_spec
 #print axioms link_corroborates_spec
 #print axioms LossRecord.opening_agrees

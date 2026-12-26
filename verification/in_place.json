@@ -80055,6 +80055,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::DisposalEnd::log_end": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::agreed": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::disposal_step::completion": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+        "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::gate": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::named": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
         "rtdb_reclaim_ledger::collection::drop_gate::opening": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
@@ -80402,6 +80403,12 @@
           "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
           "find": "Self::Dropped { end } | Self::UnsealedFork { end } => Some(end),",
           "replace": "Self::Dropped { end: _ } | Self::UnsealedFork { end: _ } => None,"
+        },
+        "disposal_step_publishable_loses_deadline": {
+          "function": "rtdb_reclaim_ledger::collection::disposal_step::publishable",
+          "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+          "find": "fresh.end == bound.end && fresh.until >= bound.until",
+          "replace": "fresh.end == bound.end"
         },
         "drop_gate_opening_treats_settled_as_follow": {
           "function": "rtdb_reclaim_ledger::collection::drop_gate::opening",

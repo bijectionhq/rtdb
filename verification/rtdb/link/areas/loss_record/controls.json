@@ -19,5 +19,19 @@
     "find": "Some(version) => version == recorded,",
     "replace": "Some(version) => version >= recorded,",
     "theorem": "link_corroborates_spec"
+  },
+  {
+    "name": "a_late_lease_vanishes_after_sealing",
+    "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "find": "bound.0 == fresh.0 && bound.1 <= fresh.1",
+    "replace": "bound.0 == fresh.0",
+    "theorem": "link_publishable_spec"
+  },
+  {
+    "name": "a_longer_deadline_pays_a_different_end",
+    "file": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
+    "find": "bound.0 == fresh.0 && bound.1 <= fresh.1",
+    "replace": "bound.1 <= fresh.1",
+    "theorem": "link_publishable_spec"
   }
 ]

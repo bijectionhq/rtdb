@@ -53,6 +53,11 @@ pub(super) struct Disagree;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: loss_record = RTDB.Reclaim.LossRecord.Ready
+pub(super) open spec fn publishable_spec(bound: (u64, i64), fresh: (u64, i64)) -> bool {
+    bound.0 == fresh.0 && bound.1 <= fresh.1
+}
+
 /// `held` is no earlier than `leases`, where there are any.
 pub(super) open spec fn outlasts(held: Completion, leases: Option<i64>) -> bool {
     leases matches Some(last) ==> last <= held.until
@@ -209,4 +214,12 @@ pub(super) fn completion(
     let Some(gone) = proof else { return None };
     if gone.at(end).is_none() { return None; }
     gone.joined(pending, leases)
+}
+
+/// Reopening Ready after the journal sweep may raise the deadline but cannot change the end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == publishable_spec((bound.end, bound.until), (fresh.end, fresh.until)),
+))]
+pub(super) fn publishable(bound: Completion, fresh: Completion) -> bool {
+    fresh.end == bound.end && fresh.until >= bound.until
 }

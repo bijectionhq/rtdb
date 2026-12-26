@@ -2716,19 +2716,21 @@ impl<'a> CollectionRecords<'a> {
     /// Raise permanent Ready before consuming the exact row that supplied the maximum.
     /// A competing registration invalidates the tag (or wins create). A lost reply
     /// leaves either an open row to reconsider or a fence with its bound already durable.
-    async fn seal_disposal_leases(&self, database: Uuid, record: DisposalSettled) -> Result<bool> {
+    async fn seal_disposal_leases(&self, database: Uuid, record: DisposalSettled) -> Result<Option<Completion>> {
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
         let mut backoff = self.store.cas_backoff();
+        let mut bound = Completion::from(record);
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
             let (row, tag) = self.tagged_lease_row(&key).await?;
-            let LeaseRow::Open(leases) = row else { return Ok(true) };
-            let joined = Completion::from(record).joined(!leases.pending_segments.is_empty(), leases.last_micros());
-            let Some(made) = joined else { return Ok(false) };
+            let LeaseRow::Open(leases) = row else { return Ok(Some(bound)) };
+            let joined = bound.joined(!leases.pending_segments.is_empty(), leases.last_micros());
+            let Some(made) = joined else { return Ok(None) };
             self.write_disposal_ready(database, made.into()).await?;
             if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Sealed).await? {
-                return Ok(true);
+                return Ok(Some(made));
             }
+            bound = made;
         }
         Err(rtdb_log::log_error(Refusal::Busy))
     }
@@ -2752,12 +2754,13 @@ impl<'a> CollectionRecords<'a> {
         }
         // `Ready` is written only once every segment key of the log is settled, and permanently.
         let Some(drops) = self.drops_completed(database, true).await? else { return Ok(None) };
-        if !self.seal_disposal_leases(database, record).await? {
-            return Ok(None);
-        }
+        let Some(bound) = self.seal_disposal_leases(database, record).await? else { return Ok(None) };
         self.sweep_segment_journals(database).await?;
         let record = self.read_disposal_completion(CollectionKey::DisposalReady { database }).await?
             .ok_or_else(malformed_disposal)?;
+        if !disposal_step::publishable(bound, Completion::from(record)) {
+            return Err(malformed_disposal());
+        }
         self.write_disposal_settled(drops, record).await?;
         Ok(Some(record))
     }
@@ -3716,7 +3719,7 @@ mod tests {
         assert!(records.segment_sends_open(db).await.unwrap());
         let ready = DisposalSettled { end: 1, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(1) };
         records.prepare_declared_loss_completion(db, ready.end, ready.lease_deadline).await.unwrap();
-        assert!(records.seal_disposal_leases(db, ready).await.unwrap());
+        assert!(records.seal_disposal_leases(db, ready).await.unwrap().is_some());
         records.sweep_segment_journals(db).await.unwrap();
         let reopened = CollectionRecords::new(&store);
         let stale = reopened.edit_segment_drop(db, id, request).await.unwrap().unwrap();
@@ -5035,7 +5038,7 @@ mod tests {
         let late = RetiredKeyLease { scope: LeaseScope::RetirementAt { at: 9 }, lease_deadline: until(300) };
         records.record_retired_key_leases(child, &[late], None).await.unwrap();
         assert!(!records.publish_lease_row(&key, absent.as_ref(), LeaseRow::Sealed).await.unwrap());
-        assert!(records.seal_disposal_leases(child, ready).await.unwrap());
+        assert!(records.seal_disposal_leases(child, ready).await.unwrap().is_some());
         let reopened = CollectionRecords::new(&store);
         let leases = reopened.retired_key_leases(child).await.unwrap();
         assert!(leases.holds_unbounded(w250));
@@ -5218,7 +5221,7 @@ mod tests {
         ], None).await.unwrap();
         records.delete_tombstone(tombstone).await.unwrap();
         let (old, tag) = store.get_tagged(&leases_key).await.unwrap().unwrap();
-        assert!(records.seal_disposal_leases(db, stale).await.unwrap());
+        assert_eq!(records.seal_disposal_leases(db, stale).await.unwrap(), Some(Completion { end: 10, until: 300 }));
         records.sweep_segment_journals(db).await.unwrap();
         assert!(records.disposal_settled(db).await.unwrap().is_none());
         assert!(matches!(store.replace(&leases_key, &tag, old).await.unwrap(), ReplaceOutcome::Conflict));
@@ -5227,8 +5230,20 @@ mod tests {
         assert!(records.record_retired_key_leases(db, &[
             RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline: until(400) },
         ], None).await.is_err());
-        assert!(records.seal_disposal_leases(db, stale).await.unwrap());
+        assert_eq!(records.seal_disposal_leases(db, stale).await.unwrap(), Some(Completion::from(stale)));
         assert_eq!(records.finish_disposal(db, &retirement).await.unwrap(), Some(DisposalSettled { end: 10, lease_deadline: until(300) }));
+    }
+
+    #[test]
+    fn the_final_ready_read_must_cover_the_sealed_lease_and_the_same_end() {
+        let prepared = Completion { end: 10, until: 200 };
+        let raced = prepared.joined(false, Some(300)).unwrap();
+        let bound = raced.joined(false, Some(120)).unwrap();
+        assert_eq!(bound, Completion { end: 10, until: 300 });
+        assert!(disposal_step::publishable(bound, bound));
+        assert!(disposal_step::publishable(bound, Completion { end: 10, until: 301 }));
+        assert!(!disposal_step::publishable(bound, Completion { end: 10, until: 299 }));
+        assert!(!disposal_step::publishable(bound, Completion { end: 11, until: 301 }));
     }
 
     #[tokio::test]
