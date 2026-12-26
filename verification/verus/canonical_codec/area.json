@@ -34,6 +34,8 @@
     "--verify-module",
     "answer_handle",
     "--verify-module",
+    "member_cursor",
+    "--verify-module",
     "terminal_memo",
     "--verify-module",
     "generation_unit",
@@ -71,6 +73,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::laws::member_cursor_reads_back": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::successor_fields_read_back": "verification/verus/canonical_codec/laws.rs",
     "proof::codec::image": "rust/crates/value/src/codec.rs",
     "proof::codec::read_image": "rust/crates/value/src/codec.rs",
@@ -91,6 +94,23 @@
     "proof::laws::a_restored_arming_reads_back": "verification/verus/canonical_codec/laws.rs"
   },
   "controls": {
+    "cursor_header_in_place_of_coordinate": {
+      "defect": "A member coordinate is read from the shorter cursor header.",
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "let bytes = image(coordinate);",
+          "replace": "let bytes = image(header);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "member_cursor_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "source_page_in_place_of_patch": {
       "defect": "The reader takes the patch coordinates from the shorter source page.",
       "mutate": [

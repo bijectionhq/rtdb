@@ -1,6 +1,10 @@
 //! The continuation wire format for family discovery and member reads.
 
+mod stored;
+
 use prost::Message;
+use rtdb_value::{codec::{CanonicalCodec, Committed, read_image}, framing::Framing};
+use stored::{Coordinate, Header};
 use rtdb_cell::pool_reads::FamilyRoster;
 use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
@@ -25,18 +29,18 @@ pub(super) enum Progress {
 
 impl Progress {
     pub(super) fn encode(&self, context: &[u8; 32]) -> Result<Vec<u8>, Status> {
-        let mut bytes = context.to_vec();
+        let mut bytes = Framing::new(context);
         match self {
             Self::Discover(roster) => {
-                bytes.push(0);
-                bytes.extend(roster.encode().map_err(member_error)?);
+                bytes.tag(0);
+                bytes.fixed(&roster.encode().map_err(member_error)?);
             }
             Self::Read(cursor) => {
-                bytes.push(1);
+                bytes.tag(1);
                 cursor.encode(&mut bytes);
             }
         }
-        Ok(bytes)
+        Ok(bytes.into_bytes())
     }
 
     pub(super) fn decode(bytes: &[u8], context: &[u8; 32], root: DatabaseId) -> Option<Self> {
@@ -52,33 +56,32 @@ impl Progress {
 }
 
 impl Cursor {
-    fn encode(&self, bytes: &mut Vec<u8>) {
-        bytes.extend_from_slice(&(self.members.len() as u32).to_be_bytes());
-        bytes.extend_from_slice(&(self.intaken as u32).to_be_bytes());
-        bytes.extend_from_slice(&(self.current as u32).to_be_bytes());
+    fn encode(&self, bytes: &mut Framing) {
+        Header {
+            count: self.members.len() as u32,
+            intaken: self.intaken as u32,
+            current: self.current as u32,
+        }.commit(bytes);
         for (database, position) in &self.members {
-            bytes.extend_from_slice(&database.0);
-            bytes.extend_from_slice(&position.to_be_bytes());
+            Coordinate { database: database.0, position: *position }.commit(bytes);
         }
         if let Some(position) = &self.position {
-            bytes.extend_from_slice(&position.encode_to_vec());
+            bytes.fixed(&position.encode_to_vec());
         }
     }
 
     fn decode(bytes: &[u8]) -> Option<Self> {
-        let (count, bytes) = bytes.split_first_chunk::<4>()?;
-        let (intaken, bytes) = bytes.split_first_chunk::<4>()?;
-        let (current, bytes) = bytes.split_first_chunk::<4>()?;
-        let count = u32::from_be_bytes(*count) as usize;
-        let intaken = u32::from_be_bytes(*intaken) as usize;
-        let current = u32::from_be_bytes(*current) as usize;
+        let (header, bytes) = Header::restore(bytes).ok()?;
+        let count = header.count as usize;
+        let intaken = header.intaken as usize;
+        let current = header.current as usize;
         let (entries, position) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
         if !cursor_fits(count, MAX_MEMBERS, intaken, current, !position.is_empty()) { return None; }
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
             .map(|entry| {
-                let database = DatabaseId(*entry.first_chunk::<16>()?);
-                Some((database, u64::from_be_bytes(*entry.last_chunk::<8>()?)))
+                let coordinate = read_image::<Coordinate>(entry).ok()?;
+                Some((DatabaseId(coordinate.database), coordinate.position))
             })
             .collect::<Option<Vec<_>>>()?;
         if !members.is_sorted_by(|(before, _), (after, _)| before < after) {
@@ -152,6 +155,9 @@ mod tests {
         wire.extend_from_slice(&[6; 16]);
         wire.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 25]);
         assert_eq!(encoded, wire);
+        for end in 0..wire.len() {
+            assert!(Progress::decode(&wire[..end], &context, root).is_none());
+        }
         let Progress::Read(cursor) = Progress::decode(&wire, &context, root).unwrap() else { unreachable!() };
         assert_eq!(cursor.members, vec![(root, 25)]);
         assert_eq!(cursor.intaken, 1);

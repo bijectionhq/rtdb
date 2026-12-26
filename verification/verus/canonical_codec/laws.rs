@@ -14,6 +14,7 @@ use crate::{
 use crate::{
     restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
 };
+use crate::member_cursor::{Coordinate, Header as MemberHeader};
 use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::tree_records::{DirectoryCommitment, PageLeaf, RowLeaf, TreeRoot};
 use crate::restored_arming::RestoredArming;
@@ -120,6 +121,18 @@ pub fn successor_fields_read_back(source: &SourcePage, patch: &PatchPage) {
     if let Ok(value) = restored {
         proof { image_exact(patch, &value); }
         assert(patch.same(&value));
+    }
+}
+
+/// A member's database and intake ceiling survive the cursor encoding together.
+pub fn member_cursor_reads_back(header: &MemberHeader, coordinate: &Coordinate) {
+    a_written_record_reads_back(header);
+    let bytes = image(coordinate);
+    let restored = read_image::<Coordinate>(bytes.as_slice());
+    assert(restored is Ok);
+    if let Ok(value) = restored {
+        proof { image_exact(coordinate, &value); }
+        assert(coordinate.same(&value));
     }
 }
 
