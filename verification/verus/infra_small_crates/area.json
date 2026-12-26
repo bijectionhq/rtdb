@@ -96,7 +96,7 @@
     "proof::observe_step::span_queue_accepts": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::unsigned_attr_clamped": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::sample_step_allows": "rust/crates/observe/src/observe_step.rs",
-    "proof::observe_step::database_tag_valid": "rust/crates/observe/src/observe_step.rs",
+    "proof::observe_step::nonempty_database_tag": "rust/crates/observe/src/observe_step.rs",
     "proof::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::clamp_timeout_nanos": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::upload_answer_secs": "rust/crates/outbound/src/outbound_step.rs",
@@ -1163,14 +1163,14 @@
       "mutate": [
         {
           "file": "rust/crates/observe/src/observe_step.rs",
-          "find": "    present && non_empty\n}",
-          "replace": "    present\n}"
+          "find": "Some(name) if !name.as_bytes().is_empty() => Some(name),",
+          "replace": "Some(name) => Some(name),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/observe/src/observe_step.rs",
-          "function": "database_tag_valid",
+          "function": "nonempty_database_tag",
           "category": "postcondition not satisfied"
         }
       ]

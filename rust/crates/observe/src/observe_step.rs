@@ -152,10 +152,16 @@ pub fn sample_step_allows(any_non_gauge: bool) -> bool {
     !any_non_gauge
 }
 
-/// Whether a catalog metric's `database` tag identifies a database series (present and non-empty).
+/// Only a nonempty tag identifies a database series. Keep the exact borrowed name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (present && non_empty),
+    ensures out == match tag {
+        Some(name) => if vstd::utf8::encode_utf8(name@).len() > 0 { Some(name) } else { None },
+        None => None,
+    },
 ))]
-pub fn database_tag_valid(present: bool, non_empty: bool) -> bool {
-    present && non_empty
+pub fn nonempty_database_tag(tag: Option<&str>) -> Option<&str> {
+    match tag {
+        Some(name) if !name.as_bytes().is_empty() => Some(name),
+        _ => None,
+    }
 }

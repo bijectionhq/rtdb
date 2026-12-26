@@ -21527,7 +21527,7 @@ rust/crates/net/src/tls/validation.rs	verify_server	shell	delegates server-auth 
 rust/crates/net/src/tls/validation.rs	verify_server_cert	shell	returns the rustls verification marker only after the supplied path validator succeeds
 rust/crates/net/src/tls/validation.rs	verify_tls12_signature	shell	passes the call to rustls
 rust/crates/net/src/tls/validation.rs	verify_tls13_signature	shell	passes the call to rustls
-rust/crates/observe/src/catalog.rs	database_tag	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
+rust/crates/observe/src/catalog.rs	database_tag	shell	authz-deny-by-default binds the exact borrowed database label to nonempty_database_tag
 rust/crates/observe/src/catalog.rs	name	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/catalog.rs	roll_step	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step
 rust/crates/observe/src/catalog.rs	sample	shell	thin telemetry/trace shell delegating naming, traceparent, and queue rules to verified observe_step

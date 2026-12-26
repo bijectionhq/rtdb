@@ -255,7 +255,7 @@
       ],
       "require": {
         "a birth record that stands must carry the same grant and statement": "fn\\s+same_birth\\([\\s\\S]*?&&\\s+bound\\.birth_access\\s+==\\s+named\\.birth_access\\s+&&\\s+bound\\.statement\\s+==\\s+named\\.statement[\\s\\S]*?admission\\s+==\\s+BirthAdmission::Replay\\s+&&\\s+self\\.records\\.named\\(&self\\.cell,\\s+db\\)\\.await\\?\\.is_some_and\\(\\|bound\\|\\s+!same_birth\\(&bound\\.value,\\s+&named\\)\\)\\s+\\{\\s+return\\s+Err\\(birth_conflict\\(db\\)\\);\\s+\\}[\\s\\S]*?let\\s+attempt\\s+=\\s+drive\\(lent\\(create_run::begin\\(order\\),[\\s\\S]*?if\\s+let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(&self\\.cell,\\s+db,\\s+named\\)\\.await\\?\\s+\\{[\\s\\S]*?is_none_or\\(\\|bound\\|\\s+!same_birth\\(&bound\\.birth,\\s+named\\)\\)\\s+\\{\\s+return\\s+Err\\(birth_conflict\\(db\\)\\);",
-        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.record_birth\\(db,\\s+named\\)\\.await\\?;[\\s\\S]*?self\\.bind_born\\(db,\\s+name\\)\\.await\\?;[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?,[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access,\\s*statement\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*statement,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+audience_seed:[^;]*?\\.\\.NamedRecord::new\\(name\\.as_str\\(\\),\\s*statement\\)\\s+\\};"
+        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.record_birth\\(db,\\s+named\\)\\.await\\?;[\\s\\S]*?self\\.bind_born\\(db,\\s+name\\)\\.await\\?;[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?,[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access,\\s*statement\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*statement,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+custody,\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+audience_seed:\\s+Some\\(match reserved \\{ Some\\(seed\\) => seed, None => founder\\.birth_seed\\(\\)\\? \\}\\),\\s*\\.\\.NamedRecord::new\\(name\\.as_str\\(\\),\\s*statement\\)\\s+\\};"
       }
     },
     {
@@ -321,7 +321,7 @@
         "rust/crates/observe/src/catalog.rs"
       ],
       "require": {
-        "only a nonempty database tag identifies a database series": "fn\\s+database_tag\\(\\&self\\)\\s*->\\s*Option<\\&str>\\s*\\{\\s*self\\.tags\\(\\)\\.get\\(\"database\"\\)\\.map\\(String::as_str\\)\\.filter\\(\\|name\\|\\s*!name\\.is_empty\\(\\)\\)\\s*\\}"
+        "only a nonempty database tag identifies a database series": "fn\\s+database_tag\\(\\&self\\)\\s*->\\s*Option<\\&str>\\s*\\{\\s*crate::observe_step::nonempty_database_tag\\(self\\.tags\\(\\)\\.get\\(\"database\"\\)\\.map\\(String::as_str\\)\\)\\s*\\}"
       }
     },
     {
@@ -372,7 +372,7 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "create retry identity binds the typed audience": "(?s)Self::Create \\{ founder, history_window, planned, class, statement, census, audience, ceilings, \\.\\. \\} => \\{.*?h\\.update\\(statement\\.bytes\\(\\)\\);.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
+        "create retry identity binds the typed audience": "Self::Create \\{ founder, history_window, planned, custody, class, statement, census, audience, ceilings, \\.\\. \\} => \\{\\s*h\\.update\\(planned\\.0\\.as_bytes\\(\\)\\);\\s*h\\.update\\(statement\\.bytes\\(\\)\\);\\s*window\\(&mut h, \\*history_window\\);\\s*h\\.update\\(\\[step::class_tag\\(matches!\\(class, DatabaseClass::Ledger\\)\\), u8::from\\(\\*custody == rtdb_history::disposal::Custody::Standalone\\)\\]\\);\\s*json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;\\s*(?://[^\\n]*\\s*)*if !ceilings\\.is_empty\\(\\) \\{\\s*json\\(&mut h, ceilings\\)\\?;\\s*\\}"
       }
     },
     {

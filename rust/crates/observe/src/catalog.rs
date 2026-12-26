@@ -39,7 +39,7 @@ impl CatalogMetric {
 
     /// The nonempty database tag identifies a database series.
     pub fn database_tag(&self) -> Option<&str> {
-        self.tags().get("database").map(String::as_str).filter(|name| !name.is_empty())
+        crate::observe_step::nonempty_database_tag(self.tags().get("database").map(String::as_str))
     }
 }
 
@@ -60,5 +60,22 @@ pub trait CatalogMetrics: Send + Sync {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::MISSING_STEP_PROVIDER, "Cumulative metric provider has no step accumulation implementation"));
         }
         Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_database_series_keeps_the_whole_nonempty_label() {
+        let counter = |label: &str, value: &str| CatalogMetric::Counter {
+            name: "rtdb.test.count".to_owned(),
+            tags: BTreeMap::from([(label.to_owned(), value.to_owned())]),
+            count: 1.0,
+        };
+        assert_eq!(counter("family", "sales").database_tag(), None);
+        assert_eq!(counter("database", "").database_tag(), None);
+        assert_eq!(counter("database", " Équipe ").database_tag(), Some(" Équipe "));
     }
 }

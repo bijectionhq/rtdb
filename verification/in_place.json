@@ -62998,7 +62998,7 @@
     },
     "rust/crates/observe": {
       "required": {
-        "rtdb_observe::observe_step::database_tag_valid": "rust/crates/observe/src/observe_step.rs",
+        "rtdb_observe::observe_step::nonempty_database_tag": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::hex_byte": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::hex_nibble": "rust/crates/observe/src/observe_step.rs",
         "rtdb_observe::observe_step::metric_name_parts_valid": "rust/crates/observe/src/observe_step.rs",
@@ -63014,10 +63014,10 @@
       },
       "controls": {
         "observe_database_tag_accepts_empty": {
-          "function": "rtdb_observe::observe_step::database_tag_valid",
+          "function": "rtdb_observe::observe_step::nonempty_database_tag",
           "file": "rust/crates/observe/src/observe_step.rs",
-          "find": "    present && non_empty\n}",
-          "replace": "    present\n}"
+          "find": "Some(name) if !name.as_bytes().is_empty() => Some(name),",
+          "replace": "Some(name) => Some(name),"
         },
         "observe_hex_pair_reversed": {
           "function": "rtdb_observe::observe_step::hex_byte",
