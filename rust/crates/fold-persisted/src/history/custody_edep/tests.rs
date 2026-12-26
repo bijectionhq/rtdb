@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn only_a_birth_may_raise_an_inherited_stamp_at_its_own_version() {
+    let mut line = ValueLine::new();
+    assert!(line.enter(Version(1), 2));
+    assert!(line.enter(Version(4), 7));
+    assert_eq!(enters(&line, Version(4), 8), Err(Refused::Twice));
+    assert_eq!(at_birth(&line, Version(5), 7), AtBirth::Joins);
+    assert_eq!(at_birth(&line, Version(4), 8), AtBirth::Raises);
+    line.restate_last(8);
+    assert_eq!(line.at(Version(3)), Some(&2));
+    assert_eq!(line.at(Version(4)), Some(&8));
+    assert_eq!(at_birth(&line, Version(4), 8), AtBirth::Covered);
+    assert_eq!(at_birth(&line, Version(4), 7), AtBirth::Covered);
+    assert_eq!(enters(&line, Version(4), 8), Ok(false));
+}
+
+#[test]
 fn observes_zero_and_retains_the_at_floor_dependency() {
     let mut history = CustodyEdepHistory::default();
     assert_eq!(history.at(Version(1)), None);

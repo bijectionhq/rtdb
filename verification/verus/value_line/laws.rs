@@ -4,7 +4,39 @@ use crate::coord::Version;
 use crate::value_line::{kept_reads, standing, Rise, ValueLine};
 use vstd::prelude::*;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/custody_edep/stamp.rs"]
+mod stamp;
+use stamp::{AtBirth, Refused, at_birth, enters};
+
 verus! {
+
+/// A birth at the inherited cut can raise exactly what an ordinary stamp there cannot.
+/// A retry then needs no further raise, and every earlier cut keeps its own answer.
+fn inherited_stamp_at_birth(line: &mut ValueLine<u64>, at: Version, offered: u64, earlier: Version)
+    requires
+        old(line).wf(), earlier.0 < at.0,
+        old(line).view().len() > 0, old(line).view().last().0 == at,
+    ensures
+        final(line).wf(),
+        standing(final(line).view(), earlier.0) == standing(old(line).view(), earlier.0),
+        standing(final(line).view(), at.0) == Some((at,
+            if old(line).view().last().1 < offered { offered } else { old(line).view().last().1 })),
+{
+    let ghost before = line.view();
+    let ordinary = enters(line, at, offered);
+    match at_birth(line, at, offered) {
+        AtBirth::Raises => {
+            assert(ordinary == Err(Refused::Twice));
+            line.restate_last(offered);
+            assert(line.view().last() == (at, offered));
+            assert(line.view().drop_last() =~= before.drop_last());
+        },
+        AtBirth::Covered => { assert(ordinary == Ok(false)); },
+        AtBirth::Joins => { assert(false); },
+    }
+    let retry = at_birth(line, at, offered);
+    assert(retry is Covered);
+}
 
 /// A cut at the floor answers after a trim as before it.
 pub fn the_value_at_the_floor_stays(line: &mut ValueLine<u64>, floor: Version)

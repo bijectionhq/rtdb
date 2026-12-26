@@ -1716,8 +1716,8 @@ rust/crates/fold-persisted/src/history/cold_archive_step.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/history/cold_summary_fields.rs	rust/crates/fold-persisted	kernel	3	3	0	0	0	0	0	0	0	0	3	0	told
 rust/crates/fold-persisted/src/history/compared.rs	rust/crates/fold-persisted	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/fold-persisted/src/history/custody_edep.rs	rust/crates/fold-persisted	kernel	25	0	0	3	0	0	0	22	0	0	0	0	-
-rust/crates/fold-persisted/src/history/custody_edep/stamp.rs	rust/crates/fold-persisted	kernel	4	0	0	0	0	2	0	0	0	2	0	0	-
-rust/crates/fold-persisted/src/history/custody_edep/tests.rs	rust/crates/fold-persisted	test	5	0	0	0	0	0	0	0	5	0	0	0	-
+rust/crates/fold-persisted/src/history/custody_edep/stamp.rs	rust/crates/fold-persisted	kernel	4	2	0	0	0	0	0	0	0	2	2	0	value_line
+rust/crates/fold-persisted/src/history/custody_edep/tests.rs	rust/crates/fold-persisted	test	6	0	0	0	0	0	0	0	6	0	0	0	-
 rust/crates/fold-persisted/src/history/custody_edep_step.rs	rust/crates/fold-persisted	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w23_c17_steps
 rust/crates/fold-persisted/src/history/decided_through.rs	rust/crates/fold-persisted	kernel+test	8	0	0	1	0	0	0	3	4	0	0	0	-
 rust/crates/fold-persisted/src/history/decided_through/newest.rs	rust/crates/fold-persisted	kernel	6	6	0	0	0	0	0	0	0	0	6	0	section_fields

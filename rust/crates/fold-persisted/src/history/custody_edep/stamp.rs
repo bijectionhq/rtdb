@@ -71,9 +71,10 @@ pub(super) fn enters(line: &ValueLine<u64>, at: Version, stamp: u64) -> Result<b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
         AtBirth::Joins => line.view().len() == 0 || line.view().last().0 != at,
-        AtBirth::Raises => line.view().len() > 0 && line.view().last().0 == at && line.view().last().1 < stamp
+        AtBirth::Raises => at.0 > 0 && line.view().len() > 0 && line.view().last().0 == at && line.view().last().1 < stamp
             && covers(line.view().drop_last().push((at, stamp)), at.0, stamp),
-        AtBirth::Covered => at.0 > 0 ==> covers(line.view(), at.0, stamp),
+        AtBirth::Covered => line.view().len() > 0 && line.view().last().0 == at
+            && (at.0 > 0 ==> stamp <= line.view().last().1 && covers(line.view(), at.0, stamp)),
     },
 ))]
 pub(super) fn at_birth(line: &ValueLine<u64>, at: Version, stamp: u64) -> AtBirth {

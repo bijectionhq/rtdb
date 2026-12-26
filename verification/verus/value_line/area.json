@@ -1,5 +1,5 @@
 {
-  "summary": "A value that changes along one version line: a cut reads the last entry at or below it, a rewind to a cap reads as the line did at the cap, a trim to a floor changes no answer from the floor on, and an entry never goes back. A value that rises with its versions enters only where it is higher at a later version.",
+  "summary": "A value that changes along one version line: a cut reads the last entry at or below it, a rewind to a cap reads as the line did at the cap, a trim to a floor changes no answer from the floor on, and an entry never goes back. A value that rises with its versions enters only where it is higher at a later version. A birth can raise the inherited stamp where an ordinary increase would be refused. Retrying that stamp causes no further raise.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/custody_edep.rs",
     "rust/crates/fold-persisted/src/history/global_generations.rs",
@@ -13,6 +13,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::stamp::at_birth": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+    "proof::laws::stamp::enters": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+    "proof::laws::inherited_stamp_at_birth": "verification/verus/value_line/laws.rs",
     "proof::value_line::part_rises": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::entry_rises": "rust/crates/fold-persisted/src/history/value_line.rs",
     "proof::value_line::reached_stands": "rust/crates/fold-persisted/src/history/value_line.rs",
@@ -43,6 +46,40 @@
     "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
+    "an_ordinary_stamp_replaces_an_inherited_entry": {
+      "defect": "A later contributor at the same owner version enters as an ordinary increase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+          "find": "Rise::Twice => Err(Refused::Twice),",
+          "replace": "Rise::Twice => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+          "function": "enters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_birth_uses_an_older_entry_as_its_own": {
+      "defect": "An inherited stamp at a different version discharges the birth without an ordinary join.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+          "find": "if last.0 != at.0 { AtBirth::Joins }",
+          "replace": "if last.0 != at.0 { AtBirth::Covered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/custody_edep/stamp.rs",
+          "function": "at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_trim_changes_the_value_at_the_floor": {
       "defect": "the law says that a trim changes the value at the floor",
       "mutate": [
