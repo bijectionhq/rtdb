@@ -38628,6 +38628,8 @@ rust/crates/tx/src/text_erase.rs	retire_through	shell	collects the sources of ea
 rust/crates/tx/src/text_erase.rs	select	shell	adds the versions that the effect names, or the erase mark of the row
 rust/crates/tx/src/text_erase.rs	selected_places	shell	resolves the row and the places of each effect and adds it to their selections
 rust/crates/tx/src/text_erase.rs	whole_erases	shell	indexes the staged erases by row, with the version of mark_version
+rust/crates/typed/src/pending.rs	admits_coordinate	shell	Projects KeyHashRange::contains into the optional coordinate verdict consumed by admits_place.
+rust/crates/typed/src/pending.rs	admits_home	shell	Passes the requested owner and HOME_OWNER to admits_owner.
 rust/crates/typed/src/pending.rs	paging_context	shell	Hashes the read fingerprint of the reader and the erasures under one domain prefix.
 rust/crates/typed/src/pending.rs	reaction	shell	Reads what the row and the reader are and follows reaction_slot.
 rust/crates/typed/src/read/first_expiry.rs	answer	shell	searches each selected place below the bound of first_expiry_step::search_end and joins what each search proved by `settle`

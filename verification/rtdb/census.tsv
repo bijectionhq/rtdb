@@ -4594,7 +4594,7 @@ rust/crates/typed/src/judge/guard_reads.rs	rust/crates/typed	kernel+test	5	0	2	0
 rust/crates/typed/src/judge/held_account.rs	rust/crates/typed	kernel+test	5	0	0	0	0	3	0	0	2	0	0	0	-
 rust/crates/typed/src/judge/judge_step.rs	rust/crates/typed	kernel+test	30	13	2	0	0	0	0	0	7	8	15	0	adapter_submit_judge;decided_once;receipt_lifetime;receipt_visibility
 rust/crates/typed/src/judge/own_write.rs	rust/crates/typed	kernel	3	1	0	0	0	0	0	0	0	2	1	0	write_licence
-rust/crates/typed/src/judge/removals.rs	rust/crates/typed	kernel+test	8	0	0	0	0	4	0	0	2	2	0	0	-
+rust/crates/typed/src/judge/removals.rs	rust/crates/typed	kernel+test	8	4	0	0	0	0	0	0	2	2	4	0	w25_c01_steps
 rust/crates/typed/src/judge/replaced.rs	rust/crates/typed	kernel+test	5	0	0	0	0	3	0	0	1	1	0	0	-
 rust/crates/typed/src/judge/row_history.rs	rust/crates/typed	kernel+test	16	2	4	0	0	0	0	0	8	2	6	0	change_images
 rust/crates/typed/src/judge/stage_rights.rs	rust/crates/typed	kernel+test	13	0	0	1	0	3	0	0	8	1	0	0	-
@@ -4676,7 +4676,8 @@ rust/crates/typed/src/owner_counter/address.rs	rust/crates/typed	kernel+test	12	
 rust/crates/typed/src/owner_counter/address_step.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w21_c07_steps
 rust/crates/typed/src/owner_counter/admission.rs	rust/crates/typed	kernel	5	0	4	0	0	0	0	0	0	1	4	0	-
 rust/crates/typed/src/page_note.rs	rust/crates/typed	kernel+test	5	0	1	0	0	3	0	0	1	0	0	0	-
-rust/crates/typed/src/pending.rs	rust/crates/typed	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
+rust/crates/typed/src/pending.rs	rust/crates/typed	kernel	5	0	0	2	0	0	0	3	0	0	0	0	-
+rust/crates/typed/src/pending/pending_step.rs	rust/crates/typed	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w25_c02_steps
 rust/crates/typed/src/place_census.rs	rust/crates/typed	kernel+test	32	0	0	2	0	4	0	12	10	4	0	0	-
 rust/crates/typed/src/place_census/admission.rs	rust/crates/typed	kernel	5	2	3	0	0	0	0	0	0	0	5	0	typed_engine_steps
 rust/crates/typed/src/place_census/place_census_step.rs	rust/crates/typed	kernel+test	12	6	4	0	0	0	0	0	2	0	10	0	w19_c05_steps
@@ -4772,7 +4773,8 @@ rust/crates/typed/src/read/bound_step.rs	rust/crates/typed	kernel	12	12	0	0	0	0	
 rust/crates/typed/src/read/empty_range.rs	rust/crates/typed	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/typed/src/read/empty_range/occupied.rs	rust/crates/typed	kernel+test	4	1	1	0	0	0	0	0	2	0	2	0	empty_range
 rust/crates/typed/src/read/ended_page.rs	rust/crates/typed	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	ended_page
-rust/crates/typed/src/read/first_expiry.rs	rust/crates/typed	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
+rust/crates/typed/src/read/first_expiry.rs	rust/crates/typed	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
+rust/crates/typed/src/read/first_expiry/first_expiry_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c04_steps
 rust/crates/typed/src/read/first_expiry/proved.rs	rust/crates/typed	kernel+test	13	5	2	0	0	0	0	0	3	3	7	0	first_expiry
 rust/crates/typed/src/read/first_rows.rs	rust/crates/typed	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	first_rows;leaf_walk;page_hits
 rust/crates/typed/src/read/held.rs	rust/crates/typed	kernel+test	20	0	0	2	0	0	0	8	10	0	0	0	-
@@ -4826,7 +4828,8 @@ rust/crates/typed/src/seen.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	
 rust/crates/typed/src/series_axis.rs	rust/crates/typed	kernel	27	15	4	0	0	0	0	0	0	8	19	0	series_axis
 rust/crates/typed/src/series_buckets.rs	rust/crates/typed	kernel+test	85	0	0	6	0	0	0	43	32	4	0	0	-
 rust/crates/typed/src/series_buckets/bucket_step.rs	rust/crates/typed	kernel	14	13	1	0	0	0	0	0	0	0	14	0	w14_c06_steps
-rust/crates/typed/src/series_frames.rs	rust/crates/typed	kernel+test	21	0	0	4	0	4	0	5	8	0	0	0	-
+rust/crates/typed/src/series_frames.rs	rust/crates/typed	kernel+test	22	0	0	4	0	0	0	10	8	0	0	0	-
+rust/crates/typed/src/series_frames_step.rs	rust/crates/typed	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w25_c05_steps
 rust/crates/typed/src/series_resample.rs	rust/crates/typed	kernel+test	28	0	0	2	0	0	0	11	15	0	0	0	-
 rust/crates/typed/src/series_resample_step.rs	rust/crates/typed	kernel	9	9	0	0	0	0	0	0	0	0	9	0	w24_c19_steps
 rust/crates/typed/src/shown_sum.rs	rust/crates/typed	kernel	5	0	3	0	0	0	0	0	0	2	3	0	-
@@ -4875,12 +4878,14 @@ rust/crates/typed/src/submit/window.rs	rust/crates/typed	kernel	6	4	1	0	0	0	0	0	
 rust/crates/typed/src/summary_witness.rs	rust/crates/typed	kernel+test	29	0	0	5	0	2	0	14	7	1	0	0	-
 rust/crates/typed/src/summary_witness/quiet.rs	rust/crates/typed	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	quiet_values
 rust/crates/typed/src/summary_witness/witness_step.rs	rust/crates/typed	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w21_c05_steps
-rust/crates/typed/src/temporal_join.rs	rust/crates/typed	kernel+test	14	0	0	4	0	4	0	0	6	0	0	0	-
+rust/crates/typed/src/temporal_join.rs	rust/crates/typed	kernel+test	19	0	0	4	0	0	0	9	6	0	0	0	-
+rust/crates/typed/src/temporal_join/join_step.rs	rust/crates/typed	kernel+test	12	9	0	0	0	0	0	0	3	0	9	0	w25_c06_steps
 rust/crates/typed/src/temporal_join/spans.rs	rust/crates/typed	kernel	7	6	1	0	0	0	0	0	0	0	7	0	time_spans
 rust/crates/typed/src/text.rs	rust/crates/typed	kernel+test	49	0	0	6	0	2	0	33	7	1	0	0	-
 rust/crates/typed/src/text/chunk_step.rs	rust/crates/typed	kernel	1	1	0	0	0	0	0	0	0	0	1	0	text_chunk
 rust/crates/typed/src/text/text_step.rs	rust/crates/typed	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c06_steps
-rust/crates/typed/src/total_basis.rs	rust/crates/typed	kernel+test	14	0	0	2	0	4	0	2	6	0	0	0	-
+rust/crates/typed/src/total_basis.rs	rust/crates/typed	kernel+test	14	0	0	2	0	0	0	6	6	0	0	0	-
+rust/crates/typed/src/total_basis_step.rs	rust/crates/typed	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	w25_c07_steps
 rust/crates/typed/src/total_rule.rs	rust/crates/typed	kernel+test	12	6	0	0	0	0	0	0	5	1	6	0	total_rule
 rust/crates/typed/src/witness_expiry.rs	rust/crates/typed	kernel	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/typed/src/workspace.rs	rust/crates/typed	kernel+test	105	0	0	42	0	0	0	50	13	0	0	0	-
