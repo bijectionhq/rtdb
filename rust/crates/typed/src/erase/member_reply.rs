@@ -42,7 +42,7 @@ pub fn answers(reply: Reply, ceiling: Option<u64>, limit: usize) -> bool {
     reply.of_member && at_ceiling && reply.hits <= limit && goes_on && reply.hits_fit
 }
 
-/// A routed reader additionally accounts for every binding candidate examined.
+/// Every scan accounts for examined candidates, including rows hidden by a mask.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (reply.of_member && (ceiling is None || ceiling->0 == reply.ceiling) && scanned <= rows
         && reply.hits <= scanned && reply.hits <= limit && !(reply.next is Stuck)
@@ -51,4 +51,25 @@ pub fn answers(reply: Reply, ceiling: Option<u64>, limit: usize) -> bool {
 pub fn routed(reply: Reply, ceiling: Option<u64>, scanned: u32, rows: u32, limit: usize) -> bool {
     answers(reply, ceiling, limit) && scanned <= rows && reply.hits as u64 <= scanned as u64
         && (rows != 0 || matches!(reply.next, Next::End))
+}
+
+/// The part of an asked budget that one page may spend.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if asked < most { asked } else { most })))]
+pub fn page_budget(asked: u32, most: u32) -> u32 {
+    if asked < most { asked } else { most }
+}
+
+/// The rows left after a member page. None is left to a page that read more than it was given.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> scanned <= rows,
+    out matches Some(left) ==> left + scanned == rows,
+))]
+pub fn rows_left(rows: u32, scanned: u32) -> Option<u32> {
+    if scanned <= rows { Some(rows - scanned) } else { None }
+}
+
+/// Whether a page may say that it is the last one: every member was read, and no budget ended first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (drained && visits > 0 && rows > 0)))]
+pub fn completes(drained: bool, visits: u32, rows: u32) -> bool {
+    drained && visits > 0 && rows > 0
 }

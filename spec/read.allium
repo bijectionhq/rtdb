@@ -1,4 +1,9 @@
 -- allium: 3
+-- A fused answer identifies each physical version once and uses each component rank at most once.
+-- A rank requires the requested source, a contributing weight and a position within the reported population.
+-- Repeated rows and columnar transports follow the same rule.
+-- A spatial page can suspend a right probe only on its final left row.
+-- The next probe resumes exactly that inner cursor before visiting any new left row.
 -- A co-located binary page preserves admitted row order, using id as key, place as routing label and local committed position as epoch.
 -- Each occurrence of the selected query contributes exactly one cell from the named binary column, including repeated values.
 -- The column must be declared binary even on an empty page.
@@ -593,6 +598,11 @@ entity TypedRead {
     -- The caller can reopen a retained cut or use a new cut for the next page.
     -- Within a storage key valid starts are ascending in either key direction.
     -- The same physical position orders typed and Arrow primary slices and excludes the cursor itself.
+    -- Admission spans all Arrow batches or all native rows in one walk.
+    -- A continuation advances even on an empty page. Primary cursors may cover examined keys beyond the last returned row.
+    -- Ordered cursors match the last returned position at the precision of its retained ties.
+    -- Unit pages count distinct physical keys, keep each key's slices together, and resume at the last emitted key.
+    -- A supplied unit start must decode as a single selected storage key before the first row is examined.
     -- The winning assertion covers older assertions even when hidden or expired, and a staged key replaces its committed timeline before visibility.
     -- The Arrow input includes all residual fields, evaluates the mask in slice order and nulls unrequested declared fields only after selection.
     -- A selected sparse null retains its row identity and origin, unlike a vacant key.

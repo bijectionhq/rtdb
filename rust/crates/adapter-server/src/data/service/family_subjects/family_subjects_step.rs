@@ -68,21 +68,6 @@ pub(crate) fn work_positive(visits: u32, rows: u32) -> bool {
     visits != 0 && rows != 0
 }
 
-/// The part of an asked budget that one page may spend.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == least(asked as int, most as int)))]
-pub(crate) fn page_budget(asked: u32, most: u32) -> u32 {
-    if asked < most { asked } else { most }
-}
-
-/// The rows left after a member page. None is left to a page that read more than it was given.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> scanned <= rows,
-    out matches Some(left) ==> left + scanned == rows,
-))]
-pub(crate) fn rows_left(rows: u32, scanned: u32) -> Option<u32> {
-    if scanned <= rows { Some(rows - scanned) } else { None }
-}
-
 /// The nanoseconds that the member reads of a call may take. A call without a deadline has the most.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <= most,

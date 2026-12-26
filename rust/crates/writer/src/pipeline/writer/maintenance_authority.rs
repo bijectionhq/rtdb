@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use rtdb_typed::{
     model::IndexStageExpiry,
     submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
@@ -13,9 +11,6 @@ use rtdb_value::{
 };
 
 use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, plan_step, ports::AfterCutControl};
-
-/// How long a page's retry key is comparable. A page is tried again within one order alone.
-const PAGE_RETRY_WINDOW: Duration = Duration::from_secs(60);
 
 /// One host maintenance order. The request travels inside the permit so a queued use cannot substitute its target.
 pub(in crate::pipeline) struct MaintenancePermit {
@@ -63,15 +58,14 @@ impl WriterHandle {
 
 impl WriterCore {
     /// The retry key of one page. A page names rows, and its receipt keeps the key past an erase of them, so the key is drawn and
-    /// not derived from the page, and it ends with its receipt after [`PAGE_RETRY_WINDOW`]. The next page has another key and is
+    /// not derived from the page, and it ends with its receipt after the shared maintenance window. The next page has another key and is
     /// decided from what is stored then.
     async fn page_key(&self) -> Result<RetryIdentity> {
-        let window = PAGE_RETRY_WINDOW.min(self.history_window()?);
-        let window = i64::try_from(window.as_micros()).unwrap_or(i64::MAX);
-        let horizon = Timestamp(self.keeper_time().await?.lower().0.saturating_add(window));
+        let history = self.history_window()?;
+        let lower = self.keeper_time().await?.lower();
         let mut nonce = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(rtdb_effects::entropy_failed)?;
-        RetryIdentity::bounded(horizon, nonce)
+        rtdb_typed::submit::maintenance_key(Timestamp(lower.0), history, nonce)
     }
 
     /// Orders an exact page nominated by this writer's automatic-expiry worker.

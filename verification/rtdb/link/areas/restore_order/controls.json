@@ -19,5 +19,19 @@
     "find": "    if cut >= head {\n        if custody",
     "replace": "    if cut > head {\n        if custody",
     "theorem": "link_order"
+  },
+  {
+    "name": "seal_ignores_filter",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "reserved && at_source && same_filter",
+    "replace": "reserved && at_source",
+    "theorem": "link_split_child_spec"
+  },
+  {
+    "name": "settlement_reuses_last_time",
+    "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "find": "(at as int) == (previous as int) + 1",
+    "replace": "(at as int) == (previous as int)",
+    "theorem": "link_settlement_time_spec"
   }
 ]

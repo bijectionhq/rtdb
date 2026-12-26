@@ -127,4 +127,94 @@ theorem a_cut_one_below_the_head_is_not_the_head : order 6 7 false true = .rewin
 #print axioms an_ordered_restore_answers_its_cut
 #print axioms a_stamp_changes_no_answer
 
+/-- A reservation is supplied by the host. The engine also checks the physical
+parent cut and compares the filter recorded for this exact child. -/
+def splitChild (reserved atSource sameFilter : Bool) : Prop :=
+  reserved = true ∧ atSource = true ∧ sameFilter = true
+
+/-- All reservations are checked before the predecessor can become terminal. -/
+def splitReady {Child : Type} (facts : Child → Bool × Bool × Bool) (children : List Child) : Prop :=
+  children ≠ [] ∧ children.Nodup ∧ ∀ child ∈ children,
+    splitChild (facts child).1 (facts child).2.1 (facts child).2.2
+
+theorem wrong_filter_blocks_split {Child : Type} {facts : Child → Bool × Bool × Bool}
+    {children : List Child} {child : Child} (selected : child ∈ children)
+    (wrong : (facts child).2.2 = false) : ¬ splitReady facts children := by
+  intro ready
+  have good := (ready.2.2 child selected).2.2
+  rw [wrong] at good
+  contradiction
+
+/-- The order time of a member with outstanding work and a previous stamp. -/
+def settlementTime (required previous stamp : Int) : Prop :=
+  previous < 9223372036854775807 ∧
+    (if required > previous then stamp = required else stamp = previous + 1)
+
+theorem settlement_is_least {required previous stamp : Int}
+    (ordered : settlementTime required previous stamp) :
+    previous < stamp ∧ required ≤ stamp ∧
+      ∀ candidate, previous < candidate → required ≤ candidate → stamp ≤ candidate := by
+  unfold settlementTime at ordered
+  obtain ⟨_, chosen⟩ := ordered
+  split at chosen <;> subst stamp <;> refine ⟨by omega, by omega, ?_⟩ <;>
+    intro candidate later covers <;> omega
+
+/-- Resolution discharges only the member for which installation succeeded.
+The pending map is an observation of the shared ledger. -/
+def remaining {Member : Type} (pending : Member → Option Int) (installed : Member → Bool)
+    (member : Member) : Option Int :=
+  if installed member then none else pending member
+
+theorem settlement_redrive {Member : Type} (pending : Member → Option Int)
+    (first retry : Member → Bool) :
+    remaining (remaining pending first) retry =
+      remaining pending (fun member => first member || retry member) := by
+  funext member
+  cases h : first member <;> cases k : retry member <;> simp [remaining, h, k]
+
+theorem deferred_still_owed {Member : Type} {pending : Member → Option Int}
+    {installed : Member → Bool} {member : Member} {stamp : Int}
+    (was : pending member = some stamp) (failed : installed member = false) :
+    remaining pending installed member = some stamp := by
+  simp [remaining, failed, was]
+
+/-- Observable state of an admitted restore. A copy has its own birth
+position in the child's history, even if its parent did not rewind. -/
+structure FamilyEffect where
+  head : Nat
+  incarnation : Nat
+  intake : Nat
+  marker : Option Nat
+  birth : Option Nat
+  deriving DecidableEq
+
+def familyEffect (cap head incarnation intake : Nat) (keep : Bool) : FamilyEffect :=
+  let copy := if keep then some (head + 1) else none
+  if cap < head then
+    ⟨head + 1, incarnation + 1, intake + 1, some (head + 1), copy⟩
+  else
+    ⟨head, incarnation, if keep then intake + 1 else intake, none, copy⟩
+
+theorem restore_current (head incarnation intake : Nat) (keep : Bool) :
+    familyEffect head head incarnation intake keep =
+      ⟨head, incarnation, if keep then intake + 1 else intake, none,
+        if keep then some (head + 1) else none⟩ ∧
+    order head head false true = .nothing := by
+  simp [familyEffect, order]
+
+theorem rewind_and_copy_share_intake {cap head marker incarnation intake : Nat}
+    (step : restoreMarker cap head marker) :
+    familyEffect cap head incarnation intake true =
+      ⟨marker, incarnation + 1, intake + 1, some marker, some marker⟩ ∧
+    order cap head false true = .rewind cap := by
+  obtain ⟨below, _, rfl⟩ := step
+  simp [familyEffect, order, below, Nat.not_le.mpr below]
+
+#print axioms restore_current
+#print axioms rewind_and_copy_share_intake
+#print axioms settlement_is_least
+#print axioms settlement_redrive
+#print axioms deferred_still_owed
+#print axioms wrong_filter_blocks_split
+
 end RTDB.System.OrderedRestore

@@ -426,13 +426,30 @@ A named fork writes a control entry immediately after its inherited cut.
 It records no global, client key, retry receipt or external clock sample.
 The lower-level fork remains available for a replica already supplied with the authoritative birth position.
 
+The [family transitions](../../rust/crates/typed-memory/src/memory/family/transition.rs) register a root, fork a child and retire a member together with its history lease.
 A directory turn records all changed heads under one epoch.
-The restore implementation checks the cap, deadlines and marker before registering an optional copy under the same erase ledger lock.
-After registration, publication of the birth and marker is infallible.
-The visibility boundary for the directory, receipt and any host evidence is release of the caller's exclusive turn.
-The host owns child naming, its token key, suspension and custody, admission and signed evidence.
-The engine checks membership at the claimed parent cut before terminal succession and seals the shared ledger against further writes.
-The configured retention tier determines the maximum terminal hold.
+For expiry and control operations, `Families::control` checks capacity before handing over the engine and records a changed head even when the caller loses the reply.
+A read or floor raise can still proceed at the last epoch.
+
+A restore selects the database, position and exact time of a retained cut.
+Selecting the current head consumes no stamp or epoch unless the caller keeps a copy.
+In that case only the copy receives a birth entry.
+A rewind checks the cap, deadlines and marker before registering the optional copy under the same erase ledger lock.
+The copy starts from the old head and appears in the same intake epoch as the marker.
+The caller holds the exclusive turn through publication of the directory, receipt and any host evidence.
+
+The host owns naming, token keys, suspension, custody, reservation evidence and the retention tier.
+RTDB checks the closing head and physical parentage before sealing the writer.
+A range split also checks distinct child identities and agreement between the requested filters and the host's reservation commitments.
+An ancestor source must lie within the shared prefix through every intervening birth, using the same rule as inherited receipts.
+A failed check leaves the writer open.
+
+After an ordered submission, call `Turn::settle` with the participant and the live member map even if the answer was lost or redacted.
+It records the participant's head and derives outstanding work from the erase ledger.
+A member that cannot publish stays masked and appears in `SettlementReport::deferred`.
+Other members can finish in that turn.
+Retry from any surviving member of the family, including after the issuer retires.
+The caller drives retries. There is no background worker.
 
 Each local subject intake seals its root, selection, effective scope, family retirement revision, epoch, current member and exclusive position.
 A later birth is outside the intake.

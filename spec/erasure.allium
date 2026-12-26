@@ -1819,7 +1819,12 @@ rule FamilyEraseCompletesInTwoPhases {
 
 -- The read walks the fixed member IDs in order and applies each member's current family mask.
 -- Each member scans bindings and lineage attachments at its fixed intake cut under the admitted logical place scope.
--- The hosted continuation keeps the table, owner window and exclusive candidate position together.
+-- Hosted and embedded continuations keep the table, owner window and exclusive candidate position together.
+-- Both profiles use the same strict ordered reader at one place, paying for every examined candidate even when its binding is filtered out.
+-- Every member exchange consumes a visit and the remaining row allowance bounds the exchange before hydration.
+-- One page spends at most 256 visits and 4096 candidates, each further bounded by its caller.
+-- The member's last examined index suffix resumes inside the place, and an empty suffix resumes beyond that place.
+-- Exhausting the final allowance returns an incomplete page even if the next exchange proves that no work remains.
 -- It advances to the next owner window only when the current window is exhausted and to lineage attachments only when all binding windows are exhausted.
 -- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
 -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
@@ -2258,3 +2263,9 @@ rule FamilyEraseCompletesInTwoPhases {
 -- A retired head, changed selection or repeated continuation never advances a successful page.
 -- The member-answer judgement is shared with routed reads, including ceiling, member, place and progress checks.
 -- Every member's observed custody cover joins the page even when a subsequent visit refuses.
+-- A committed local erase remains committed when a descendant cannot yet order a resolution.
+-- The erasure ledger retains that member's obligation and masks the erased content until settlement.
+-- Every member with a live pending obligation is tried independently, including when a retry can no longer disclose the original receipt.
+-- An idle member spends no position.
+-- The resolution stamp is the latest pending erase time or one tick past the member's prior head, whichever is later.
+-- An exhausted clock leaves the debt outstanding and cannot prevent other members from settling.

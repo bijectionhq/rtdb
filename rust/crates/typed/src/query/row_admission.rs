@@ -1,0 +1,225 @@
+//! Streaming page validation for clients with native or columnar answers.
+//! Feed one page in delivery order, across all batches. Stop at the first
+//! rejected row and call `finish` even for an empty page. The caller still
+//! checks projection, staged origins and the definition at the served cut
+//! (see [`super::Query::check_row_page`] for table-dependent tie rules).
+use super::{binding, effective_limit, row_admission_step as step, unit_page_key};
+use crate::{
+    filter::{Keyset, OrderKey, Predicate},
+    model::{MAX_KEY_BYTES, Value},
+    read::{primary_cmp, primary_position},
+};
+
+fn selected(predicate: &Predicate, place: &[u8], id: &[u8]) -> bool {
+    (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
+        && predicate.admits_place(place)
+}
+
+fn selected_key(predicate: &Predicate, key: &[u8]) -> bool {
+    binding::row_named(key, MAX_KEY_BYTES).is_some_and(|(place, _)| predicate.admits_place(place))
+}
+
+fn selected_position(predicate: &Predicate, order: &[OrderKey], cursor: &Keyset) -> bool {
+    cursor.ties(order).is_some()
+        && matches!(cursor.0.get(order.len()), Some(Value::Id(id)) if (1..=MAX_KEY_BYTES).contains(&id.len()))
+        && cursor.place(order).is_none_or(|place| {
+            (1..=MAX_KEY_BYTES).contains(&place.len()) && predicate.admits_place(place)
+        })
+}
+
+/// A row page sorted by column values, then id and the retained ties.
+pub struct OrderedPage<'a> {
+    predicate: &'a Predicate,
+    order: &'a [OrderKey],
+    after: Option<&'a Keyset>,
+    last: Option<Keyset>,
+}
+
+impl<'a> OrderedPage<'a> {
+    pub fn new(predicate: &'a Predicate, order: &'a [OrderKey], after: Option<&'a Keyset>) -> Option<Self> {
+        if after.is_some_and(|key| !selected_position(predicate, order, key)) { return None; }
+        Some(Self { predicate, order, after, last: None })
+    }
+
+    /// The input key carries exactly the order values and id before ties.
+    #[must_use]
+    pub fn push(&mut self, key: Keyset, place: &[u8], start: i64) -> bool {
+        let Some(Value::Id(id)) = key.0.get(self.order.len()) else { return false };
+        if key.0.len() != self.order.len() + 1 || !selected(self.predicate, place, id) { return false; }
+        let position = key.with_ties(place, start, true, true);
+        let follows = self.last.as_ref().map_or_else(
+            || self.after.is_none_or(|bound| bound.precedes_position(self.order, &position)),
+            |prev| Keyset::compare(self.order, prev, &position).is_lt(),
+        );
+        self.last = Some(position);
+        follows
+    }
+
+    #[must_use]
+    pub fn finish(self, boundary: Option<&Keyset>) -> bool {
+        boundary.is_none_or(|resume| {
+            step::admits_row_boundary(
+                selected_position(self.predicate, self.order, resume)
+                    && resume.is_page_position(self.order, self.predicate.spans_places(), resume.valid_start(self.order).is_some()),
+                self.after.map(|bound| bound.precedes_position(self.order, resume)),
+                self.last.map(|last| last.0.starts_with(&resume.0)),
+            )
+        })
+    }
+}
+
+type Position<'a> = (&'a [u8], Option<i64>);
+
+enum Mode<'a> {
+    Primary { reverse: bool, boundary: Option<Position<'a>> },
+    Unit { limit: usize, identities: usize, boundary: Option<&'a [u8]> },
+}
+
+/// A primary or unit page. Both walk physical identities, with valid starts
+/// ascending within an identity even when the primary key order is reversed.
+pub struct StoragePage<'a> {
+    predicate: &'a Predicate,
+    lower: Option<Position<'a>>,
+    last: Option<(Vec<u8>, i64)>,
+    mode: Mode<'a>,
+}
+
+impl<'a> StoragePage<'a> {
+    pub fn primary(
+        predicate: &'a Predicate, reverse: bool, after: Option<&'a Keyset>, resume: Option<&'a Keyset>,
+    ) -> Option<Self> {
+        let lower = after.and_then(primary_position);
+        let boundary = resume.and_then(primary_position);
+        if !step::primary_cursor_presence_valid(after.is_some(), lower.is_some(), resume.is_some(), boundary.is_some())
+            || lower.is_some_and(|(key, _)| !selected_key(predicate, key))
+            || lower.zip(boundary).is_some_and(|((_, start), (_, end))| start.is_some() != end.is_some())
+        {
+            return None;
+        }
+        Some(Self { predicate, lower, last: None, mode: Mode::Primary { reverse, boundary } })
+    }
+
+    pub fn unit(
+        predicate: &'a Predicate, limit: u32, after: Option<&'a Keyset>, resume: Option<&'a Keyset>,
+    ) -> Option<Self> {
+        let lower = match after {
+            Some(cursor) => Some((unit_page_key(cursor).filter(|key| selected_key(predicate, key))?, None)),
+            None => None,
+        };
+        let boundary = match resume {
+            Some(cursor) => Some(unit_page_key(cursor)?),
+            None => None,
+        };
+        let mode = Mode::Unit { limit: effective_limit(limit), identities: 0, boundary };
+        Some(Self { predicate, lower, last: None, mode })
+    }
+
+    #[must_use]
+    pub fn push(&mut self, place: &[u8], id: &[u8], from: i64) -> bool {
+        if !selected(self.predicate, place, id) { return false; }
+        let key = rtdb_value::place::row_key(place, id);
+        let bound = self.last.as_ref().map(|(key, start)| (key.as_slice(), Some(*start))).or(self.lower);
+        let reverse = matches!(self.mode, Mode::Primary { reverse: true, .. });
+        if bound.is_some_and(|bound| !primary_cmp(reverse, &key, from, bound).is_gt()) { return false; }
+        if let Mode::Unit { identities, .. } = &mut self.mode {
+            if self.last.as_ref().is_none_or(|(previous, _)| previous != &key) { *identities += 1; }
+        }
+        self.last = Some((key, from));
+        true
+    }
+
+    #[must_use]
+    pub fn finish(self) -> bool {
+        match self.mode {
+            Mode::Primary { reverse, boundary } => boundary.is_none_or(|end| {
+                step::admits_row_boundary(
+                    selected_key(self.predicate, end.0),
+                    self.lower.map(|start| primary_cmp(reverse, end.0, end.1.unwrap_or(i64::MIN), start).is_gt()),
+                    self.last.map(|(key, from)| primary_cmp(reverse, &key, from, end).is_le()),
+                )
+            }),
+            Mode::Unit { limit, identities, boundary } => {
+                step::unit_rows_limit_valid(identities, limit)
+                    && boundary.is_none_or(|end| self.last.is_some_and(|(key, _)| key.as_slice() == end))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{filter::{Column, ValidSelect}, model::TableName};
+
+    fn predicate() -> Predicate {
+        Predicate {
+            table: TableName::new("app", "docs").unwrap(),
+            places: [b"public".to_vec()].into(),
+            families: Default::default(), valid: ValidSelect::All, filter: None,
+        }
+    }
+
+    fn key(place: &[u8], id: &[u8], from: Option<i64>) -> Keyset {
+        let mut key = Keyset(vec![Value::Binary(rtdb_value::place::row_key(place, id))]);
+        if let Some(from) = from { key.0.push(Value::Timestamp(from)); }
+        key
+    }
+
+    #[test]
+    fn unit_pages_require_a_selected_start_and_count_identities_across_slices() {
+        let p = predicate();
+        for bad in [
+            Keyset(vec![]), Keyset(vec![Value::Binary(vec![1])]),
+            key(b"public", b"", None), key(b"private", b"a", None), key(b"public", b"a", Some(0)),
+        ] {
+            assert!(StoragePage::unit(&p, 1, Some(&bad), None).is_none());
+        }
+        let a = key(b"public", b"a", None);
+        let b = key(b"public", b"b", None);
+        let mut one = StoragePage::unit(&p, 1, Some(&a), Some(&b)).unwrap();
+        assert!(one.push(b"public", b"b", 1));
+        assert!(one.push(b"public", b"b", 2));
+        assert!(one.finish());
+        let mut two = StoragePage::unit(&p, 1, None, None).unwrap();
+        assert!(two.push(b"public", b"a", 0));
+        assert!(two.push(b"public", b"b", 0));
+        assert!(!two.finish());
+        let mut repeated = StoragePage::unit(&p, 1, Some(&a), None).unwrap();
+        assert!(!repeated.push(b"public", b"a", 1));
+        assert!(!StoragePage::unit(&p, 1, None, Some(&b)).unwrap().finish());
+    }
+
+    #[test]
+    fn reverse_primary_keys_keep_starts_ascending_and_cover_the_last_row() {
+        let p = predicate();
+        let lower = key(b"public", b"b", Some(1));
+        let end = key(b"public", b"a", Some(3));
+        let mut page = StoragePage::primary(&p, true, Some(&lower), Some(&end)).unwrap();
+        assert!(page.push(b"public", b"b", 2));
+        assert!(page.push(b"public", b"a", 0));
+        assert!(page.finish());
+        let mut short = StoragePage::primary(&p, true, Some(&lower), Some(&end)).unwrap();
+        assert!(short.push(b"public", b"a", 4));
+        assert!(!short.finish());
+        assert!(!StoragePage::primary(&p, true, Some(&end), Some(&lower)).unwrap().finish());
+        let malformed = Keyset(vec![Value::Id(vec![1])]);
+        assert!(StoragePage::primary(&p, true, None, Some(&malformed)).is_none());
+        assert!(StoragePage::primary(&p, true, Some(&lower), Some(&key(b"public", b"a", None))).is_none());
+    }
+
+    #[test]
+    fn descending_order_keeps_id_ties_ascending_and_matches_resume_precision() {
+        let p = predicate();
+        let order = [OrderKey { column: Column::Field("rank".into()), descending: true }];
+        let at = |rank, id| Keyset(vec![Value::Timestamp(rank), Value::Id(vec![id])]);
+        let start = at(4, 1);
+        let mut page = OrderedPage::new(&p, &order, Some(&start)).unwrap();
+        assert!(page.push(at(4, 2), b"public", 0));
+        assert!(page.push(at(3, 1), b"public", 0));
+        assert!(page.finish(Some(&at(3, 1))));
+        assert!(!OrderedPage::new(&p, &order, Some(&start)).unwrap().finish(Some(&start)));
+        let mut page = OrderedPage::new(&p, &order, None).unwrap();
+        assert!(page.push(at(3, 2), b"public", 0));
+        assert!(!page.finish(Some(&at(3, 1))));
+    }
+}

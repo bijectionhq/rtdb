@@ -9,12 +9,12 @@ use rtdb_adapter_api::{evidence::member_read, typed};
 use rtdb_cell::pool_reads::FamilyRoster;
 use rtdb_database::{
     feeds::AdapterReadGrant,
-    serving::{FamilySubjectGrant, MemberRead, MemberSubjectPosition, MemberSubjectWork, HostedDatabase},
+    serving::{FamilySubjectGrant, MemberRead, MemberSubjectWork, HostedDatabase},
 };
 use rtdb_grpc::{admission::Admitted, origin::{RequestOrigin, GATEWAY_RELAY_WITNESS_HEADER}};
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_typed::{
-    erase::binding::{BoundUnit, SubjectScan},
+    erase::binding::{BoundUnit, MemberSubjectPosition, SubjectScan},
     filter::Predicate,
     model::MAX_KEY_BYTES,
     query::effective_limit,
@@ -53,8 +53,8 @@ mod family_subjects_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 use family_subjects_step::{self as step, Failure, RootNamed, Told};
-use member_step::{ActorKey, ClientClaim, Seat, Stands, Work, admits_client, admits_delegate, completes, position_fits, reads_at, stands, work};
-use rtdb_typed::erase::member_reply::{Next, Reply, routed};
+use member_step::{ActorKey, ClientClaim, Seat, Stands, Work, admits_client, admits_delegate, position_fits, reads_at, stands, work};
+use rtdb_typed::erase::member_reply::{Next, Reply, completes, page_budget, routed, rows_left};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
 use crate::data::{adapter::right_of, writer_step::read_needs};
@@ -528,8 +528,8 @@ impl FamilySubjects {
         };
 
         let mut selected = None;
-        let mut visits = step::page_budget(selection.work.member_visits, 256);
-        let mut rows = step::page_budget(selection.work.rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut visits = page_budget(selection.work.member_visits, 256);
+        let mut rows = page_budget(selection.work.rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
         let mut progress = if after.is_empty() {
             Progress::Discover(FamilyRoster::new(root))
         } else {
@@ -558,14 +558,14 @@ impl FamilySubjects {
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
                     observe_wire_edep(report, page.reply.admitted_edep())?;
-                    rows = step::rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
+                    rows = rows_left(rows, page.reply.rows_scanned).ok_or_else(incomplete)?;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
                         selected = Some(page);
                         break;
                     }
                 }
-                completes(cursor.current, cursor.members.len(), visits, rows)
+                completes(cursor.current == cursor.members.len(), visits, rows)
             }
         };
         capability.check(self.wall.now()).map_err(member_error)?;

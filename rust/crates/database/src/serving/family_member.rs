@@ -4,9 +4,8 @@ use std::{num::NonZeroU32, sync::Arc};
 
 use rtdb_log::DatabaseLog;
 use rtdb_typed::{
-    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectHit, SubjectScan, require_subject_routes},
+    erase::binding::{self, BindingRef, DescendantBindingProbe, MemberSubjectPosition, SubjectPage, SubjectScan, require_subject_routes},
     filter::Predicate,
-    read::SubjectCandidatePosition,
 };
 use rtdb_value::{
     coord::{Cut, DatabaseId, TimedCut, Version},
@@ -32,25 +31,9 @@ pub enum MemberRead {
     Dormant,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct MemberSubjectPosition {
-    pub table: u32,
-    pub part: u32,
-    pub after: Option<SubjectCandidatePosition>,
-}
-
 pub enum MemberSubjectWork {
     Intake,
     Scan { ceiling: u64, position: MemberSubjectPosition, rows: NonZeroU32 },
-}
-
-#[derive(Default)]
-pub struct MemberSubjectPage {
-    pub ceiling: u64,
-    pub hits: Vec<SubjectHit>,
-    pub next: Option<MemberSubjectPosition>,
-    pub custody_edep: Option<u64>,
-    pub rows_scanned: u32,
 }
 
 /// The member's pool-scoped durable history, available even when it has no writer.
@@ -159,7 +142,7 @@ impl HostedDatabase {
         work: MemberSubjectWork,
         limit: u32,
         cancellation: &CancellationToken,
-    ) -> Result<(MemberSubjectPage, Arc<dyn AdapterReadDelivery>)> {
+    ) -> Result<(SubjectPage, Arc<dyn AdapterReadDelivery>)> {
         cancellation
             .run_until_cancelled(async {
                 if *history.log.database().as_bytes() != self.database_id() {
@@ -235,7 +218,7 @@ impl HostedDatabase {
                             }
                             let evidence = head.owner_read_evidence();
                             let custody_edep = evidence.edep_at(cut.basis.version())?;
-                            let mut result = MemberSubjectPage { ceiling, custody_edep, ..Default::default() };
+                            let result = SubjectPage { ceiling, custody_edep, ..Default::default() };
                             let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
                             let start = position.table as usize;
                             if start >= tables.len() { return Err(incomplete()); }
@@ -263,18 +246,7 @@ impl HostedDatabase {
                                 let page = family_subject_rows(
                                     &head, &head, &storage, cut, &scope, query, None, after, rows,
                                 ).await?;
-                                result.hits = page.hits;
-                                result.rows_scanned = page.rows_scanned;
-                                result.custody_edep = result.custody_edep.max(page.custody_edep);
-                                let table = index as u32;
-                                result.next = if page.next.is_some() {
-                                    Some(MemberSubjectPosition { table, part, after: page.next })
-                                } else if index == 0 && readable[1] {
-                                    Some(MemberSubjectPosition { table: 1, part: 0, after: None })
-                                } else {
-                                    None
-                                };
-                                break;
+                                return Ok(page.finish(ceiling, index as u32, part, readable[1], custody_edep));
                             }
                             Ok(result)
                         },

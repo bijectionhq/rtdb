@@ -1464,6 +1464,24 @@ impl MemoryDatabase {
         let basis = self.open_retained(BasisSelector::Exact(Version(cap)))?;
         let cap = basis.cut().position();
         let retained = basis.into_coverage().as_ref();
+        let selected = family::transition::FamilyCut { database: self.id, position: cap, time: retained.time };
+        match self.restore_target(selected) {
+            family_step::RestoreTarget::Unchanged => {
+                let mut family = self.erasures.lock().expect("memory erase ledger");
+                if !family.open(DatabaseId(self.id)) {
+                    return Err(Anomaly::gone("The memory database is sealed"));
+                }
+                let copy = keep.map(|child| self.fork_with_birth_locked(
+                    child.id, self.head, child.token_key, ForkShare::Branch(None), &mut family,
+                )).transpose()?;
+                return Ok((self.cut(), copy));
+            }
+            family_step::RestoreTarget::Rewind(_) => {},
+            family_step::RestoreTarget::Exhausted => return Err(Anomaly::from_code(
+                Kind::Incorrect(IncorrectKind::Invalid).code(), "Restore position exhausted",
+            )),
+            family_step::RestoreTarget::Retired | family_step::RestoreTarget::Invalid => return Err(basis_ahead()),
+        }
         // A lane that is pending at the cap would have to tell again what lies below the floor.
         if let Some(after) = engine_step::lost_reaction(retained.reaction_history_after().map(|after| after.0), self.retention.floor) {
             self.retained(after)?;
@@ -2017,6 +2035,10 @@ impl MemoryDatabase {
             FeedSelection::Keyed(_, _) => Vec::new(),
         };
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
+    }
+
+    pub fn next_expiry(&self) -> Option<Timestamp> {
+        self.state.expiries.iter().next().map(|(at, _, _)| Timestamp(*at))
     }
 
     /// One bounded page of the live expiry index at a retained cut, ordered by expiry, table and storage key.

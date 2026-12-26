@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Only checked ledger mutations reach the irreversible purge phase.
+pub(super) struct LedgerChange<'a> {
+    table: &'a TableName,
+    key: Vec<u8>,
+    operation: EventOperation,
+    valid: ValidTime,
+}
+
 impl State {
     pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
         let mut tables = imbl::OrdMap::new();
@@ -334,23 +342,29 @@ impl State {
         Ok(())
     }
 
-    /// Applies the ledger rows a purge settles, which are puts and deletes alone, at the position it publishes.
-    pub(super) fn apply_settlement(
-        &mut self, database: [u8; 16], writes: &[Write], at: u64, time: Timestamp, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
-    ) -> Result<()> {
-        let Effects { delta, changes, feed, .. } = effects;
-        for (ordinal, write) in writes.iter().enumerate() {
+    pub(super) fn prepare_settlement(writes: &[Write], time: Timestamp) -> Result<Vec<LedgerChange<'_>>> {
+        writes.iter().map(|write| {
             let (table, key, operation, valid) = match write {
                 Write::Put { table, row } => (table, row.key(), EventOperation::Put(row.clone()), row.valid),
                 Write::Delete { table, key, valid, units } => (table, key.clone(), EventOperation::Delete(units.clone()), valid.at(time.0)),
                 _ => return Err(Anomaly::from_code(Kind::Fault(rtdb_value::error::FaultKind::Internal).code(), "A purge settles ledger rows alone")),
             };
+            Ok(LedgerChange { table, key, operation, valid })
+        }).collect()
+    }
+
+    /// Apply the refunds prepared before history or ledger mutation.
+    pub(super) fn apply_settlement(
+        &mut self, database: [u8; 16], rows: Vec<LedgerChange<'_>>, at: u64, time: Timestamp,
+        erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+    ) {
+        let Effects { delta, changes, feed, .. } = effects;
+        for (ordinal, LedgerChange { table, key, operation, valid }) in rows.into_iter().enumerate() {
             self.apply_row(database, table, key, operation, valid, at, time.0, ordinal, erased, delta, changes, feed);
         }
         for (key, entries) in delta.iter() {
             self.sections.entry(key.clone()).or_default().apply(entries);
         }
-        Ok(())
     }
 
     fn apply_row(

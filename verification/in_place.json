@@ -2557,18 +2557,15 @@
         "rtdb_adapter_server::data::service::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::member_served": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-        "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::page_budget": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::peer_lost": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::read_nanos": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::root_agrees": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-        "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::rows_left": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::skew_micros": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::work_positive": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-        "rtdb_adapter_server::data::service::family_subjects::member_step::completes": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
         "rtdb_adapter_server::data::service::family_subjects::member_step::phase": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
@@ -4720,12 +4717,6 @@
           "find": "{ return false; }\n        next += 1;",
           "replace": "{ return true; }\n        next += 1;"
         },
-        "w14_c05_family_subjects_page_budget": {
-          "function": "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::page_budget",
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "    if asked < most { asked } else { most }",
-          "replace": "    if asked < most { asked } else { asked }"
-        },
         "w14_c05_family_subjects_peer_lost": {
           "function": "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::peer_lost",
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
@@ -4743,12 +4734,6 @@
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
           "find": "        RootNamed::Another | RootNamed::Unreadable => false,",
           "replace": "        RootNamed::Another | RootNamed::Unreadable => true,"
-        },
-        "w14_c05_family_subjects_rows_left": {
-          "function": "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::rows_left",
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "{ Some(rows - scanned) }",
-          "replace": "{ Some(rows) }"
         },
         "w14_c05_family_subjects_skew_micros": {
           "function": "rtdb_adapter_server::data::service::family_subjects::family_subjects_step::skew_micros",
@@ -71063,6 +71048,9 @@
         "rtdb_typed::erase::dated_work::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
         "rtdb_typed::erase::hold_cover::covered": "rust/crates/typed/src/erase/hold_cover.rs",
         "rtdb_typed::erase::member_reply::answers": "rust/crates/typed/src/erase/member_reply.rs",
+        "rtdb_typed::erase::member_reply::page_budget": "rust/crates/typed/src/erase/member_reply.rs",
+        "rtdb_typed::erase::member_reply::rows_left": "rust/crates/typed/src/erase/member_reply.rs",
+        "rtdb_typed::erase::member_reply::completes": "rust/crates/typed/src/erase/member_reply.rs",
         "rtdb_typed::erase::member_reply::routed": "rust/crates/typed/src/erase/member_reply.rs",
         "rtdb_typed::erase::open_units::open_in_ledger": "rust/crates/typed/src/erase/open_units.rs",
         "rtdb_typed::erase::open_units::open_units": "rust/crates/typed/src/erase/open_units.rs",
@@ -71916,6 +71904,9 @@
         "rtdb_typed::query::answer_admission::admits_nearest_join_bounds": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::admits_vector_counts": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::admits_vector_exactness": "rust/crates/typed/src/query/answer_admission.rs",
+        "rtdb_typed::query::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+        "rtdb_typed::query::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
         "rtdb_typed::query::answer_admission::admits_vector_mode": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::admits_vector_route": "rust/crates/typed/src/query/answer_admission.rs",
         "rtdb_typed::query::answer_admission::admits_vector_served_rows": "rust/crates/typed/src/query/answer_admission.rs",
@@ -72700,6 +72691,18 @@
         "rust/crates/typed/src/submit/erase_only.rs"
       ],
       "controls": {
+        "w14_c05_family_subjects_rows_left": {
+          "function": "rtdb_typed::erase::member_reply::rows_left",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "{ Some(rows - scanned) }",
+          "replace": "{ Some(rows) }"
+        },
+        "w14_c05_family_subjects_page_budget": {
+          "function": "rtdb_typed::erase::member_reply::page_budget",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "    if asked < most { asked } else { most }",
+          "replace": "    if asked < most { asked } else { asked }"
+        },
         "query_admit_step__admits_nearest_join_bounds_ignores_exact": {
           "function": "rtdb_typed::query::answer_admission::admits_nearest_join_bounds",
           "file": "rust/crates/typed/src/query/answer_admission.rs",
@@ -72717,6 +72720,30 @@
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "find": ") -> bool {\n    (!recall_is_one || (served_exact && !after_approximate))\n        && (!served_exact || bound_is_two || bound_gt_within)",
           "replace": ") -> bool {\n    (!recall_is_one || (served_exact && !after_approximate))"
+        },
+        "row_boundary__empty_page_can_retreat": {
+          "function": "rtdb_typed::query::row_admission_step::admits_row_boundary",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
+          "replace": "valid && covered.unwrap_or(true)"
+        },
+        "row_boundary__repeats_final_row": {
+          "function": "rtdb_typed::query::row_admission_step::admits_row_boundary",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
+          "replace": "valid && advanced.unwrap_or(true)"
+        },
+        "query_admit_step__primary_cursor_presence_valid_ignores_resume": {
+          "function": "rtdb_typed::query::row_admission_step::primary_cursor_presence_valid",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    has_after == has_lower && has_resume == has_boundary",
+          "replace": "    has_after == has_lower"
+        },
+        "query_admit_step__unit_rows_limit_valid_allows_one_over": {
+          "function": "rtdb_typed::query::row_admission_step::unit_rows_limit_valid",
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    identities <= limit",
+          "replace": "    identities <= limit.saturating_add(1)"
         },
         "query_admit_step__admits_vector_mode_accepts_exact_unasked": {
           "function": "rtdb_typed::query::answer_admission::admits_vector_mode",
@@ -78756,6 +78783,8 @@
         "rtdb_typed_memory::memory::family_step::successor": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
+        "rtdb_typed_memory::memory::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
         "rtdb_typed_memory::memory::memory_step::admits_feed_transition": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::before_drop_first_version": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::check_series_feed": "rust/crates/typed-memory/src/memory/memory_step.rs",

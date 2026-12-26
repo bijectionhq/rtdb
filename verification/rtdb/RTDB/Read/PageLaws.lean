@@ -24,6 +24,26 @@ namespace RTDB.Read.PageLaws
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage
 
+/-- Each comparison is present exactly when there is a lower bound or
+last row respectively. A page may be empty and still have a lower bound. -/
+def rowBoundary (valid : Bool) (advanced covered : Option Bool) : Prop :=
+  valid = true ∧ advanced ≠ some false ∧ covered ≠ some false
+
+/-- In the query's order, even a run of empty fragments cannot return to
+its starting bound. A subsequent row must also lie beyond that bound. -/
+theorem row_boundaries_advance {start middle stop : Nat} {first second : Bool}
+    {covered : Option Bool}
+    (empty : rowBoundary first (some (decide (start < middle))) none)
+    (next : rowBoundary second (some (decide (middle < stop))) covered) :
+    start < stop ∧ ∀ row, stop < row → start < row := by
+  have left : start < middle := by simpa using empty.2.1
+  have right : middle < stop := by simpa using next.2.1
+  exact ⟨Nat.lt_trans left right, fun _ later => Nat.lt_trans (Nat.lt_trans left right) later⟩
+
+theorem cursor_covers_last {valid : Bool} {advanced : Option Bool} {last stop : Nat}
+    (page : rowBoundary valid advanced (some (decide (last ≤ stop)))) : last ≤ stop := by
+  simpa using page.2.2
+
 variable {K V : Type}
 
 /-- A version as the Verus laws read it: its valid time, whether it erases the row, and its commit position. -/

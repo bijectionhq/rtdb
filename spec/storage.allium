@@ -1,4 +1,10 @@
 -- allium: 3
+-- A quiescent family image binds all live database identities and histories to one intake directory and one erasure ledger per root.
+-- The exact set of live token keys authenticates every byte before any directory or database can open.
+-- A surviving descendant preserves its lineage row identity even after its ancestors have retired.
+-- A missing database, conflicting parent, repeated member, wrong key, omitted obligation or substituted record cannot produce a partial opening.
+-- All live histories in one lineage share the reopened erase ledger, including outstanding masks and pending settlement obligations.
+-- Independently opened copies share no mutable histories or obligations.
 -- Standalone and installation writers use one incremental decision format.
 -- Each entry binds its entire payload and any host metadata to the database, key and WAL sequence.
 -- The live and recovering writer decode the same record and check the same position and ancestry.

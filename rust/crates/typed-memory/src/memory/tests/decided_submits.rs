@@ -405,9 +405,12 @@ fn a_record_installs_only_on_the_log_it_was_decided_on() {
 fn a_restore_moves_the_log_and_a_checkpoint_keeps_its_name() {
     let mut db = seated();
     let decided = record(&mut db.fork_snapshot(), &denied_by_capacity());
-    // The restored state is that of the cut before it, and so are its rows.
     let before = db.state.ancestry;
-    db.restore(db.head, Timestamp(3)).unwrap();
+    let at = db.head;
+    db.restore(at, Timestamp(3)).unwrap();
+    assert_eq!(db.state.ancestry, before);
+    apply(&mut db, 4, vec![seat(2, "bob", b"unit/undo")]);
+    db.restore(at, Timestamp(5)).unwrap();
     assert_ne!(db.state.ancestry, before);
     assert!(matches!(db.install_decided(&decided), Err(Refusal::HistoryRegressed { .. })));
     let mut reopened = MemoryDatabase::from_snapshot_bytes(KEY, &db.export_snapshot_bytes().unwrap()).unwrap();

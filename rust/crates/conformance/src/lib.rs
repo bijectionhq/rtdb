@@ -15,8 +15,8 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::ChangeAction,
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit, SubjectHit, SubjectPage},
-    filter::{Keyset, Predicate},
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit, MemberSubjectPosition, SubjectHit, SubjectPage},
+    filter::Predicate,
     generation_floor::GenerationLease,
     interest::Selection,
     model::{Row, TableDef, TableName, Value},
@@ -561,7 +561,7 @@ pub trait Runner {
         subject: [u8; 32],
         ceiling: Option<u64>,
         limit: u32,
-        keyset: Option<Keyset>,
+        position: Option<MemberSubjectPosition>,
     ) -> impl Future<Output = Result<SubjectPage>>;
     fn read(
         &mut self,
@@ -641,7 +641,7 @@ struct Observations {
     firings: BTreeMap<Mark, ReactionDue>,
     lanes: BTreeMap<Mark, rtdb_typed::changes::lanes::LaneGuard>,
     bound_units: BTreeMap<Mark, BoundUnit>,
-    subject_pages: BTreeMap<Mark, (u64, Option<Keyset>)>,
+    subject_pages: BTreeMap<Mark, (u64, Option<MemberSubjectPosition>)>,
 }
 
 impl Observations {
@@ -1299,14 +1299,29 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let ceiling = ceiling.map(|mark| {
                     observed.subject_pages.get(mark).map(|(c, _)| *c).unwrap_or_else(|| observed.position(mark))
                 });
-                let keyset = resume.and_then(|mark| observed.subject_pages[mark].1.clone());
-                let page = runner.family_subject_member_page(*database, routes, *subject, ceiling, *limit, keyset).await?;
+                // One candidate per exchange. Preserve the member ceiling
+                // through filtered candidates and empty table transitions.
+                let mut position = resume.and_then(|mark| observed.subject_pages[mark].1.clone());
+                let mut fixed = ceiling;
+                let mut found = Vec::new();
+                let page = loop {
+                    let remaining = limit.checked_sub(u32::try_from(found.len())?).ok_or("excess family hits")?;
+                    let mut page = runner.family_subject_member_page(
+                        *database, routes, *subject, fixed, remaining, position.clone(),
+                    ).await?;
+                    assert_eq!(page.ceiling, *fixed.get_or_insert(page.ceiling), "{}", vector.name);
+                    assert!(page.rows_scanned <= 1 && page.hits.len() <= page.rows_scanned as usize, "{}", vector.name);
+                    if page.next.is_some() { assert_ne!(page.next, position, "{}", vector.name); }
+                    found.append(&mut page.hits);
+                    if page.next.is_none() || found.len() == *limit as usize { break page; }
+                    position = page.next;
+                };
                 let expected_hits: Vec<_> = hits.iter().map(|(db, unit_mark, place)| Ok::<_, Box<dyn std::error::Error + Send + Sync>>(SubjectHit {
                     member_database_id: runner.database_id(*db)?,
                     unit: observed.bound_units[unit_mark],
                     place: place.clone(),
                 })).collect::<Result<_>>()?;
-                assert_eq!(page.hits, expected_hits, "{}", vector.name);
+                assert_eq!(found, expected_hits, "{}", vector.name);
                 assert_eq!(page.next.is_some(), *more, "{}", vector.name);
                 if let Some(mark) = save {
                     assert!(observed.subject_pages.insert(*mark, (page.ceiling, page.next)).is_none());

@@ -9,6 +9,11 @@ namespace RTDB.Link.served_page
 
 open RTDB.Read.VisibleWindow RTDB.Read.ServedPage RTDB.Read
 
+theorem link_row_boundary_spec (valid : Bool) (advanced covered : Option Bool) :
+    row_boundary_spec valid advanced covered ↔
+      PageLaws.rowBoundary valid advanced covered := by
+  cases valid <;> simp [row_boundary_spec, PageLaws.rowBoundary]
+
 theorem link_reports_only (selected reported : List UInt8 → Bool) :
     reports_only selected reported ↔ PageLaws.ReportsOnly selected reported :=
   ⟨fun all key found => all key found, fun all key found => all key found⟩

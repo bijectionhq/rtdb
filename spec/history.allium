@@ -1802,3 +1802,10 @@ invariant AlignedBirth {
 -- Terminal succession compares the standing head before checking that the live child forked directly at that exact position.
 -- A successful terminal succession closes further write admission in the shared family ledger.
 -- A detached simulation copies every live family member or refuses the capture, rebinding pending purge leases exclusively to the copied histories.
+-- Local restore admission and succession.
+-- Restoring an unchanged head leaves ancestry, receipt state, deadlines, observations and epochs intact even at the last available position.
+-- The optional retained copy is a distinct child born at that head and consumes one intake epoch without changing the parent.
+-- A family restore compares selection identity and time against the engine under the same exclusive borrow that commits the transition.
+-- A terminal split seals the named current head only after every reserved child is distinct, live, directly forked at the named source and has the committed selection.
+-- An ancestor source must lie at or below every intervening birth cut, even with a matching reservation.
+-- A rejected split leaves the original open.

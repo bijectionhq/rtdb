@@ -7,8 +7,8 @@ use bincode::Options;
 use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use sha2::{Digest as _, Sha256};
 use rtdb_typed::{
-    erase::{binding::{SubjectHit, SubjectPage}, member_reply::{Next, Reply, answers}},
-    filter::{Keyset, Predicate},
+    erase::{binding::{MemberSubjectPosition, SubjectHit, SubjectPage}, member_reply::{Next, Reply, completes, page_budget, routed, rows_left}},
+    filter::Predicate,
     query::effective_limit,
 };
 use rtdb_value::{
@@ -22,6 +22,10 @@ use stored::CursorHeader;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
+
+mod image;
+
+pub mod transition;
 
 type Id = [u8; 16];
 type Heads = VecDeque<(u64, u64)>;
@@ -235,10 +239,6 @@ impl Turn<'_> {
         Ok(())
     }
 
-    pub fn descends_from(&self, id: Id, ancestor: Id) -> bool {
-        self.families.descends_from(id, ancestor)
-    }
-
     pub fn observe(&mut self, id: Id, head: u64, floor: u64) -> Result<(), Anomaly> {
         let member = self.families.members.get_mut(&id).ok_or_else(|| invalid("Unknown family member"))?;
         let Some(tail) = member.heads.back_mut() else { return Err(invalid("Missing family head")); };
@@ -276,24 +276,6 @@ pub struct KeptCopy {
 }
 
 impl MemoryDatabase {
-    /// Seal at the named head in favour of a live direct child forked there.
-    pub fn seal_to(&mut self, head: u64, successor: Id) -> Result<rtdb_value::coord::TimedCut, Anomaly> {
-        use rtdb_value::coord::{DatabaseId, Version};
-        self.require_live()?;
-        let mut family = self.erasures.lock().expect("memory erase ledger");
-        let id = DatabaseId(self.id);
-        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed")); }
-        let direct = family.live_child_of(DatabaseId(successor), id, Version(head));
-        match super::family_step::seal(head == self.head, direct) {
-            super::family_step::Seal::HeadMoved => Err(invalid("The head moved before seal")),
-            super::family_step::Seal::WrongParent => Err(invalid("The successor does not continue this head")),
-            super::family_step::Seal::Admit => {
-                family.seal(id);
-                Ok(self.cut())
-            }
-        }
-    }
-
     /// A named child starts with one native control frame. Its birth never installs
     /// a user global, a retry receipt, or an external time witness.
     pub fn fork_with_birth(&self, id: Id, at: u64, token_key: [u8; 32], share: ForkShare<'_>) -> Result<Self, Anomaly> {
@@ -317,17 +299,6 @@ impl MemoryDatabase {
         child.publish(position, state, super::Effects::default(), &super::ancestry::Step::Control);
         Ok(child)
     }
-
-    pub fn purge_after(&mut self, cause: Timestamp) -> Result<Option<rtdb_value::coord::TimedCut>, Anomaly> {
-        let before = self.head;
-        let observed = match self.state.time {
-            Some(last) => LocalClock::Logical.next_stamp(Some(last))
-                .ok_or_else(|| invalid("Linked purge time exhausted"))?.max(cause),
-            None => cause,
-        };
-        self.purge(observed)?;
-        Ok((self.head > before).then(|| self.cut()))
-    }
 }
 
 pub struct SubjectRequest<'a> {
@@ -336,6 +307,8 @@ pub struct SubjectRequest<'a> {
     pub scope: &'a ReaderScope,
     pub after: Option<&'a [u8]>,
     pub visits: u32,
+    /// Maximum binding and lineage candidates across all visited members.
+    pub rows_scanned: u32,
     pub limit: u32,
     pub member_bytes: usize,
     pub cursor_bytes: usize,
@@ -344,7 +317,7 @@ pub struct SubjectRequest<'a> {
 struct SubjectCursor;
 
 impl TokenPayload for SubjectCursor {
-    const PURPOSE: &'static str = "rtdb.typed-memory/family-subject/v1";
+    const PURPOSE: &'static str = "rtdb.typed-memory/family-subject/v2";
     const MAX_BYTES: usize = 8 * rtdb_typed::model::MAX_KEY_BYTES + 512;
 
     fn invalid() -> Anomaly { invalid("Invalid family cursor") }
@@ -352,7 +325,7 @@ impl TokenPayload for SubjectCursor {
 
 impl SubjectCursor {
     fn write_body<E>(
-        context: [u8; 32], revision: u64, intake: u64, current: u64, position: &Option<Keyset>,
+        context: [u8; 32], revision: u64, intake: u64, current: u64, position: &Option<MemberSubjectPosition>,
     ) -> Result<Vec<u8>, ScanError<E>> {
         let mut bytes = image(&CursorHeader {
             context, revision: revision.to_le_bytes(), intake: intake.to_le_bytes(), member: current.to_le_bytes(),
@@ -361,7 +334,7 @@ impl SubjectCursor {
         Ok(bytes)
     }
 
-    fn read_body<E>(bytes: &[u8]) -> Result<(CursorHeader, Option<Keyset>), ScanError<E>> {
+    fn read_body<E>(bytes: &[u8]) -> Result<(CursorHeader, Option<MemberSubjectPosition>), ScanError<E>> {
         let (header, tail) = CursorHeader::restore(bytes).map_err(|_| ScanError::InvalidCursor)?;
         let position = bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
             .with_limit(tail.len() as u64).deserialize(tail).map_err(|_| ScanError::InvalidCursor)?;
@@ -384,6 +357,7 @@ pub enum ScanError<E> {
 }
 
 pub struct FamilyPage {
+    pub rows_scanned: u32,
     pub hits: Vec<SubjectHit>,
     pub next: Option<Vec<u8>>,
     pub custody_edep: Option<u64>,
@@ -407,10 +381,10 @@ impl Families {
         admit: &mut impl FnMut(Id, u64) -> Result<&'a MemoryDatabase, E>, observed: &mut Option<u64>,
     ) -> Result<FamilyPage, ScanError<E>> {
         use ScanError::{Database, InvalidCursor, Member};
-        let SubjectRequest { routes, subject, scope, after, visits, limit, member_bytes, cursor_bytes } = request;
+        let SubjectRequest { routes, subject, scope, after, visits, rows_scanned, limit, member_bytes, cursor_bytes } = request;
         let roster = self.roots.get(&root.id).filter(|_| self.root(root.id) == Some(root.id))
             .ok_or_else(|| Database(invalid("The database is not a family root")))?;
-        if !family_step::scan_budget(visits, limit, member_bytes) {
+        if limit == 0 || !family_step::scan_budget(visits, rows_scanned, member_bytes) {
             return Err(Database(invalid("Empty family scan budget")));
         }
         let binding = bincode::serialize(&(root.id, routes, subject, scope)).map_err(|_| InvalidCursor)?;
@@ -431,16 +405,19 @@ impl Families {
             }
         } else { (self.epoch, 0, None) };
         let mut hits = Vec::new();
-        let mut remaining = visits;
-        let resume = loop {
+        let mut remaining = page_budget(visits, 256);
+        let allowance = page_budget(rows_scanned, rtdb_typed::read::SECTION_PAGE_WORK as u32);
+        let mut rows = allowance;
+        let drained = loop {
+            let Some(funded) = std::num::NonZeroU32::new(rows) else { break false };
             let lower = if position.is_some() { Included(current) } else { Excluded(current) };
-            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break position.is_some() };
+            let Some((&born, &id)) = roster.range((lower, Included(intake))).next() else { break position.is_none() };
             let ceiling = self.head_at(id, intake).ok_or(ScanError::Retired(id))?;
             let database = admit(id, ceiling).map_err(Member)?;
             if database.id != id { return Err(Database(invalid("Family read selected another database"))); }
             let prior = position.take().filter(|_| current == born);
-            let SubjectPage { ceiling: actual, hits: found, next, custody_edep: cover } = database
-                .family_subject_member_page(routes, subject, Some(ceiling), limit, prior.clone(), scope, member_bytes)
+            let SubjectPage { ceiling: actual, hits: found, next, custody_edep: cover, rows_scanned: scanned } = database
+                .family_subject_member_page(routes, subject, Some(ceiling), limit, prior.clone(), scope, member_bytes, funded)
                 .await.map_err(|error| {
                     *observed = (*observed).max(error.cover);
                     Database(error.reason)
@@ -453,25 +430,29 @@ impl Families {
                 }),
                 next: if next.is_none() { Next::End } else if next == prior { Next::Stuck } else { Next::Further },
             };
-            if !answers(reply, Some(ceiling), effective_limit(limit)) {
+            if !routed(reply, Some(ceiling), scanned, rows, effective_limit(limit)) {
                 return Err(Database(invalid("Family page did not answer the selected member")));
             }
+            rows = rows_left(rows, scanned).ok_or_else(|| Database(invalid("Exceeded the family scan allowance")))?;
             current = born;
             position = next;
             hits = found;
             match family_step::after_visit(remaining, hits.len(), position.is_some()) {
-                ScanStep::Resume => break true,
-                ScanStep::CheckRoster => break roster.range((Excluded(current), Included(intake))).next().is_some(),
+                ScanStep::Resume => break false,
+                ScanStep::CheckRoster => {
+                    remaining -= 1;
+                    break roster.range((Excluded(current), Included(intake))).next().is_none();
+                }
                 ScanStep::Visit(left) => remaining = left,
             }
         };
-        let next = if resume {
+        let next = if !completes(drained, remaining, rows) {
             let body = SubjectCursor::write_body(context, revision, intake, current, &position)?;
             let bytes = sealer.seal::<SubjectCursor>(0, &root.key, &body).map_err(Database)?.into_bytes();
             if bytes.len() > cursor_bytes { return Err(Database(invalid("Family cursor exceeds its budget"))); }
             Some(bytes)
         } else { None };
-        Ok(FamilyPage { hits, next, custody_edep: *observed })
+        Ok(FamilyPage { rows_scanned: allowance - rows, hits, next, custody_edep: *observed })
     }
 }
 
@@ -481,12 +462,19 @@ mod tests {
 
     #[test]
     fn family_cursor_coordinates_end_at_the_exact_keyset_boundary() {
-        use rtdb_typed::model::Value;
+        use rtdb_typed::read::SubjectCandidatePosition;
         let context = [0x42; 32];
         let revision = u64::MAX;
         let intake = 0x0102_0304_0506_0708_u64;
         let current = 0x1122_u64;
-        for key in [None, Some(Keyset(vec![Value::Int64(-3), Value::Id(vec![0, 1, 0])]))] {
+        for key in [
+            None,
+            Some(MemberSubjectPosition { table: 1, ..Default::default() }),
+            Some(MemberSubjectPosition {
+                table: 0, part: 0,
+                after: Some(SubjectCandidatePosition { suffix: vec![3, 0], place: vec![0, 1, 0] }),
+            }),
+        ] {
             let mut bytes = SubjectCursor::write_body::<()>(context, revision, intake, current, &key).unwrap();
             assert_eq!(bytes, bincode::serialize(&(context, revision, intake, current, &key)).unwrap());
             let (header, position) = SubjectCursor::read_body::<()>(&bytes).unwrap();
@@ -525,23 +513,62 @@ mod tests {
     }
 
     #[test]
-    fn retained_copy_and_marker_have_one_commit_point() {
+    fn restoring_the_current_cut_does_not_spend_a_turn_or_advance_an_epoch() {
+        let root = [1; 16];
+        let mut db = MemoryDatabase::create(root, [9; 32]);
+        let original = db.family_cut();
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 0).unwrap();
+        directory.epoch = u64::MAX;
+        let before = db.export_full_snapshot_bytes().unwrap();
+        let outcome = directory.restore(&mut db, original, None).unwrap();
+        assert!(outcome.marker.is_none() && outcome.copy.is_none());
+        assert_eq!(db.restore(0, Timestamp::MIN).unwrap(), db.cut());
+        assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
+        assert!(directory.restore(&mut db, original, Some(KeptCopy { id: [2; 16], token_key: [2; 32] })).is_err());
+        assert_eq!(db.export_full_snapshot_bytes().unwrap(), before);
+    }
+
+    #[test]
+    fn control_records_a_lost_reply_and_reserves_capacity_before_writing() {
+        let mut directory = Families::default();
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-        let original = db.cut();
+        directory.register_root(&db).unwrap();
+        directory.epoch = u64::MAX - 1;
+        directory.control(&mut db, |_| ()).unwrap();
+        assert_eq!(directory.epoch(), u64::MAX - 1);
+        let reply = directory.control(&mut db, |db| {
+            db.publish_control(1, Timestamp(1));
+            Err::<(), _>("lost")
+        }).unwrap();
+        assert_eq!(reply, Err("lost"));
+        assert_eq!(directory.head_at(db.id, u64::MAX), Some(1));
+        assert!(directory.control(&mut db, |db| db.publish_control(2, Timestamp(2))).is_err());
+        assert_eq!(db.family_cut().position, 1);
+    }
+
+    #[test]
+    fn a_head_copy_is_the_only_birth_and_sealing_checks_its_physical_parent() {
+        let root = [1; 16];
+        let mut db = MemoryDatabase::create(root, [9; 32]);
+        let original = db.family_cut();
+        let mut directory = Families::default();
+        directory.begin().unwrap().birth(root, None, 0).unwrap();
         let copy = || Some(KeptCopy { id: [2; 16], token_key: [8; 32] });
         assert!(db.restore_with_copy(1, Timestamp(1), copy()).is_err());
-        assert_eq!(db.cut(), original);
-        let (marker, child) = db.restore_with_copy(0, Timestamp(1), copy()).unwrap();
-        let child = child.unwrap();
+        assert_eq!(db.family_cut(), original);
+        let outcome = directory.restore(&mut db, original, copy()).unwrap();
+        let child = outcome.copy.unwrap();
+        assert!(outcome.marker.is_none());
+        assert_eq!(db.family_cut(), original);
+        assert_eq!(directory.epoch(), 2);
         assert_eq!(child.cut().basis.position(), 1);
         assert!(child.receipts.is_empty());
         assert!(child.named_global_history.is_empty());
-        assert!(db.restore_with_copy(0, Timestamp(2), copy()).is_err());
-        assert_eq!(db.cut(), marker);
-        assert!(db.seal_to(1, [2; 16]).is_err());
-        let next = db.fork_with_birth([3; 16], 1, [7; 32], ForkShare::Continue).unwrap();
-        assert_eq!(next.cut().basis.position(), 2);
-        assert_eq!(db.seal_to(1, [3; 16]).unwrap(), marker);
+        assert!(directory.restore(&mut db, original, copy()).is_err());
+        assert_eq!(directory.epoch(), 2);
+        assert!(db.seal_successor(original, [3; 16]).is_err());
+        assert_eq!(db.seal_successor(original, child.id).unwrap(), db.cut());
         assert!(db.restore(0, Timestamp(3)).is_err());
     }
 
@@ -557,7 +584,7 @@ mod tests {
         assert!(directory.fork_members([&db]).is_err());
         let mut copies = directory.fork_members([&db, &next]).unwrap();
         let copy = copies.get_mut(&root).unwrap();
-        assert_eq!(copy.seal_to(0, child).unwrap(), db.cut());
+        assert_eq!(copy.seal_successor(copy.family_cut(), child).unwrap(), db.cut());
         assert!(copy.restore(0, Timestamp(1)).is_err());
         assert!(db.restore(0, Timestamp(1)).is_ok());
     }

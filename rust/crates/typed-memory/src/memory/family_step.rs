@@ -235,3 +235,75 @@ pub fn seal(same_head: bool, direct_child: bool) -> Seal {
     else if !direct_child { Seal::WrongParent }
     else { Seal::Admit }
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SplitChild {
+    NotReserved,
+    WrongCut,
+    WrongFilter,
+    Admit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Settlement {
+    Idle,
+    Exhausted,
+    At(i64),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: restore_order = RTDB.System.OrderedRestore.splitChild
+pub open spec fn split_child_spec(reserved: bool, at_source: bool, same_filter: bool) -> bool {
+    reserved && at_source && same_filter
+}
+
+// lean-link: restore_order = RTDB.System.OrderedRestore.settlementTime
+pub open spec fn settlement_time_spec(required: i64, previous: i64, at: i64) -> bool {
+    previous < i64::MAX && (if required > previous { at == required } else { (at as int) == (previous as int) + 1 })
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is NotReserved) <==> !reserved,
+    (out is WrongCut) <==> (reserved && !at_source),
+    (out is WrongFilter) <==> (reserved && at_source && !same_filter),
+    (out is Admit) <==> split_child_spec(reserved, at_source, same_filter),
+))]
+pub fn split_child(reserved: bool, at_source: bool, same_filter: bool) -> SplitChild {
+    if !reserved { SplitChild::NotReserved }
+    else if !at_source { SplitChild::WrongCut }
+    else if !same_filter { SplitChild::WrongFilter }
+    else { SplitChild::Admit }
+}
+
+/// Use the latest outstanding erase, even on a retry whose reply was redacted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Idle) <==> (pending is None),
+    (out is Exhausted) <==> (pending is Some && previous == Some(i64::MAX)),
+    (out is At) <==> (pending is Some && previous != Some(i64::MAX)),
+    out matches Settlement::At(at) ==> (
+        (previous is None ==> pending == Some(at))
+        && (previous is Some ==> settlement_time_spec(pending->0, previous->0, at))
+    ),
+))]
+pub fn settlement_time(pending: Option<i64>, previous: Option<i64>) -> Settlement {
+    let Some(required) = pending else { return Settlement::Idle };
+    let Some(last) = previous else { return Settlement::At(required) };
+    if last == i64::MAX { Settlement::Exhausted }
+    else if required > last { Settlement::At(required) }
+    else { Settlement::At(last + 1) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn settlement_needs_a_tick_only_for_real_debt() {
+    assert_eq!(settlement_time(None, Some(i64::MAX)), Settlement::Idle);
+    assert_eq!(settlement_time(Some(10), Some(i64::MAX)), Settlement::Exhausted);
+    assert_eq!(settlement_time(Some(10), Some(10)), Settlement::At(11));
+    assert_eq!(settlement_time(Some(10), Some(11)), Settlement::At(12));
+    assert_eq!(settlement_time(Some(10), Some(1)), Settlement::At(10));
+    assert_eq!(settlement_time(Some(i64::MIN), None), Settlement::At(i64::MIN));
+}

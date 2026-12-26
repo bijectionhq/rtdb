@@ -2280,3 +2280,11 @@ Incoming adapter bytes and Bijection's arena lease still require full parsing be
 `RTDB.Read.AlignedFrame` models this boundary on byte lists with absolute directory offsets.
 It assumes successful allocation, stable shared bytes during the borrow and an independently admitted read.
 An advisory sample can advance during staging while the returned page still belongs to the earlier cut.
+
+## Page admission
+
+The typed [page validator](../../rust/crates/typed/src/query/page_admission.rs) checks the source, rank slots, uniqueness, weighted score, ranking order and continuation of a fused result.
+A decoder without the request can check row identity and rank attribution against the returned component footprints for either transport.
+A client with the request additionally supplies its projection and staged origin checks.
+Spatial joins use the same validator to bind left rows to their probes, count pairs with checked arithmetic and advance both cursors.
+The host supplies row-level disclosure and evidence for each selected side.

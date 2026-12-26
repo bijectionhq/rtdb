@@ -29,6 +29,18 @@ theorem link_restore_marker_spec (cap head marker : Nat) :
     restore_marker_spec cap head marker ↔ OrderedRestore.restoreMarker cap head marker := by
   simp [restore_marker_spec, OrderedRestore.restoreMarker] <;> omega
 
+theorem link_split_child_spec (reserved atSource sameFilter : Bool) :
+    split_child_spec reserved atSource sameFilter ↔ OrderedRestore.splitChild reserved atSource sameFilter := by
+  cases reserved <;> cases atSource <;> cases sameFilter <;>
+    simp [split_child_spec, OrderedRestore.splitChild]
+
+theorem link_settlement_time_spec (required previous stamp : Int) :
+    settlement_time_spec required previous stamp ↔ OrderedRestore.settlementTime required previous stamp := by
+  by_cases later : required > previous <;>
+    simp [settlement_time_spec, OrderedRestore.settlementTime, later] <;> omega
+
+#print axioms link_split_child_spec
+#print axioms link_settlement_time_spec
 #print axioms link_restore_target_spec
 #print axioms link_restore_marker_spec
 #print axioms link_order

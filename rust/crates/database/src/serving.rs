@@ -18,8 +18,7 @@ pub use access::AttachmentAccess;
 pub use role::ServingRole;
 pub use owner_counters::CounterCoverage;
 pub use family_member::{
-    FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
-    MemberSubjectPosition, MemberSubjectWork,
+    FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectWork,
 };
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 

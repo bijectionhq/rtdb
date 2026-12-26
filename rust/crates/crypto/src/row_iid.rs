@@ -3,7 +3,7 @@ use rtdb_value::id::{EntityId, Iid, TableRef};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use crate::{keyed_message, symmetric::{HmacSha256, hkdf_sha256}};
+use crate::{keyed_message, symmetric::{Aes256Siv, HmacSha256, hkdf_sha256}};
 
 /// The IID subkey shared by the databases of a lineage.
 pub struct RowIidKey {
@@ -16,6 +16,27 @@ impl RowIidKey {
 
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self, Unspecified> {
         let bytes = hkdf_sha256(&[], lineage_secret, &[b"rtdb/iid/v1"])?;
+        let hmac = HmacSha256::new(bytes.as_ref());
+        Ok(Self { bytes, hmac })
+    }
+
+    // A surviving branch retains this subkey, never its retired parent's token key.
+    fn snapshot_key(token: &[u8; 32]) -> Result<Aes256Siv, Unspecified> {
+        let key = hkdf_sha256::<64>(&[], token, &[b"rtdb/iid/family-snapshot/v1"])?;
+        Ok(Aes256Siv::new(&key))
+    }
+
+    /// Keep a private lineage key across an offline family snapshot, including after root retirement.
+    pub fn seal_snapshot(&self, token: &[u8; 32], root: &[u8; 16]) -> Result<Vec<u8>, Unspecified> {
+        Self::snapshot_key(token)?.seal(&[root], self.bytes.as_ref())
+    }
+
+    /// Reopen only under the token of the member selected by the authenticated family image.
+    pub fn open_snapshot(token: &[u8; 32], root: &[u8; 16], sealed: &[u8]) -> Result<Self, Unspecified> {
+        let opened = Self::snapshot_key(token)?.open(&[root], sealed)?;
+        let mut bytes = Zeroizing::new([0; 32]);
+        if opened.len() != bytes.len() { return Err(Unspecified); }
+        bytes.copy_from_slice(&opened);
         let hmac = HmacSha256::new(bytes.as_ref());
         Ok(Self { bytes, hmac })
     }

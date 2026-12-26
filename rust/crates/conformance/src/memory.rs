@@ -5,9 +5,9 @@ use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, Memo
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed, lanes::LaneCount},
-    erase::binding::SubjectPage,
+    erase::binding::{MemberSubjectPosition, SubjectPage},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
-    filter::{Keyset, Predicate},
+    filter::Predicate,
     interest::{IndexedSelection, Selection},
     model::TableName,
     place_census::{Request, Start},
@@ -335,13 +335,15 @@ impl Runner for Memory {
         subject: [u8; 32],
         ceiling: Option<u64>,
         limit: u32,
-        keyset: Option<Keyset>,
+        position: Option<MemberSubjectPosition>,
     ) -> Result<SubjectPage> {
         let db = match database {
             Database::Parent => &self.parent,
             Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
         };
-        db.family_subject_member_page(routes, subject, ceiling, limit, keyset, &ReaderScope::Unrestricted, 1 << 20)
+        db.family_subject_member_page(
+            routes, subject, ceiling, limit, position, &ReaderScope::Unrestricted, 1 << 20, std::num::NonZeroU32::MIN,
+        )
             .await
             .map_err(|error| error.reason.into())
     }

@@ -22,8 +22,8 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_typed::{
-    erase::binding::SubjectPage,
-    filter::{Keyset, Predicate},
+    erase::binding::{MemberSubjectPosition, SubjectPage},
+    filter::Predicate,
     interest::Selection,
     model::{Defined, TableName},
     place_census::{Next, Start},
@@ -359,7 +359,7 @@ impl Runner for Adapter {
         _subject: [u8; 32],
         _ceiling: Option<u64>,
         _limit: u32,
-        _keyset: Option<Keyset>,
+        _position: Option<MemberSubjectPosition>,
     ) -> Result<SubjectPage> {
         Err("family subject member page requires the embedded engine".into())
     }

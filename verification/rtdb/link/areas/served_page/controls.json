@@ -1,5 +1,12 @@
 [
   {
+    "name": "empty_row_page_retreats",
+    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "find": "valid && advanced != Some(false) && covered != Some(false)",
+    "replace": "valid && covered != Some(false)",
+    "theorem": "link_row_boundary_spec"
+  },
+  {
     "name": "an_unselected_key_may_be_missed",
     "file": "verification/verus/primary_walk/page_statement.rs",
     "find": "selected(key) && #[trigger] stored(key) ==> reported(key)",

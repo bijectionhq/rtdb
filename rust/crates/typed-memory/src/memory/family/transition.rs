@@ -1,0 +1,295 @@
+//! One exclusive owner lends the engines for the duration of a transition.
+//! The directory checks admission before issuing a turn. A failed descendant
+//! resolution remains in the same erase ledger that masks it on every read.
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::Anomaly, timestamp::Timestamp};
+
+use super::{Families, ForkShare, Id, KeptCopy, LocalClock, MemoryDatabase, Turn, invalid};
+use super::super::family_step::{self, RestoreTarget, Settlement, SplitChild};
+
+/// Genesis carries no stamp. A later selection binds the exact reading.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FamilyCut {
+    pub database: Id,
+    pub position: u64,
+    pub time: Option<Timestamp>,
+}
+
+impl MemoryDatabase {
+    pub fn family_cut(&self) -> FamilyCut {
+        FamilyCut { database: self.id, position: self.head, time: self.state.time }
+    }
+
+    /// The caller can acquire suspension authority for a rewind before handing
+    /// over the writer. Execution re-evaluates this verdict under that borrow.
+    pub fn restore_target(&self, selected: FamilyCut) -> RestoreTarget {
+        let cap = selected.position;
+        let undone = self.restores.iter().any(|&(from, marker)| from < cap && cap < marker);
+        let same = self.history.get(&cap).is_some_and(|entry| entry.state.time == selected.time);
+        family_step::restore_target(selected.database == self.id, cap, self.head, self.retention.floor, undone, same)
+    }
+}
+
+pub struct FamilyRestore {
+    /// Absent for an unchanged parent even if a copy was requested.
+    pub marker: Option<TimedCut>,
+    pub copy: Option<MemoryDatabase>,
+}
+
+impl Families {
+    fn check_member(&self, db: &MemoryDatabase) -> Result<(), Anomaly> {
+        db.require_live()?;
+        if self.head_at(db.id, self.epoch) != Some(db.head) {
+            return Err(invalid("The family directory does not hold this head"));
+        }
+        Ok(())
+    }
+
+    fn check_child(&self, id: Id) -> Result<(), Anomaly> {
+        if self.members.contains_key(&id) || self.retired.contains_key(&id) {
+            return Err(invalid("Reused family member"));
+        }
+        Ok(())
+    }
+
+    /// One independent root, including a directory reopened from its journal.
+    pub fn register_root(&mut self, root: &MemoryDatabase) -> Result<(), Anomaly> {
+        root.require_live()?;
+        self.check_child(root.id)?;
+        if !root.erasures.lock().expect("memory erase ledger").is_root(DatabaseId(root.id)) {
+            return Err(invalid("A child cannot be registered as a new root"));
+        }
+        self.begin()?.birth(root.id, None, root.head)
+    }
+
+    /// Retire the intake identity and release the ledger's history lease together.
+    pub fn drop_member(&mut self, db: &mut MemoryDatabase) -> Result<(), Anomaly> {
+        self.check_member(db)?;
+        if !self.retire(db.id) { return Err(invalid("Unknown database to retire")); }
+        db.drop_database();
+        Ok(())
+    }
+
+    /// Reserve capacity before an expiry or control operation can publish.
+    /// Even a lost reply must record any change. An empty page or a refused
+    /// control consumes no epoch. The host must keep the same engine installed.
+    pub fn control<T: FamilyMember, R>(
+        &mut self, member: &mut T, apply: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, Anomaly> {
+        let db = member.database();
+        self.check_member(db)?;
+        self.check_turn()?;
+        let (id, before) = (db.id, db.head);
+        let reply = apply(member);
+        let db = member.database();
+        if db.id != id { return Err(invalid("Control changed the database identity")); }
+        if db.head != before {
+            self.begin()?.observe(id, db.head, db.retention.floor)?;
+        } else {
+            self.trim(id, db.retention.floor)?;
+        }
+        Ok(reply)
+    }
+
+    /// Register the actual child head only after successful native inheritance.
+    pub fn fork(
+        &mut self, parent: &MemoryDatabase, at: u64, child: KeptCopy, share: ForkShare<'_>,
+    ) -> Result<MemoryDatabase, Anomaly> {
+        self.check_member(parent)?;
+        self.check_child(child.id)?;
+        self.check_turn()?;
+        let db = parent.fork_with_birth(child.id, at, child.token_key, share)?;
+        self.begin()?.birth(db.id, Some(parent.id), db.head)?;
+        Ok(db)
+    }
+
+    /// A head-only selection consumes no position, clock interval or intake epoch.
+    /// A retained copy uses the same turn as a rewind, and is born at the old head.
+    pub fn restore(
+        &mut self, db: &mut MemoryDatabase, selected: FamilyCut, keep: Option<KeptCopy>,
+    ) -> Result<FamilyRestore, Anomaly> {
+        self.check_member(db)?;
+        let time = match db.restore_target(selected) {
+            RestoreTarget::Invalid => return Err(invalid("Restore selection changed")),
+            RestoreTarget::Retired => return Err(Anomaly::from_code(
+                rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(), "Retired restore cut",
+            )),
+            RestoreTarget::Exhausted => return Err(invalid("Restore position exhausted")),
+            RestoreTarget::Unchanged => None,
+            RestoreTarget::Rewind(_) => Some(LocalClock::Logical.next_stamp(db.state.time)
+                .ok_or_else(|| invalid("Restore time exhausted"))?),
+        };
+        if let Some(copy) = &keep { self.check_child(copy.id)?; }
+        let changed = time.is_some() || keep.is_some();
+        if changed { self.check_turn()?; }
+        let (cut, copy) = db.restore_with_copy(selected.position, time.unwrap_or(Timestamp::MIN), keep)?;
+        if changed {
+            // Membership, capacity and prior head were checked under the same exclusive borrow.
+            let mut turn = self.begin()?;
+            turn.observe(db.id, db.head, db.retention.floor)?;
+            if let Some(child) = &copy { turn.birth(child.id, Some(db.id), child.head)?; }
+        }
+        Ok(FamilyRestore { marker: time.map(|_| cut), copy })
+    }
+}
+
+/// The host retains its own framing and evidence around a native database.
+pub trait FamilyMember {
+    fn database(&mut self) -> &mut MemoryDatabase;
+    fn record_resolution(&mut self, cut: TimedCut);
+}
+
+impl FamilyMember for MemoryDatabase {
+    fn database(&mut self) -> &mut MemoryDatabase { self }
+    fn record_resolution(&mut self, _cut: TimedCut) {}
+}
+
+#[derive(Default, Debug)]
+pub struct SettlementReport {
+    pub resolved: Vec<TimedCut>,
+    /// The issuer's decision stands. Each failure leaves this member owing a purge.
+    pub deferred: Vec<(Id, Anomaly)>,
+}
+
+impl MemoryDatabase {
+    fn resolve_owed(&mut self) -> Result<Option<TimedCut>, Anomaly> {
+        let ledger = Arc::clone(&self.erasures);
+        let mut family = ledger.lock().expect("memory erase ledger");
+        let pending = family.latest_pending(DatabaseId(self.id));
+        let stamp = match family_step::settlement_time(pending.map(|at| at.0), self.state.time.map(|at| at.0)) {
+            Settlement::Idle => return Ok(None),
+            Settlement::Exhausted => return Err(invalid("Linked purge time exhausted")),
+            Settlement::At(at) => Timestamp(at),
+        };
+        self.settle_inherited(&mut family, stamp)?;
+        Ok(Some(self.cut()))
+    }
+
+    pub fn has_pending_settlement(&self) -> bool {
+        self.erasures.lock().expect("memory erase ledger").has_pending_members()
+    }
+}
+
+impl Turn<'_> {
+    /// Re-drive from the live ledger even after a redacted answer, a lost reply,
+    /// or the retirement of an issuer. A failed member cannot block its siblings.
+    pub fn settle<K: Ord + From<Id>, T: FamilyMember>(
+        &mut self, participant: Id, members: &mut BTreeMap<K, T>,
+    ) -> Result<SettlementReport, Anomaly> {
+        let member = members.get_mut(&K::from(participant)).ok_or_else(|| invalid("Unknown participant"))?.database();
+        if member.id != participant { return Err(invalid("Wrong participant")); }
+        member.require_live()?;
+        self.observe(participant, member.head, member.retention.floor)?;
+        let ledger = Arc::clone(&member.erasures);
+        let pending = ledger.lock().expect("memory erase ledger").pending_members();
+        let mut report = SettlementReport::default();
+        for id in pending {
+            let result = (|| {
+                let owner = members.get_mut(&K::from(id)).ok_or_else(|| invalid("Missing purge member"))?;
+                let db = owner.database();
+                if db.id != id || !Arc::ptr_eq(&ledger, &db.erasures) {
+                    return Err(invalid("Wrong purge member"));
+                }
+                self.families.check_member(db)?;
+                if let Some(cut) = db.resolve_owed()? {
+                    self.observe(id, db.head, db.retention.floor)?;
+                    owner.record_resolution(cut);
+                    report.resolved.push(cut);
+                }
+                Ok(())
+            })();
+            if let Err(reason) = result { report.deferred.push((id, reason)); }
+        }
+        Ok(report)
+    }
+}
+
+/// A host supplies the reservation and the digest it recorded when it
+/// authorized the fork. The physical parent comes from RTDB's ledger.
+pub struct Reservation {
+    pub source: FamilyCut,
+    pub filter: Option<[u8; 32]>,
+}
+
+pub struct SplitTarget {
+    pub child: Id,
+    pub filter: [u8; 32],
+    pub reservation: Option<Reservation>,
+}
+
+#[derive(Debug)]
+pub enum SealError {
+    HeadMoved,
+    WrongParent,
+    NotReserved(Id),
+    WrongCut(Id),
+    WrongFilter(Id),
+    Database(Anomaly),
+}
+
+impl From<Anomaly> for SealError {
+    fn from(error: Anomaly) -> Self { Self::Database(error) }
+}
+
+impl MemoryDatabase {
+    pub fn seal_successor(&mut self, expected: FamilyCut, successor: Id) -> Result<TimedCut, SealError> {
+        self.require_live()?;
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
+        let direct = family.live_child_of(DatabaseId(successor), id, Version(self.head));
+        match family_step::seal(expected == self.family_cut(), direct) {
+            family_step::Seal::HeadMoved => Err(SealError::HeadMoved),
+            family_step::Seal::WrongParent => Err(SealError::WrongParent),
+            family_step::Seal::Admit => {
+                family.seal(id);
+                Ok(self.cut())
+            }
+        }
+    }
+
+    /// Replacement or split, in caller-specified interval order. Nothing is
+    /// sealed until all reservations, ancestry and filter commitments agree.
+    pub fn seal_split(
+        &mut self, closing: FamilyCut, source: Option<FamilyCut>, children: &[SplitTarget],
+    ) -> Result<Id, SealError> {
+        self.require_live()?;
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let id = DatabaseId(self.id);
+        if !family.open(id) { return Err(Anomaly::gone("The memory database is sealed").into()); }
+        if closing != self.family_cut() { return Err(SealError::HeadMoved); }
+        let minimum = if source.is_some() { 1 } else { 2 };
+        let source = source.unwrap_or(closing);
+        if !(minimum..=16).contains(&children.len()) || closing.position == 0 || closing.time.is_none()
+            || source.position == 0 || source.time.is_none()
+            || !family.inherits_decision(id, &LogCut {
+                log: LogId::of(DatabaseId(source.database)), through: Version(source.position),
+            })
+            || (source.database == self.id && source.position > self.head)
+        { return Err(invalid("Invalid split source or arity").into()); }
+        let mut seen = BTreeSet::new();
+        for child in children {
+            let key = child.child;
+            if key == [0;16] || key == self.id || !seen.insert(key) {
+                return Err(invalid("Invalid split child identity").into());
+            }
+            let reserved = child.reservation.as_ref();
+            let direct = family.live_child_of(DatabaseId(key), DatabaseId(source.database), Version(source.position));
+            let decision = family_step::split_child(
+                reserved.is_some(),
+                direct && reserved.is_some_and(|r| r.source == source),
+                reserved.and_then(|r| r.filter) == Some(child.filter),
+            );
+            match decision {
+                SplitChild::Admit => {},
+                SplitChild::NotReserved => return Err(SealError::NotReserved(key)),
+                SplitChild::WrongCut => return Err(SealError::WrongCut(key)),
+                SplitChild::WrongFilter => return Err(SealError::WrongFilter(key)),
+            }
+        }
+        let first = children.first().ok_or_else(|| invalid("Missing split successor"))?.child;
+        family.seal(id);
+        Ok(first)
+    }
+}

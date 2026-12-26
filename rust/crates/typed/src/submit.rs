@@ -836,6 +836,15 @@ pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
 /// Bounds the point reads and writes of a sweep batch. Each entry can write at most three row effects.
 pub const SWEEP_PAGE_SIZE: usize = 64;
 
+/// One bounded attempt per maintenance page. The nonce comes from the host,
+/// never from the contents of rows that a later erasure may retire.
+pub fn maintenance_key(
+    lower: Timestamp, history: std::time::Duration, nonce: impl AsRef<[u8]>,
+) -> AnomalyResult<RetryIdentity> {
+    let span = history.min(std::time::Duration::from_secs(60)).as_micros() as i64;
+    RetryIdentity::bounded(Timestamp(lower.0.saturating_add(span)), nonce)
+}
+
 /// A bound ledger row the writer nominates for reclamation, by its table and storage key.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct LedgerRow {

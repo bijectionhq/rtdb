@@ -253,12 +253,6 @@ pub(super) fn position_fits(table: u32, suffix: usize, place: usize, most_key: u
         && (suffix == 0 || place != 0)
 }
 
-/// Whether a page may say that it is the last one: every member was read, and no budget ended first.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (current == members && visits > 0 && rows > 0)))]
-pub(super) fn completes(current: usize, members: usize, visits: u32, rows: u32) -> bool {
-    current == members && visits > 0 && rows > 0
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

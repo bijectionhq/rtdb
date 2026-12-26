@@ -2,6 +2,7 @@
   "summary": "A page of one member of a family: the one authority that it stands on, where the member may be read, what the page asks for, which reply answers it, and the counts of the cursor over the members.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/family.rs",
+    "rust/crates/typed-memory/src/memory/family/transition.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs",
     "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
@@ -40,10 +41,15 @@
     "proof::family_step::restore_target": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::fork_cut": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::family_step::seal": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::settlement_time": "rust/crates/typed-memory/src/memory/family_step.rs",
+    "proof::family_step::split_child": "rust/crates/typed-memory/src/memory/family_step.rs",
     "proof::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::coordinate_span": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
     "proof::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-    "proof::member_step::completes": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_reply::completes": "rust/crates/typed/src/erase/member_reply.rs",
+    "proof::member_reply::page_budget": "rust/crates/typed/src/erase/member_reply.rs",
+    "proof::member_reply::rows_left": "rust/crates/typed/src/erase/member_reply.rs",
+    "proof::laws::every_candidate_is_charged": "verification/verus/family_member/laws.rs",
     "proof::laws::an_unknown_caller_needs_a_delegation": "verification/verus/family_member/laws.rs",
     "proof::laws::no_member_is_read_without_the_right": "verification/verus/family_member/laws.rs",
     "proof::laws::a_peer_sends_no_call_on": "verification/verus/family_member/laws.rs",
@@ -161,6 +167,40 @@
         "function": "read_probe_point",
         "category": "postcondition not satisfied"
       }]
+    },
+    "split_child_ignores_source": {
+      "defect": "Seal a reserved child of another source cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else if !at_source { SplitChild::WrongCut }",
+          "replace": "else if !at_source { SplitChild::Admit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "split_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settlement_backdates_member": {
+      "defect": "Reuse a member stamp for a pending purge.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "else { Settlement::At(last + 1) }",
+          "replace": "else { Settlement::At(last) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "settlement_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "two_authorities_stand": {
       "defect": "A request with a delegation and a routed client stands on the delegation.",
@@ -383,18 +423,52 @@
         }
       ]
     },
-    "a_page_out_of_budget_is_the_last": {
-      "defect": "A page that ran out of rows says that it is the last one.",
+    "w14_c05_family_subjects_page_budget": {
+      "defect": "Spends all that is asked for.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-          "find": "    current == members && visits > 0 && rows > 0\n}",
-          "replace": "    current == members && visits > 0\n}"
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "    if asked < most { asked } else { most }",
+          "replace": "    if asked < most { asked } else { asked }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "function": "page_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c05_family_subjects_rows_left": {
+      "defect": "Gives a page back the rows that it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "{ Some(rows - scanned) }",
+          "replace": "{ Some(rows) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "function": "rows_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_out_of_budget_is_the_last": {
+      "defect": "A page that ran out of rows says that it is the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
+          "find": "    drained && visits > 0 && rows > 0\n}",
+          "replace": "    drained && visits > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/erase/member_reply.rs",
           "function": "completes",
           "category": "postcondition not satisfied"
         }

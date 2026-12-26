@@ -1515,6 +1515,11 @@ rule FailSessionTransaction {
 -- A row of a bound begins at its commit instead, and its delete ends it from its commit on.
 -- The newest version alone says what a row of a table without valid time is, so an ended row does not come back and any number of moves leaves one row.
 -- An expiry sweep is writer-internal and has no client submit encoding.
+-- One local maintenance turn selects at most one page through the caller's safe lower bound.
+-- An empty page draws no key and advances no position.
+-- The earliest remaining end is read after the turn, including an end still due in a later page.
+-- The hosted and local writers bind fresh entropy to a horizon at most sixty seconds after the lower bound.
+-- A hosted writer also caps this lifetime by the history window.
 
 enum Overflow {
     refuse

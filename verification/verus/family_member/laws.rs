@@ -1,7 +1,7 @@
 use vstd::prelude::*;
 
-use crate::member_step::{admits_client, admits_delegate, completes, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
-use crate::member_reply::{answers, routed, Reply};
+use crate::member_step::{admits_client, admits_delegate, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
+use crate::member_reply::{answers, completes, page_budget, routed, rows_left, Reply};
 use crate::member_step::{probe_basis, probe_results, probe_shape, read_probe_point, write_probe_point};
 
 verus! {
@@ -146,12 +146,31 @@ pub(crate) fn a_scan_makes_progress(reply: Reply, ceiling: Option<u64>, limit: u
     }
 }
 
+/// An admitted member spends every candidate, even if none was returned.
+/// A page spending its whole grant cannot announce termination.
+pub(crate) fn every_candidate_is_charged(reply: Reply, requested: u32, cap: u32, scanned: u32, limit: usize, visits: u32) {
+    let rows = page_budget(requested, cap);
+    if routed(reply, Some(reply.ceiling), scanned, rows, limit) {
+        let left = rows_left(rows, scanned);
+        assert(left is Some);
+        if let Some(remaining) = left {
+            assert(reply.hits <= scanned);
+            assert(remaining + scanned <= requested);
+            assert(remaining + scanned <= cap);
+            if scanned == rows {
+                let last = completes(true, visits, remaining);
+                assert(!last);
+            }
+        }
+    }
+}
+
 /// A cursor that still takes members in scans none of them, so the page that it gives is not the last.
 pub(crate) fn no_page_is_last_before_every_intake(members: usize, most: usize, intaken: usize, current: usize, visits: u32, rows: u32)
     requires intaken < members,
 {
     if cursor_fits(members, most, intaken, current, false) {
-        let last = completes(current, members, visits, rows);
+        let last = completes(current == members, visits, rows);
         assert(!last);
     }
 }

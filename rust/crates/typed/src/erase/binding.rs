@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, page::PageSize, page_merge::{Part, Stands}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{codec::{image, read_image}, coord::{DatabaseId, Version}, hash::Digest, labels::{ProtectedRowUnreadable, ReaderScope, RowAccess}, index_key::{KeyRange, ordered_place, successor}, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -12,6 +12,7 @@ use crate::{
     judge::own_write::OwnTable,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
     query::{Projection, Query, Shape},
+    read::{SubjectCandidatePosition, SubjectCandidates},
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -200,31 +201,58 @@ impl SubjectHit {
     }
 }
 
+/// A member resumes at the same logical table and owner window. The empty
+/// suffix marks a completed place, even if it yielded no visible hits.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MemberSubjectPosition {
+    pub table: u32,
+    pub part: u32,
+    pub after: Option<SubjectCandidatePosition>,
+}
+
+#[derive(Default)]
 pub struct SubjectPage {
     pub ceiling: u64,
     pub hits: Vec<SubjectHit>,
-    pub next: Option<Keyset>,
+    pub next: Option<MemberSubjectPosition>,
     pub custody_edep: Option<u64>,
+    pub rows_scanned: u32,
 }
 
-/// What one table of a member gave of the subject's bindings, newest first.
-pub type SubjectRows = Part<Keyset, SubjectHit>;
+/// One strict scan of one place. A missing position means this table has
+/// no place left. A filtered candidate spends the same work as a hit.
+#[derive(Default)]
+pub struct SubjectPart {
+    pub hits: Vec<SubjectHit>,
+    pub next: Option<SubjectCandidatePosition>,
+    pub custody_edep: Option<u64>,
+    pub rows_scanned: u32,
+}
 
-impl SubjectPage {
-    /// One page of the member's tables, of which each was read after the position `after`. It is refused where it doesn't
-    /// move on from there.
-    pub fn of_parts(
-        parts: impl IntoIterator<Item = SubjectRows>, after: Option<&Keyset>, limit: u32, ceiling: u64,
-        custody_edep: Option<u64>,
-    ) -> Result<Self, Stands> {
-        let order = SubjectScan::order();
-        let size = PageSize(crate::query::effective_limit(limit));
-        let before = |left: &Keyset, right: &Keyset| Keyset::compare(&order, left, right).is_lt();
-        let page = parts.into_iter()
-            .reduce(|page, part| page.merge(part, size, before))
-            .unwrap_or_default()
-            .moved_on(after, before)?;
-        Ok(Self { ceiling, hits: page.rows.into_iter().map(|(_, hit)| hit).collect(), next: page.stop, custody_edep })
+impl SubjectPart {
+    pub fn from_candidates(
+        page: SubjectCandidates, place: Vec<u8>, member: DatabaseId, time: Timestamp, custody_edep: Option<u64>,
+    ) -> Option<Self> {
+        let hits = page.rows.into_iter().map(|(row, _)| SubjectHit::from_row(member, row, time)).collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            hits,
+            next: page.next.or_else(|| Some(SubjectCandidatePosition { suffix: Vec::new(), place })),
+            custody_edep,
+            rows_scanned: page.examined,
+        })
+    }
+
+    /// The attachment relation is reached only after the binding relation
+    /// runs out of places. A continuation inside a place always wins.
+    pub fn finish(self, ceiling: u64, table: u32, part: u32, attachments: bool, cover: Option<u64>) -> SubjectPage {
+        let next = match self.next {
+            Some(after) => Some(MemberSubjectPosition { table, part, after: Some(after) }),
+            None if table == 0 && attachments => Some(MemberSubjectPosition { table: 1, ..Default::default() }),
+            None => None,
+        };
+        SubjectPage {
+            ceiling, hits: self.hits, next, custody_edep: cover.max(self.custody_edep), rows_scanned: self.rows_scanned,
+        }
     }
 }
 
@@ -254,6 +282,21 @@ pub struct SubjectScan {
 }
 
 impl SubjectScan {
+    /// Seek one place after the exclusive boundary. Merge the returned
+    /// explicit candidate with the head of each selected family range.
+    pub fn places_after<'a>(
+        routes: &'a Predicate, after: Option<&[u8]>,
+    ) -> (Option<Vec<u8>>, impl Iterator<Item = KeyRange> + 'a) {
+        let named = routes.places.iter().find(|place| after.is_none_or(|after| place.as_slice() > after)).cloned();
+        let start = after.map(|after| successor(&ordered_place(after)));
+        let ranges = routes.families.iter().filter_map(move |family| {
+            let (mut lo, hi) = crate::seek::family_entries(family);
+            if let Some(start) = &start && &lo < start { lo.clone_from(start); }
+            (lo < hi).then_some((lo, hi))
+        });
+        (named, ranges)
+    }
+
     pub fn selects_routes(routes: &Predicate) -> bool {
         binding_step::route_shape(
             routes.table == table(), routes.every_place(), routes.filter.is_some(), routes.valid == ValidSelect::All,
@@ -527,33 +570,22 @@ mod tests {
     }
 
     #[test]
-    fn pages_of_two_tables_tell_each_binding_once_where_one_table_stopped_early() {
-        let row = |issued: i64| {
-            let unit = BoundUnit::new_dated(POINT.cell, issued as u64, [1; 10]).unwrap();
-            let key = Keyset(vec![Value::Int64(issued), Value::Binary(unit.bytes().to_vec()), Value::Id(vec![1])]);
-            (key, SubjectHit { member_database_id: DatabaseId([1; 16]), unit, place: b"p".to_vec() })
-        };
-        let order = SubjectScan::order();
-        let tables = [vec![row(10), row(9), row(8), row(7)], vec![row(6), row(5), row(4)]];
-        let (mut told, mut after) = (Vec::new(), None::<Keyset>);
-        loop {
-            let parts = tables.iter().map(|table| {
-                let mut rows: Vec<_> = table.iter()
-                    .filter(|(key, _)| after.as_ref().is_none_or(|after| Keyset::compare(&order, after, key).is_lt()))
-                    .cloned().collect();
-                let more = rows.len() > 2;
-                rows.truncate(2);
-                SubjectRows { stop: rows.last().filter(|_| more).map(|(key, _)| key.clone()), rows }
-            });
-            let page = SubjectPage::of_parts(parts, after.as_ref(), 100, 1, None).unwrap();
-            told.extend(page.hits.iter().map(|hit| hit.unit.mint_ms()));
-            after = page.next;
-            if after.is_none() { break; }
-        }
-        assert_eq!(told, [10, 9, 8, 7, 6, 5, 4]);
-        let at = tables[0][1].0.clone();
-        let standing = SubjectRows { rows: vec![], stop: Some(at.clone()) };
-        assert_eq!(SubjectPage::of_parts([standing], Some(&at), 100, 1, None).err(), Some(Stands::Stop));
+    fn exhausted_candidates_keep_the_place_until_the_table_is_drained() {
+        let position = SubjectCandidatePosition { suffix: vec![3], place: b"p".to_vec() };
+        let empty = SubjectCandidates { rows: vec![], next: Some(position.clone()), examined: 1 };
+        let page = SubjectPart::from_candidates(empty, b"p".to_vec(), DatabaseId([1; 16]), Timestamp(0), Some(7))
+            .unwrap().finish(12, 0, 0, true, Some(4));
+        assert_eq!((page.rows_scanned, page.custody_edep), (1, Some(7)));
+        assert_eq!(page.next.unwrap().after, Some(position));
+        let end = SubjectCandidates { rows: vec![], next: None, examined: 0 };
+        let page = SubjectPart::from_candidates(end, b"p".to_vec(), DatabaseId([1; 16]), Timestamp(0), None)
+            .unwrap().finish(12, 0, 0, true, None);
+        let cursor = page.next.unwrap();
+        assert_eq!(cursor.table, 0);
+        assert!(cursor.after.unwrap().suffix.is_empty());
+        let next = SubjectPart::default().finish(12, 0, 0, true, None).next.unwrap();
+        assert_eq!(next, MemberSubjectPosition { table: 1, ..Default::default() });
+        assert!(SubjectPart::default().finish(12, 1, 0, true, None).next.is_none());
     }
 
     #[test]

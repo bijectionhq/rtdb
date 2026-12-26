@@ -204,6 +204,11 @@ impl LocalDatabase {
         let input = LocalSubmission {
             prepared: &prepared, principal, visibility, stamp: time, witness: None, cover: None, lease, epochs: None,
         };
+        self.publish(input)
+    }
+
+    fn publish(&mut self, input: LocalSubmission<'_>) -> io::Result<SubmitOrder> {
+        let prepared = input.prepared;
         let answer = match &mut self.writer {
             Some(writer) => {
                 let target = self.database.retained_floor();
@@ -214,6 +219,35 @@ impl LocalDatabase {
             None => input.order(&mut self.database).map_err(|_| invalid("unrequested epoch refusal"))?.0,
         };
         answer.submitted(prepared.ordinals()).ok_or_else(|| invalid("missing submitted slot"))
+    }
+
+    /// One expiry page, ordered with the same authority as a hosted sweep.
+    /// The caller supplies a safe lower bound and a fresh random nonce per call.
+    /// If the next expiry is already due, schedule another turn.
+    pub fn sweep_expired(
+        &mut self, witnessed: Timestamp, nonce: [u8; 24],
+    ) -> io::Result<Result<super::Swept, super::SweepFailure>> {
+        use super::{SweepFailure, Swept};
+        self.ready()?;
+        let plan = match self.database.expiry_page(witnessed, || nonce) {
+            Ok(plan) => plan,
+            Err(error) => return Ok(Err(SweepFailure::Database(error))),
+        };
+        let mut cut = None;
+        if let Some(page) = plan {
+            self.witness_time(witnessed)?;
+            let order = match page.publish(|input| self.publish(input)) {
+                Ok(result) => result?,
+                Err(error) => return Ok(Err(SweepFailure::Database(error))),
+            };
+            match order.unticketed() {
+                Ok(Evidence::Applied { head, .. }) => cut = Some(head),
+                Ok(Evidence::Validated { .. }) => {}
+                Ok(Evidence::Unrecorded(reason) | Evidence::Refused(reason)) | Err(reason) =>
+                    return Ok(Err(SweepFailure::Refused(reason))),
+            }
+        }
+        Ok(Ok(Swept { cut, next: self.database.next_expiry() }))
     }
 
     pub fn pin_feed(&mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms, time: Timestamp)
@@ -322,6 +356,51 @@ mod tests {
 
     fn submit(db: &mut LocalDatabase) -> Evidence {
         db.submit(&request(), [4; 32], &DecisionVisibility::unrestricted(), Timestamp(1)).unwrap().unwrap()
+    }
+
+    #[test]
+    fn one_expiry_turn_survives_wal_and_checkpoint_and_skips_a_renewal() -> io::Result<()> {
+        use rtdb_typed::{model::Value, submit::{Instant, PutRow, Term, SWEEP_PAGE_SIZE}};
+        let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let mut db = LocalDatabase::create(&path, ID, KEY)?;
+        let mut schema = request();
+        let [Mutation::Define(table)] = schema.ops.as_mut_slice() else { unreachable!() };
+        table.expires = true;
+        let name = table.table.clone();
+        let put = |id, until| Mutation::Put {
+            table: name.clone(),
+            row: PutRow {
+                bound_debits: Default::default(), id: vec![id], place: b"one".to_vec(),
+                units: Default::default(), valid_from: None, valid_to: None, expires: Some(Instant::At(until)),
+                columns: [("text".into(), Term::Value(Value::Utf8("due".into())))].into(),
+            },
+        };
+        let scope = DecisionVisibility::unrestricted();
+        for (i, body) in [
+            schema,
+            // One renewal leaves one more due row than a single page can hold.
+            Submit { retry_key: retry_key(2), ops: (0..=SWEEP_PAGE_SIZE as u8 + 1).map(|id| put(id, 10)).collect(), ..request() },
+            Submit { retry_key: retry_key(3), ops: vec![put(0, 20)], ..request() },
+        ].iter().enumerate() {
+            assert!(matches!(db.submit(body, [4; 32], &scope, Timestamp(i as i64 + 1))?, Ok(Evidence::Applied { .. })));
+        }
+        let idle = db.sweep_expired(Timestamp(9), [0; 24])?.unwrap();
+        assert!(idle.cut.is_none());
+        assert_eq!(idle.next, Some(Timestamp(10)));
+        let first = db.sweep_expired(Timestamp(10), [4; 24])?.unwrap();
+        assert!(first.cut.is_some());
+        assert_eq!(first.next, Some(Timestamp(10)));
+        drop(db);
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(db.sweep_expired(Timestamp(10), [5; 24])?.unwrap().next, Some(Timestamp(20)));
+        db.checkpoint()?;
+        drop(db);
+        let mut db = LocalDatabase::open(&path, ID, KEY)?;
+        assert_eq!(db.snapshot()?.next_expiry(), Some(Timestamp(20)));
+        assert!(db.sweep_expired(Timestamp(19), [6; 24])?.unwrap().cut.is_none());
+        assert_eq!(db.sweep_expired(Timestamp(20), [7; 24])?.unwrap().next, None);
+        drop(db);
+        fs::remove_dir_all(path)
     }
 
     #[test]

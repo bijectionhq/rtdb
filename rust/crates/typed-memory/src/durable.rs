@@ -25,6 +25,8 @@ mod checkpoint;
 pub use checkpoint::{MirrorDirectory, Opening, Restored, Rotation, initialize};
 mod writer;
 pub use writer::{Installed, LocalSubmission, Projection, Published, Recovery, SingleWriter};
+mod maintenance;
+pub use maintenance::{ExpiryPage, SweepFailure, Swept};
 mod local;
 pub use local::LocalDatabase;
 

@@ -79,7 +79,8 @@ struct Opening {
 
 /// The family that a snapshot carries, and the units that its entries may not name.
 struct Lineage {
-    family: purge::Family,
+    row_iids: Arc<RowIidKey>,
+    family: Arc<Mutex<purge::Family>>,
     member: Arc<purge::MemberHistory>,
     closed: BTreeSet<UnitDigest>,
     mode: SnapshotMode,
@@ -212,7 +213,6 @@ impl MemoryDatabase {
     }
 
     fn encode_full(&self, out: &mut Vec<u8>) -> Result<()> {
-        let floor = self.retention.floor;
         let family = {
             let guard = self.erasures.lock().expect("memory erase ledger");
             if !guard.has_member(DatabaseId(self.id)) {
@@ -220,7 +220,13 @@ impl MemoryDatabase {
             }
             guard.detach_snapshot(DatabaseId(self.id), None)
         };
+        self.encode_member(&family, out, true)
+    }
+
+    /// A cohort encodes the ledger once. A standalone image carries its own detached ledger.
+    pub(super) fn encode_member(&self, family: &purge::Family, out: &mut Vec<u8>, write_ledger: bool) -> Result<()> {
         let answers = self.answers.lock().expect("memory answer holds").clone();
+        let floor = self.retention.floor;
         snapshot_write!(out, (
             self.birth,
             floor,
@@ -231,8 +237,8 @@ impl MemoryDatabase {
             &*self.masked_armings,
         ));
         self.retention.freeze().encode(out)?;
-        family.encode_full_snapshot(DatabaseId(self.id), out)?;
-        encode_receipts(DatabaseId(self.id), &family, &self.receipts, out)?;
+        if write_ledger { family.encode_full_snapshot(DatabaseId(self.id), out)?; }
+        encode_receipts(DatabaseId(self.id), family, &self.receipts, out)?;
         encode_book(&self.reservations, out)?;
         snapshot_write!(out, &*self.named_global_history);
         let held_answers: Vec<_> = answers.iter()
@@ -250,7 +256,20 @@ impl MemoryDatabase {
         let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
         let (family, member) = purge::Family::decode_full_snapshot(DatabaseId(id), opening.head, input)?;
         let closed = family.settled_closed_units(DatabaseId(id));
-        Self::decode_cuts(id, key, input, opening, retention, Lineage { family, member, closed, mode: SnapshotMode::Full })
+        let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
+        Self::decode_cuts(id, key, input, opening, retention, Lineage { row_iids, family: Arc::new(Mutex::new(family)), member, closed, mode: SnapshotMode::Full })
+    }
+
+    pub(super) fn decode_member(
+        id: [u8; 16], key: [u8; 32], input: &mut &[u8], row_iids: Arc<RowIidKey>,
+        family: Arc<Mutex<purge::Family>>, member: Arc<purge::MemberHistory>,
+    ) -> Result<Self> {
+        let opening = decode_opening(input)?;
+        let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
+        let closed = family.lock().expect("new memory erase ledger").settled_closed_units(DatabaseId(id));
+        Self::decode_cuts(id, key, input, opening, retention, Lineage {
+            row_iids, family, member, closed, mode: SnapshotMode::Full,
+        })
     }
 
     fn decode_body(id: [u8; 16], key: [u8; 32], input: &mut &[u8]) -> Result<Self> {
@@ -258,28 +277,28 @@ impl MemoryDatabase {
         let retention = retention::Retention::decode_snapshot(input, opening.floor, opening.head)?;
         let (family, member) = purge::Family::decode_snapshot(DatabaseId(id), opening.head, input)?;
         let closed = family.closed_units(DatabaseId(id));
-        Self::decode_cuts(id, key, input, opening, retention, Lineage { family, member, closed, mode: SnapshotMode::Materialized })
+        let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
+        Self::decode_cuts(id, key, input, opening, retention, Lineage { row_iids, family: Arc::new(Mutex::new(family)), member, closed, mode: SnapshotMode::Materialized })
     }
 
     /// Both forms of a snapshot go on alike once their family is read.
     fn decode_cuts(
-        id: [u8; 16], key: [u8; 32], input: &mut &[u8], opening: Opening, retention: retention::Retention, mut lineage: Lineage,
+        id: [u8; 16], key: [u8; 32], input: &mut &[u8], opening: Opening, retention: retention::Retention, lineage: Lineage,
     ) -> Result<Self> {
-        let receipts = decode_receipts(input, id, opening.head, &lineage.family)?;
+        let receipts = decode_receipts(input, id, opening.head, &lineage.family.lock().expect("new memory erase ledger"))?;
         let book = decode_book(input)?;
         let globals = decode_globals(input, &opening)?;
         let answers = decode_answers(input, opening.floor, opening.head)?;
-        let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
-        let (history, keyed_history) = decode_history(input, &opening, &lineage, &row_iids)?;
+        let (history, keyed_history) = decode_history(input, &opening, &lineage, &lineage.row_iids)?;
         let Opening { birth, head, window, limits, restores, masked, .. } = opening;
         let state = Arc::clone(&history.get(&head).ok_or_else(invalid)?.state);
         if !input.is_empty() { return Err(invalid()); }
-        lineage.family.recall_keys(DatabaseId(id), &history);
+        lineage.family.lock().expect("new memory erase ledger").recall_keys(DatabaseId(id), &history);
         Ok(Self {
-            id, key, row_iids, birth, head, retention, binding_proposal_window: window,
+            id, key, row_iids: lineage.row_iids, birth, head, retention, binding_proposal_window: window,
             state, history, keyed_history, named_global_history: Shared(Arc::new(globals)), receipts,
             reservations: Shared(Arc::new(book)), reservation_limits: limits, restores: Shared(Arc::new(restores)),
-            erasures: Arc::new(Mutex::new(lineage.family)), masked_armings: Shared(Arc::new(masked)),
+            erasures: lineage.family, masked_armings: Shared(Arc::new(masked)),
             answers: Mutex::new(Shared(Arc::new(answers))), member: Some(lineage.member),
             #[cfg(any(test, feature = "test-support"))]
             fault_hook: None,
@@ -374,8 +393,9 @@ fn decode_history(input: &mut &[u8], opening: &Opening, lineage: &Lineage, row_i
     let mut previous_time = None;
     let mut history = imbl::OrdMap::new();
     let mut keyed_history = KeyedHistory::default();
+    let epoch = lineage.family.lock().expect("new memory erase ledger").erase_epoch();
     for at in opening.floor..=opening.head {
-        let entry = decode_entry_with_mode(input, at, &lineage.closed, lineage.family.erase_epoch(), lineage.mode)?;
+        let entry = decode_entry_with_mode(input, at, &lineage.closed, epoch, lineage.mode)?;
         let time = entry.state.time.map(|time| time.0);
         if snapshot_step::time_regresses(previous_time, time) { return Err(invalid()); }
         previous_time = time;

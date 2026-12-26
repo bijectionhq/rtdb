@@ -7,6 +7,7 @@
     "rust/crates/erasure/src/passes/erasure/images.rs",
     "rust/crates/cell/src/agent/mover.rs",
     "rust/crates/adapter-api/src/typed/answer.rs",
+    "rust/crates/typed/src/query/row_admission.rs",
     "rust/crates/typed/src/query/ranked.rs",
     "rust/crates/typed/src/query/spatial.rs",
     "rust/crates/typed/src/query/spatial_join.rs"
@@ -83,6 +84,9 @@
     "proof::answer_admission::admits_nearest_join_bounds": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::admits_vector_counts": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::admits_vector_exactness": "rust/crates/typed/src/query/answer_admission.rs",
+    "proof::row_admission_step::admits_row_boundary": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::primary_cursor_presence_valid": "rust/crates/typed/src/query/row_admission_step.rs",
+    "proof::row_admission_step::unit_rows_limit_valid": "rust/crates/typed/src/query/row_admission_step.rs",
     "proof::answer_admission::admits_vector_mode": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::admits_vector_route": "rust/crates/typed/src/query/answer_admission.rs",
     "proof::answer_admission::admits_vector_served_rows": "rust/crates/typed/src/query/answer_admission.rs",
@@ -1037,6 +1041,74 @@
         {
           "file": "rust/crates/typed/src/query/answer_admission.rs",
           "function": "admits_vector_exactness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_boundary__empty_page_can_retreat": {
+      "defect": "Allows a continuation to retreat on an empty page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
+          "replace": "valid && covered.unwrap_or(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "admits_row_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_boundary__repeats_final_row": {
+      "defect": "Allows a continuation before the last returned row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "valid && advanced.unwrap_or(true) && covered.unwrap_or(true)",
+          "replace": "valid && advanced.unwrap_or(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "admits_row_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__primary_cursor_presence_valid_ignores_resume": {
+      "defect": "Treats a malformed supplied resume as exhaustion.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    has_after == has_lower && has_resume == has_boundary",
+          "replace": "    has_after == has_lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "primary_cursor_presence_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_admit_step__unit_rows_limit_valid_allows_one_over": {
+      "defect": "Accepts an extra distinct identity on a unit page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "find": "    identities <= limit",
+          "replace": "    identities <= limit.saturating_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/row_admission_step.rs",
+          "function": "unit_rows_limit_valid",
           "category": "postcondition not satisfied"
         }
       ]

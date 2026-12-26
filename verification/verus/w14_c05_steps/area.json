@@ -94,8 +94,6 @@
     "proof::logkeeper_logs_step::owner_name": "rust/crates/host/src/logkeeper_logs/logkeeper_logs_step.rs",
     "proof::family_subjects_step::unscoped_head": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::work_positive": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::page_budget": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-    "proof::family_subjects_step::rows_left": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::read_nanos": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::skew_micros": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
     "proof::family_subjects_step::told": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
@@ -1443,40 +1441,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
           "function": "work_positive",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_page_budget": {
-      "defect": "Spends all that is asked for.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "    if asked < most { asked } else { most }",
-          "replace": "    if asked < most { asked } else { asked }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "page_budget",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c05_family_subjects_rows_left": {
-      "defect": "Gives a page back the rows that it read.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "find": "{ Some(rows - scanned) }",
-          "replace": "{ Some(rows) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/family_subjects/family_subjects_step.rs",
-          "function": "rows_left",
           "category": "postcondition not satisfied"
         }
       ]

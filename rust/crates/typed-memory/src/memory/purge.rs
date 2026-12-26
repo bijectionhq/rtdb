@@ -555,8 +555,27 @@ impl Family {
         Ok(Cow::Owned(reflected))
     }
 
+    pub(super) fn is_root(&self, id: DatabaseId) -> bool {
+        self.members.get(&id).is_some_and(|member| member.parent.is_none())
+    }
+
+    fn awaiting(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
+        self.erases.values().flat_map(|erase| erase.members.iter()).filter_map(|(id, status)| {
+            matches!(status, MemberPurge::Awaiting(history) if history.strong_count() > 0).then_some(id.0)
+        })
+    }
+
+    pub(super) fn has_pending_members(&self) -> bool {
+        self.members.len() > 1 && self.awaiting().next().is_some()
+    }
+
+    pub(super) fn pending_members(&self) -> BTreeSet<[u8; 16]> {
+        if self.members.len() == 1 { return BTreeSet::new(); }
+        self.awaiting().collect()
+    }
+
     /// The latest time of an ancestor erase that already masks `id` and has no position on its history yet.
-    fn latest_pending(&self, id: DatabaseId) -> Option<Timestamp> {
+    pub(super) fn latest_pending(&self, id: DatabaseId) -> Option<Timestamp> {
         self.erases.iter().filter(|((issuer, _), erase)| *issuer != id && matches!(erase.members.get(&id), Some(MemberPurge::Awaiting(_))))
             .map(|(_, erase)| erase.erased.system_time).max()
     }
@@ -967,7 +986,7 @@ impl MemoryDatabase {
             && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).map(|(key, _)| *key).collect()
     }
 
-    fn settle_inherited(&mut self, family: &mut Family, observed: Timestamp) -> Result<()> {
+    pub(super) fn settle_inherited(&mut self, family: &mut Family, observed: Timestamp) -> Result<()> {
         let own = DatabaseId(self.id);
         let pending = Self::pending_inherited_erases(family, own, observed);
         if pending.is_empty() { return Ok(()); }
@@ -976,6 +995,7 @@ impl MemoryDatabase {
         let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
         let deadline_state = self.stage_inherited_reactions(position, &units, &erased, &mut feed)?;
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
+        let refunds = State::prepare_settlement(&settled, observed)?;
         let advance = self.state.purge_change(self.id, &units, &family.settled_closed_units(own));
         let names_keys = self.reaches_rows(&units).then_some(Version(position));
         self.reflect_history(family)?;
@@ -992,7 +1012,7 @@ impl MemoryDatabase {
         Arc::make_mut(&mut state.epochs).advance(&advance);
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
-        state.apply_settlement(self.id, &settled, position, observed, &family.closed_units(own), &mut effects)?;
+        state.apply_settlement(self.id, refunds, position, observed, &family.closed_units(own), &mut effects);
         self.publish(position, state, effects, &ancestry::Step::Resolved(&units));
         self.redact_receipts(family);
         Ok(())
@@ -1305,9 +1325,8 @@ impl Family {
     }
 
     fn decode_full_snapshot_members(
-        id: DatabaseId,
+        histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>,
         member_count: usize,
-        lease: &Arc<MemberHistory>,
         input: &mut &[u8],
     ) -> Result<BTreeMap<DatabaseId, Member>> {
         let mut members = BTreeMap::new();
@@ -1317,7 +1336,7 @@ impl Family {
                 rtdb_value::unit_digest::PurgedGenerations,
             ) = snapshot_read!(input);
             let member = Member {
-                parent, lease: if member_id == id { Arc::downgrade(lease) } else { Weak::new() }, terminal,
+                parent, lease: histories.get(&member_id).map(Arc::downgrade).unwrap_or_default(), terminal,
                 closed_units: Shared(Arc::new(closed_units)), mask_cover, purged_generations: Shared(Arc::new(purged_generations)),
             };
             if members.insert(member_id, member).is_some() { return Err(super::snapshot::invalid()); }
@@ -1339,8 +1358,7 @@ impl Family {
     }
 
     fn decode_full_snapshot_purge_members(
-        id: DatabaseId,
-        lease: &Arc<MemberHistory>,
+        histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>,
         purge_count: usize,
         erased_time: Timestamp,
         input: &mut &[u8],
@@ -1349,7 +1367,7 @@ impl Family {
         for _ in 0..purge_count {
             let (member_id, encoded): (DatabaseId, Option<(Timestamp, u64, u64)>) = snapshot_read!(input);
             let status = match encoded {
-                None => MemberPurge::Awaiting(if member_id == id { Arc::downgrade(lease) } else { Weak::new() }),
+                None => MemberPurge::Awaiting(histories.get(&member_id).map(Arc::downgrade).unwrap_or_default()),
                 Some((observed, snapshots, sections)) => {
                     if !purge_step::settled_observed_time_valid(observed.0, erased_time.0) {
                         return Err(super::snapshot::invalid());
@@ -1363,11 +1381,10 @@ impl Family {
     }
 
     fn decode_full_snapshot_erase(
-        id: DatabaseId,
-        head: u64,
+        heads: &BTreeMap<DatabaseId, u64>,
         epoch: usize,
         members: &BTreeMap<DatabaseId, Member>,
-        lease: &Arc<MemberHistory>,
+        histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>,
         input: &mut &[u8],
     ) -> Result<((DatabaseId, Version), CommittedErase)> {
         let (issuer, at, sequence, erased, requested_at, ids, target): (
@@ -1378,27 +1395,53 @@ impl Family {
         ) = snapshot_read!(input);
         if !purge_step::full_snapshot_erase_valid(
             members.contains_key(&issuer), erased.basis.database_id() == issuer.0,
-            erased.basis.position() == at.0, issuer == id, at.0, head, sequence, epoch, ids.is_empty(),
+            erased.basis.position() == at.0, heads.contains_key(&issuer), at.0, heads.get(&issuer).copied().unwrap_or_default(), sequence, epoch, ids.is_empty(),
         ) {
             return Err(super::snapshot::invalid());
         }
-        let purge_members = Self::decode_full_snapshot_purge_members(id, lease, purge_count, erased.system_time, input)?;
+        let purge_members = Self::decode_full_snapshot_purge_members(histories, purge_count, erased.system_time, input)?;
         Ok(((issuer, at), CommittedErase {
             sequence, erased, ids, requested_at, target, erase_by, units, tables, held, kept_totals, members: purge_members,
         }))
     }
 
     pub(super) fn decode_full_snapshot(id: DatabaseId, head: u64, input: &mut &[u8]) -> Result<(Self, Arc<MemberHistory>)> {
-        let (epoch, member_count): (usize, usize) = snapshot_read!(input);
         let lease = Arc::new(MemberHistory::default());
-        let members = Self::decode_full_snapshot_members(id, member_count, &lease, input)?;
-        Self::verify_snapshot_lineage(id, &members)?;
+        let histories = BTreeMap::from([(id, Arc::clone(&lease))]);
+        let family = Self::decode_ledger(&BTreeMap::from([(id, head)]), &histories, input)?;
+        Self::verify_snapshot_lineage(id, &family.members)?;
+        Ok((family, lease))
+    }
+
+    fn decode_ledger(
+        heads: &BTreeMap<DatabaseId, u64>, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>, input: &mut &[u8],
+    ) -> Result<Self> {
+        let (epoch, member_count): (usize, usize) = snapshot_read!(input);
+        let members = Self::decode_full_snapshot_members(histories, member_count, input)?;
         let erase_count: usize = snapshot_read!(input);
         let mut erases = BTreeMap::new();
+        let mut sequences = BTreeSet::new();
         for _ in 0..erase_count {
-            let (key, erase) = Self::decode_full_snapshot_erase(id, head, epoch, &members, &lease, input)?;
-            if erases.insert(key, erase).is_some() { return Err(super::snapshot::invalid()); }
+            let (key, erase) = Self::decode_full_snapshot_erase(heads, epoch, &members, histories, input)?;
+            if !sequences.insert(erase.sequence) || erases.insert(key, erase).is_some() {
+                return Err(super::snapshot::invalid());
+            }
         }
-        Ok((Self { members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch }, lease))
+        Ok(Self { members: Shared(Arc::new(members)), erases: Shared(Arc::new(erases)), epoch })
+    }
+
+    pub(super) fn decode_cohort(
+        heads: &BTreeMap<DatabaseId, u64>, histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>, input: &mut &[u8],
+    ) -> Result<Self> {
+        let family = Self::decode_ledger(heads, histories, input)?;
+        if family.erases.values().any(|erase| erase.members.keys().any(|id| !family.members.contains_key(id))) {
+            return Err(super::snapshot::invalid());
+        }
+        Ok(family)
+    }
+
+    /// The directory owns birth order and the erase ledger owns each member's physical parent cut.
+    pub(super) fn snapshot_parents(&self) -> impl Iterator<Item = (DatabaseId, Option<(DatabaseId, Version)>, bool)> + '_ {
+        self.members.iter().map(|(id, member)| (*id, member.parent, member.lease.strong_count() > 0))
     }
 }

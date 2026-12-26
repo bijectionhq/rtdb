@@ -864,3 +864,15 @@ Each decision after capture crosses both file barriers until the directory sync 
 Failure before the rename leaves the original WAL active.
 An uncertain rename stops the writer until reopen.
 The hosted database shares the typed judge and retention semantics and uses its own replicated storage.
+
+## Quiescent in-memory family images
+
+`Families::export_full_snapshot_bytes` captures the complete live directory, including sealed members, under the caller's exclusive access.
+It writes the directory once, each root's full erasure ledger once, and each live member's full retained history once.
+An active descendant can keep its inherited row identity after the root retires because the image wraps the lineage subkey under the oldest surviving member's token key.
+The image includes a separate authenticator for every live database, each covering the entire directory and all member images.
+The owner protects the plaintext bytes and supplies the exact live token key map to `Families::from_full_snapshot_bytes`.
+The decoder verifies the roster and authenticators before parsing the directory.
+It reconstructs shared histories, pending purge leases, masks, and settlement positions before returning a directory and its databases together.
+A second opening has its own histories and ledgers.
+An independent database still has a separate full snapshot format and the incremental local WAL remains a single-database medium.

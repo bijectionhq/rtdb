@@ -2353,7 +2353,7 @@ impl OrderedRowWork {
 }
 
 /// An exclusive ordered position in a member's fixed binding section.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SubjectCandidatePosition {
     pub suffix: Vec<u8>,
     pub place: Vec<u8>,

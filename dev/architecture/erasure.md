@@ -17,7 +17,7 @@ Router retirement follows the original issuer's erase and waits for issuer cover
 The due queue accepts only canonical Home router-retirement and hold-close invitations for these erase duties.
 A recovery journal can use a lineage attachment for a descendant-issued unit under the same ordered evidence as Adopt.
 The parent records the unit and subject in `sys.unit_lineage_attachments` until an Adopt creates the live binding.
-Family subject pages merge both relations at each member's fixed intake cut under its current erase mask.
+Family subject pages walk the two relations in order at each member's fixed intake cut under its current erase mask.
 
 See [the erasure specification](../../spec/erasure.allium).
 
@@ -1453,7 +1453,9 @@ The target's answer cutoff accompanies every remote page and bounds its delivery
 Each returned hit binds its unit to the authenticated logical member ID and the exact place and label from the admitted binding row.
 The binding label is the full `_place` value, including any member suffix.
 The logical member remains the hit's identity for inherited rows and rows read from a physical owner.
-The direct embedded member-page API uses the same projection after the caller selects and admits a member of its fixed enumeration.
+The direct embedded member-page API accepts a positive candidate budget and returns its examined count and exclusive member position.
+It shares the hosted strict candidate reader, place selection, hit projection and transition from bindings to attachments.
+The local directory seals a version 2 cursor over the fixed intake, member, request, scope and that position.
 The producer gathers every page, resolves closure routes using the exact hit labels and places, and issues the existing root erase with the returned units.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
 The ordered judge checks every binding label in that arm before returning an expiry, point or closure judgment for any of its bindings.
@@ -1482,6 +1484,9 @@ The carrier share records the exact binding point and create or existing verdict
 
 The root scan resumes bounded roster discovery and records each logical member's intake ceiling under its verified delegated or client grant.
 The query's work budget counts directory steps and member exchanges separately from binding candidates, and the hit limit bounds only returned hits.
+Both profiles cap a page at the lesser of the caller's grant and 256 visits or 4096 candidates respectively.
+The typed engine charges candidates before filtering and carries the unspent grant across member exchanges.
+The embedded directory fixes the roster at an epoch in one step and looks up each member's ceiling at that epoch when visited.
 An exhausted budget returns an incomplete page with an opaque continuation even when no hit was found.
 The receiver checks the member grant, catalog visibility and live retention before reading under the current family mask.
 The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.

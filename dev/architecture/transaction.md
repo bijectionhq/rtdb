@@ -499,6 +499,12 @@ Ledger rows that contradict each other answer `StoredContradiction`, which names
 On the wire it is `UnrecordableDecision` with the effect NOT_APPLIED, and the writer reports an incident (`transact::checked::stored_contradiction`).
 Only the scope that reads those rows is refused, and the database stays open.
 A bound limits the quantity of the stored rows at every valid instant, past ones included.
+The scheduler supplies a witnessed cutoff and fresh entropy to `LocalDatabase::sweep_expired`.
+The native expiry index selects a single page and `Submit::sweep` rechecks its versions at execution.
+An installed page returns its decision and the next pending expiry, so the caller can yield before scheduling another turn.
+The standalone and hosted writers share `maintenance_key` and the sweep principal.
+Installation adapters supply a frame projection and collection policy through the same local publication path.
+
 A row is stored until a write, a retraction, an erase or the expiry sweep removes it, so a row past its expiry stays charged until the sweep.
 A table without valid time has one quantity for all instants, held in `sys.bounds` and `sys.bound_blocks`.
 A bound over a `Period` table is held in `sys.bound_times` alone.

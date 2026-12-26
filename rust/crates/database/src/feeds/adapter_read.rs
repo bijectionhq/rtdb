@@ -25,6 +25,7 @@ use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_r
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
+    erase::binding::{SubjectPart, SubjectScan},
     filter::Predicate,
     interest::{IndexedSelection, RegistrySnapshot, WitnessInterest},
     model::{Defined, ID, Row, TableName, ValidTime, legal_hold_definition},
@@ -37,7 +38,7 @@ use rtdb_value::{
     coord::{Cut as Basis, DatabaseId, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, Iid, Place, TableRef, TypedRange},
-    index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place, successor},
+    index_key::{KeyRange, KeyRanges, ordered_place, prefix_range, split_ordered_place},
     place::{row_key, split_key},
     labels::{ReaderScope, RowAccess, Visibility},
     time::{EventHeader, EventOp},
@@ -865,13 +866,6 @@ async fn open_typed_sections<'a>(
     Ok((source, definitions))
 }
 
-pub(crate) struct SubjectPart {
-    pub hits: Vec<rtdb_typed::erase::binding::SubjectHit>,
-    pub next: Option<read::SubjectCandidatePosition>,
-    pub custody_edep: Option<u64>,
-    pub rows_scanned: u32,
-}
-
 async fn attach_owner_window<'a>(
     source: &mut DurableSections<'a>,
     owner: &'a HeadAt<'a>,
@@ -898,8 +892,6 @@ pub(crate) async fn family_subject_rows(
     scope: &ReaderScope, mut query: Query, window: Option<CellRange>,
     after: Option<read::SubjectCandidatePosition>, rows: NonZeroU32,
 ) -> Result<SubjectPart> {
-    use rtdb_typed::erase::binding::SubjectHit;
-
     let mut budget = storage.read_budget()?;
     require_read_owner(home.fold(), cut.basis)?;
     let owner_cut = at_owner(owner, cut);
@@ -928,24 +920,8 @@ pub(crate) async fn family_subject_rows(
         &source, &mut budget, defined, &query, cut, scope, owner.erasure_fingerprint(),
         owner.incarnation_at(cut.basis.position()), after, rows,
     ).await?;
-    let hits = page.rows.into_iter().map(|(row, _)| {
-        SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time).ok_or_else(|| Anomaly::from_code(
-            rtdb_typed::errors::INVALID_PREDICATE, "The binding section returned an invalid row",
-        ))
-    }).collect::<Result<_>>()?;
-    Ok(SubjectPart {
-        hits,
-        next: page.next.or_else(|| Some(read::SubjectCandidatePosition { suffix: Vec::new(), place })),
-        custody_edep,
-        rows_scanned: page.examined,
-    })
-}
-
-/// The entries of a family from `start` on, where any are left.
-fn family_range_from(family: &[u8], start: Option<&Vec<u8>>) -> Option<KeyRange> {
-    let (mut lo, hi) = rtdb_typed::seek::family_entries(family);
-    if let Some(start) = start && &lo < start { lo.clone_from(start); }
-    (lo < hi).then_some((lo, hi))
+    SubjectPart::from_candidates(page, place, DatabaseId(cut.basis.database_id()), cut.system_time, custody_edep)
+        .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The binding section returned an invalid row"))
 }
 
 /// The place that an entry of the place index names. It has to be one that `predicate` asks for.
@@ -961,11 +937,9 @@ fn admitted_place(id: EntityId, predicate: &Predicate) -> Result<Vec<u8>> {
 async fn next_binding_place(
     source: &DurableSections<'_>, predicate: &Predicate, after: Option<&[u8]>, budget: &mut ReadBudget,
 ) -> Result<Option<Vec<u8>>> {
-    let mut next = predicate.places.iter().find(|place| after.is_none_or(|after| place.as_slice() > after)).cloned();
+    let (mut next, ranges) = SubjectScan::places_after(predicate, after);
     if predicate.families.is_empty() { return Ok(next); }
     let table = KeyIndex::Places.table(&predicate.table);
-    let start = after.map(|after| successor(&ordered_place(after)));
-    let ranges = predicate.families.iter().filter_map(|family| family_range_from(family, start.as_ref()));
     let captured = OrderedRanges::open(source.head, source.storage, source.cut, &BTreeSet::from([table.clone()])).await?;
     for range in ranges {
         let wanted = NonZeroUsize::MIN;

@@ -502,6 +502,11 @@ fn nearest_answer(
         return Err(invalid("a nearest answer carries ranked metadata only for exact non-router reads"));
     }
     let page = ranked_page(def, &nearest.arrow_ipc, nearest.resume.as_ref(), nearest.footprint.as_ref(), meta)?;
+    if !rtdb_typed::query::answer_admission::admits_vector_served_rows(
+        served.examined, served.beyond, page.rows.len() as u64,
+    ) {
+        return Err(invalid("nearest hits exceed the examined population inside the distance bound"));
+    }
     Ok(Answer::Nearest { page, served })
 }
 
@@ -541,8 +546,21 @@ fn fused_answer(
     let footprints = fused.components.iter().map(|component| ranked_footprint(component.footprint.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
     let served = fused.components.iter().map(|component| component.served.as_ref().map(|served| vector_served(Some(served))).transpose())
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let rows = fused_rows(fused, &footprints)?;
+    use rtdb_typed::query::{RankedHitKey, page_admission::{Hit, fused_rows as valid_rows}};
+    let tables: Vec<_> = footprints.iter().map(|component| &component.table).collect();
+    if !valid_rows(&tables, &served, rows.iter().map(|(hit, score)| {
+        let row = &hit.row.0;
+        Hit {
+            key: RankedHitKey {
+                score: *score, table: Some(&hit.table), id: &row.id, place: &row.place, valid_from: row.valid.from(),
+            },
+            ranks: &hit.ranks,
+        }
+    })) {
+        return Err(invalid("a fused page must identify each row and component rank uniquely"));
+    }
     let resume = fused.resume.as_ref().map(typed_wire::ranked_cursor).transpose()?;
     if resume.as_ref().is_some_and(|cursor| !footprints.iter().any(|component|
         Some(&component.table) == cursor.position.table.as_ref()))

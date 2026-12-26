@@ -230,7 +230,7 @@ pub fn gap_at(held: &[ValidTime], at: i64) -> ValidTime {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidTime {
-    /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
+    /// An open span contains the last instant but cannot start there. The stored form reserves that endpoint for infinity.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == made(from, to)))]
     pub fn new(from: i64, to: Option<i64>) -> Option<Self> {
         if from < to.unwrap_or(i64::MAX) { Some(Self { from, to }) } else { None }
