@@ -101,7 +101,8 @@
         "rust/crates/adapter-api/src/evidence/cut.rs"
       ],
       "require": {
-        "a global answer is for the position and records asked before its seal is checked (R94)": "if request\\.at\\.is_some_and\\(\\|at\\| at != at_cut\\.position\\)[\\s\\S]*?!reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)[\\s\\S]*?return Err\\(malformed\\(\\)\\);\\s*\\}\\s*answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
+        "a global answer is for the position and records asked before its seal is checked (R94)": "if !cut_step::generation_cut\\(request\\.at, at_cut\\.position, incarnation\\.marker\\.0\\)\\s+\\|\\| !reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)\\s+\\|\\| !reply\\.entries\\.iter\\(\\)\\.all\\(\\|entry\\| cut_step::generation_visible\\(entry\\.generation, at_cut\\.position\\)\\)\\s+\\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;\\s+self\\.generation_opening\\(required\\(&reply\\.evidence\\)\\?, cut, at_cut\\.position\\)",
+        "a generation opening checks the signed record digest or requires a genesis at zero": "Some\\(Anchor::Genesis\\(_\\)\\) if cut_step::genesis_at\\(position\\) => Ok\\(None\\),\\s+Some\\(Anchor::Record\\(record\\)\\) => \\{\\s+let \\(frame, opened\\) = exact_frame_at\\(present\\(&evidence\\.sealed\\)\\?, required\\(&evidence\\.frame\\)\\?, cut, self\\.database\\)\\?;\\s+self\\.admit_writer\\(&frame\\)\\?;\\s+if record\\.frame_digest\\.as_ref\\(\\) != opened\\.header_digest \\{ return Err\\(malformed\\(\\)\\); \\}\\s+Ok\\(Some\\(opened\\)\\)\\s+\\}\\s+_ => Err\\(malformed\\(\\)\\),"
       }
     },
     {

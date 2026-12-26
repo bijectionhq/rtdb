@@ -25,6 +25,23 @@ def scanEvidence (expected : Option Bool) (certified : Bool) (queries : Nat) : P
   | none => certified = false
   | some same => same = true ∧ certified = true ∧ queries = 1
 
+/-- The selected incarnation has opened by the cut that answers the request. -/
+def generationCut (asked : Option Nat) (position marker : Nat) : Prop :=
+  (asked = none ∨ asked = some position) ∧ marker ≤ position
+
+def visibleGeneration (generation : Option Nat) (position : Nat) : Prop :=
+  match generation with
+  | none => True
+  | some version => version ≤ position
+
+theorem retained_generation {requested position marker version : Nat}
+    (cut : generationCut (some requested) position marker)
+    (visible : visibleGeneration (some version) position) :
+    position = requested ∧ marker ≤ requested ∧ version ≤ requested := by
+  have same : requested = position := by simpa using cut.1
+  subst requested
+  exact ⟨rfl, cut.2, visible⟩
+
 theorem zip_preserves_both {Q B : Type} (queries : List Q) (bindings : List B)
     (covered : complete queries.length bindings.length) :
     0 < (queries.zip bindings).length ∧

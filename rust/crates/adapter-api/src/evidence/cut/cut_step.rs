@@ -87,3 +87,42 @@ pub(crate) fn pin_scope(request: bool, reply: bool) -> bool {
 pub(crate) fn feed_matches(registered: bool, cell: bool, pool: bool) -> bool {
     registered && cell && pool
 }
+
+/// The request, the decoded cut and the incarnation all belong to this verifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (request && cut && incarnation),
+))]
+pub(crate) fn generation_scope(request: bool, cut: bool, incarnation: bool) -> bool {
+    cut && request && incarnation
+}
+
+/// A request without an explicit position still needs an incarnation live at that cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((asked is None || asked == Some(position)) && marker <= position),
+))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.generationCut
+pub(crate) fn generation_cut(asked: Option<u64>, position: u64, marker: u64) -> bool {
+    match asked {
+        Some(at) => at == position && marker <= position,
+        None => marker <= position,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match generation {
+        None => true,
+        Some(version) => version <= position,
+    }),
+))]
+// lean-link: placed_selection = RTDB.Read.SelectionBinding.visibleGeneration
+pub(crate) fn generation_visible(generation: Option<u64>, position: u64) -> bool {
+    match generation {
+        None => true,
+        Some(value) => value <= position,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> position == 0))]
+pub(crate) fn genesis_at(position: u64) -> bool {
+    position == 0
+}

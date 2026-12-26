@@ -110,6 +110,8 @@ rust/crates/adapter-api/src/evidence/clock_bounds.rs	verify_unsealed	shell	decod
 rust/crates/adapter-api/src/evidence/cut.rs	answer_cut	shell	passes the required answer fields to signed_cut
 rust/crates/adapter-api/src/evidence/cut.rs	committed	shell	maps a refusal from committed_only to the downgrade anomaly
 rust/crates/adapter-api/src/evidence/cut.rs	erase_issuer	shell	opens the signed births in order and hands their child, source and position to ancestry::leads_to after same_database and erased_at
+rust/crates/adapter-api/src/evidence/cut.rs	generation_opening	shell	dispatches genesis to genesis_at and a record to exact_frame_at and admit_writer, then checks the signed digest
+rust/crates/adapter-api/src/evidence/cut.rs	global_generations	shell	projects request, cut and incarnation into generation_scope and generation_cut, checks exact record order and every generation_visible before verifying the seal
 rust/crates/adapter-api/src/evidence/cut.rs	pending_erase	shell	opens the pending variant and delegates issuer, signature and cut checks
 rust/crates/adapter-api/src/evidence/cut.rs	pin_register	shell	Checks the request and reply scope before verifying the register.
 rust/crates/adapter-api/src/evidence/cut.rs	pool_page	shell	Checks the page origin, continuation and signature before returning its position.

@@ -44,6 +44,10 @@
         "rtdb_adapter_api::evidence::cut::ancestry::same": "rust/crates/adapter-api/src/evidence/cut/ancestry.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::erased_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::feed_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+        "rtdb_adapter_api::evidence::cut::cut_step::generation_cut": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+        "rtdb_adapter_api::evidence::cut::cut_step::generation_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+        "rtdb_adapter_api::evidence::cut::cut_step::generation_visible": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+        "rtdb_adapter_api::evidence::cut::cut_step::genesis_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::held_segment": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::names_missing": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
         "rtdb_adapter_api::evidence::cut::cut_step::pin_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -2512,6 +2516,30 @@
           "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
           "find": "registered && cell && pool",
           "replace": "registered && cell"
+        },
+        "cut_ignores_incarnation_scope": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::generation_scope",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "cut && request && incarnation",
+          "replace": "cut && request"
+        },
+        "cut_accepts_a_later_marker": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::generation_cut",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "None => marker <= position,",
+          "replace": "None => true,"
+        },
+        "cut_reports_future_generation": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::generation_visible",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "Some(value) => value <= position,",
+          "replace": "Some(value) => value >= position,"
+        },
+        "cut_genesis_past_origin": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::genesis_at",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "    position == 0\n}",
+          "replace": "    position <= 1\n}"
         },
         "cut_reuses_foreign_segment": {
           "function": "rtdb_adapter_api::evidence::cut::cut_step::held_segment",

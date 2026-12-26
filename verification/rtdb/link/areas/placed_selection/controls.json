@@ -1,5 +1,19 @@
 [
   {
+    "name": "ignore_requested_generation_cut",
+    "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "find": "((asked is None || asked == Some(position)) && marker <= position)",
+    "replace": "(marker <= position)",
+    "theorem": "link_generation_cut"
+  },
+  {
+    "name": "exclude_current_generation",
+    "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "find": "Some(version) => version <= position,",
+    "replace": "Some(version) => version < position,",
+    "theorem": "link_generation_visible"
+  },
+  {
     "name": "other_pool",
     "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "find": "ensures out == (cell && pool && activation == selected),",

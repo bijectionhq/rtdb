@@ -5,6 +5,24 @@ namespace RTDB.Link.placed_selection
 
 open RTDB.Read.SelectionBinding
 
+theorem link_generation_cut (asked : Option Nat) (position marker : Nat) :
+    generation_cut asked position marker ↔ generationCut asked position marker := by
+  cases asked <;> simp [generation_cut, generationCut]
+
+theorem link_generation_visible (generation : Option Nat) (position : Nat) :
+    generation_visible generation position ↔ visibleGeneration generation position := by
+  cases generation <;> simp [generation_visible, visibleGeneration]
+
+theorem no_future_generation {requested position marker version : Nat}
+    (cut : generation_cut (some requested) position marker)
+    (visible : generation_visible (some version) position) :
+    position = requested ∧ marker ≤ requested ∧ version ≤ requested :=
+  retained_generation ((link_generation_cut _ _ _).mp cut) ((link_generation_visible _ _).mp visible)
+
+#print axioms link_generation_cut
+#print axioms link_generation_visible
+#print axioms no_future_generation
+
 theorem link_in_scope (cell pool : Bool) (activation selected : Nat) :
     in_scope cell pool activation selected ↔ signerScope cell pool activation selected := by
   simp [in_scope, signerScope, and_assoc]

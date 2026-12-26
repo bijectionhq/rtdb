@@ -158,26 +158,33 @@ impl ReplyVerifier<'_> {
     pub fn global_generations(
         &self, reply: &proto::ReadGlobalGenerationsReply, request: &proto::ReadGlobalGenerationsRequest, pool: &str, slot: &PoolSignerSlot,
     ) -> Result<Option<AppliedOpening>> {
-        use proto::read_cut_evidence::Anchor;
         let malformed = || Invalid::Malformed.anomaly();
         let cut = required(&reply.cut)?;
         let at_cut = told_cut(cut)?;
         let incarnation = crate::typed::fences::incarnation(&reply.incarnation).map_err(|_| malformed())?;
-        if at_cut.database != self.database || request.database_id.as_ref() != self.database
-            || incarnation.database.0 != self.database
-        {
+        if !cut_step::generation_scope(
+            super::reply_step::same_database(&request.database_id, &self.database),
+            at_cut.database == self.database, incarnation.database.0 == self.database,
+        ) {
             return Err(Invalid::Identity.anomaly());
         }
-        if request.at.is_some_and(|at| at != at_cut.position) || incarnation.marker.0 > at_cut.position
+        if !cut_step::generation_cut(request.at, at_cut.position, incarnation.marker.0)
             || !reply.entries.iter().map(|entry| entry.record.as_ref()).eq(request.records.iter().map(Some))
-            || reply.entries.iter().any(|entry| entry.generation.is_some_and(|generation| generation > at_cut.position))
+            || !reply.entries.iter().all(|entry| cut_step::generation_visible(entry.generation, at_cut.position))
         {
             return Err(malformed());
         }
         answer::verify_generations(reply, request, self.origin(pool), slot)?;
-        let evidence = required(&reply.evidence)?;
+        self.generation_opening(required(&reply.evidence)?, cut, at_cut.position)
+    }
+
+    fn generation_opening(
+        &self, evidence: &proto::ReadCutEvidence, cut: &proto::Cut, position: u64,
+    ) -> Result<Option<AppliedOpening>> {
+        use proto::read_cut_evidence::Anchor;
+        let malformed = || Invalid::Malformed.anomaly();
         match &evidence.anchor {
-            Some(Anchor::Genesis(_)) if at_cut.position == 0 => Ok(None),
+            Some(Anchor::Genesis(_)) if cut_step::genesis_at(position) => Ok(None),
             Some(Anchor::Record(record)) => {
                 let (frame, opened) = exact_frame_at(present(&evidence.sealed)?, required(&evidence.frame)?, cut, self.database)?;
                 self.admit_writer(&frame)?;
@@ -253,6 +260,19 @@ mod tests {
     use rtdb_trust::capability::PoolSigner;
 
     use super::*;
+
+    #[test]
+    fn generation_boundaries_include_the_named_position_and_exclude_future_facts() {
+        assert!(cut_step::generation_cut(None, 0, 0));
+        assert!(cut_step::generation_cut(Some(7), 7, 7));
+        assert!(!cut_step::generation_cut(Some(6), 7, 6));
+        assert!(!cut_step::generation_cut(None, 7, 8));
+        assert!(cut_step::generation_visible(None, 0));
+        assert!(cut_step::generation_visible(Some(7), 7));
+        assert!(!cut_step::generation_visible(Some(8), 7));
+        assert!(cut_step::genesis_at(0));
+        assert!(!cut_step::genesis_at(1));
+    }
 
     #[test]
     fn only_a_matching_segment_can_be_reused_and_only_a_signed_commit_counts() {

@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cut_step::generation_scope": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "proof::cut_step::generation_cut": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "proof::cut_step::generation_visible": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "proof::cut_step::genesis_at": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+    "proof::laws::generation_at_a_retained_cut": "verification/verus/w21_c18_steps/laws.rs",
     "proof::cut_step::held_segment": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::same_database": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
     "proof::cut_step::segment_matches": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
@@ -87,6 +92,26 @@
     "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs"
   },
   "controls": {
+    "cut_ignores_incarnation_scope": {
+      "defect": "The answer carries an incarnation of another database.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "cut && request && incarnation", "replace": "cut && request"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "function": "generation_scope", "category": "postcondition not satisfied"}]
+    },
+    "cut_accepts_a_later_marker": {
+      "defect": "A head read accepts an incarnation opened after its cut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "None => marker <= position,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "function": "generation_cut", "category": "postcondition not satisfied"}]
+    },
+    "cut_reports_future_generation": {
+      "defect": "A generation introduced after the retained cut appears in its answer.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "Some(value) => value <= position,", "replace": "Some(value) => value >= position,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "function": "generation_visible", "category": "postcondition not satisfied"}]
+    },
+    "cut_genesis_past_origin": {
+      "defect": "Genesis is accepted in place of the first signed record.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "    position == 0\n}", "replace": "    position <= 1\n}"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "function": "genesis_at", "category": "postcondition not satisfied"}]
+    },
     "cut_reuses_foreign_segment": {
       "defect": "A segment of the right identifier width replaces another segment with a different name.",
       "mutate": [{"file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs", "find": "if same { Some(held) } else { None }", "replace": "if named.len() == 16 { Some(held) } else { None }"}],
