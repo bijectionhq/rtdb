@@ -91,6 +91,33 @@ pub(super) fn predecessor(
     same_database && id == named && base == named_base && same_members
 }
 
+/// Only a retirement may claim a name with zero bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes > 0)))]
+pub(super) fn payload(bytes: usize) -> bool { bytes != 0 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Retirement<T> {
+    Already,
+    Create,
+    Replace(T),
+}
+
+/// An absent name still needs a tombstone. A replacement must target the exact object read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Create <==> object is None,
+    out is Already <==> (object matches Some((length, _)) && length == 0),
+    out is Replace <==> (object matches Some((length, _)) && length > 0),
+    object matches Some((length, tag)) ==> (length > 0 ==> out == Retirement::Replace(tag)),
+))]
+pub(super) fn retirement<T>(object: Option<(usize, T)>) -> Retirement<T> {
+    match object {
+        None => Retirement::Create,
+        Some((length, tag)) => {
+            if payload(length) { Retirement::Replace(tag) } else { Retirement::Already }
+        }
+    }
+}
+
 pub(super) enum Stands {
     Nothing,
     Retired,
@@ -106,6 +133,7 @@ pub(super) enum Stands {
         out is Nothing <==> object is None,
         out is Retired <==> (object matches Some((empty, _)) && empty),
         out is Shipped <==> object == Some((false, true)),
+        out is Other <==> object == Some((false, false)),
 ))]
 pub(super) fn stands(object: Option<(bool, bool)>) -> Stands {
     match object {

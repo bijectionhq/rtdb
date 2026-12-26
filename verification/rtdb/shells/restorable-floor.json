@@ -47,6 +47,17 @@
     },
     {
       "paths": [
+        "rust/crates/log/src/recovery_history.rs"
+      ],
+      "require": {
+        "only a never-versioned bucket passes the cached recovery probe": "self\\.unversioned\\.get_or_try_init\\(\\|\\| async \\{\\s*let posture = self\\.bucket\\.versioning\\(\\)\\.await\\.map_err\\(\\|error\\| unavailable\\(key, &error\\)\\)\\?;\\s*if posture != Versioning::Unversioned \\{\\s*return Err\\(Error::probe_refused\\(self\\.bucket\\.name\\(\\), [^;]*;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\)\\.await\\?;",
+        "only exact readback settles a lost or ambiguous recovery create": "if !ship_step::payload\\(sealed\\.len\\(\\)\\) \\{\\s*return Err\\(Error::Unsent\\([^;]*;\\s*\\}\\s*self\\.require_unversioned\\(key\\)\\.await\\?;\\s*match self\\.bucket\\.put_if\\(key\\.as_str\\(\\), sealed\\.clone\\(\\), Condition::Absent\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(\\(\\)\\),\\s*Err\\(RegisterError::Lost \\| RegisterError::Ambiguous\\) => \\{\\s*if self\\.already_shipped\\(key, &sealed\\)\\.await\\? \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(unavailable\\(key, &RegisterError::Ambiguous\\)\\)",
+        "recovery readback compares all bytes and treats a tombstone as erased": "(?s)ship_step::stands\\(found\\.map\\(\\|\\(current, _\\)\\| \\(!ship_step::payload\\(current\\.len\\(\\)\\), copy == Some\\(current\\)\\)\\)\\).*?async fn already_shipped[^{}]+\\{\\s*self\\.require_unversioned\\(key\\)\\.await\\?;\\s*let found = self\\.bucket\\.get\\(key\\.as_str\\(\\)\\)\\.await\\.map_err\\(\\|error\\| unavailable\\(key, &error\\)\\)\\?;\\s*match stands\\(found\\.as_ref\\(\\), Some\\(bytes\\)\\) \\{\\s*Stands::Nothing => Ok\\(false\\),\\s*Stands::Shipped => Ok\\(true\\),\\s*Stands::Retired => Err\\(Error::ErasedUnderView\\),\\s*Stands::Other => Err\\(Error::ConflictingObject\\(key\\.to_string\\(\\)\\)\\),",
+        "recovery retirement retries the exact observed tag or creates an absent tombstone": "(?s)const RETIRED: Bytes = Bytes::new\\(\\);.*?pub async fn retire[^{}]+\\{\\s*self\\.require_unversioned\\(key\\)\\.await\\?;\\s*for _ in 0\\.\\.CAS_ATTEMPTS \\{\\s*let found = self\\.bucket\\.get\\(key\\.as_str\\(\\)\\)\\.await\\.map_err\\(\\|error\\| unavailable\\(key, &error\\)\\)\\?;\\s*let condition = match ship_step::retirement\\(found\\.map\\(\\|\\(current, tag\\)\\| \\(current\\.len\\(\\), tag\\)\\)\\) \\{\\s*Retirement::Already => return Ok\\(\\(\\)\\),\\s*Retirement::Create => Condition::Absent,\\s*Retirement::Replace\\(tag\\) => Condition::Matches\\(tag\\),\\s*\\};\\s*match self\\.bucket\\.put_if\\(key\\.as_str\\(\\), RETIRED, condition\\)\\.await \\{\\s*Ok\\(_\\) => return Ok\\(\\(\\)\\),\\s*Err\\(RegisterError::Lost \\| RegisterError::Ambiguous\\) => continue,\\s*Err\\(error\\) => return Err\\(unavailable\\(key, &error\\)\\),\\s*\\}\\s*\\}\\s*Err\\(unavailable\\(key, &RegisterError::Busy\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/recovery_history/segments.rs"
       ],
       "require": {

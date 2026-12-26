@@ -20865,6 +20865,9 @@ rust/crates/log/src/recovery_history.rs	already_shipped	shell	reads the object a
 rust/crates/log/src/recovery_history.rs	bucket_name	shell	forwards the bucket name
 rust/crates/log/src/recovery_history.rs	new	shell	wraps the bucket with an empty versioning check cell
 rust/crates/log/src/recovery_history.rs	read	shell	gets the object and maps a retired verdict to ErasedUnderView
+rust/crates/log/src/recovery_history.rs	require_unversioned	shell	Caches only a successful Versioning::Unversioned response and forwards other postures to probe_refused.
+rust/crates/log/src/recovery_history.rs	retire	shell	Drives ship_step::retirement with the observed object length and tag, repeating the conditional write on lost or ambiguous results as bound by restorable-floor.
+rust/crates/log/src/recovery_history.rs	ship	shell	Checks ship_step::payload before create-only I/O and hands uncertain creates to already_shipped for the exact readback verdict.
 rust/crates/log/src/recovery_history.rs	stands	shell	projects presence, emptiness and equality for ship_step
 rust/crates/log/src/recovery_history.rs	unavailable	shell	attaches the object key and register error to the remote error
 rust/crates/log/src/recovery_history/segments.rs	chunk	shell	Formats the first log position under the segment's chunk prefix and passes it to ObjectKey.

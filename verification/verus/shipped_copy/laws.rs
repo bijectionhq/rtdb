@@ -30,6 +30,18 @@ fn slot_in_retired_extent(first: u64, last: u64, count: usize, offset: usize, po
     }
 }
 
+/// Readback and the retirement plan agree on a name, even when the expected bytes equal a tombstone.
+fn retirement_and_readback(length: usize, tag: u64, same: bool) {
+    let present = payload(length);
+    let read = stands(Some((!present, same)));
+    let plan = retirement(Some((length, tag)));
+    assert(plan is Already <==> read is Retired);
+    assert(plan is Already ==> !(read is Shipped));
+    assert(read is Shipped || read is Other ==> plan == Retirement::Replace(tag));
+    let absent = retirement::<u64>(None);
+    assert(absent is Create);
+}
+
 /// What stands under one name: nothing, an empty object, or a copy.
 #[derive(Clone, Copy)]
 pub enum Object {

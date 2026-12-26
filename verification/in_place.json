@@ -63057,7 +63057,9 @@
         "rtdb_log::recovery_history::ship_step::exported": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::extent": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::may_ship": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::payload": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::predecessor": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::ship_step::retirement": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::stands": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::supply": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
@@ -63964,6 +63966,18 @@
           "file": "rust/crates/log/src/recovery_history/ship_step.rs",
           "find": "if bytes > u32::MAX as usize",
           "replace": "if bytes >= u32::MAX as usize"
+        },
+        "recovery_history_cannot_store_one_byte": {
+          "function": "rtdb_log::recovery_history::ship_step::payload",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "{ bytes != 0 }",
+          "replace": "{ bytes > 1 }"
+        },
+        "recovery_history_abandons_an_absent_name": {
+          "function": "rtdb_log::recovery_history::ship_step::retirement",
+          "file": "rust/crates/log/src/recovery_history/ship_step.rs",
+          "find": "None => Retirement::Create,",
+          "replace": "None => Retirement::Already,"
         },
         "recovery_history_short_chunk": {
           "function": "rtdb_log::recovery_history::ship_step::continues",

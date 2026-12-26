@@ -35,6 +35,29 @@ fn chunk_boundaries_include_the_final_lsn_and_reject_invalid_extents() {
     assert!(!ship_step::export_slot(end, 1, 0));
 }
 
+#[tokio::test]
+async fn retirement_reserves_both_absent_and_occupied_names() {
+    use rtdb_blob::error::Error;
+
+    let history = RecoveryHistory::new(Arc::new(Archive(MemoryRegisters::new())));
+    let copy = Bytes::from_static(b"sealed");
+    for (name, occupied) in [("history/absent", false), ("history/occupied", true)] {
+        let key = ObjectKey::new(name).unwrap();
+        assert!(matches!(history.ship(&key, Bytes::new()).await, Err(Error::Unsent(_))));
+        assert_eq!(history.read(&key).await.unwrap(), None);
+        if occupied {
+            history.ship(&key, copy.clone()).await.unwrap();
+            history.ship(&key, copy.clone()).await.unwrap();
+            assert_eq!(history.read(&key).await.unwrap(), Some(copy.clone()));
+            assert!(matches!(history.ship(&key, Bytes::from_static(b"other")).await, Err(Error::ConflictingObject(_))));
+        }
+        history.retire(&key).await.unwrap();
+        history.retire(&key).await.unwrap();
+        assert!(matches!(history.read(&key).await, Err(Error::ErasedUnderView)));
+        assert!(matches!(history.ship(&key, copy.clone()).await, Err(Error::ErasedUnderView)));
+    }
+}
+
 struct Archive(MemoryRegisters);
 
 impl Objects for Archive {

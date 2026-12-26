@@ -7,7 +7,7 @@ use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use tokio::sync::OnceCell;
 
-use ship_step::Stands;
+use ship_step::{Retirement, Stands};
 
 mod segments;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -21,7 +21,7 @@ const CAS_ATTEMPTS: usize = 16;
 
 /// What `found` says of `copy`, or of no copy in particular.
 fn stands<T>(found: Option<&(Bytes, T)>, copy: Option<&Bytes>) -> Stands {
-    ship_step::stands(found.map(|(current, _)| (current.is_empty(), copy == Some(current))))
+    ship_step::stands(found.map(|(current, _)| (!ship_step::payload(current.len()), copy == Some(current))))
 }
 
 #[derive(Clone)]
@@ -51,7 +51,7 @@ impl RecoveryHistory {
 
     /// Ships already sealed history. A lost or ambiguous put counts only on exact readback.
     pub async fn ship(&self, key: &ObjectKey, sealed: Bytes) -> Result<()> {
-        if sealed.is_empty() {
+        if !ship_step::payload(sealed.len()) {
             return Err(Error::Unsent("Recovery history cannot publish an empty object".into()));
         }
         self.require_unversioned(key).await?;
@@ -95,8 +95,11 @@ impl RecoveryHistory {
         self.require_unversioned(key).await?;
         for _ in 0..CAS_ATTEMPTS {
             let found = self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))?;
-            if matches!(stands(found.as_ref(), None), Stands::Retired) { return Ok(()); }
-            let condition = found.map_or(Condition::Absent, |(_, tag)| Condition::Matches(tag));
+            let condition = match ship_step::retirement(found.map(|(current, tag)| (current.len(), tag))) {
+                Retirement::Already => return Ok(()),
+                Retirement::Create => Condition::Absent,
+                Retirement::Replace(tag) => Condition::Matches(tag),
+            };
             match self.bucket.put_if(key.as_str(), RETIRED, condition).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,
