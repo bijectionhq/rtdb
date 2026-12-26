@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::first_expiry_step::confirmed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::sooner": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::search_end": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::range_passed": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::first_expiry_step::within_places": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "proof::laws::next_place_bound": "verification/verus/first_expiry/laws.rs",
     "proof::proved::successor": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "proof::proved::wanted": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "proof::proved::entries_left": "rust/crates/typed/src/read/first_expiry/proved.rs",
@@ -21,6 +27,16 @@
     "proof::laws::the_answer_is_the_first_expiry": "verification/verus/first_expiry/laws.rs"
   },
   "controls": {
+    "a_stale_entry_tightens_the_next_place": {
+      "defect": "A valid row at an instant absent from the index truncates the next place.",
+      "mutate": [{"file": "verification/verus/first_expiry/laws.rs", "find": "confirmed(expires, valid, nominated)", "replace": "confirmed(expires, valid, true)"}],
+      "expect": [{"file": "verification/verus/first_expiry/laws.rs", "function": "next_place_bound", "category": "postcondition not satisfied"}]
+    },
+    "lose_the_previous_first": {
+      "defect": "The next seek forgets the earlier expiry of another row.",
+      "mutate": [{"file": "verification/verus/first_expiry/laws.rs", "find": "sooner(first, hit)", "replace": "sooner(None, hit)"}],
+      "expect": [{"file": "verification/verus/first_expiry/laws.rs", "function": "next_place_bound", "category": "postcondition not satisfied"}]
+    },
     "no_resume_key_proves_absence": {
       "defect": "A window with unresolved entries and no continuation key is declared empty.",
       "mutate": [

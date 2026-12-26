@@ -39,4 +39,28 @@ theorem pages_add (before first between second left : Nat)
   unfold remaining at *
   omega
 
+def candidate (expires : Option Int) (valid nominated : Bool) : Option Int :=
+  if valid && nominated then expires else none
+
+def nextBound (found upper : Option Int) : Option Int :=
+  found.orElse fun _ => upper
+
+def fits (count limit : Nat) : Prop := count ≤ limit
+
+def passed (size : Nat) (reached : Bool) : Prop := 0 < size ∧ reached = true
+
+theorem candidate_requires_both (expires : Option Int) (valid nominated : Bool) (atTime : Int) :
+    candidate expires valid nominated = some atTime ↔
+      valid = true ∧ nominated = true ∧ expires = some atTime := by
+  cases valid <;> cases nominated <;> simp [candidate]
+
+theorem stale_keeps_bound (expires upper : Option Int) (valid nominated : Bool)
+    (stale : valid = false ∨ nominated = false) :
+    nextBound (candidate expires valid nominated) upper = upper := by
+  rcases stale with h | h <;> simp [candidate, h, nextBound]
+
+theorem limits (limit : Nat) (reached : Bool) :
+    fits limit limit ∧ ¬fits (limit + 1) limit ∧ ¬passed 0 reached := by
+  simp [fits, passed]
+
 end RTDB.Read.ExpirySeek

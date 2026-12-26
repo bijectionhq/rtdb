@@ -30,6 +30,29 @@ theorem split_windows (before first between second left : Nat)
   rw [link_after_examining] at one two ⊢
   exact ExpirySeek.pages_add before first between second left one two
 
+theorem link_standing (expires : Option Int) (valid nominated : Bool) :
+    standing expires valid nominated = ExpirySeek.candidate expires valid nominated := by
+  cases valid <;> cases nominated <;> simp [standing, ExpirySeek.candidate]
+
+theorem link_search_end_spec (found upper : Option Int) :
+    search_end_spec found upper = ExpirySeek.nextBound found upper := by
+  cases found <;> rfl
+
+theorem link_within_places (count limit : Nat) :
+    within_places count limit ↔ ExpirySeek.fits count limit := by
+  rfl
+
+theorem link_range_passed (size : Nat) (reached : Bool) :
+    range_passed size reached ↔ ExpirySeek.passed size reached := by
+  simp [range_passed, ExpirySeek.passed]
+
+#print axioms link_standing
+#print axioms link_search_end_spec
+#print axioms link_within_places
+#print axioms link_range_passed
+#print axioms RTDB.Read.ExpirySeek.candidate_requires_both
+#print axioms RTDB.Read.ExpirySeek.stale_keeps_bound
+#print axioms RTDB.Read.ExpirySeek.limits
 #print axioms link_next_instant
 #print axioms link_after_examining
 #print axioms split_windows

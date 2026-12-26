@@ -4776,7 +4776,7 @@ rust/crates/typed/src/read/empty_range.rs	rust/crates/typed	kernel	3	0	0	0	0	3	0
 rust/crates/typed/src/read/empty_range/occupied.rs	rust/crates/typed	kernel+test	4	1	1	0	0	0	0	0	2	0	2	0	empty_range
 rust/crates/typed/src/read/ended_page.rs	rust/crates/typed	kernel+test	4	1	0	0	0	0	0	0	1	2	1	0	ended_page
 rust/crates/typed/src/read/first_expiry.rs	rust/crates/typed	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
-rust/crates/typed/src/read/first_expiry/first_expiry_step.rs	rust/crates/typed	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w25_c04_steps
+rust/crates/typed/src/read/first_expiry/first_expiry_step.rs	rust/crates/typed	kernel+test	10	4	4	0	0	0	0	0	2	0	8	0	first_expiry;w25_c04_steps
 rust/crates/typed/src/read/first_expiry/proved.rs	rust/crates/typed	kernel+test	13	5	2	0	0	0	0	0	3	3	7	0	first_expiry
 rust/crates/typed/src/read/first_rows.rs	rust/crates/typed	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	first_rows;leaf_walk;page_hits
 rust/crates/typed/src/read/held.rs	rust/crates/typed	kernel+test	20	0	0	2	0	0	0	8	10	0	0	0	-

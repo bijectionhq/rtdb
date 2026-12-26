@@ -5,6 +5,21 @@ use vstd::prelude::*;
 
 verus! {
 
+/// A stale index hit cannot shorten a subsequent seek.
+fn next_place_bound(
+    first: Option<i64>, upper: Option<i64>, expires: Option<i64>, valid: bool, nominated: bool,
+) -> (bound: Option<i64>)
+    ensures
+        (!valid || !nominated || expires is None) ==>
+            bound == crate::first_expiry_step::search_end_spec(first, upper),
+        (valid && nominated && expires is Some) ==> bound == crate::first_expiry_step::earliest_of(first, expires),
+        first matches Some(at) ==> (bound matches Some(stop) && stop <= at),
+{
+    let hit = crate::first_expiry_step::confirmed(expires, valid, nominated);
+    let next = crate::first_expiry_step::sooner(first, hit);
+    crate::first_expiry_step::search_end(next, upper)
+}
+
 /// The ordered seek and the requested interval include exactly the same instants.
 pub proof fn seek_covers_interval(after: i64, through: i64, lower: i64, upper: Option<i64>, instant: i64)
     requires next_instant(after, Some(lower)), next_instant(through, upper),

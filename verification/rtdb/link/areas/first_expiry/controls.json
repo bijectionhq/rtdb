@@ -1,5 +1,33 @@
 [
   {
+    "name": "unconfirmed_expiry_counts",
+    "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "find": "if valid && nominated { expires }",
+    "replace": "if valid { expires }",
+    "theorem": "link_standing"
+  },
+  {
+    "name": "forget_the_requested_end",
+    "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "find": "Some(first) => Some(first), None => upper",
+    "replace": "Some(first) => Some(first), None => None",
+    "theorem": "link_search_end_spec"
+  },
+  {
+    "name": "refuse_the_last_place",
+    "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "find": "out == (count <= limit)",
+    "replace": "out == (count < limit)",
+    "theorem": "link_within_places"
+  },
+  {
+    "name": "stop_on_an_empty_upper_key",
+    "file": "rust/crates/typed/src/read/first_expiry/first_expiry_step.rs",
+    "find": "out == (upper_bytes > 0 && reached)",
+    "replace": "out == reached",
+    "theorem": "link_range_passed"
+  },
+  {
     "name": "a_seek_includes_the_excluded_instant",
     "file": "rust/crates/typed/src/read/first_expiry/proved.rs",
     "find": "Some(next) => next == instant + 1 && next <= i64::MAX,",
