@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the six production callers.
 
 use vstd::prelude::*;
-use crate::{anomaly_step, arguments_step, collector_step, handle_step};
+use crate::{anomaly_step, arguments_step, collector_step, handle_step, place_census_step};
 
 verus! {
 
@@ -53,6 +53,28 @@ proof fn a_cursor_gives_its_place_back(header: Seq<u8>, after: Seq<u8>)
 }
 
 
+
+fn every_cursor_that_is_written_can_be_read(header: Vec<u8>, after: &[u8], maximum: usize)
+    requires header@.len() == 64, 0 < after@.len() <= maximum, maximum <= usize::MAX - 64,
+{
+    let width = place_census_step::header_width(24);
+    let bound = place_census_step::most_cursor_bytes(width, maximum);
+    let bytes = place_census_step::cursor_bytes(header, after);
+    assert(bytes@.len() <= bound);
+    assert(bytes@.skip(width as int) =~= after@);
+    let admissible = place_census_step::names_place(bytes.len() - width, maximum);
+    assert(admissible);
+}
+
+fn a_hold_was_kept_at_earlier_floors(cursor: bool, at: Option<u64>, after: Option<u64>, low: u64, high: u64)
+    requires low <= high,
+{
+    let later = place_census_step::live_hold(cursor, at, after, high);
+    let earlier = place_census_step::live_hold(cursor, at, after, low);
+    if let Some(pair) = later {
+        assert(earlier == Some(pair));
+    }
+}
 
 /// Two cuts that are told alike are one cut.
 proof fn cuts_are_told_apart(one: u64, one_time: Option<i64>, other: u64, other_time: Option<i64>)

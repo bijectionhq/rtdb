@@ -9,6 +9,9 @@ mod anomaly_step;
 #[path = "../../../rust/crates/erasure/src/passes/collector/collector_step.rs"]
 mod collector_step;
 
+#[path = "../../../rust/crates/typed/src/place_census/place_census_step.rs"]
+mod place_census_step;
+
 mod laws;
 
 fn main() {}

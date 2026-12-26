@@ -25,6 +25,8 @@ use crate::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod place_census_step;
 mod stored;
 
 pub enum Start {
@@ -43,7 +45,7 @@ pub struct Request {
 
 impl Request {
     pub fn check_limit(&self) -> Result<()> {
-        if self.limit.get() > occupancy::MAX_PAGE_PLACES {
+        if !place_census_step::page_fits(self.limit.get(), occupancy::MAX_PAGE_PLACES) {
             return Err(Anomaly::from_code(crate::errors::INVALID_PREDICATE, "Place census page size exceeds its limit"));
         }
         Ok(())
@@ -77,19 +79,18 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    const HEADER_BYTES: usize = Cut::WIDTH + 8 + 32;
+    const HEADER_BYTES: usize = place_census_step::header_width(Cut::WIDTH);
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = image(&stored::CursorHeader {
+        let bytes = image(&stored::CursorHeader {
             cut: self.cut.basis.to_bytes(), system_time: self.cut.system_time.0, context: self.context,
         });
-        bytes.extend(&self.after);
-        bytes
+        place_census_step::cursor_bytes(bytes, &self.after)
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (header, after) = stored::CursorHeader::restore(bytes).map_err(|_| PageToken::invalid())?;
-        if after.is_empty() || after.len() > MAX_KEY_BYTES {
+        if !place_census_step::names_place(after.len(), MAX_KEY_BYTES) {
             return Err(PageToken::invalid());
         }
         let cut = TimedCut { basis: Cut::from_bytes(&header.cut)?, system_time: Timestamp(header.system_time) };
@@ -102,7 +103,7 @@ pub struct PageToken;
 
 impl TokenPayload for PageToken {
     const PURPOSE: &'static str = "rtdb.read/place-census-page/v1";
-    const MAX_BYTES: usize = Cursor::HEADER_BYTES + MAX_KEY_BYTES;
+    const MAX_BYTES: usize = place_census_step::most_cursor_bytes(Cursor::HEADER_BYTES, MAX_KEY_BYTES);
 
     fn invalid() -> Anomaly {
         Anomaly::from_code(Kind::Incorrect(IncorrectKind::InvalidPredicate).code(),
@@ -149,7 +150,7 @@ impl<'a> Census<'a> {
     /// The table and its incarnation. Each caller adds the other fields.
     fn stamp_selection(&self, stamp: &mut Sha256) {
         for name in [&self.table.schema, &self.table.name] {
-            stamp.update((name.len() as u64).to_be_bytes());
+            stamp.update(place_census_step::name_length(name.len()).to_be_bytes());
             stamp.update(name.as_bytes());
         }
         stamp.update(self.incarnation.to_be_bytes());
@@ -185,11 +186,11 @@ impl<'a> Census<'a> {
 /// Resolve the live R76 feed hold, independent of file layout and renewable without changing its identity.
 pub fn named_hold(name: String, pin: Option<HistoryPinState>, retained_floor: Version) -> Result<PlaceCensusHold> {
     let retired = || Anomaly::from_code(Kind::NotFound(NotFoundKind::CutRetired).code(), "The place census needs a live named history hold");
-    let pin = pin.filter(|pin| pin.cursor_started.is_none()).ok_or_else(retired)?;
-    let opened = Version(pin.at.ok_or_else(retired)?);
-    let from = Version(pin.after.ok_or_else(retired)?);
-    if from < retained_floor { return Err(retired()); }
-    Ok(PlaceCensusHold { name, opened, from })
+    let pin = pin.ok_or_else(retired)?;
+    let (opened, from) = place_census_step::live_hold(
+        pin.cursor_started.is_some(), pin.at, pin.after, retained_floor.0,
+    ).ok_or_else(retired)?;
+    Ok(PlaceCensusHold { name, opened: Version(opened), from: Version(from) })
 }
 
 pub struct Window<'a> {
@@ -325,7 +326,7 @@ impl Predecessor<'_> {
             return Ok(Judgment::Invalid);
         }
         self.judge(table, &premise.census, since, |generation, since| {
-            has_new(&premise.range, generation, since).map(u64::from)
+            has_new(&premise.range, generation, since).map(place_census_step::new_places)
         })
     }
 

@@ -59149,6 +59149,16 @@
         "rtdb_typed::place_census::admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
         "rtdb_typed::place_census::admission::table_admitted": "rust/crates/typed/src/place_census/admission.rs",
+        "rtdb_typed::place_census::place_census_step::cursor_bytes": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::enrollment": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::header_width": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::is_kept": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::live_hold": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::most_cursor_bytes": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::name_length": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::names_place": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::new_places": "rust/crates/typed/src/place_census/place_census_step.rs",
+        "rtdb_typed::place_census::place_census_step::page_fits": "rust/crates/typed/src/place_census/place_census_step.rs",
         "rtdb_typed::planning::checked::asks": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::may_list": "rust/crates/typed/src/planning/checked.rs",
         "rtdb_typed::planning::checked::order_fault": "rust/crates/typed/src/planning/checked.rs",
@@ -60544,6 +60554,66 @@
           "file": "rust/crates/typed/src/judge/bounds/moved.rs",
           "find": " && a.lease_until == b.lease_until",
           "replace": ""
+        },
+        "census_cursor_bytes": {
+          "function": "rtdb_typed::place_census::place_census_step::cursor_bytes",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "bytes.extend_from_slice(after);",
+          "replace": "bytes.clear();"
+        },
+        "census_enrollment": {
+          "function": "rtdb_typed::place_census::place_census_step::enrollment",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "if !cursor =>",
+          "replace": "if cursor =>"
+        },
+        "census_header_width": {
+          "function": "rtdb_typed::place_census::place_census_step::header_width",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "cut + 8 + 32",
+          "replace": "cut + 8 + 31"
+        },
+        "census_is_kept": {
+          "function": "rtdb_typed::place_census::place_census_step::is_kept",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "{ from >= floor }",
+          "replace": "{ from > floor }"
+        },
+        "census_live_hold": {
+          "function": "rtdb_typed::place_census::place_census_step::live_hold",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "if is_kept(pair.1, floor)",
+          "replace": "if is_kept(pair.0, floor)"
+        },
+        "census_most_cursor_bytes": {
+          "function": "rtdb_typed::place_census::place_census_step::most_cursor_bytes",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "{ header + maximum }",
+          "replace": "{ maximum }"
+        },
+        "census_name_length": {
+          "function": "rtdb_typed::place_census::place_census_step::name_length",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "{ bytes as u64 }",
+          "replace": "{ 0 }"
+        },
+        "census_names_place": {
+          "function": "rtdb_typed::place_census::place_census_step::names_place",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "length != 0 && length <= maximum",
+          "replace": "length <= maximum"
+        },
+        "census_new_places": {
+          "function": "rtdb_typed::place_census::place_census_step::new_places",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "if found { 1 } else { 0 }",
+          "replace": "if found { 0 } else { 1 }"
+        },
+        "census_page_fits": {
+          "function": "rtdb_typed::place_census::place_census_step::page_fits",
+          "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+          "find": "{ limit <= maximum }",
+          "replace": "{ limit < maximum }"
         },
         "changed_block_is_settled_without_a_mark": {
           "function": "rtdb_typed::judge::bounds::moved::Moved::settle_block",

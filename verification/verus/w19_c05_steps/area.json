@@ -85,6 +85,56 @@
     "proof::laws::only_one_role_has_tenure": "verification/verus/w19_c05_steps/laws.rs"
   },
   "controls": {
+    "census_page_fits": {
+      "defect": "A full page is refused.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "{ limit <= maximum }", "replace": "{ limit < maximum }"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "page_fits", "category": "postcondition not satisfied"}]
+    },
+    "census_header_width": {
+      "defect": "The cursor header omits a digest byte.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "cut + 8 + 32", "replace": "cut + 8 + 31"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "header_width", "category": "postcondition not satisfied"}]
+    },
+    "census_most_cursor_bytes": {
+      "defect": "A maximum key has no room for its header.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "{ header + maximum }", "replace": "{ maximum }"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "most_cursor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "census_names_place": {
+      "defect": "An empty suffix is admitted.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "length != 0 && length <= maximum", "replace": "length <= maximum"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "names_place", "category": "postcondition not satisfied"}]
+    },
+    "census_cursor_bytes": {
+      "defect": "The continuation loses its place and its header.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "bytes.extend_from_slice(after);", "replace": "bytes.clear();"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "cursor_bytes", "category": "postcondition not satisfied"}]
+    },
+    "census_name_length": {
+      "defect": "The length prefix drops a nonempty name.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "{ bytes as u64 }", "replace": "{ 0 }"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "name_length", "category": "postcondition not satisfied"}]
+    },
+    "census_enrollment": {
+      "defect": "A cursor pin is mistaken for a feed hold.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "if !cursor =>", "replace": "if cursor =>"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "enrollment", "category": "postcondition not satisfied"}]
+    },
+    "census_is_kept": {
+      "defect": "A hold at the retained floor is lost.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "{ from >= floor }", "replace": "{ from > floor }"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "is_kept", "category": "postcondition not satisfied"}]
+    },
+    "census_live_hold": {
+      "defect": "The opening version replaces the retained lower bound.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "if is_kept(pair.1, floor)", "replace": "if is_kept(pair.0, floor)"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "live_hold", "category": "postcondition not satisfied"}]
+    },
+    "census_new_places": {
+      "defect": "An empty probe reports a conflict.",
+      "mutate": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "find": "if found { 1 } else { 0 }", "replace": "if found { 0 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/typed/src/place_census/place_census_step.rs", "function": "new_places", "category": "postcondition not satisfied"}]
+    },
     "argument_row_limit_excludes_equality": {
       "defect": "A one-row query rejects its only row.",
       "mutate": [{"file": "rust/crates/columnar/src/arguments/arguments_step.rs", "find": "{ rows > limit }", "replace": "{ rows >= limit }"}],
