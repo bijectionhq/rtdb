@@ -21,6 +21,13 @@
     "theorem": "link_coverage_selector"
   },
   {
+    "name": "allow_an_oversized_sweep_cursor",
+    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "find": "out == (epoch > 0 && cursor <= bound)",
+    "replace": "out == (epoch > 0)",
+    "theorem": "link_sweep_scope"
+  },
+  {
     "name": "reuse_a_cursor_across_scopes",
     "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "find": "out == (same_scope && revision == 32)",

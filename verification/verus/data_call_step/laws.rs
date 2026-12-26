@@ -117,6 +117,14 @@ pub(crate) fn subscription_checks_the_named_keys(named: usize, kept: usize, limi
     assert(fits && distinct <==> 0 < named <= limit && named == kept);
 }
 
+/// A full cursor at the first positive writer keeps the wake, including zero.
+pub(crate) fn a_full_sweep_cursor_keeps_the_wake(wake: i64, bound: usize)
+    requires wake >= 0,
+{
+    let request = crate::call_step::sweep_request(Some(wake), 1, bound, bound);
+    assert(request == crate::call_step::SweepRequest::Due(wake));
+}
+
 /// A cursor of an earlier writer epoch starts the sweep anew.
 pub(crate) fn a_sweep_does_not_outlive_its_epoch(sealed: Sweep, now: Sweep)
     requires sealed.writer_epoch != now.writer_epoch || sealed.owner_epoch != now.owner_epoch,

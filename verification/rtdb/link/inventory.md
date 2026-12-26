@@ -358,7 +358,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`cut_census`](areas/cut_census/Equivalences.lean) | `link_stale`, `link_counted` |
 | [`encounter_pairs`](areas/encounter_pairs/Equivalences.lean) | `link_closed_overlap`, `link_intersection_spec`, `link_offsets_spec`, `link_fresh_visit` |
 | [`cut_view`](areas/cut_view/Equivalences.lean) | `link_on_history_spec`, `link_cut_retired_spec`, `link_cut_ahead_spec`, `link_select_cut_spec`, `link_select_epoch_spec` |
-| [`data_call_step`](areas/data_call_step/Equivalences.lean) | `link_revision_set_admits`, `link_recovery_request_spec`, `link_coverage_selector`, `link_coverage_resume` |
+| [`data_call_step`](areas/data_call_step/Equivalences.lean) | `link_revision_set_admits`, `link_recovery_request_spec`, `link_coverage_selector`, `link_coverage_resume`, `link_sweep_scope` |
 | [`data_format`](areas/data_format/Equivalences.lean) | `link_format_of` |
 | [`dated_file`](areas/dated_file/Equivalences.lean) | `link_kept_of`, `link_last_end`, `link_holds`, `link_meets`, `link_supersedes`, `link_chosen_of` |
 | [`decided_once`](areas/decided_once/Equivalences.lean) | `link_remembers_log`, `link_finds_nothing` |

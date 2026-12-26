@@ -45,6 +45,9 @@
     "proof::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_fits": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::sweep_scope": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::sweep_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::a_full_sweep_cursor_keeps_the_wake": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::only_a_peer_certifies": "verification/verus/data_call_step/laws.rs",
@@ -61,6 +64,16 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "sweep_uses_an_absent_writer": {
+      "defect": "A full continuation passes without a writer epoch.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"epoch != 0 && cursor <= bound","replace":"cursor <= bound"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"sweep_scope","category":"postcondition not satisfied"}]
+    },
+    "sweep_moves_the_wake": {
+      "defect": "A positive due time is silently moved to zero.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","find":"    SweepRequest::Due(at)\n}","replace":"    SweepRequest::Due(0)\n}"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/service/call_step.rs","function":"sweep_request","category":"postcondition not satisfied"}]
+    },
     "peer_page_leaks_the_witness": {
       "defect": "A terminal reader receives the keeper witness meant for a relay.",
       "mutate": [{"file":"verification/verus/data_call_step/laws.rs","find":"globals::sent_witness(witness, matches!(sends, PageWitness::Arrived))","replace":"globals::sent_witness(witness, true)"}],

@@ -3574,6 +3574,8 @@
         "rtdb_adapter_server::data::service::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::reads_parked": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::recovery_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::sweep_request": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "rtdb_adapter_server::data::service::call_step::sweep_scope": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::sweeps_on": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::time_left": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::window": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -4091,6 +4093,18 @@
           "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
           "find": "    declared && identity == 32 && owner <= bound\n",
           "replace": "    declared && identity == 32\n"
+        },
+        "sweep_rejects_zero_wake": {
+          "function": "rtdb_adapter_server::data::service::call_step::sweep_request",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "if at < 0 { return SweepRequest::InvalidWake; }",
+          "replace": "if at <= 0 { return SweepRequest::InvalidWake; }"
+        },
+        "sweep_rejects_full_cursor": {
+          "function": "rtdb_adapter_server::data::service::call_step::sweep_scope",
+          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+          "find": "epoch != 0 && cursor <= bound",
+          "replace": "epoch != 0 && cursor < bound"
         },
         "recovery_accepts_short_challenge": {
           "function": "rtdb_adapter_server::data::service::call_step::recovery_request",

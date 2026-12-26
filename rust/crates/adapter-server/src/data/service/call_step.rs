@@ -227,6 +227,37 @@ pub(super) fn coverage_resume(same_scope: bool, revision: usize) -> bool {
     same_scope && revision == 32
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (epoch > 0 && cursor <= bound),
+))]
+// lean-link: data_call_step = RTDB.Read.DataAdmission.sweepScope
+pub(super) fn sweep_scope(epoch: u64, cursor: usize, bound: usize) -> bool {
+    epoch != 0 && cursor <= bound
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SweepRequest {
+    InvalidWake,
+    InvalidScope,
+    Due(i64),
+}
+
+/// Check the wake first, even when the writer or continuation is invalid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is InvalidWake <==> (wake is None || wake->0 < 0),
+    out is InvalidScope <==> wake is Some && wake->0 >= 0 && (epoch == 0 || cursor > bound),
+    out is Due <==> wake is Some && wake->0 >= 0 && epoch > 0 && cursor <= bound,
+    out matches SweepRequest::Due(at) ==> wake == Some(at),
+))]
+pub(super) fn sweep_request(wake: Option<i64>, epoch: u64, cursor: usize, bound: usize) -> SweepRequest {
+    let Some(at) = wake else { return SweepRequest::InvalidWake; };
+    if at < 0 { return SweepRequest::InvalidWake; }
+    if !sweep_scope(epoch, cursor, bound) { return SweepRequest::InvalidScope; }
+    SweepRequest::Due(at)
+}
+
 /// What a cursor of a counter sweep was sealed for, against the sweep that presents it.
 #[derive(Clone, Copy)]
 pub(super) struct Sweep {
@@ -401,6 +432,18 @@ pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sweep_requires_a_due_wake_before_the_writer_and_cursor_are_checked() {
+        use SweepRequest::*;
+        assert_eq!(sweep_request(None, 0, 9, 8), InvalidWake);
+        assert_eq!(sweep_request(Some(-1), 0, 9, 8), InvalidWake);
+        assert_eq!(sweep_request(Some(i64::MIN), 1, 0, 8), InvalidWake);
+        assert_eq!(sweep_request(Some(0), 0, 8, 8), InvalidScope);
+        assert_eq!(sweep_request(Some(0), 1, 9, 8), InvalidScope);
+        assert_eq!(sweep_request(Some(0), 1, 8, 8), Due(0));
+        assert_eq!(sweep_request(Some(i64::MAX), u64::MAX, 0, 0), Due(i64::MAX));
+    }
 
     #[test]
     fn query_and_continuation_charges_never_wrap() {

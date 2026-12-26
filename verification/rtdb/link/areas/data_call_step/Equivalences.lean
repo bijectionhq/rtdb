@@ -22,6 +22,14 @@ theorem link_coverage_resume (sameScope : Bool) (revision : Nat) :
     coverage_resume sameScope revision ↔ RTDB.Read.DataAdmission.resume sameScope revision := by
   simp [coverage_resume, RTDB.Read.DataAdmission.resume]
 
+theorem link_sweep_scope (epoch cursor bound : Nat) :
+    sweep_scope epoch cursor bound ↔ RTDB.Read.DataAdmission.sweepScope epoch cursor bound := by
+  unfold sweep_scope RTDB.Read.DataAdmission.sweepScope
+  omega
+
+#print axioms link_sweep_scope
+#print axioms RTDB.Read.DataAdmission.full_sweep_cursor
+#print axioms RTDB.Read.DataAdmission.no_writer_admits_an_oversized_sweep_cursor
 #print axioms link_revision_set_admits
 #print axioms RTDB.Read.DataAdmission.a_malformed_commit_blocks_the_set
 #print axioms RTDB.Read.DataAdmission.adding_a_new_build

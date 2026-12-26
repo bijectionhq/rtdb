@@ -8,6 +8,7 @@ use rtdb_typed::changes::FeedEnd;
 use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::ingress_step::WriterRead;
+use super::call_step::{SweepRequest, sweep_request};
 use super::*;
 
 impl DataService {
@@ -18,16 +19,15 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
-        let due_through = body
-            .due_through_micros
-            .filter(|at| *at >= 0)
-            .map(rtdb_value::timestamp::Timestamp)
-            .ok_or_else(|| invalid_request_status("An owner counter sweep requires a due wake"))?;
-        if body.writer_epoch == 0 || body.continuation.len() > MAX_OWNER_COUNTER_CURSOR_BYTES {
-            return Err(invalid_request_status(
+        let due_through = match sweep_request(
+            body.due_through_micros, body.writer_epoch, body.continuation.len(), MAX_OWNER_COUNTER_CURSOR_BYTES,
+        ) {
+            SweepRequest::InvalidWake => return Err(invalid_request_status("An owner counter sweep requires a due wake")),
+            SweepRequest::InvalidScope => return Err(invalid_request_status(
                 "Invalid owner counter sweep authority or continuation",
-            ));
-        }
+            )),
+            SweepRequest::Due(at) => rtdb_value::timestamp::Timestamp(at),
+        };
         let owner = present("owner_counter_page.owner", body.owner).map_err(field_refused)?;
         let _charged = charge(request.admitted.memory(), body.encoded_len(), 2)?;
         self.unary_writer_read(
@@ -102,10 +102,10 @@ impl DataService {
                         let cursor = proto::OwnerCounterCursor {
                             after: Some(address_to_wire(after)),
                             incarnation: incarnation.to_vec().into(),
-                            writer_epoch: body.writer_epoch,
-                            owner,
-                            owner_epoch: held.tenure.epoch,
-                            due_through_micros: due_through.0,
+                            writer_epoch: sweep.writer_epoch,
+                            owner: sweep.owner,
+                            owner_epoch: sweep.owner_epoch,
+                            due_through_micros: sweep.due_through,
                         };
                         run(
                             &admitted,

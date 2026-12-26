@@ -40,4 +40,17 @@ theorem resumed_after_raise {declared sameScope : Bool} {identity owner bound hi
   obtain ⟨index, rfl, fits⟩ := first
   exact ⟨fun h => h.2, fun valid => ⟨⟨index, rfl, Nat.le_trans fits raise⟩, valid⟩⟩
 
+/-- The deciding writer must exist even when the owner sends no continuation. -/
+def sweepScope (epoch cursor bound : Nat) : Prop :=
+  0 < epoch ∧ cursor ≤ bound
+
+theorem full_sweep_cursor {epoch bound : Nat} :
+    sweepScope epoch bound bound ↔ 0 < epoch := by
+  simp [sweepScope]
+
+theorem no_writer_admits_an_oversized_sweep_cursor {epoch cursor bound : Nat}
+    (over : bound < cursor) : ¬ sweepScope epoch cursor bound := by
+  unfold sweepScope
+  omega
+
 end RTDB.Read.DataAdmission
