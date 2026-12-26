@@ -15,6 +15,11 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::erase_path::kept_in_shares": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+    "proof::erase_path::erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+    "proof::erase_path::inherited_erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+    "proof::erase_path::same_place": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
+    "proof::laws::inherited_share": "verification/verus/w11_fccfv_steps/laws.rs",
     "proof::canonical_step::align8_padding": "rust/crates/format/src/ipc/canonical_step.rs",
     "proof::canonical_step::child_count_matches": "rust/crates/format/src/ipc/canonical_step.rs",
     "proof::canonical_step::fixed_width_needs_slice": "rust/crates/format/src/ipc/canonical_step.rs",
@@ -121,6 +126,26 @@
     "proof::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
   },
   "controls": {
+    "discard_published_share": {
+      "defect": "A published place loses its owner split after the last live share disappears.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "find": "    shares || (published && placed)\n", "replace": "    shares\n"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "function": "kept_in_shares", "category": "postcondition not satisfied"}]
+    },
+    "joint_labels_charged_to_one_owner": {
+      "defect": "Allow one owner to absorb a correction to labels shared by all owners.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "find": "Some(owner) if sources && !labels =>", "replace": "Some(owner) if sources =>"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "function": "erase_path", "category": "postcondition not satisfied"}]
+    },
+    "redirect_inherited_share": {
+      "defect": "Route inherited corrections to owner zero regardless of signer.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "find": "=> Some(InheritedPath::Share { owner }),", "replace": "=> Some(InheritedPath::Share { owner: 0 }),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "function": "inherited_erase_path", "category": "postcondition not satisfied"}]
+    },
+    "cross_table_correction": {
+      "defect": "A matching place in another table consumes the correction.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "find": "{ same_table && same_bytes }", "replace": "{ same_bytes }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs", "function": "same_place", "category": "postcondition not satisfied"}]
+    },
     "w11_can_align8_wrong": {
       "defect": "Returns remainder instead of 8 - remainder for alignment padding.",
       "mutate": [

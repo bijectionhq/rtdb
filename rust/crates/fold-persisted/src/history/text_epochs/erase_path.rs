@@ -37,6 +37,7 @@ pub(super) fn kept_in_shares(shares: bool, published: bool, placed: bool) -> boo
 /// What evidence corrects at a place. `sources` says that it names the versions that leave, `labels` that it corrects labels of
 /// the place, and `owner` is the one that signs it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unfit <==> in_shares && (!sources || labels || owner is None),
     in_shares ==> !(out is Sources) && !(out is Numbers),
     out matches ErasePath::Share { owner: signs } ==> in_shares && sources && !labels && owner == Some(signs),
     in_shares && sources && !labels && owner is Some ==> out is Share,
@@ -66,7 +67,7 @@ pub(super) enum InheritedPath {
 /// source-backed evidence for every affected place.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(InheritedPath::Share { owner: signs }) ==> in_shares && !labels && owner == Some(signs),
-    in_shares && !labels && owner is Some ==> out == Some(InheritedPath::Share { owner: owner->Some_0 }),
+    owner matches Some(signer) ==> in_shares && !labels ==> out == Some(InheritedPath::Share { owner: signer }),
     out == Some(InheritedPath::Sources) <==> !in_shares,
     out is None <==> in_shares && (labels || owner is None),
 ))]

@@ -15,6 +15,20 @@ use vstd::prelude::*;
 
 verus! {
 
+/// Publication in a placed database preserves the owning share even
+/// when no live share remains. Inherited masks use the same signer.
+fn inherited_share(shares: bool, published: bool, placed: bool, labels: bool, owner: Option<u32>) {
+    let split = crate::erase_path::kept_in_shares(shares, published, placed);
+    let local = crate::erase_path::erase_path(split, true, labels, owner);
+    let inherited = crate::erase_path::inherited_erase_path(split, labels, owner);
+    assert((local is Unfit) == (inherited is None));
+    assert((inherited is None) == ((shares || (published && placed)) && (labels || owner is None)));
+    if let crate::erase_path::ErasePath::Share { owner: id } = local {
+        assert(inherited == Some(crate::erase_path::InheritedPath::Share { owner: id }));
+    }
+}
+
+
 /// Trie catalog descriptor bounds, coverage intervals, cap gating, offload eligibility, and capped counts.
 fn trie_catalog_state_machine_invariants_hold(a: u64, b: u64, c: usize) {
     let us_pres = trie_catalog_step::unit_set_fields_valid(true, Some(1));

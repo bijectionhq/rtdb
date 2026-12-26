@@ -17,6 +17,9 @@ mod ordered_step;
 #[path = "../../../rust/crates/format/src/ipc/canonical_step.rs"]
 mod canonical_step;
 
+#[path = "../../../rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs"]
+mod erase_path;
+
 mod laws;
 
 fn main() {}
