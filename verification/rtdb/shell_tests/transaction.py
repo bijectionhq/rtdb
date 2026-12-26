@@ -1318,10 +1318,15 @@ class TransactionShellTests(ShellCase):
         )
         for law, original, mutants in (
             ("a placed answer seals only eligible committed place-set evidence (R43, R66)",
-             "(read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))",
-             ("true", "(read.local_sections || indexed_members || exact_destinations || placed_summary)", "read.local_sections",
-              "(read.local_sections || ((indexed_members || placed_summary) && speculative.is_none()))",
-              "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
+             "read.local_sections, speculative.is_some(), indexed_members, exact_destinations, placed_summary,",
+             ("true, false, indexed_members, exact_destinations, placed_summary,",
+              "read.local_sections, false, indexed_members, exact_destinations, placed_summary,",
+              "read.local_sections, speculative.is_some(), false, false, false,",
+              "read.local_sections, speculative.is_some(), indexed_members, false, placed_summary,",
+              "read.local_sections, speculative.is_some(), indexed_members, exact_destinations, false,")),
+            ("a placed answer seals only eligible committed place-set evidence (R43, R66)",
+             "(uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_)))",
+             ("(false, false, true)",)),
             ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
              "FeedWait::begin(observed, witnessed, through, watch.control_progress());",
              ("FeedWait::begin(observed, None, through, watch.control_progress());",)),
@@ -5862,16 +5867,30 @@ class TransactionShellTests(ShellCase):
     def test_a_placed_summary_is_certified_across_owners_and_held_past_the_inline_cap(self):
         law = "a placed Count of named places is certified across its owners and, past the inline cap, is held or refused (ix-placeset)"
         for original, replacement in (
-            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = false && speculative.is_none()"),
-            ("let placed_summary = !read.local_sections && speculative.is_none()", "let placed_summary = speculative.is_none()"),
+            ("read.local_sections, speculative.is_some(), counted, aggregate,", "true, speculative.is_some(), counted, aggregate,"),
+            ("read.local_sections, speculative.is_some(), counted, aggregate,", "false, speculative.is_some(), counted, aggregate,"),
             ("|(selection, _)| !selection.every_place()", "|_| true"),
             ("|(selection, _)| !selection.every_place()", "|(selection, _)| !selection.places.is_empty()"),
-            ("(indexed_members || exact_destinations || placed_summary) && speculative.is_none()",
-             "(indexed_members || exact_destinations) && speculative.is_none()"),
-            ("if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {",
-             "if indexed_members && witness.is_none() && !recordable {"),
+            ("indexed_members, exact_destinations, placed_summary,", "indexed_members, exact_destinations, false,"),
+            ("adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable)",
+             "adapter_step::missing_carrier(indexed_members, false, false, witness.is_some(), recordable)"),
         ):
             self.check_rejected_replacements("placed-typed-reads", law, original, (replacement,))
+
+    def test_read_records_and_cut_evidence_follow_the_checked_observation(self):
+        records = "A local answer seals the combined observation at the captured cut"
+        cut = "read evidence names the answered cut and failure work requires the delivery grant"
+        for law, original, mutant in (
+            (records, "read.recorded_answers.len(), page.answers.len()", "0, page.answers.len()"),
+            (records, "queries.len(), shared, components.as_ref().map(|records| records.len())",
+             "queries.len(), false, components.as_ref().map(|records| records.len())"),
+            (records, "queries.iter().any(|query| query.predicate.has_membership()),", "false,"),
+            (records, "read.confirm_answers(&tokens).await.map_err(|error| refusal_of(&error))?;", ""),
+            (cut, "read.birth.is_some(), answered)", "read.birth.is_some(), 0)"),
+            (cut, "sealed_exactly(read.exact_seal.clone(), &cut)?", "Default::default()"),
+            (cut, "if page.is_err() && request.work.enabled()", "if false"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (mutant,))
 
     def test_primary_row_page_cannot_decode_or_retain_without_allowance(self):
         window = "a Rows window cannot materialize beyond the limit plus one block"

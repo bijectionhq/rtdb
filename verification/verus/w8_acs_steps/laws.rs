@@ -13,6 +13,27 @@ use vstd::prelude::*;
 
 verus! {
 
+fn placed_count_retains_evidence(inline: bool, held: bool) {
+    let summary = placed_summary(false, false, true, false, true);
+    let carrier = complete_aggregate_witness_admitted(true, false, false, false, summary);
+    let eligible = seal_selection(false, false, false, false, summary, (false, false, false));
+    let missing = missing_carrier(false, summary, false, inline, held);
+    assert(carrier && eligible);
+    assert(!missing <==> inline || held);
+}
+
+fn no_speculative_placed_evidence(indexed: bool, exact: bool, named: bool, records: usize, answers: usize) {
+    let summary = placed_summary(false, true, true, false, named);
+    let seals = seal_selection(false, true, indexed, exact, summary, (false, false, false));
+    let holds = confirm_records(true, false, records, answers);
+    assert(!summary && !seals && holds == Ok(false));
+}
+
+fn a_fused_membership_has_one_carrier(count: usize, shared: bool, records: Option<usize>) {
+    let fits = fused_records(count, count, shared, records, true);
+    assert(fits <==> (shared && records is None || !shared && records == Some(count)));
+}
+
 /// A recorded all-place series read is never admitted on a replica or speculative view, and a speculative
 /// read never keeps a retained continuation cursor.
 proof fn adapter_read_series_and_speculative_sound(

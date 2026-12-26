@@ -219,13 +219,13 @@ rust/crates/adapter-server/src/cell/test_support/cell_logs.rs	rust/crates/adapte
 rust/crates/adapter-server/src/cell/test_support/hosted_cell.rs	rust/crates/adapter-server	test	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/adapter-server/src/cell/test_support/suspension.rs	rust/crates/adapter-server	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/adapter-server/src/cell_verb_tests.rs	rust/crates/adapter-server	test	9	0	0	0	0	0	0	0	9	0	0	0	-
-rust/crates/adapter-server/src/data/adapter.rs	rust/crates/adapter-server	kernel+test	176	0	0	6	0	1	2	95	67	5	0	0	-
+rust/crates/adapter-server/src/data/adapter.rs	rust/crates/adapter-server	kernel+test	178	0	0	6	0	0	2	96	69	5	0	0	-
 rust/crates/adapter-server/src/data/adapter/authority_step.rs	rust/crates/adapter-server	kernel	19	15	0	0	0	0	0	0	0	4	15	0	place_authority
 rust/crates/adapter-server/src/data/adapter/change_feed.rs	rust/crates/adapter-server	kernel+test	52	0	0	3	0	0	1	42	5	1	0	0	-
 rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs	rust/crates/adapter-server	kernel	18	14	0	0	0	0	0	0	0	4	14	0	w13_c10_steps
 rust/crates/adapter-server/src/data/adapter/change_port.rs	rust/crates/adapter-server	kernel	5	0	0	3	0	0	0	2	0	0	0	0	-
 rust/crates/adapter-server/src/data/adapter/publication.rs	rust/crates/adapter-server	kernel+test	27	0	0	0	0	0	0	21	6	0	0	0	-
-rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w8_acs_steps
+rust/crates/adapter-server/src/data/adapter_step.rs	rust/crates/adapter-server	kernel	16	14	0	0	0	0	0	0	0	2	14	0	w8_acs_steps
 rust/crates/adapter-server/src/data/publication_step.rs	rust/crates/adapter-server	kernel+test	28	13	0	0	0	0	0	0	11	4	13	0	publication_writer;writer_access
 rust/crates/adapter-server/src/data/service.rs	rust/crates/adapter-server	kernel+test	262	0	0	1	0	0	2	161	94	4	0	0	-
 rust/crates/adapter-server/src/data/service/call_step.rs	rust/crates/adapter-server	kernel+test	53	19	6	0	0	0	0	0	13	15	25	0	data_call_step;w24_c09_steps;w24_c10_steps

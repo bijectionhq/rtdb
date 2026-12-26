@@ -4184,10 +4184,16 @@
         "rtdb_adapter_server::data::adapter::change_feed::change_feed_step::witness_stamp": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
         "rtdb_adapter_server::data::adapter_step::all_place_series_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::confirm_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::cut_proof": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::empty_range_witness_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::fused_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::missing_carrier": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::placed_summary": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
+        "rtdb_adapter_server::data::adapter_step::seal_selection": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::publication_step::admit_terminal": "rust/crates/adapter-server/src/data/publication_step.rs",
@@ -8508,6 +8514,42 @@
           "file": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
           "find": "    if one.len() != two.len() { return false; }\n",
           "replace": "    if one.len() != two.len() { return true; }\n"
+        },
+        "read_birth_skipped": {
+          "function": "rtdb_adapter_server::data::adapter_step::cut_proof",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "if birth { return CutProof::Birth; }",
+          "replace": "if birth { return CutProof::Omit; }"
+        },
+        "placed_count_skipped": {
+          "function": "rtdb_adapter_server::data::adapter_step::placed_summary",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    !local && !speculative && (counted || aggregate) && named",
+          "replace": "    !local && !speculative && aggregate && named"
+        },
+        "speculative_selection_sealed": {
+          "function": "rtdb_adapter_server::data::adapter_step::seal_selection",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    (local || !speculative && (indexed || exact || summary))",
+          "replace": "    (local || indexed || exact || summary)"
+        },
+        "complete_witness_dropped": {
+          "function": "rtdb_adapter_server::data::adapter_step::missing_carrier",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    (indexed || summary || complete) && !inline && !held",
+          "replace": "    (indexed || summary) && !inline && !held"
+        },
+        "speculative_observation_recorded": {
+          "function": "rtdb_adapter_server::data::adapter_step::confirm_records",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "if speculative || unasked { return Ok(false); }",
+          "replace": "if unasked { return Ok(false); }"
+        },
+        "fused_components_misaligned": {
+          "function": "rtdb_adapter_server::data::adapter_step::fused_records",
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "if components != queries { return false; }",
+          "replace": "if components < queries { return false; }"
         },
         "w8_adapter_collect_witnesses_unwitnessed": {
           "function": "rtdb_adapter_server::data::adapter_step::should_collect_read_witnesses",

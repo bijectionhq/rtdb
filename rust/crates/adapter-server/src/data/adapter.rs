@@ -674,6 +674,7 @@ impl ReadCall {
     /// it is checked at the selected cut before executing any query scan or page I/O. Unchecked: a read is served only
     /// through [`ReadCall::checked_read`] or [`ReadCall::checked_read_outcome`].
     async fn read(&self, request: DecodedRead) -> std::result::Result<AdapterRead, CheckedReadFailure> {
+        use adapter_step::CutProof;
         use rtdb_database::feeds::AdapterReadEvidence;
         use rtdb_database::serving::CommittedReadOutcome;
         use rtdb_typed::filter::ValidSelect;
@@ -815,14 +816,14 @@ impl ReadCall {
                     .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
                 (Some(evidence), opening)
             } else {
-                let evidence = match read_evidence {
-                    AdapterReadEvidence::None => None,
-                    AdapterReadEvidence::Exact if read.birth.is_some() => {
+                let evidence = match adapter_step::cut_proof(matches!(read_evidence, AdapterReadEvidence::Exact), read.birth.is_some(), answered) {
+                    CutProof::Omit => None,
+                    CutProof::Birth => {
                         read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(answered), &error))?
                     }
-                    AdapterReadEvidence::Exact => {
-                        let exact = if answered == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+                    CutProof::Frame { seal } => {
+                        let exact = if seal { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) } else { None };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
                             .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
                         Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
@@ -861,9 +862,10 @@ impl ReadCall {
                     // A summary of named places uses the same pinned witness judgment across owners as an indexed selection. One that names
                     // dynamic place families pins their window together with any membership groups (R86).
                     let aggregate = answer.read_footprint().is_some_and(|footprint| footprint.aggregate_contributor_digest.is_some());
-                    let placed_summary = !read.local_sections && speculative.is_none()
-                        && (counted || aggregate)
-                        && selection.as_ref().is_some_and(|(selection, _)| !selection.every_place());
+                    let placed_summary = adapter_step::placed_summary(
+                        read.local_sections, speculative.is_some(), counted, aggregate,
+                        selection.as_ref().is_some_and(|(selection, _)| !selection.every_place()),
+                    );
                     if !adapter_step::complete_aggregate_witness_admitted(
                         complete, read.local_sections, indexed_members,
                         selection.as_ref().is_some_and(|(_, exact)| *exact), placed_summary,
@@ -872,8 +874,10 @@ impl ReadCall {
                     }
                     let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                         (Some((selection, exact_destinations)), Some(footprint))
-                            if (read.local_sections || ((indexed_members || exact_destinations || placed_summary) && speculative.is_none()))
-                                && (!uses_text || !answer.def.valid_time() || matches!(selection.valid, ValidSelect::At(_))) =>
+                            if adapter_step::seal_selection(
+                                read.local_sections, speculative.is_some(), indexed_members, exact_destinations, placed_summary,
+                                (uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_))),
+                            ) =>
                         {
                             let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
                             tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
@@ -882,7 +886,7 @@ impl ReadCall {
                     };
                     // A footprint above the inline token's cap is held, never dropped: the placed answer's held handle retains it
                     // across the owners, and a requested summary witness requires one of those two forms.
-                    if (indexed_members || placed_summary || complete) && witness.is_none() && !recordable {
+                    if adapter_step::missing_carrier(indexed_members, placed_summary, complete, witness.is_some(), recordable) {
                         return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                     if adapter_step::empty_range_witness_refused(
@@ -898,12 +902,11 @@ impl ReadCall {
                 return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "typed.speculative-retained-cursor".into() }));
             }
             let mut page = typed_read_page(cut, &read, evidence, (!unwitnessed).then_some(witnesses.as_slice()), &tokens).await?;
-            if speculative.is_none() && !unwitnessed {
+            if adapter_step::confirm_records(speculative.is_some(), unwitnessed, read.recorded_answers.len(), page.answers.len())
+                .map_err(|_| Reason::InvalidReadWitness(Default::default()))?
+            {
                 let mut fuse_records = std::mem::take(&mut read.fuse_records);
                 let records = std::mem::take(&mut read.recorded_answers);
-                if !records.is_empty() && records.len() != page.answers.len() {
-                    return Err(Reason::InvalidReadWitness(Default::default()));
-                }
                 for (index, wire) in page.answers.iter_mut().enumerate() {
                     let Some(queries) = fuse_queries.get(&index) else { continue };
                     let Some(proto::answer::Answer::Fused(fused)) = &mut wire.answer else {
@@ -912,13 +915,14 @@ impl ReadCall {
                     // record_pages issues one observation for a shared selection.
                     // It already binds every rank input and the combined membership.
                     let shared = records.get(index).is_some_and(Option::is_some);
-                    if fused.components.len() != queries.len() {
+                    let components = fuse_records.remove(&index);
+                    if !adapter_step::fused_records(
+                        fused.components.len(), queries.len(), shared, components.as_ref().map(|records| records.len()),
+                        queries.iter().any(|query| query.predicate.has_membership()),
+                    ) {
                         return Err(Reason::InvalidReadWitness(Default::default()));
                     }
-                    if let Some(records) = fuse_records.remove(&index) {
-                        if shared || records.len() != queries.len() {
-                            return Err(Reason::InvalidReadWitness(Default::default()));
-                        }
+                    if let Some(records) = components {
                         for ((component, record), query) in fused.components.iter_mut().zip(&records).zip(queries) {
                             if let Some(record) = record {
                                 let observation = read.hold_answer(&tokens, record).await.map_err(|error| refusal_of(&error))?;
@@ -928,8 +932,6 @@ impl ReadCall {
                                 return Err(Reason::InvalidReadWitness(Default::default()));
                             }
                         }
-                    } else if !shared && queries.iter().any(|query| query.predicate.has_membership()) {
-                        return Err(Reason::InvalidReadWitness(Default::default()));
                     }
                 }
                 if !fuse_records.is_empty() { return Err(Reason::InvalidReadWitness(Default::default())); }
@@ -2146,6 +2148,35 @@ mod tests {
         assert_eq!(read_scope(true, Some(7)), ReadScope::Reader);
         assert_eq!(after_scope(Err::<(), _>(3), Err(5)), Err(5));
         assert_eq!(after_scope(Err::<(), _>(3), Ok::<_, u8>(())), Ok(Err(3)));
+    }
+
+    #[test]
+    fn a_placed_summary_needs_committed_evidence_and_ranked_valid_time_needs_an_instant() {
+        use adapter_step::{CutProof, cut_proof, missing_carrier, placed_summary, seal_selection};
+        assert_eq!(cut_proof(true, false, 0), CutProof::Frame { seal: false });
+        assert_eq!(cut_proof(true, false, 1), CutProof::Frame { seal: true });
+        assert_eq!(cut_proof(true, true, 1), CutProof::Birth);
+        assert_eq!(cut_proof(false, true, 1), CutProof::Omit);
+        let summary = placed_summary(false, false, true, false, true);
+        assert!(summary);
+        assert!(!placed_summary(false, true, true, false, true));
+        assert!(!seal_selection(false, false, false, false, summary, (true, true, false)));
+        assert!(seal_selection(false, false, false, false, summary, (true, true, true)));
+        assert!(missing_carrier(false, summary, false, false, false));
+        assert!(!missing_carrier(false, summary, false, false, true));
+    }
+
+    #[test]
+    fn a_fused_membership_uses_one_shared_or_one_per_component_record_list() {
+        use adapter_step::{InvalidRecords, confirm_records, fused_records};
+        assert_eq!(confirm_records(true, false, 1, 2), Ok(false));
+        assert_eq!(confirm_records(false, false, 1, 2), Err(InvalidRecords));
+        assert_eq!(confirm_records(false, false, 0, 2), Ok(true));
+        assert!(fused_records(2, 2, true, None, true));
+        assert!(fused_records(2, 2, false, Some(2), true));
+        assert!(!fused_records(2, 2, true, Some(2), true));
+        assert!(!fused_records(2, 2, false, Some(1), true));
+        assert!(!fused_records(2, 2, false, None, true));
     }
 
     #[test]

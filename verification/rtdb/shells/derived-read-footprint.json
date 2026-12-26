@@ -193,7 +193,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a placed answer seals only eligible committed place-set evidence (R43, R66)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);.*?if \\(read\\.local_sections \\|\\| \\(\\(indexed_members \\|\\| exact_destinations \\|\\| placed_summary\\) && speculative\\.is_none\\(\\)\\)\\).*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
+        "a placed answer seals only eligible committed place-set evidence (R43, R66)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.memberships\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\);.*?if adapter_step::seal_selection\\(\\s*read\\.local_sections, speculative\\.is_some\\(\\), indexed_members, exact_destinations, placed_summary,\\s*\\(uses_text, answer\\.def\\.valid_time\\(\\), matches!\\(selection\\.valid, ValidSelect::At\\(_\\)\\)\\),\\s*\\) =>.*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
       }
     },
     {

@@ -1619,6 +1619,7 @@ rust/crates/adapter-server/src/data/adapter.rs	pool_statement	shell	thin adapter
 rust/crates/adapter-server/src/data/adapter.rs	raise_floor	shell	runs the checks of a change, then raises the floor; open callees: permit_change (this file), raise_floor_bound (this file)
 rust/crates/adapter-server/src/data/adapter.rs	raise_floor_bound	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	reaction_lane_for_firing	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
+rust/crates/adapter-server/src/data/adapter.rs	read	shell	dispatches the bound database read, grants epoch errors and projects the cut and each observation through cut_proof, seal_selection, missing_carrier, confirm_records and fused_records before sealing and holding
 rust/crates/adapter-server/src/data/adapter.rs	read_cut_refusal	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	read_indexes	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-server/src/data/adapter.rs	reader_scope	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step

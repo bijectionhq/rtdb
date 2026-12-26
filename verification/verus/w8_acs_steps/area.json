@@ -23,6 +23,15 @@
     "proof::adapter_step::empty_range_witness_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::cut_proof": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::placed_summary": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::seal_selection": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::missing_carrier": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::confirm_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::fused_records": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::laws::placed_count_retains_evidence": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::no_speculative_placed_evidence": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::a_fused_membership_has_one_carrier": "verification/verus/w8_acs_steps/laws.rs",
     "proof::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
     "proof::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
     "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
@@ -95,6 +104,36 @@
     "proof::laws::s3_list_limit_and_range_sound": "verification/verus/w8_acs_steps/laws.rs"
   },
   "controls": {
+    "nonzero_frame_omits_seal": {
+      "defect": "The first nonzero cut is treated as genesis.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"CutProof::Frame { seal: answered != 0 }","replace":"CutProof::Frame { seal: answered > 1 }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"cut_proof","category":"postcondition not satisfied"}]
+    },
+    "speculative_summary": {
+      "defect": "A speculative selection becomes committed summary evidence.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"    !local && !speculative && (counted || aggregate) && named","replace":"    !local && (counted || aggregate) && named"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"placed_summary","category":"postcondition not satisfied"}]
+    },
+    "ranked_without_instant": {
+      "defect": "A ranked valid-time selection is sealed without a time point.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"&& (!ranked || !valid_time || instant)","replace":"&& (!ranked || !valid_time || !instant)"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"seal_selection","category":"postcondition not satisfied"}]
+    },
+    "summary_without_carrier": {
+      "defect": "A placed summary can leave without either carrier.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"    (indexed || summary || complete) && !inline && !held","replace":"    (indexed || complete) && !inline && !held"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"missing_carrier","category":"postcondition not satisfied"}]
+    },
+    "partial_record_list": {
+      "defect": "A truncated record list silently loses the final observation.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"if records > 0 && records != answers {","replace":"if records > answers {"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"confirm_records","category":"postcondition not satisfied"}]
+    },
+    "truncated_rank_inputs": {
+      "defect": "A fused answer is missing a rank input.",
+      "mutate": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","find":"if components != queries { return false; }","replace":"if components > queries { return false; }"}],
+      "expect": [{"file":"rust/crates/adapter-server/src/data/adapter_step.rs","function":"fused_records","category":"postcondition not satisfied"}]
+    },
     "w8_adapter_series_allows_speculative": {
       "defect": "All-place series admission ignores speculative flag.",
       "mutate": [

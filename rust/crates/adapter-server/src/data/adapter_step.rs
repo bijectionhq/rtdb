@@ -46,6 +46,88 @@ pub fn count_redemption_invalid_witness(
     redeems_count && (cut_retired || cut_undone)
 }
 
+/// A strict scan brings its own evidence. Other exact reads use birth evidence first,
+/// then the frame, which requires an exact seal at every nonzero position.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CutProof {
+    Omit,
+    Birth,
+    Frame { seal: bool },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Omit <==> !exact,
+    out is Birth <==> exact && birth,
+    out is Frame <==> exact && !birth,
+    out matches CutProof::Frame { seal } ==> seal == (answered > 0),
+))]
+pub fn cut_proof(exact: bool, birth: bool, answered: u64) -> CutProof {
+    if !exact { return CutProof::Omit; }
+    if birth { return CutProof::Birth; }
+    CutProof::Frame { seal: answered != 0 }
+}
+
+/// A named count or aggregate on another owner needs committed selection evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!local && !speculative && (counted || aggregate) && named),
+))]
+pub fn placed_summary(local: bool, speculative: bool, counted: bool, aggregate: bool, named: bool) -> bool {
+    !local && !speculative && (counted || aggregate) && named
+}
+
+/// Ranked and fused answers on a valid-time table must name an instant to be sealed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((local || !speculative && (indexed || exact || summary))
+        && (text.0 && text.1 ==> text.2)),
+))]
+pub fn seal_selection(
+    local: bool, speculative: bool, indexed: bool, exact: bool, summary: bool, text: (bool, bool, bool),
+) -> bool {
+    let (ranked, valid_time, instant) = text;
+    (local || !speculative && (indexed || exact || summary)) && (!ranked || !valid_time || instant)
+}
+
+/// An oversized selection must be held if its membership cannot travel inline.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == ((indexed || summary || complete) && !inline && !held),
+))]
+pub fn missing_carrier(indexed: bool, summary: bool, complete: bool, inline: bool, held: bool) -> bool {
+    (indexed || summary || complete) && !inline && !held
+}
+
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct InvalidRecords;
+
+/// A nonempty record list must correspond to the entire committed page before any hold is taken.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(false) <==> speculative || unasked,
+    out == Ok(true) <==> !speculative && !unasked && (records == 0 || records == answers),
+    out is Err <==> !speculative && !unasked && records > 0 && records != answers,
+))]
+pub fn confirm_records(speculative: bool, unasked: bool, records: usize, answers: usize) -> Result<bool, InvalidRecords> {
+    if speculative || unasked { return Ok(false); }
+    if records > 0 && records != answers { return Err(InvalidRecords); }
+    Ok(true)
+}
+
+/// Shared and per-component observations exclude each other. Every membership needs one of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (components == queries && match records {
+        Some(count) => !shared && count == queries,
+        None => shared || !membership,
+    }),
+))]
+pub fn fused_records(components: usize, queries: usize, shared: bool, records: Option<usize>, membership: bool) -> bool {
+    if components != queries { return false; }
+    match records {
+        Some(count) => !shared && count == queries,
+        None => shared || !membership,
+    }
+}
+
 /// Whether a read collects per-answer witness tokens.
 #[cfg_attr(verus_keep_ghost, verus_spec(collect =>
     ensures
