@@ -6472,6 +6472,24 @@ fn a_refused_second_recipe_leaves_no_unissued_first_handle() {
 }
 
 #[test]
+fn journaled_observations_require_the_issuing_head_and_an_intact_record() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let mut recovered = db.fork_snapshot();
+    let count = Query { shape: Shape::Count, ..text() };
+    let page = complete(db.read(&[count], None, &ReaderScope::Unrestricted, 1 << 26, Timestamp(2), None)).unwrap();
+    let record = db.journal_answers(&page).unwrap().unwrap();
+    let mut torn = record.clone();
+    torn[0] ^= 1;
+    assert!(recovered.restore_journal_answers(&torn).is_err());
+    assert!(recovered.answers.lock().unwrap().is_empty());
+    recovered.restore_journal_answers(&record).unwrap();
+    assert_eq!(recovered.journal_answers(&page).unwrap(), Some(record.clone()));
+    apply(&mut recovered, 2, vec![put(1, "one", b"unit/one")]);
+    assert!(recovered.restore_journal_answers(&record).is_err());
+}
+
+#[test]
 fn exhausted_pages_share_repeated_observations_and_preserve_both_tokens() {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition(), put(1, "one", b"unit/one"), put(2, "two", b"unit/two")]);

@@ -6,15 +6,18 @@ use std::{
 };
 
 use rtdb_history::history_pin::{PinAccount, RaisedFloor};
-use rtdb_typed::{changes::ChangeCursor, submit::{Evidence, Refusal, Submit}};
+use rtdb_typed::{
+    changes::ChangeCursor, query::Query, read::{AnswerWitness, ReadRefusal, WorkClock},
+    submit::{Evidence, Refusal, Submit},
+};
 use rtdb_value::{
     coord::{TimedCut, Version}, error::Anomaly, hash::Digest,
-    labels::DecisionVisibility, timestamp::Timestamp,
+    labels::{DecisionVisibility, ReaderScope}, timestamp::Timestamp,
 };
 use sha2::{Digest as _, Sha256};
 
 use super::{Checkpoint, Directory, Stamp, invalid, wal::{Log, Medium, Stop}};
-use crate::memory::{CursorPin, MemoryDatabase};
+use crate::memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions};
 
 const FORMAT: &[u8; 8] = b"RTDBWAL1";
 
@@ -95,6 +98,19 @@ fn stamp(database: &MemoryDatabase, image: &[u8]) -> Stamp {
     Stamp { position: database.cut().basis.version().0, digest: Sha256::digest(image).into() }
 }
 
+impl Writer {
+    fn publish(&mut self, current: &mut MemoryDatabase, candidate: MemoryDatabase) -> io::Result<()> {
+        let image = candidate.export_full_snapshot_bytes().map_err(io::Error::other)?;
+        self.log.decide(stamp(&candidate, &image), &image).map_err(|reason| match reason {
+            Stop::File(error) => error,
+            Stop::Exhausted => io::Error::other("WAL sequence exhausted"),
+            Stop::Stopped | Stop::Injected => io::Error::other("WAL stopped"),
+        })?;
+        *current = candidate;
+        Ok(())
+    }
+}
+
 /// An isolated writer. Durable decisions log a complete authenticated image
 /// before publishing it. Use for small databases and checkpoint regularly.
 /// A failed barrier leaves the outcome uncertain and requires a fresh open.
@@ -158,6 +174,8 @@ impl LocalDatabase {
     }
 
     /// Detached snapshots permit all native read APIs without exposing the live writer.
+    /// Answers recorded on this copy belong to it alone. Use [`Self::read`] for
+    /// observations that a later submission on this writer can present.
     pub fn snapshot(&self) -> io::Result<MemoryDatabase> {
         self.ready()?;
         Ok(self.database.fork_snapshot())
@@ -168,14 +186,39 @@ impl LocalDatabase {
         let Some(writer) = &mut self.writer else { return Ok(apply(&mut self.database)) };
         let mut candidate = self.database.fork_snapshot();
         let answer = apply(&mut candidate);
-        let image = candidate.export_full_snapshot_bytes().map_err(io::Error::other)?;
-        writer.log.decide(stamp(&candidate, &image), &image).map_err(|reason| match reason {
-            Stop::File(error) => error,
-            Stop::Exhausted => io::Error::other("WAL sequence exhausted"),
-            Stop::Stopped | Stop::Injected => io::Error::other("WAL stopped"),
-        })?;
-        self.database = candidate;
+        writer.publish(&mut self.database, candidate)?;
         Ok(answer)
+    }
+
+    /// Read at a retained cut and keep any recorded answers for later guards.
+    /// A durable writer syncs their bodies before returning their handles.
+    pub async fn read(
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        now: Timestamp, clock: Option<WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
+        self.read_with_options(queries, at, scope, budget, ReadOptions::default(), now, clock).await
+    }
+
+    /// Inline and unasked observations need no WAL decision. Recorded answers
+    /// (including fused components) share their read's cut and retention rules.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn read_with_options(
+        &mut self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize,
+        options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
+        self.ready()?;
+        if let Some(writer) = &mut self.writer && options.witness == AnswerWitness::Recorded {
+            let candidate = self.database.fork_snapshot();
+            let result = candidate.read_with_options(queries, at, scope, budget, options, now, clock).await;
+            if let Ok(read) = &result
+                && (read.recorded_answers.iter().any(Option::is_some)
+                    || read.fuse_records.values().flatten().any(Option::is_some))
+            {
+                writer.publish(&mut self.database, candidate)?;
+            }
+            return Ok(result);
+        }
+        Ok(self.database.read_with_options(queries, at, scope, budget, options, now, clock).await)
     }
 
     /// The outer error is storage. The inner outcome is exactly the native judge's,
@@ -243,9 +286,15 @@ mod tests {
     const ID: [u8; 16] = [1; 16];
     const KEY: [u8; 32] = [9; 32];
 
+    fn retry_key(tag: u8) -> RetryIdentity {
+        let mut payload = [1; 16];
+        payload[1] = tag;
+        RetryIdentity::perpetual(payload).unwrap()
+    }
+
     fn request() -> Submit {
         Submit {
-            database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            database_id: LogId::of(DatabaseId(ID)).bytes(), retry_key: retry_key(1),
             guards: vec![], alternative: None, within: None, fence_lineage: None, blinding: None,
             ops: vec![Mutation::Define(TableDef {
                 table: TableName::new("app", "items").unwrap(),
@@ -323,6 +372,61 @@ mod tests {
         fs::remove_dir_all(path)
     }
 
+    fn complete<F: std::future::Future>(future: F) -> F::Output {
+        use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+        match pin!(future).as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("the memory source has no outstanding effects"),
+        }
+    }
+
+    #[test]
+    fn recorded_answer_guards_survive_wal_replay_and_checkpoint() -> io::Result<()> {
+        use rtdb_typed::{
+            filter::{Predicate, ValidSelect}, model::Value, query::Shape, submit::{PutRow, Term},
+        };
+        let table = TableName::new("app", "items").unwrap();
+        let queries = [Query {
+            predicate: Predicate {
+                table: table.clone(), places: [b"one".to_vec()].into(), families: Default::default(),
+                valid: ValidSelect::All, filter: None,
+            },
+            shape: Shape::Count, staged: Default::default(), section_after: None,
+        }];
+        for checkpoint in [false, true] {
+            let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let mut db = LocalDatabase::create(&path, ID, KEY)?;
+            assert!(matches!(submit(&mut db), Evidence::Applied { .. }));
+            db.checkpoint()?;
+            let scope = ReaderScope::Unrestricted;
+            let inline = ReadOptions { witness: AnswerWitness::Inline, ..Default::default() };
+            let page = complete(db.read_with_options(&queries, None, &scope, 1 << 20, inline, Timestamp(2), None))?.unwrap();
+            assert!(page.recorded_answers.is_empty());
+            assert_eq!(fs::metadata(path.join("wal"))?.len(), 0);
+            let page = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2), None))?.unwrap();
+            let answer = page.recorded_answers.into_iter().next().flatten().unwrap();
+            assert!(fs::metadata(path.join("wal"))?.len() > 0);
+            if checkpoint { db.checkpoint()?; }
+            drop(db);
+            let mut db = LocalDatabase::open(&path, ID, KEY)?;
+            assert_eq!(db.snapshot()?.cut(), page.cut);
+            let guarded = Submit {
+                retry_key: retry_key(2), guards: vec![answer.guard()],
+                ops: vec![Mutation::Put { table: table.clone(), row: PutRow {
+                    bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),
+                    units: Default::default(), valid_from: None, valid_to: None, expires: None,
+                    columns: [("text".into(), Term::Value(Value::Utf8("first".into())))].into(),
+                } }],
+                ..request()
+            };
+            let decision = db.submit(&guarded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(3))?.unwrap();
+            assert!(matches!(decision, Evidence::Applied { .. }));
+            drop(db);
+            fs::remove_dir_all(path)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn in_place_deadline_firing_survives_reopen_without_a_new_commit() -> io::Result<()> {
         use rtdb_history::row_deadline::{Edit, RowRange};
@@ -333,7 +437,7 @@ mod tests {
         let table = TableName::new("app", "items").unwrap();
         let reference = table.table_ref();
         let request = Submit {
-            retry_key: RetryIdentity::perpetual([2; 16]).unwrap(),
+            retry_key: retry_key(2),
             ops: vec![
                 Mutation::Put { table, row: PutRow {
                     bound_debits: Default::default(), id: vec![1], place: b"one".to_vec(),

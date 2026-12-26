@@ -6,7 +6,7 @@ use rtdb_typed::{
     changes::{ChangeCursor, ChangeLimits, Changes},
     interest::PlaceFamilyRows,
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    submit::{Mutation, PutRow, Submit, Term},
+    submit::{Evidence, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_value::{
@@ -39,7 +39,10 @@ fn main() -> io::Result<()> {
             database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: RetryIdentity::perpetual(token).unwrap(),
             guards: vec![], alternative: None, within: None, ops: vec![op], fence_lineage: None, blinding: None,
         };
-        let _decision = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))?.unwrap();
+        let decision = db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))?;
+        if !matches!(decision, Ok(Evidence::Applied { .. })) {
+            return Err(io::Error::other(format!("expected an applied write, got {decision:?}")));
+        }
         if time == 1 { db.checkpoint()?; }
     }
     drop(db);

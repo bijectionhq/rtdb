@@ -262,7 +262,7 @@ impl MemoryDatabase {
         let receipts = decode_receipts(input, id, opening.head, &lineage.family)?;
         let book = decode_book(input)?;
         let globals = decode_globals(input, &opening)?;
-        let answers = decode_answers(input, &opening)?;
+        let answers = decode_answers(input, opening.floor, opening.head)?;
         let row_iids = Arc::new(RowIidKey::derive(&key).map_err(|_| invalid())?);
         let (history, keyed_history) = decode_history(input, &opening, &lineage, &row_iids)?;
         let Opening { birth, head, window, limits, restores, masked, .. } = opening;
@@ -296,18 +296,71 @@ fn decode_globals(input: &mut &[u8], opening: &Opening) -> Result<BTreeMap<Vec<u
     Ok(globals)
 }
 
-fn decode_answers(input: &mut &[u8], opening: &Opening) -> Result<BTreeMap<AnswerHandle, Arc<HeldAnswer>>> {
+fn decode_answers(input: &mut &[u8], floor: u64, head: u64) -> Result<BTreeMap<AnswerHandle, Arc<HeldAnswer>>> {
     let mut answers = BTreeMap::new();
     let count: usize = snapshot_read!(input);
     for _ in 0..count {
         let (position, body, erasure): (u64, Vec<u8>, AnswerErasure) = snapshot_read!(input);
         let handle = AnswerHandle::from_body(position, &body);
-        if !snapshot_step::cut_retained(position, opening.floor, opening.head)
+        if !snapshot_step::cut_retained(position, floor, head)
             || answers.insert(handle, Arc::new(HeldAnswer { body, erasure })).is_some() {
             return Err(invalid());
         }
     }
     Ok(answers)
+}
+
+struct AnswerJournalDigest;
+
+impl TokenPayload for AnswerJournalDigest {
+    const PURPOSE: &'static str = "rtdb.typed-memory/answer-journal/v1";
+    const MAX_BYTES: usize = 32;
+    fn invalid() -> Anomaly { invalid() }
+}
+
+impl MemoryDatabase {
+    /// A read need not advance the head to issue durable guards. Capture only
+    /// the observations it returned, including those of fused inputs. The host
+    /// keeps these opaque plaintext bytes under its usual WAL custody policy.
+    pub fn journal_answers(&self, read: &MemoryRead) -> Result<Option<Vec<u8>>> {
+        let sealer = TokenSealer::new(self.id);
+        let mut handles = BTreeSet::new();
+        for observation in read.recorded_answers.iter().chain(read.fuse_records.values().flatten()).flatten() {
+            let bytes = sealer.open::<AnswerReadToken>(0, &self.key, &observation.sealed)?;
+            handles.insert(AnswerHandle::from_bytes(&bytes)?);
+        }
+        if handles.is_empty() { return Ok(None); }
+        let answers = self.answers.lock().expect("memory answer holds").clone();
+        let mut body = Vec::new();
+        snapshot_write!(&mut body, handles.len());
+        for handle in handles {
+            let held = answers.get(&handle).ok_or_else(invalid)?;
+            snapshot_write!(&mut body, (handle.position, &held.body, &held.erasure));
+        }
+        let tag = sealer.seal::<AnswerJournalDigest>(self.head, &self.key, &Sha256::digest(&body))?;
+        body.extend_from_slice(&tag.into_bytes());
+        Ok(Some(body))
+    }
+
+    /// Replay at the issuing head, before later guarded decisions. Authenticate
+    /// the complete set and check retention and erasure before installing any.
+    pub fn restore_journal_answers(&mut self, bytes: &[u8]) -> Result<()> {
+        self.require_live()?;
+        let end = bytes.len().checked_sub(AnswerJournalDigest::MAX_SEALED_BYTES).ok_or_else(invalid)?;
+        let (body, tag) = bytes.split_at(end);
+        let expected = TokenSealer::new(self.id).open::<AnswerJournalDigest>(self.head, &self.key, tag)?;
+        if expected.as_slice() != &Sha256::digest(body)[..] { return Err(invalid()); }
+        let mut input = body;
+        let incoming = decode_answers(&mut input, self.retention.floor, self.head)?;
+        if !input.is_empty() || incoming.is_empty() { return Err(invalid()); }
+        let family = self.erasures.lock().expect("memory erase ledger");
+        let closed = family.closed_units(DatabaseId(self.id));
+        for held in incoming.values() {
+            held.erasure.check(|unit| closed.contains(unit), |_, _| false)?;
+        }
+        self.answers.get_mut().expect("memory answer holds").extend(incoming);
+        Ok(())
+    }
 }
 
 /// Every retained cut in its order. The member's history learns of each one.
