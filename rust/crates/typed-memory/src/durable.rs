@@ -96,7 +96,7 @@ pub fn replay<E: From<io::Error>>(
     // Under the directory lock the file length is fixed. Only a fragment
     // at that boundary is torn. An earlier short read is an I/O failure.
     while live.end < length {
-        let available = (length - live.end).min(HEADER as u64) as usize;
+        let available = wal::read_width(length - live.end, HEADER as u64) as usize;
         wal.read_exact(header.get_mut(..available).ok_or_else(|| invalid("a WAL header has a fixed length"))?)?;
         if available < HEADER {
             break;
@@ -108,16 +108,16 @@ pub fn replay<E: From<io::Error>>(
         let frame: stored::FrameHeader = read_image(&header[..52]).map_err(|_| invalid("invalid length"))?;
         let size = u64::from_le_bytes(frame.size);
         let payload = live.end + HEADER as u64;
-        if size > length - payload {
+        let Some(end) = wal::frame_end(payload, size, length) else {
             // A torn tail is discardable only if the existing bytes
             // can be read. Do not repair through a device error.
             let tail = length - payload;
             let read = std::io::copy(&mut wal.take(tail), &mut std::io::sink())?;
             require!(read == tail, "short WAL tail read");
             break;
-        }
+        };
         let mut sequence = [0; 8];
-        let width = size.min(8) as usize;
+        let width = wal::read_width(size, 8) as usize;
         let read = sequence.get_mut(..width).ok_or_else(|| invalid("a WAL sequence has eight bytes"))?;
         wal.read_exact(read)?;
         let mut checksum = crc(0, read);
@@ -129,7 +129,7 @@ pub fn replay<E: From<io::Error>>(
             // Even covered frames must pass the full payload CRC. They
             // need neither a decision-sized allocation nor JSON decoding.
             while remaining > 0 {
-                let count = remaining.min(scratch.len() as u64) as usize;
+                let count = wal::read_width(remaining, scratch.len() as u64) as usize;
                 let read = scratch.get_mut(..count).ok_or_else(|| invalid("a WAL read exceeds its buffer"))?;
                 wal.read_exact(read)?;
                 checksum = crc(checksum, read);
@@ -153,7 +153,7 @@ pub fn replay<E: From<io::Error>>(
             wal::Chain::MissingPrefix => return Err(invalid("missing WAL decisions").into()),
         }
         previous = Some(number);
-        live.end = payload + size;
+        live.end = end;
         if covered {
             live.start = live.end;
             continue;

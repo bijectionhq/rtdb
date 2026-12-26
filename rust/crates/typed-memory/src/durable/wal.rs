@@ -440,3 +440,26 @@ pub(super) fn recovered_sequence(previous: Option<u64>, checkpoint: u64) -> u64 
         _ => checkpoint,
     }
 }
+
+/// Replay must make progress without reading past either the frame or the buffer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= remaining, out <= capacity,
+    out == remaining || out == capacity,
+    remaining > 0 && capacity > 0 ==> out > 0,
+))]
+pub(super) fn read_width(remaining: u64, capacity: u64) -> u64 {
+    if remaining < capacity { remaining } else { capacity }
+}
+
+/// The declared size is untrusted and may overflow even when the header fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> payload as int + size as int > length as int,
+    out matches Some(end) ==> end == payload as int + size as int && end <= length,
+))]
+pub(super) fn frame_end(payload: u64, size: u64, length: u64) -> Option<u64> {
+    if payload > length || size > length - payload {
+        None
+    } else {
+        Some(payload + size)
+    }
+}

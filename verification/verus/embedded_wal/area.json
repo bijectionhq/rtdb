@@ -1,11 +1,14 @@
 {
   "summary": "A single-writer journal answers only after syncing each possible recovery file. An uncertain write stops the owner.",
+  "caller_sources": ["rust/crates/typed-memory/src/durable.rs"],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "wal"
   ],
   "required_functions": {
+    "proof::wal::read_width": "rust/crates/typed-memory/src/durable/wal.rs",
+    "proof::wal::frame_end": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::covered": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::chain": "rust/crates/typed-memory/src/durable/wal.rs",
     "proof::wal::recovered_sequence": "rust/crates/typed-memory/src/durable/wal.rs",
@@ -26,6 +29,16 @@
     "proof::wal::write_synced": "rust/crates/typed-memory/src/durable/wal.rs"
   },
   "controls": {
+    "drop_last_complete_decision": {
+      "defect": "A complete decision ending at EOF is thrown away as a torn tail.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "size > length - payload", "replace": "size >= length - payload"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "frame_end", "category": "postcondition not satisfied"}]
+    },
+    "read_across_frame": {
+      "defect": "The last scratch read consumes bytes of the next frame.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "if remaining < capacity { remaining }", "replace": "if remaining > capacity { remaining }"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "function": "read_width", "category": "postcondition not satisfied"}]
+    },
     "reapply_checkpoint": {
       "defect": "The decision at the checkpoint is replayed.",
       "mutate": [{"file": "rust/crates/typed-memory/src/durable/wal.rs", "find": "    number <= checkpoint\n}", "replace": "    number < checkpoint\n}"}],
