@@ -1,8 +1,9 @@
 //! Composition and boundary laws for the production decisions.
 
 use crate::{
-    local_listener_step as listener, ordered_hex_step as hex, publication_step as publication,
+    fixed::{ascii, digits}, local_listener_step as listener, publication_step as publication,
     quarantine_step as quarantine, range_scan_step as scan, renewal_step as renewal,
+    shortest::{folded, read_either_case, size, text},
 };
 use vstd::prelude::*;
 
@@ -55,16 +56,67 @@ proof fn shortening_a_contiguous_run_preserves_the_budget(start: u64, middle: u6
 {
 }
 
-proof fn only_a_single_digit_can_start_with_zero(prefix: u8, count: usize)
-    requires hex::correct_width(prefix, count), hex::shortest(count, 48),
-    ensures prefix == 0, count == 1, hex::nibble(48) == Some(prefix),
+proof fn the_first_digit_is_zero_only_for_zero(value: u64)
+    ensures
+        1 <= size(value),
+        digits(value, size(value)).len() == size(value),
+        (digits(value, size(value))[0] == 48) == (value == 0),
+    decreases value,
 {
+    if value < 16 {
+        assert(size(value) == 1);
+        assert(digits(value / 16, 0).len() == 0);
+        assert(digits(value, 1)[0] == ascii(value as int));
+    } else {
+        the_first_digit_is_zero_only_for_zero(value / 16);
+        assert(size(value) == size(value / 16) + 1);
+        assert(digits(value, size(value))[0] == digits(value / 16, size(value / 16))[0]);
+    }
 }
 
-proof fn either_case_names_the_same_digit(upper: u8)
-    requires 65 <= upper <= 70,
-    ensures hex::nibble(upper) == hex::nibble((upper + 32) as u8),
+/// Every accepted spelling starting with a zero body digit is the two-byte spelling of zero.
+fn only_a_single_digit_can_start_with_zero(input: &[u8]) -> (out: Option<u64>)
+    requires input@.len() >= 2, input@[1] == 48,
+    ensures
+        out matches Some(value) ==> value == 0 && input@.len() == 2 && input@[0] == 48,
+        input@.len() == 2 && input@[0] == 48 ==> out == Some(0u64),
 {
+    let parsed = read_either_case(input);
+    if let Some(value) = parsed {
+        proof {
+            the_first_digit_is_zero_only_for_zero(value);
+            assert(folded(input@)[1] == digits(value, size(value))[0]);
+            assert(value == 0 && size(value) == 1);
+            assert(folded(input@)[0] == 48);
+        }
+    }
+    proof {
+        if input@.len() == 2 && input@[0] == 48 {
+            assert(size(0) == 1);
+            assert(digits(0, 0).len() == 0);
+            assert(digits(0, 1) =~= seq![48u8]);
+            assert(text(0) =~= seq![48u8, 48u8]);
+            assert(folded(input@) =~= text(0));
+        }
+    }
+    parsed
+}
+
+fn either_case_names_the_same_digit(upper: u8) -> (out: (Option<u64>, Option<u64>))
+    requires 65 <= upper <= 70,
+    ensures out.0 == out.1, out.0 == Some((upper - 55) as u64),
+{
+    let capital = [48u8, upper];
+    let lower = [48u8, upper + 32];
+    proof {
+        let value = (upper - 55) as u64;
+        assert(size(value) == 1);
+        assert(digits(value / 16, 0).len() == 0);
+        assert(digits(value, 1) =~= seq![(upper + 32) as u8]);
+        assert(folded(capital@) =~= text(value));
+        assert(folded(lower@) =~= text(value));
+    }
+    (read_either_case(&capital), read_either_case(&lower))
 }
 
 fn saturation_never_reopens_a_spent_window(elapsed: u128, patience: u128, error: u64)

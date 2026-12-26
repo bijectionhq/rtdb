@@ -48,14 +48,17 @@
     "proof::range_scan_step::extend_group": "rust/crates/query/src/index_source/range_scan_step.rs",
     "proof::range_scan_step::extends_run": "rust/crates/query/src/index_source/range_scan_step.rs",
     "proof::range_scan_step::scan_failure": "rust/crates/query/src/index_source/range_scan_step.rs",
-    "proof::ordered_hex_step::decimal": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::capital": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::lowercase": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::digit": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::width_matches": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::minimal": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::push_digit": "rust/crates/value/src/ordered_hex_step.rs",
-    "proof::ordered_hex_step::advance": "rust/crates/value/src/ordered_hex_step.rs",
+    "proof::fixed::digit_of": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::decode_digits": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::write_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::fixed::push_digit": "rust/crates/value/src/ordered_hex/fixed.rs",
+    "proof::shortest::count": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::push_digits": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::append": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::lex_hex": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::read": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::shortest::read_either_case": "rust/crates/value/src/ordered_hex/shortest.rs",
+    "proof::laws::the_first_digit_is_zero_only_for_zero": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::gauges_forget_the_start_of_a_cumulative_stream": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::summary_ranks_increase_in_wire_order": "verification/verus/w25_c11_steps/laws.rs",
     "proof::laws::recovery_and_a_continuing_head_certify_the_same_bound": "verification/verus/w25_c11_steps/laws.rs",
@@ -71,6 +74,51 @@
     "proof::laws::only_silence_can_spend_the_remaining_window": "verification/verus/w25_c11_steps/laws.rs"
   },
   "controls": {
+    "the_previous_digit_advances_in_base_fifteen": {
+      "defect": "A digit no longer shifts every earlier digit by four bits.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "find": "value = value * 16 + digit as u64;", "replace": "value = value * 15 + digit as u64;"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "function": "decode_digits", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_first_hex_digit_is_a_colon": {
+      "defect": "Ten writes a punctuation mark instead of the first letter.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "find": "if digit < 10 { b'0' + digit }", "replace": "if digit <= 10 { b'0' + digit }"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "function": "write_digit", "category": "postcondition not satisfied"}]
+    },
+    "a_decimal_digit_is_refused": {
+      "defect": "The reader loses the last decimal digit.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "find": "byte <= b'9'", "replace": "byte < b'9'"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "function": "digit_of", "category": "postcondition not satisfied"}]
+    },
+    "a_letter_loses_one": {
+      "defect": "The first lowercase digit aliases nine.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "find": "Some(byte - b'a' + 10)", "replace": "Some(byte - b'a' + 9)"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/fixed.rs", "function": "digit_of", "category": "postcondition not satisfied"}]
+    },
+    "a_capital_loses_its_value": {
+      "defect": "The standalone reader passes the original capitals to the lowercase decoder.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "find": "    read(component)", "replace": "    read(input)"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "function": "read_either_case", "category": "postcondition not satisfied"}]
+    },
+    "padded_components_pass": {
+      "defect": "A padded number survives with the width of its shorter canonical spelling.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "find": "input.len() != width as usize + 1 || input[0] != write_digit(width - 1)", "replace": "input[0] != write_digit(width - 1)"}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "a_wrong_width_passes": {
+      "defect": "Only the body width is checked and the tag is ignored.",
+      "mutate": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "find": " || input[0] != write_digit(width - 1)", "replace": ""}],
+      "expect": [{"file": "rust/crates/value/src/ordered_hex/shortest.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "a_zero_component_is_read_as_one": {
+      "defect": "The leading-zero law permits a nonzero decoded value.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "input@[0] == 48 ==> out == Some(0u64)", "replace": "input@[0] == 48 ==> out == Some(1u64)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "only_a_single_digit_can_start_with_zero", "category": "postcondition not satisfied"}]
+    },
+    "a_letter_is_read_one_higher": {
+      "defect": "Matching cases alone would allow the wrong digit for both letters.",
+      "mutate": [{"file": "verification/verus/w25_c11_steps/laws.rs", "find": "out.0 == Some((upper - 55) as u64)", "replace": "out.0 == Some((upper - 54) as u64)"}],
+      "expect": [{"file": "verification/verus/w25_c11_steps/laws.rs", "function": "either_case_names_the_same_digit", "category": "postcondition not satisfied"}]
+    },
     "w25_c11_publication_pending_tick": {
       "defect": "Queues a missed tick.",
       "mutate": [
