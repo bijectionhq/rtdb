@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::binding::physical": "rust/crates/query-operators/src/flat_keys/binding.rs",
+    "proof::binding::agrees": "rust/crates/query-operators/src/flat_keys/binding.rs",
+    "proof::laws::bound_reading": "verification/verus/key_kind/laws.rs",
     "proof::key_kind::of_type": "rust/crates/query-operators/src/key_kind.rs",
     "proof::key_kind::of_column": "rust/crates/query-operators/src/key_kind.rs",
     "proof::laws::one_kind_is_one_type": "verification/verus/key_kind/laws.rs",
@@ -15,6 +18,57 @@
     "proof::laws::one_sort_kind_is_one_read": "verification/verus/key_kind/laws.rs"
   },
   "controls": {
+    "a_null_array_is_unsupported": {
+      "defect": "Refuse a null column instead of binding a kindless reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "find": "ColumnKind::Null => Some(None),",
+          "replace": "ColumnKind::Null => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "function": "physical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_microsecond_meets_a_millisecond": {
+      "defect": "Read a column of microseconds as declared milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "find": "(KeyKind::Instant(TimeUnit::Microsecond), Some(KeyKind::Instant(TimeUnit::Microsecond)))",
+          "replace": "(KeyKind::Instant(TimeUnit::Microsecond), Some(KeyKind::Instant(TimeUnit::Millisecond)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_known_physical_type_is_accepted": {
+      "defect": "Ignore the comparison with the declared scalar after finding a supported layout.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_kind/laws.rs",
+          "find": "            accept\n",
+          "replace": "            true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_kind/laws.rs",
+          "function": "bound_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_local_time_is_an_instant": {
       "defect": "A timestamp without a zone groups with one that has a zone.",
       "mutate": [

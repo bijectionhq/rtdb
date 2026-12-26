@@ -1,11 +1,30 @@
 //! Equal cells of one kind are equal keys.
 
-use crate::key_kind::keyed;
+use crate::binding::{agrees, physical};
+use crate::column_type::ColumnKind;
+use crate::key_kind::{keyed, of_type};
 use crate::rtdb_value::logical::ScalarType;
-use crate::scalar_table::as_read;
+use crate::scalar_table::{as_read, plain};
 use vstd::prelude::*;
 
 verus! {
+
+/// A declared scalar accepted for a physical column has the same reading, including the tick unit.
+fn bound_reading(column: ColumnKind, declared: &ScalarType, Ghost(stored): Ghost<ScalarType>) -> (out: bool)
+    requires plain(column, stored),
+    ensures
+        out <==> keyed(stored) is Some && keyed(stored) == keyed(*declared),
+        out ==> as_read(stored) == as_read(*declared),
+{
+    match physical(column) {
+        Some(Some(kind)) => {
+            let accept = agrees(kind, of_type(declared));
+            proof { if accept { one_kind_is_one_type(stored, *declared); } }
+            accept
+        },
+        _ => false,
+    }
+}
 
 /// KEY-KIND-1. Two types of one kind are one type, but for the name of a time zone. An instant is the same in each zone.
 pub proof fn one_kind_is_one_type(a: ScalarType, b: ScalarType)

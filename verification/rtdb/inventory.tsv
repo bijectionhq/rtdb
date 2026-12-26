@@ -5806,6 +5806,7 @@ rust/crates/query-operators/src/flat_keys.rs	equal_keys	verus	keep	r-w4-query	RT
 rust/crates/query-operators/src/flat_keys.rs	key_kind	verus	keep	r-w4-query	KEY-KIND-1: a flat key has one kind by its type and by its column, and one kind is one type but for a zone (key_kind)	design	active
 rust/crates/query-operators/src/flat_keys.rs	slot_table	verus	keep	r-w4-query	Physical layout admission and the nonzero word of a row or group.	design	active
 rust/crates/query-operators/src/flat_keys.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	inferred	active
+rust/crates/query-operators/src/flat_keys/binding.rs	key_kind	verus	keep	r-w4-query	Only null columns bind without a kind, and an accepted declared scalar preserves the physical reading including timestamp units (bound_reading).	design	active
 rust/crates/query-operators/src/flat_keys/cell.rs	slot_table	verus	keep	r-w4-query	Equal flat cells contribute the same hash by content.	design	active
 rust/crates/query-operators/src/flat_keys/cell.rs	w21_c07_steps	verus	keep	r-w4-query	The cell hash uses distinct fixed words for absent, false and true.	design	active
 rust/crates/query-operators/src/flat_keys/flat_keys_step.rs	slot_table	verus	keep	r-w4-query	Physical layout admission, nonzero row words and distinct fixed hashes of flat keys.	design	active

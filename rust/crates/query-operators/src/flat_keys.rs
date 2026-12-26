@@ -21,6 +21,8 @@ use crate::key_kind;
 use crate::reduction::without_nullability;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod binding;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flat_keys_step;
@@ -76,8 +78,7 @@ impl<'a> KeyColumn<'a> {
     pub(crate) fn bind(column: &'a Column, len: usize) -> Option<(Option<KeyKind>, Self)> {
         let (array, logical) = flat(column, len)?;
         let column = ColumnKind::of(array.data_type())?;
-        if column == ColumnKind::Null { return Some((None, Self::Nulls)); }
-        let kind = key_kind::of_column(column)?;
+        let Some(kind) = binding::physical(column)? else { return Some((None, Self::Nulls)); };
         // Each reader takes an array of its own type and no other.
         let cells = match kind {
             KeyKind::I64 => integers::<Int64Type>(array)?,
@@ -89,7 +90,7 @@ impl<'a> KeyColumn<'a> {
             KeyKind::Utf8 => Self::Utf8(array.as_any().downcast_ref()?),
             KeyKind::Binary => Self::Binary(array.as_any().downcast_ref()?),
         };
-        if !step::kind_stands(logical.map(|logical| KeyKind::of(logical) == Some(kind))) { return None; }
+        if !step::kind_stands(logical.map(|logical| binding::agrees(kind, KeyKind::of(logical)))) { return None; }
         Some((Some(kind), cells))
     }
 
@@ -137,6 +138,28 @@ pub(crate) fn words<T: ArrowPrimitiveType>(array: &dyn Array) -> Option<(&[T::Na
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_declaration_and_an_unsupported_declaration_bind_differently() {
+        use std::sync::Arc;
+        use rtdb_value::logical::ScalarType;
+
+        let column = |logical| Column::Arrow {
+            array: Arc::new(arrow_array::Int64Array::from(vec![23])),
+            field: Arc::new(arrow_schema::Field::new("key", arrow_schema::DataType::Int64, false)),
+            logical,
+        };
+        for logical in [None, Some(LogicalType::Scalar(ScalarType::I64))] {
+            let source = column(logical);
+            let (kind, reader) = KeyColumn::bind(&source, 1).unwrap();
+            assert_eq!(kind, Some(KeyKind::I64));
+            assert_eq!(reader.cell(0), KeyCell::I64(23));
+        }
+        for logical in [LogicalType::Scalar(ScalarType::I32), LogicalType::Scalar(ScalarType::Bool), LogicalType::Nothing] {
+            assert!(KeyColumn::bind(&column(Some(logical)), 1).is_none());
+        }
+        assert!(matches!(KeyColumn::bind(&Column::empty(), 0), Some((None, KeyColumn::Nulls))));
+    }
 
     #[test]
     fn occupied_places_round_trip_without_using_the_empty_word() {

@@ -74486,6 +74486,8 @@
         "rtdb_query_operators::expressions::expressions_step::slot_bytes": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::stage_span": "rust/crates/query-operators/src/expressions/expressions_step.rs",
         "rtdb_query_operators::expressions::expressions_step::window_end": "rust/crates/query-operators/src/expressions/expressions_step.rs",
+        "rtdb_query_operators::flat_keys::binding::agrees": "rust/crates/query-operators/src/flat_keys/binding.rs",
+        "rtdb_query_operators::flat_keys::binding::physical": "rust/crates/query-operators/src/flat_keys/binding.rs",
         "rtdb_query_operators::flat_keys::cell::KeyCell::hash": "rust/crates/query-operators/src/flat_keys/cell.rs",
         "rtdb_query_operators::flat_keys::flat_keys_step::fixed_hash": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
         "rtdb_query_operators::flat_keys::flat_keys_step::holds_cells": "rust/crates/query-operators/src/flat_keys/flat_keys_step.rs",
@@ -75152,6 +75154,18 @@
           "file": "rust/crates/query-operators/src/key_kind.rs",
           "find": "if timezone.is_some() { Some(KeyKind::Instant(*unit)) } else { None }",
           "replace": "Some(KeyKind::Instant(*unit))"
+        },
+        "a_microsecond_meets_a_millisecond": {
+          "function": "rtdb_query_operators::flat_keys::binding::agrees",
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "find": "(KeyKind::Instant(TimeUnit::Microsecond), Some(KeyKind::Instant(TimeUnit::Microsecond)))",
+          "replace": "(KeyKind::Instant(TimeUnit::Microsecond), Some(KeyKind::Instant(TimeUnit::Millisecond)))"
+        },
+        "a_null_array_is_unsupported": {
+          "function": "rtdb_query_operators::flat_keys::binding::physical",
+          "file": "rust/crates/query-operators/src/flat_keys/binding.rs",
+          "find": "ColumnKind::Null => Some(None),",
+          "replace": "ColumnKind::Null => None,"
         },
         "a_null_key_is_dropped": {
           "function": "rtdb_query_operators::mark_pairs::leaves_out",

@@ -2,6 +2,9 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/query-operators/src/flat_keys/binding.rs"]
+pub mod binding;
+
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 pub mod time_unit;
 
