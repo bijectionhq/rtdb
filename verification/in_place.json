@@ -31630,6 +31630,8 @@
         "rtdb_fold_persisted::history::group_counts::group_counts_step::step_bytes": "rust/crates/fold-persisted/src/history/group_counts_step.rs",
         "rtdb_fold_persisted::history::group_counts::group_counts_step::steps_fit": "rust/crates/fold-persisted/src/history/group_counts_step.rs",
         "rtdb_fold_persisted::history::group_counts::group_counts_step::unplaced": "rust/crates/fold-persisted/src/history/group_counts_step.rs",
+        "rtdb_fold_persisted::history::group_counts::name_parts::append_part": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+        "rtdb_fold_persisted::history::group_counts::name_parts::count_id": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
         "rtdb_fold_persisted::history::group_counts::name_parts::first_part": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
         "rtdb_fold_persisted::history::group_counts::name_parts::schema_and_table": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
         "rtdb_fold_persisted::history::group_steps::add": "rust/crates/fold-persisted/src/history/group_steps.rs",

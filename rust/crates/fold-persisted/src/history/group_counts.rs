@@ -67,13 +67,9 @@ impl CountedGroup {
     pub fn id(&self) -> EntityId { EntityId::Binary(self.id_bytes()) }
 
     fn id_bytes(&self) -> Vec<u8> {
-        let mut id = Vec::new();
-        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group[..]] {
-            id.extend_from_slice(&(part.len() as u64).to_be_bytes());
-            id.extend_from_slice(part);
-        }
-        id.extend_from_slice(&self.epoch.to_be_bytes());
-        id
+        name_parts::count_id(
+            self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group, self.epoch,
+        )
     }
 
     /// The table whose rows the count row keyed `id` counts.
@@ -217,6 +213,24 @@ mod tests {
         assert!(GroupCount::default().merged(&[(Timestamp::MIN, -1)], Timestamp(10)).is_err());
         let steps = (0..=MAX_GROUP_COUNT_STEPS as i64).map(|time| (Timestamp(100 + time), 1)).collect::<Vec<_>>();
         assert_eq!(GroupCount::default().merged(&steps, Timestamp(10)).unwrap_err().code.name, "rtdb/group-count-full");
+    }
+
+    #[test]
+    fn count_ids_frame_each_name_and_keep_the_full_epoch() {
+        let group = CountedGroup {
+            table: TableRef::new("a", "bc"), constraint: "d".into(), group: [0; 32], epoch: u64::MAX,
+        };
+        let mut bytes = Vec::new();
+        for part in [b"a".as_slice(), b"bc", b"d", &[0; 32]] {
+            bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+            bytes.extend_from_slice(part);
+        }
+        bytes.extend_from_slice(&u64::MAX.to_be_bytes());
+        assert_eq!(group.id_bytes(), bytes);
+        assert_eq!(CountedGroup::counted_table(&bytes), Some(group.table.clone()));
+        assert_ne!(group.id(), CountedGroup { table: TableRef::new("ab", "c"), ..group.clone() }.id());
+        assert_ne!(group.id(), CountedGroup { epoch: 0, ..group.clone() }.id());
+        assert_ne!(group.id(), CountedGroup { group: [1; 32], ..group.clone() }.id());
     }
 
     #[test]

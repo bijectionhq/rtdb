@@ -1698,8 +1698,8 @@ rust/crates/fold-persisted/src/history/generation_floors.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/history/generation_floors/checkpoint.rs	rust/crates/fold-persisted	kernel	2	2	0	0	0	0	0	0	0	0	2	0	generation_floor
 rust/crates/fold-persisted/src/history/global_generations.rs	rust/crates/fold-persisted	kernel+test	20	0	0	1	0	0	0	16	3	0	0	0	-
 rust/crates/fold-persisted/src/history/global_generations_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c14_steps
-rust/crates/fold-persisted/src/history/group_counts.rs	rust/crates/fold-persisted	kernel+test	30	0	0	7	0	0	0	12	11	0	0	0	-
-rust/crates/fold-persisted/src/history/group_counts/name_parts.rs	rust/crates/fold-persisted	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
+rust/crates/fold-persisted/src/history/group_counts.rs	rust/crates/fold-persisted	kernel+test	31	0	0	9	0	0	0	10	12	0	0	0	-
+rust/crates/fold-persisted/src/history/group_counts/name_parts.rs	rust/crates/fold-persisted	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	group_steps
 rust/crates/fold-persisted/src/history/group_counts_step.rs	rust/crates/fold-persisted	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w23_c14_steps
 rust/crates/fold-persisted/src/history/group_steps.rs	rust/crates/fold-persisted	kernel+test	10	6	0	0	0	0	0	0	4	0	6	0	group_steps
 rust/crates/fold-persisted/src/history/held_copies.rs	rust/crates/fold-persisted	kernel+test	21	0	0	0	0	1	0	13	7	0	0	0	-
@@ -4887,7 +4887,7 @@ rust/crates/value/src/aligned.rs	rust/crates/value	kernel+test	23	0	0	2	0	6	0	7	
 rust/crates/value/src/aligned/layout.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	aligned_frame
 rust/crates/value/src/aligned_step.rs	rust/crates/value	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w22_c20_steps
 rust/crates/value/src/bare_variant.rs	rust/crates/value	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;placement_intervals;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps;w20_c03_steps;w20_c16_steps;w21_c02_steps;w21_c03_steps;w22_c10_steps;w24_c16_steps
+rust/crates/value/src/big_endian.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	adapter_submit_judge;backfill_span;batch_key;byte_fields;byte_reader;cbor_items;change_reach;codec;cut_line;decided_once;decision_encoding;der_form;domain_epoch;entity_handle;epoch_mask;event_page;event_time;frame_keys;generation_floor;group_steps;header_image;key_reading;key_state;keyed_message;ordered_selection;own_cut;owner_counter_step;placement_intervals;ranked_answer;reaction_key;receipt_lifetime;reply_inputs;restore_pages;restore_spans;retained_watch_ack;retry_identity;root_frame;row_identity;run_read;schema_text;sealed_place;segment_collection;signed_envelope;staged_payload;stored_keyring;stored_values;system_time;timeline_tree;token_place;unit_set;value_bytes;value_identity;view_overlay;w19_c05_steps;w20_c03_steps;w20_c16_steps;w21_c02_steps;w21_c03_steps;w22_c10_steps;w24_c16_steps
 rust/crates/value/src/bin_start.rs	rust/crates/value	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	bin_start;time_bins
 rust/crates/value/src/built_in_schema.rs	rust/crates/value	kernel	2	0	0	0	0	1	0	0	0	1	0	0	-
 rust/crates/value/src/byte_difference.rs	rust/crates/value	kernel+test	2	0	1	0	0	0	0	0	1	0	1	0	-

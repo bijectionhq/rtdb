@@ -12084,8 +12084,6 @@ rust/crates/fold-persisted/src/history/group_counts.rs	from_cells	shell	refuses 
 rust/crates/fold-persisted/src/history/group_counts.rs	from_steps	shell	refuses the steps that `stands` refuses
 rust/crates/fold-persisted/src/history/group_counts.rs	group_count_epoch	shell	Walks the definitions while keeps_group_counts holds and applies epoch_start at the retained boundary.
 rust/crates/fold-persisted/src/history/group_counts.rs	group_counts_table	shell	Constructs the fixed store table reference for group counts.
-rust/crates/fold-persisted/src/history/group_counts.rs	id	shell	Wraps id_bytes as the binary entity id.
-rust/crates/fold-persisted/src/history/group_counts.rs	id_bytes	shell	writes each part behind its length, and the epoch last
 rust/crates/fold-persisted/src/history/group_counts.rs	keeps_group_counts	shell	Supplies the two generations and equality of the named rules to keeps_epoch.
 rust/crates/fold-persisted/src/history/group_counts.rs	merged	shell	hands the steps to `merge` and refuses a count over its bound
 rust/crates/fold-persisted/src/history/group_counts.rs	one_more	shell	Merges a single positive step at the start of valid time.

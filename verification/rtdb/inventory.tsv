@@ -2594,6 +2594,7 @@ rust/crates/fold-persisted/src/history/global_generations.rs	w22_c14_steps	verus
 rust/crates/fold-persisted/src/history/global_generations_step.rs	w22_c14_steps	verus	keep	r-w1-core	W22-C14: Pure steps for transaction diagnostics, fork receipts, append clocks, text stability, immutable publication and global generations. (w22_c14_steps)	design	active
 rust/crates/fold-persisted/src/history/group_counts.rs	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	inferred	active
 rust/crates/fold-persisted/src/history/group_counts.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	inferred	active
+rust/crates/fold-persisted/src/history/group_counts/name_parts.rs	group_steps	verus	keep	r-w2-fold	M59 count identity preserves all four framed parts and the epoch and reads the two table names back	design	active
 rust/crates/fold-persisted/src/history/group_counts_step.rs	w23_c14_steps	verus	keep	r-w1-core	W23-C14: Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages. (w23_c14_steps)	design	active
 rust/crates/fold-persisted/src/history/group_steps.rs	group_steps	verus	keep	r-w2-fold	the count of a group as steps over valid time: a merge keeps every total from its floor on	design	active
 rust/crates/fold-persisted/src/history/held_copies.rs	held_copies	verus	keep	r-w2-fold	A checkpoint advances past each closed span and accepts an open preparation only at the end	inferred	active
@@ -7965,6 +7966,7 @@ rust/crates/value/src/big_endian.rs	filter_shape	verus	keep	r-w4-query	Every row
 rust/crates/value/src/big_endian.rs	frame_keys	verus	keep	r-w1-core	Keys of a contributor frame (no Lean rule): keys that are read ascend, and a set of keys has one form (frame_keys)	design	active
 rust/crates/value/src/big_endian.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
 rust/crates/value/src/big_endian.rs	group_key	verus	keep	r-w1-core	GROUP-KEY-1..3: two keys of one query, and two values of a distinct count, have the same bytes exactly where they are one group (group_key)	design	active
+rust/crates/value/src/big_endian.rs	group_steps	verus	keep	r-w2-fold	Shared input of group_steps for the lengths and epoch in a count key	inferred	active
 rust/crates/value/src/big_endian.rs	header_image	verus	keep	r-w1-core	The bytes that a seal signs are those of one frame header (header_image)	design	active
 rust/crates/value/src/big_endian.rs	id_bounds	verus	keep	r-w4-query	ID-BOUNDS-1: a read by ids misses no row that its filter takes, and an early page is held for just the keys that it looked at	design	active
 rust/crates/value/src/big_endian.rs	idle_codec	verus	keep	r-w1-core	The rounds of an idle Beacon have one form, and what was written reads back (idle_codec)	design	active

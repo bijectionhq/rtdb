@@ -2,6 +2,11 @@
 
 extern crate self as rtdb_value;
 
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+#[path = "../../../rust/crates/fold-persisted/src/history/group_counts/name_parts.rs"]
+mod name_parts;
+
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
 

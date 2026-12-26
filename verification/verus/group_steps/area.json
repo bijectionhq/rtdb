@@ -1,5 +1,5 @@
 {
-  "summary": "The count of a group as steps over valid time. A merge keeps the total at every instant from the floor on, and a count it returns is never below zero.",
+  "summary": "The count of a group as steps over valid time. The count key preserves its schema, table, rule, group and epoch. Its table reads back from the key. A merge keeps the total at every instant from the floor on, and a count it returns is never below zero.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/group_counts.rs"
   ],
@@ -7,6 +7,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::name_parts::append_part": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+    "proof::name_parts::count_id": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+    "proof::name_parts::one_count_id": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+    "proof::name_parts::first_part": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+    "proof::name_parts::schema_and_table": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
+    "proof::laws::count_table_round_trip": "verification/verus/group_steps/laws.rs",
     "proof::group_steps::total_splits": "rust/crates/fold-persisted/src/history/group_steps.rs",
     "proof::group_steps::total_pushes": "rust/crates/fold-persisted/src/history/group_steps.rs",
     "proof::group_steps::total_inserts": "rust/crates/fold-persisted/src/history/group_steps.rs",
@@ -19,6 +25,26 @@
     "proof::laws::a_merged_count_answers_for_both": "verification/verus/group_steps/laws.rs"
   },
   "controls": {
+    "name_without_length": {
+      "defect": "Writing a name without its length loses the boundary between the schema and the table.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"id.extend_from_slice(&big_endian::encode(part.len() as u64));","replace":""}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"append_part","category":"postcondition not satisfied"}]
+    },
+    "reuse_the_genesis_epoch": {
+      "defect": "A redefined constraint sees the previous count under the same group key.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"id.extend_from_slice(&big_endian::encode(epoch));","replace":"id.extend_from_slice(&big_endian::encode(0));"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"count_id","category":"assertion failed"}]
+    },
+    "repeat_the_first_name": {
+      "defect": "The reader leaves the first payload in front of the second name's length.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"    Some((part, rest))","replace":"    Some((part, after))"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"first_part","category":"postcondition not satisfied"}]
+    },
+    "swap_schema_and_table": {
+      "defect": "The count is read under the opposite pair of names.",
+      "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"Some((table, _)) => Some((schema, table)),","replace":"Some((table, _)) => Some((table, schema)),"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"schema_and_table","category":"postcondition not satisfied"}]
+    },
     "a_step_at_the_floor_moves": {
       "defect": "Every step is moved to the start of time, so a later one counts at the floor.",
       "mutate": [
