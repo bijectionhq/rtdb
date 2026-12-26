@@ -1401,7 +1401,7 @@ rust/crates/adapter-server/src/cell/lifecycle.rs	discard_fork	shell	one order; a
 rust/crates/adapter-server/src/cell/lifecycle.rs	drop_database	shell	one order; another kind of answer is refused
 rust/crates/adapter-server/src/cell/lifecycle.rs	erasure_proof	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/lifecycle.rs	fmt	shell	writes the name of the type
-rust/crates/adapter-server/src/cell/lifecycle.rs	fork	shell	one order; another kind of answer is refused
+rust/crates/adapter-server/src/cell/lifecycle.rs	fork	shell	dispatches the decoded order, returns a birth or replay-only child end, and refuses other desk answers
 rust/crates/adapter-server/src/cell/lifecycle.rs	founder_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-server/src/cell/lifecycle.rs	grant_refusal	shell	maps each refusal of its group to its anomaly
 rust/crates/adapter-server/src/cell/lifecycle.rs	installation	shell	certified: made_as_asked decides; copies the created scope
@@ -1441,7 +1441,7 @@ rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	placement_refusal	shell	
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	read_ended_fork	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	receipt_key	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	receipt_salt	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	recorded_source	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
+rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	recorded_source	shell	reads the named child, passes parent, cut and birth-key agreement to recorded_source_admitted, and refuses a reservation in a different pool
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	refused_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	render_created_outcome	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-server/src/cell/lifecycle/hosted.rs	render_discard	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
@@ -2432,7 +2432,7 @@ rust/crates/adapter-server/src/verbs.rs	feed_position	shell	thin verb dispatch w
 rust/crates/adapter-server/src/verbs.rs	finish_sealed_changes_reply	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fired_deadlines	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	floors_rose	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
-rust/crates/adapter-server/src/verbs.rs	fork	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
+rust/crates/adapter-server/src/verbs.rs	fork	shell	decodes the fork, renders the authenticated child end separately from a refusal and passes each birth through lifecycle::forked
 rust/crates/adapter-server/src/verbs.rs	fork_attachable	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	fork_filter_opening	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
 rust/crates/adapter-server/src/verbs.rs	grant_roots	shell	thin verb dispatch wrapper delegating pure feed, scan, and pin decisions to verbs_step
