@@ -114,6 +114,8 @@
     "proof::flight_step::resource_owner_matches": "rust/crates/flight-sql/src/flight_step.rs",
     "proof::sql_step::sort_flags": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::numeric_shape": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_name_allowed": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::window_modifiers": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::single_prepared_statement_ok": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::accepts_arity": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::temporal_call_precision_ok": "rust/crates/sql/src/sql_step.rs",
@@ -144,6 +146,74 @@
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs"
   },
   "controls": {
+    "sql_window_grammar": {
+      "defect": "Report aggregate call modifiers as malformed grammar.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if aggregate { WindowModifiers::UnsupportedCall }",
+          "replace": "if !aggregate { WindowModifiers::UnsupportedCall }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "window_modifiers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_window_order": {
+      "defect": "Ignore the argument ordering modifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "else if distinct || units || ordered {",
+          "replace": "else if distinct || units {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "window_modifiers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_window_priority": {
+      "defect": "Ignore the frame when FILTER is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if frame {",
+          "replace": "if frame && !filter {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "window_modifiers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_window_quoted": {
+      "defect": "Allow a quoted window function name.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "!quoted && (implemented || reference || aggregate)\n}",
+          "replace": "implemented || reference || aggregate\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "window_name_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "sql_number_marker": {
       "defect": "Interpret a marked literal as an integer ordinal.",
       "mutate": [

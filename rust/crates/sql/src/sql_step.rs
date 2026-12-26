@@ -541,3 +541,71 @@ pub(crate) fn numeric_shape(
         NumericShape::Integer
     }
 }
+
+/// Only unquoted, recognized single-part names belong to the window grammar.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (!quoted && (implemented || reference || aggregate)),
+))]
+pub(crate) fn window_name_allowed(quoted: bool, implemented: bool, reference: bool, aggregate: bool) -> bool {
+    !quoted && (implemented || reference || aggregate)
+}
+
+/// Frames take diagnostic priority over call modifiers, then argument modifiers.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum WindowModifiers {
+    Plain,
+    Frame,
+    UnsupportedCall,
+    InvalidCall,
+    UnsupportedArguments,
+    InvalidArguments,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Frame <==> frame,
+    out is UnsupportedCall <==> (!frame && aggregate && (filter || within_group)),
+    out is InvalidCall <==> (!frame && !aggregate && (filter || within_group)),
+    out is UnsupportedArguments <==> (
+        !frame && !filter && !within_group && aggregate && (distinct || units || ordered)
+    ),
+    out is InvalidArguments <==> (
+        !frame && !filter && !within_group && !aggregate && (distinct || units || ordered)
+    ),
+    out is Plain <==> (!frame && !filter && !within_group && !distinct && !units && !ordered),
+))]
+pub(crate) fn window_modifiers(
+    aggregate: bool,
+    frame: bool,
+    filter: bool,
+    within_group: bool,
+    distinct: bool,
+    units: bool,
+    ordered: bool,
+) -> WindowModifiers {
+    if frame {
+        WindowModifiers::Frame
+    } else if filter || within_group {
+        if aggregate { WindowModifiers::UnsupportedCall } else { WindowModifiers::InvalidCall }
+    } else if distinct || units || ordered {
+        if aggregate { WindowModifiers::UnsupportedArguments } else { WindowModifiers::InvalidArguments }
+    } else {
+        WindowModifiers::Plain
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn window_refusals_preserve_priority_and_grammar_class() {
+    use WindowModifiers::*;
+    assert!(!window_name_allowed(true, true, false, false));
+    assert!(!window_name_allowed(false, false, false, false));
+    assert!(window_name_allowed(false, false, true, false));
+    assert_eq!(window_modifiers(true, true, true, true, true, true, true), Frame);
+    assert_eq!(window_modifiers(true, false, true, false, true, false, false), UnsupportedCall);
+    assert_eq!(window_modifiers(false, false, false, true, false, false, true), InvalidCall);
+    assert_eq!(window_modifiers(true, false, false, false, false, true, false), UnsupportedArguments);
+    assert_eq!(window_modifiers(false, false, false, false, false, false, true), InvalidArguments);
+    assert_eq!(window_modifiers(false, false, false, false, false, false, false), Plain);
+}

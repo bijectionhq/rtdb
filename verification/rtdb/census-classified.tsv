@@ -23928,7 +23928,7 @@ rust/crates/sql/src/types.rs	precision_unit	shell	thin SQL planner/AST shell del
 rust/crates/sql/src/types.rs	time_unit	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	aggregate_calls	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	bind	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
-rust/crates/sql/src/window.rs	grammar_window_name	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/window.rs	grammar_window_name	shell	Normalizes one identifier and passes quoting and function table membership to window_name_allowed
 rust/crates/sql/src/window.rs	inline	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	named	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/window.rs	offset	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

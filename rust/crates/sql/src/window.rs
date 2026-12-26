@@ -6,7 +6,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
-use crate::sql_step::{self, DerivedWindowVerdict, LeadLagVerdict};
+use crate::sql_step::{self, DerivedWindowVerdict, LeadLagVerdict, WindowModifiers};
 use crate::subquery::ExpressionInput;
 
 pub(crate) struct BoundWindow {
@@ -180,22 +180,22 @@ pub(crate) fn bind_window(
     };
     let name = grammar_window_name(fn_name)?;
     let aggregate = AGGREGATE_WINDOW_FUNCTIONS.contains(&name.as_str());
-    let modifier = |construct: &str| {
-        if aggregate {
-            unsupported(construct)
-        } else {
-            grammar_rejected(format!("{construct} on {name}"))
-        }
-    };
     let specification = definitions.specification(over.as_ref().ok_or_else(|| error("Expected an OVER clause"))?)?;
-    if specification.has_frame {
-        return Err(unsupported("Window frames are unsupported"));
-    }
-    if filter.is_some() || !within_group.is_empty() {
-        return Err(modifier("Window function modifiers"));
-    }
-    if distinct.is_some() || units.is_some() || !arg_order_by.is_empty() {
-        return Err(modifier("Window argument modifiers"));
+    match sql_step::window_modifiers(
+        aggregate,
+        specification.has_frame,
+        filter.is_some(),
+        !within_group.is_empty(),
+        distinct.is_some(),
+        units.is_some(),
+        !arg_order_by.is_empty(),
+    ) {
+        WindowModifiers::Frame => return Err(unsupported("Window frames are unsupported")),
+        WindowModifiers::UnsupportedCall => return Err(unsupported("Window function modifiers")),
+        WindowModifiers::InvalidCall => return Err(grammar_rejected(format!("Window function modifiers on {name}"))),
+        WindowModifiers::UnsupportedArguments => return Err(unsupported("Window argument modifiers")),
+        WindowModifiers::InvalidArguments => return Err(grammar_rejected(format!("Window argument modifiers on {name}"))),
+        WindowModifiers::Plain => {}
     }
     let arguments = args
         .iter()
@@ -310,11 +310,12 @@ pub(crate) fn grammar_window_name(name: &ast::ObjectName) -> Result<String> {
         return Err(grammar_rejected("A qualified window function name"));
     };
     let normalized = single.normalized();
-    if !single.quoted
-        && (matches!(normalized.as_str(), "row_number" | "lead" | "lag")
-            || REFERENCE_WINDOW_FUNCTIONS.contains(&normalized.as_str())
-            || AGGREGATE_WINDOW_FUNCTIONS.contains(&normalized.as_str()))
-    {
+    if sql_step::window_name_allowed(
+        single.quoted,
+        matches!(normalized.as_str(), "row_number" | "lead" | "lag"),
+        REFERENCE_WINDOW_FUNCTIONS.contains(&normalized.as_str()),
+        AGGREGATE_WINDOW_FUNCTIONS.contains(&normalized.as_str()),
+    ) {
         Ok(normalized)
     } else {
         Err(grammar_rejected(format!("Window function {normalized}")))
