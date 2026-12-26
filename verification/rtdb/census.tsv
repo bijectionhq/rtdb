@@ -348,10 +348,10 @@ rust/crates/analytical-client/src/admission.rs	rust/crates/analytical-client	ker
 rust/crates/analytical-client/src/admission/reply_step.rs	rust/crates/analytical-client	kernel	20	0	14	0	0	0	0	0	0	6	14	0	-
 rust/crates/analytical-client/src/lib.rs	rust/crates/analytical-client	kernel	7	0	0	0	0	0	0	2	0	5	0	0	-
 rust/crates/analytical-client/src/refusal.rs	rust/crates/analytical-client	kernel	5	0	0	0	0	0	0	4	0	1	0	0	-
-rust/crates/analytical-client/src/refusal/refusal_step.rs	rust/crates/analytical-client	kernel	11	3	5	0	0	0	0	0	0	3	8	0	analytical_admission
+rust/crates/analytical-client/src/refusal/refusal_step.rs	rust/crates/analytical-client	kernel	11	0	8	0	0	0	0	0	0	3	8	0	-
 rust/crates/analytical-client/src/request.rs	rust/crates/analytical-client	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/analytical-client/src/request_step.rs	rust/crates/analytical-client	kernel	5	3	0	0	0	0	0	0	0	2	3	0	analytical_admission
-rust/crates/analytical-client/src/tests.rs	rust/crates/analytical-client	test	26	0	0	0	0	0	0	0	26	0	0	0	-
+rust/crates/analytical-client/src/tests.rs	rust/crates/analytical-client	test	27	0	0	0	0	0	0	0	27	0	0	0	-
 rust/crates/auth/src/auth_step.rs	rust/crates/auth	kernel	21	15	0	0	0	0	0	0	0	6	15	0	auth_db_engine_steps
 rust/crates/auth/src/chain.rs	rust/crates/auth	kernel+test	9	0	0	1	0	1	0	3	4	0	0	0	-
 rust/crates/auth/src/lib.rs	rust/crates/auth	kernel+test	198	0	0	21	0	0	0	125	41	11	0	0	-

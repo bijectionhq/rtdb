@@ -440,6 +440,24 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
 }
 
 #[test]
+fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
+    let erased = super::ANOMALY_ERASED_SINCE_BASIS;
+    for code in [format!("{erased}é"), format!("x{erased}"), erased.to_uppercase()] {
+        let refusal = wire::Refusal {
+            reason: Some(Reason::Busy(wire::refusal::Busy { code: code.clone() })),
+            effect: wire::refusal::Effect::NotApplied as i32,
+            ..Default::default()
+        };
+        let direct = request().admit_reply(reply(Outcome::Refusal(refusal)));
+        assert_eq!(direct, Err(ReadError::Busy(code.clone())));
+        let status = ReadStatus::encode_busy(&code, erased);
+        assert_eq!(ReadStatus::decode(&status), Ok(ReadStatus::Other {
+            message: Some(erased.to_owned()), busy_code: Some(code),
+        }));
+    }
+}
+
+#[test]
 fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_message() {
     let bytes = ReadStatus::encode_busy(super::ANOMALY_ERASED_SINCE_BASIS, "basis changed");
     assert_eq!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { message: Some("basis changed".into()) }));

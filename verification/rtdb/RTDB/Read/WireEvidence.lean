@@ -171,6 +171,38 @@ theorem smaller_page_keeps_read_only {effect kind : Int} {work : Nat} {recorded 
 
 #print axioms smaller_page_keeps_read_only
 
+def erasureName (code : Option (List UInt8)) (erased : List UInt8) : Prop :=
+  code = some erased
+
+inductive ReadRoute where
+  | unavailable
+  | storage
+  | messageSize
+  | erased
+  | other
+  deriving DecidableEq
+
+/-- Selection and work failures take precedence over a forwarded producer diagnostic. -/
+def statusRoute (lost exhausted large : Bool) (code : Option (List UInt8)) (erased : List UInt8) : ReadRoute :=
+  if lost then .unavailable
+  else if exhausted then .storage
+  else if large then .messageSize
+  else if code = some erased then .erased
+  else .other
+
+theorem erasure_requires_name (lost exhausted large : Bool) (code : Option (List UInt8)) (erased : List UInt8) :
+    statusRoute lost exhausted large code erased = .erased ↔
+      lost = false ∧ exhausted = false ∧ large = false ∧ erasureName code erased := by
+  cases lost <;> cases exhausted <;> cases large <;> by_cases he : code = some erased <;>
+    simp [statusRoute, erasureName, he]
+
+theorem storage_excludes_message_limit (code : Option (List UInt8)) (erased : List UInt8) :
+    statusRoute false true false code erased ≠ statusRoute false false true code erased := by
+  simp [statusRoute]
+
+#print axioms erasure_requires_name
+#print axioms storage_excludes_message_limit
+
 def cursorShape (arity bytes : Nat) (timed : Bool) : Prop :=
   0 < bytes ∧ arity = (if timed then 2 else 1)
 

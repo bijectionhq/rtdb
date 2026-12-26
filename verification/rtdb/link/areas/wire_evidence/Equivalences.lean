@@ -181,6 +181,38 @@ theorem smaller_page_evidence {effect kind : Int} {work : Nat} {recorded : Bool}
 #print axioms link_smaller_page_spec
 #print axioms smaller_page_evidence
 
+theorem link_erased_since_basis_spec (code : Option (List UInt8)) (erased : List UInt8) :
+    erased_since_basis_spec code erased ↔ erasureName code erased := by
+  simp [erased_since_basis_spec, erasureName]
+
+def routeOf : Status → ReadRoute
+  | .Unavailable => .unavailable
+  | .RowPageUnbounded => .storage
+  | .MessageSize => .messageSize
+  | .Erased => .erased
+  | .Other => .other
+
+theorem link_status_spec (lost exhausted large : Bool) (code : Option (List UInt8)) (erased : List UInt8) :
+    routeOf (status_spec lost exhausted large code erased) = statusRoute lost exhausted large code erased := by
+  cases lost <;> cases exhausted <;> cases large <;> by_cases he : code = some erased <;>
+    simp [status_spec, link_erased_since_basis_spec, erasureName, statusRoute, routeOf, he]
+
+theorem forwarded_erasure (lost exhausted large : Bool) (code : Option (List UInt8)) (erased : List UInt8) :
+    routeOf (status_spec lost exhausted large code erased) = .erased ↔
+      lost = false ∧ exhausted = false ∧ large = false ∧ erased_since_basis_spec code erased := by
+  rw [link_status_spec, link_erased_since_basis_spec]
+  exact erasure_requires_name lost exhausted large code erased
+
+theorem distinct_work_limits (code : Option (List UInt8)) (erased : List UInt8) :
+    routeOf (status_spec false true false code erased) ≠ routeOf (status_spec false false true code erased) := by
+  rw [link_status_spec, link_status_spec]
+  exact storage_excludes_message_limit code erased
+
+#print axioms link_erased_since_basis_spec
+#print axioms link_status_spec
+#print axioms forwarded_erasure
+#print axioms distinct_work_limits
+
 theorem link_cursor_shape (arity bytes : Nat) (timed : Bool) :
     cursor_shape arity bytes timed ↔ cursorShape arity bytes timed := by
   cases timed <;> simp [cursor_shape, cursorShape]

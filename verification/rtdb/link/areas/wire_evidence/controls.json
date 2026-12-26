@@ -1,5 +1,26 @@
 [
   {
+    "name": "any_busy_name_means_erasure",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "code == Some(erased)",
+    "replace": "code is Some",
+    "theorem": "link_erased_since_basis_spec"
+  },
+  {
+    "name": "storage_exhaustion_shrinks_a_page",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "else if exhausted { Status::RowPageUnbounded }",
+    "replace": "else if exhausted { Status::MessageSize }",
+    "theorem": "link_status_spec"
+  },
+  {
+    "name": "a_busy_name_overrides_a_lost_selection",
+    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "find": "if lost { Status::Unavailable }",
+    "replace": "if lost && !erased_since_basis_spec(code, erased) { Status::Unavailable }",
+    "theorem": "link_status_spec"
+  },
+  {
     "name": "a_delivery_byte_ceiling_is_ordinary",
     "file": "rust/crates/wire/src/admission_rule.rs",
     "find": "LimitClass::PageBytes => !coordinate,",

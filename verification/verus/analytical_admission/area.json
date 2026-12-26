@@ -25,6 +25,7 @@
     "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::envelope": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::laws::busy_transports_agree": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::storage_work_is_not_a_byte_ceiling": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
     "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
@@ -53,6 +54,16 @@
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
+    "direct_busy_forgets_the_name": {
+      "defect": "A Data.Read Busy refusal ignores the exact erasure diagnostic.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"if erased_since_basis(Some(code.as_str().as_bytes()), erased)","replace":"if erased_since_basis(None, erased)"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+    },
+    "proxy_loses_selection_to_busy_name": {
+      "defect": "The proxy reinterprets an unavailable selection as an erasure.",
+      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"NotFoundKind::IncompleteHistory) => Status::Unavailable,","replace":"NotFoundKind::IncompleteHistory) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
+      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+    },
     "retry_exhausted_storage_as_a_shorter_page": {
       "defect": "A Data.Read work refusal is mistaken for a wire byte ceiling.",
       "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Cause::RowPageUnbounded => ReadError::RowPageUnbounded,","replace":"Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"}],

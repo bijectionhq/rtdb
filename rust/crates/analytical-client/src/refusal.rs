@@ -60,13 +60,10 @@ impl From<wire::Refusal> for ReadError {
             Reason::Moved(_) => Cause::Moved,
             Reason::SpanBusy(_) => Cause::SpanBusy,
             Reason::ReadOvertaken(_) => Cause::ReadOvertaken,
-            Reason::Busy(error) if refusal_step::erased_since_basis(
-                Some(error.code.as_bytes()), ANOMALY_ERASED_SINCE_BASIS.as_bytes(),
-            ) => Cause::ErasedBusy,
             Reason::Busy(error) => Cause::Busy(error.code),
             _ => Cause::Other,
         };
-        refusal_step::diagnose(cause)
+        refusal_step::diagnose(cause, ANOMALY_ERASED_SINCE_BASIS.as_bytes())
     }
 }
 

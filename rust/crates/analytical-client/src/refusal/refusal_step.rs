@@ -2,7 +2,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{prelude::*, utf8::encode_utf8};
 
 use rtdb_value::{error::{IncorrectKind, Kind, LimitKind, NotFoundKind}, lex};
 use rtdb_value::custody_observation::{Sent, observed};
@@ -59,7 +59,6 @@ pub(super) enum Cause {
     Moved,
     SpanBusy,
     ReadOvertaken,
-    ErasedBusy,
     Busy(String),
     Other,
 }
@@ -70,7 +69,8 @@ pub(super) enum Cause {
         out is SelectionUnavailable <==> (cause is BasisRetired || cause is HistoryTruncated
             || cause is IncompleteHistory || cause is Gone || cause is UnknownTable
             || cause is CutRetired || cause is CutUnsealable || cause is Undone),
-        out is ErasedSinceBasis <==> (cause is ReadOvertaken || cause is ErasedBusy),
+        out is ErasedSinceBasis <==> (cause is ReadOvertaken
+            || (cause matches Cause::Busy(code) && encode_utf8(code@) == erased@)),
         out is LimitExceeded <==> cause is OrdinaryLimit,
         out is RowPageUnbounded <==> cause is RowPageUnbounded,
         out matches ReadError::LimitExceeded { kind, limit } ==> cause == Cause::OrdinaryLimit(kind, limit),
@@ -91,9 +91,13 @@ pub(super) enum Cause {
         cause is NotResident ==> out == ReadError::Transient("not_resident"),
         cause is Moved ==> out == ReadError::Transient("moved"),
         cause is SpanBusy ==> out == ReadError::Transient("span_busy"),
-        cause matches Cause::Busy(code) ==> out == ReadError::Busy(code),
+        cause matches Cause::Busy(code) ==> out == (if encode_utf8(code@) == erased@ {
+            ReadError::ErasedSinceBasis
+        } else {
+            ReadError::Busy(code)
+        }),
 ))]
-pub(super) fn diagnose(cause: Cause) -> ReadError {
+pub(super) fn diagnose(cause: Cause, erased: &[u8]) -> ReadError {
     match cause {
         Cause::BasisRetired | Cause::HistoryTruncated | Cause::IncompleteHistory | Cause::Gone
         | Cause::UnknownTable | Cause::CutRetired | Cause::CutUnsealable | Cause::Undone => ReadError::SelectionUnavailable,
@@ -114,8 +118,14 @@ pub(super) fn diagnose(cause: Cause) -> ReadError {
         Cause::NotResident => ReadError::Transient("not_resident"),
         Cause::Moved => ReadError::Transient("moved"),
         Cause::SpanBusy => ReadError::Transient("span_busy"),
-        Cause::ReadOvertaken | Cause::ErasedBusy => ReadError::ErasedSinceBasis,
-        Cause::Busy(code) => ReadError::Busy(code),
+        Cause::ReadOvertaken => ReadError::ErasedSinceBasis,
+        Cause::Busy(code) => {
+            if erased_since_basis(Some(code.as_str().as_bytes()), erased) {
+                ReadError::ErasedSinceBasis
+            } else {
+                ReadError::Busy(code)
+            }
+        }
         Cause::Other => ReadError::Other,
     }
 }
@@ -193,14 +203,24 @@ impl ReadError {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.erasureName
+pub(super) open spec fn erased_since_basis_spec(code: Option<Seq<u8>>, erased: Seq<u8>) -> bool {
+    code == Some(erased)
+}
+}
+
 /// Both Data.Read and a proxied status carry the diagnostic as an exact name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> match code {
-        Some(name) => name@ == erased@,
-        None => false,
-    },
+    ensures
+        out == erased_since_basis_spec(match code { Some(name) => Some(name@), None => None }, erased@),
+        out <==> match code {
+            Some(name) => name@ == erased@,
+            None => false,
+        },
 ))]
-pub(super) fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
+fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
     match code {
         Some(name) => matches!(lex::compare(name, erased), Ordering::Equal),
         None => false,
@@ -208,6 +228,7 @@ pub(super) fn erased_since_basis(code: Option<&[u8]>, erased: &[u8]) -> bool {
 }
 
 #[derive(Clone, Copy)]
+// lean-link: wire_evidence
 pub(super) enum Status {
     RowPageUnbounded,
     MessageSize,
@@ -218,6 +239,17 @@ pub(super) enum Status {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: wire_evidence = RTDB.Read.WireEvidence.statusRoute
+pub(super) open spec fn status_spec(
+    lost: bool, exhausted: bool, large: bool, code: Option<Seq<u8>>, erased: Seq<u8>,
+) -> Status {
+    if lost { Status::Unavailable }
+    else if exhausted { Status::RowPageUnbounded }
+    else if large { Status::MessageSize }
+    else if erased_since_basis_spec(code, erased) { Status::Erased }
+    else { Status::Other }
+}
+
 pub open spec fn missing_selection(kind: Kind) -> bool {
     (kind matches Kind::Incorrect(reason) && reason is UnknownBasis)
         || (kind matches Kind::NotFound(reason) && (reason is NotFound || reason is Database
@@ -236,6 +268,8 @@ pub open spec fn oversized(kind: Kind) -> bool {
 /// A typed selection or work refusal takes precedence over an erasure diagnostic.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
+        out == status_spec(missing_selection(*kind), unbounded(*kind), oversized(*kind),
+            match code { Some(name) => Some(name@), None => None }, erased@),
         out is Unavailable <==> missing_selection(*kind),
         out is RowPageUnbounded <==> unbounded(*kind),
         out is MessageSize <==> oversized(*kind),

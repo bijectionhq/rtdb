@@ -3,10 +3,21 @@ use crate::{custody_observation::{Sent, observed}, refusal_step::read_dependency
 use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
-use crate::error::{IncorrectKind, Kind, LimitKind};
+use crate::error::{BusyKind, IncorrectKind, Kind, LimitKind};
 use vstd::prelude::*;
 
 verus! {
+
+/// The same producer name means the same erasure on a Busy refusal and a proxied Busy status.
+fn busy_transports_agree(code: String, erased: &[u8]) {
+    let kind = Kind::Busy(BusyKind::Busy);
+    let proxied = status(&kind, Some(code.as_str().as_bytes()), erased);
+    let direct = diagnose(Cause::Busy(code), erased);
+    let shrink = direct.page_size_exceeded();
+    assert(proxied is Erased <==> direct is ErasedSinceBasis);
+    assert(proxied is Other <==> direct == ReadError::Busy(code));
+    assert(!shrink);
+}
 
 /// A storage work refusal and a message ceiling remain distinct even with a matching busy diagnostic.
 fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
@@ -14,8 +25,8 @@ fn storage_work_is_not_a_byte_ceiling(name: &[u8], limit: Option<u64>) {
     let size = Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MessageSize));
     let work_status = status(&work, Some(name), name);
     let size_status = status(&size, Some(name), name);
-    let work_refusal = diagnose(Cause::RowPageUnbounded);
-    let size_refusal = diagnose(Cause::OrdinaryLimit(MESSAGE_SIZE, limit));
+    let work_refusal = diagnose(Cause::RowPageUnbounded, name);
+    let size_refusal = diagnose(Cause::OrdinaryLimit(MESSAGE_SIZE, limit), name);
     let retry_work = work_refusal.page_size_exceeded();
     let retry_size = size_refusal.page_size_exceeded();
     assert(work_status is RowPageUnbounded && work_refusal is RowPageUnbounded && !retry_work);
@@ -36,8 +47,8 @@ fn admitted_children(
 }
 
 /// A feed delivery coordinate, a transient route or a malformed bound can never shrink a page.
-fn retry_keeps_the_ordinary_bound(cause: Cause) {
-    let error = diagnose(cause);
+fn retry_keeps_the_ordinary_bound(cause: Cause, erased: &[u8]) {
+    let error = diagnose(cause, erased);
     let shrink = error.page_size_exceeded();
     assert(shrink <==> (cause matches Cause::OrdinaryLimit(kind, limit)
         && (kind == PAGE_BYTES || kind == MESSAGE_SIZE)));
