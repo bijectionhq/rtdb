@@ -434,16 +434,16 @@ impl Work {
         use rtdb_tx::time_window::TimeWindow;
         let order = self.origin.transaction();
         let window = TimeWindow::of(&self.request);
-        if !matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
-            | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. })
-            || self.request.publication_live_until().is_some() || self.request.fence_read_count().is_some()
-            || self.request.window.not_before.is_some() || self.request.window.before.is_some()
-            || window.not_before.is_some()
-        {
+        let ordinary = matches!(order, TransactionOrder::Local | TransactionOrder::Admitted(..) | TransactionOrder::Scoped(..)
+            | TransactionOrder::Bound { .. } | TransactionOrder::Typed { grant: None, require_dedicated_turn: false, .. });
+        if !witness_time::may_probe(
+            ordinary, self.request.publication_live_until().is_some(), self.request.fence_read_count().is_some(),
+            self.request.window.not_before.is_some(), self.request.window.before.is_some(), window.not_before.is_some(),
+        ) {
             return false;
         }
         let namespace = order.authority().map(|authority| authority.receipt_namespace);
-        matches!(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()), Ok(None))
+        witness_time::receipt_absent(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()))
     }
 
     fn can_prepare_time(&self, durable: &ReadSet) -> bool {

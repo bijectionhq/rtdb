@@ -69,6 +69,18 @@ def timeOf : AppendWitness.Time → WitnessTime
   | .open => .Open
   | .keyedAtLower => .KeyedAtLower
 
+theorem link_may_probe_spec (ordinary publication fence rawStart rawEnd effectiveStart : Bool) :
+    may_probe_spec ordinary publication fence rawStart rawEnd effectiveStart ↔
+      AppendWitness.mayProbe ordinary publication fence rawStart rawEnd effectiveStart := by
+  simp [may_probe_spec, AppendWitness.mayProbe, and_assoc]
+
+theorem link_receipt_absent_spec {T E : Type} [Nonempty T] [Nonempty E]
+    (lookup : Except E (Option T)) :
+    receipt_absent_spec lookup ↔ AppendWitness.receiptAbsent lookup := by
+  cases lookup with
+  | error => simp [receipt_absent_spec, AppendWitness.receiptAbsent]
+  | ok row => cases row <;> simp [receipt_absent_spec, AppendWitness.receiptAbsent]
+
 theorem link_witness_time (before horizon : Option Int) (lower ceiling : Int) :
     witness_time before horizon lower ceiling = timeOf (AppendWitness.time before horizon lower ceiling) := by
   cases before with
@@ -90,5 +102,8 @@ theorem link_witness_time (before horizon : Option Int) (lower ceiling : Int) :
         by_cases h1 : (-9223372036854775808 : Int) < lower ∧ ceiling < h <;> simp [h1, timeOf]
 
 #print axioms link_witness_time
+#print axioms link_may_probe_spec
+#print axioms link_receipt_absent_spec
+#print axioms AppendWitness.open_time_requires_a_miss
 
 end RTDB.Link.cut_action

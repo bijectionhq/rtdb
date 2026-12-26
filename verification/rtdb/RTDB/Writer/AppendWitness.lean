@@ -44,6 +44,25 @@ def MayConsume (same raw effective : Bool) : Prop :=
 
 def Current (coverage : Option Bool) : Prop := coverage = some true
 
+def mayProbe (ordinary publication fence rawStart rawEnd effectiveStart : Bool) : Prop :=
+  ordinary = true ∧ publication = false ∧ fence = false ∧
+    rawStart = false ∧ rawEnd = false ∧ effectiveStart = false
+
+def receiptAbsent {T E : Type} (lookup : Except E (Option T)) : Prop :=
+  lookup = .ok none
+
+/-- Every prepared open time starts with a complete read of an absent receipt.
+The effective upper bound remains for the interval check at append. -/
+theorem open_time_requires_a_miss {T E : Type} {lookup : Except E (Option T)}
+    {ordinary publication fence rawStart rawEnd effectiveStart same : Bool}
+    (sameOpening : same = true)
+    (eligible : mayProbe ordinary publication fence rawStart rawEnd effectiveStart)
+    (miss : receiptAbsent lookup) :
+    lookup = .ok none ∧ ordinary = true ∧ publication = false ∧ fence = false ∧
+      MayConsume same rawStart effectiveStart ∧ rawEnd = false := by
+  obtain ⟨order, plain, unfenced, lower, upper, effective⟩ := eligible
+  exact ⟨miss, order, plain, unfenced, ⟨sameOpening, lower, effective⟩, upper⟩
+
 /-- A cache hit at the live seat preserves the exact challenge and its opening.
 The epoch check and the projection of opening identity are the caller's. -/
 theorem only_ordered_rounds_are_shared {T : Type} {challenge : Challenge T} {value : T}

@@ -116289,6 +116289,8 @@
         "rtdb_writer::pipeline::writer::upkeep_step::ships_before": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
         "rtdb_writer::pipeline::writer::upkeep_step::takes_write": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
         "rtdb_writer::pipeline::writer::witness_time::WitnessTime::of": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+        "rtdb_writer::pipeline::writer::witness_time::may_probe": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+        "rtdb_writer::pipeline::writer::witness_time::receipt_absent": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
         "rtdb_writer::pipeline::writer::witness_time::witness_interval_admissible": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
         "rtdb_writer::publication::balance::nonnegative": "rust/crates/writer/src/publication/balance.rs",
         "rtdb_writer::publication::balance::permits": "rust/crates/writer/src/publication/balance.rs",
@@ -116430,6 +116432,18 @@
         "rtdb_writer::speculation::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs"
       },
       "controls": {
+        "a_fenced_read_prepares_an_open_time": {
+          "function": "rtdb_writer::pipeline::writer::witness_time::may_probe",
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "ordinary && !(publication || fence || raw_start || raw_end || effective_start)",
+          "replace": "ordinary && !(publication || raw_start || raw_end || effective_start)"
+        },
+        "an_unread_key_looks_absent": {
+          "function": "rtdb_writer::pipeline::writer::witness_time::receipt_absent",
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "Ok(Some(_)) | Err(_) => false,",
+          "replace": "Ok(Some(_)) => false, Err(_) => true,"
+        },
         "a_check_starts_before_enrollment": {
           "function": "rtdb_writer::pipeline::writer::member_start::start_step::member_start",
           "file": "rust/crates/writer/src/pipeline/writer/member_start/start_step.rs",

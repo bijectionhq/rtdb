@@ -2237,6 +2237,12 @@ class WriterShellTests(ShellCase):
     def test_writer_preparation_reentry(self):
         for law, original, replacement in (
             ("caller and refresh use the same authority and read budget",
+             "ordinary, self.request.publication_live_until().is_some(), self.request.fence_read_count().is_some(),",
+             "ordinary, false, false,"),
+            ("caller and refresh use the same authority and read budget",
+             "witness_time::receipt_absent(durable.receipt(self.request.anchor, namespace.as_ref(), self.request.key.as_bytes()))",
+             "witness_time::receipt_absent(durable.receipt(self.request.anchor, None, self.request.key.as_bytes()))"),
+            ("caller and refresh use the same authority and read budget",
              "let mut admission = Admission::read(memory)?;\n        let authority = self.origin.transaction().authority();", "let authority = None;"),
             ("refresh binds repair to the snapshot and validates the receipt key",
              "if p.mark == snapshot.mark", "if true"),

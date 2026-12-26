@@ -1,5 +1,26 @@
 [
   {
+    "name": "a_raw_upper_bound_is_ignored",
+    "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "find": "ordinary && !publication && !fence && !raw_start && !raw_end && !effective_start",
+    "replace": "ordinary && !publication && !fence && !raw_start && !effective_start",
+    "theorem": "link_may_probe_spec"
+  },
+  {
+    "name": "a_receipt_hit_prepares_a_new_time",
+    "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "find": "Ok(Some(_)) => false,",
+    "replace": "Ok(Some(_)) => true,",
+    "theorem": "link_receipt_absent_spec"
+  },
+  {
+    "name": "a_missing_read_is_a_receipt_miss",
+    "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "find": "        Err(_) => false,",
+    "replace": "        Err(_) => true,",
+    "theorem": "link_receipt_absent_spec"
+  },
+  {
     "name": "cut_erasure_beside_checkpoint",
     "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "find": "            CutPhase::Checkpoint => CutAction::DrainBeforeDispatch,\n            _ => CutAction::ProceedConcurrently,",

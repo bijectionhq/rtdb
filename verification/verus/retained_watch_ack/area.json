@@ -264,6 +264,8 @@
     "proof::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::witness_time::WitnessTime::of": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "proof::witness_time::may_probe": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+    "proof::witness_time::receipt_absent": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::witness_time::witness_interval_admissible": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take_out": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -275,6 +277,40 @@
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
   },
   "controls": {
+    "a_fenced_read_prepares_an_open_time": {
+      "defect": "A request that reads a fence prepares a time without the ordered fence check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "ordinary && !(publication || fence || raw_start || raw_end || effective_start)",
+          "replace": "ordinary && !(publication || raw_start || raw_end || effective_start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "function": "may_probe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_key_looks_absent": {
+      "defect": "An outstanding receipt read permits a time that only a confirmed miss may prepare.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "Ok(Some(_)) | Err(_) => false,",
+          "replace": "Ok(Some(_)) => false, Err(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "function": "receipt_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_held_record_is_not_current": {
       "defect": "a record in another holder no longer counts as the current one",
       "mutate": [
