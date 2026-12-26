@@ -6,11 +6,25 @@
   ],
   "flags": ["--edition", "2024", "--no-external-by-default"],
   "required_functions": {
+    "proof::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
     "proof::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
     "proof::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
     "proof::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs"
   },
   "controls": {
+    "the_thirty_third_table_stays_precise": {
+      "defect": "A previously unrecorded table still fits when all 32 slots are occupied.",
+      "mutate": [{
+        "file": "rust/crates/value/src/claim/limits.rs",
+        "find": "count < MAX_CLAIM_TABLES",
+        "replace": "count <= MAX_CLAIM_TABLES"
+      }],
+      "expect": [{
+        "file": "rust/crates/value/src/claim/limits.rs",
+        "function": "may_open_table",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "an_unmeasured_footprint_fits": {
       "defect": "An encoding error keeps a footprint whose size is unknown.",
       "mutate": [

@@ -1,6 +1,6 @@
 //! Passive, bounded read footprints.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,8 +29,6 @@ impl ClaimRegion {
     }
 }
 
-const MAX_CLAIM_TABLES: usize = 32;
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limits;
 pub use limits::{MAX_FOOTPRINT_BYTES, MAX_REGIONS_PER_TABLE, coarsen_table};
@@ -43,12 +41,17 @@ impl ClaimFootprint {
         let mut tables = BTreeMap::<TableRef, Option<BTreeSet<ClaimRegion>>>::new();
         for region in regions {
             let table = region.table();
-            if !limits::region_fits(table.schema.len(), table.table.len(), 0)
-                || (tables.len() == MAX_CLAIM_TABLES && !tables.contains_key(table))
-            {
+            if !limits::region_fits(table.schema.len(), table.table.len(), 0) {
                 return Self::default();
             }
-            let entry = tables.entry(table.clone()).or_insert_with(|| Some(BTreeSet::new()));
+            let count = tables.len();
+            let entry = match tables.entry(table.clone()) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    if !limits::may_open_table(count) { return Self::default(); }
+                    entry.insert(Some(BTreeSet::new()))
+                }
+            };
             let Some(parts) = entry.as_mut() else { continue; };
             if matches!(region, ClaimRegion::Table(_)) || oversized_or_invalid(&region) {
                 *entry = None;
@@ -102,6 +105,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_full_footprint_can_revisit_a_table_but_cannot_open_another() {
+        let row = |n: usize| ClaimRegion::Row {
+            table: TableRef::new("app", n.to_string()), iid: Iid::MAX, standing: true,
+        };
+        let full = || (0..32).map(row);
+        let repeated = ClaimFootprint::from_regions(full().chain([row(0)]));
+        assert_eq!(repeated.regions().unwrap().len(), 32);
+        assert!(repeated.regions().unwrap().contains(&row(0)));
+        assert_eq!(ClaimFootprint::from_regions(full().chain([row(32)])), ClaimFootprint::default());
+        assert!(!limits::may_open_table(usize::MAX));
+    }
+
+    #[test]
     fn footprint_limits_are_inclusive_and_never_wrap() {
         assert!(!coarsen_table(16));
         assert!(coarsen_table(17));
@@ -142,7 +158,7 @@ mod tests {
             };
             let size = serde_json::to_vec(&region).unwrap().len();
             assert_eq!(encoded_len(&region).unwrap(), size);
-            assert_eq!(oversized_or_invalid(&region), size > MAX_REGION_BYTES);
+            assert_eq!(oversized_or_invalid(&region), size > 1024);
         }
     }
 

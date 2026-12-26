@@ -11127,6 +11127,7 @@ verification/rtdb/shells/change-scan.json	-	shell	keep	r-shard-xact	a page resum
 verification/rtdb/shells/checkpoint-made.json	-	shell	keep	r-w10-system	each call that takes a checkpoint takes one that was made before [rtdb-writer, rtdb-log, rtdb-fold-persisted, rtdb-cell]	design	active
 verification/rtdb/shells/child-floor-is-birth.json	-	shell	keep	r-shard-xact	a placed member refuses a cut below its birth [rtdb-fold-persisted, rtdb-cell]	design	active
 verification/rtdb/shells/child-places.json	-	shell	keep	r-w1-core	The places that a column summary names are made, moved and counted by the judged steps (element_place)	design	active
+verification/rtdb/shells/claim-reads.json	-	shell	keep	r-w1-core	Transaction read footprints retain all visited tables or cover the database [rtdb-value, rtdb-domain]	design	active
 verification/rtdb/shells/collector.json	-	shell	keep	r-w3-reclaim	collection key decode refuses keys of another database [rtdb-erasure, rtdb-unit-store]	design	active
 verification/rtdb/shells/column-layouts.json	-	shell	keep	r-w1-core	A column that is stored, projected or gathered keeps its layout, its rows and the id of its schema: the matches over the types of Arrow that no contract reaches [rtdb-columnar, rtdb-format]	design	active
 verification/rtdb/shells/complete-listing.json	-	shell	keep	r-w3-reclaim	a deletion rests on whole listings read after its probe [rtdb-blob, rtdb-unit-store, rtdb-lineage, rtdb-erasure]	design	active

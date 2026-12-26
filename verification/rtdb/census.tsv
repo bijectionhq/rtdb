@@ -1235,7 +1235,7 @@ rust/crates/domain/src/cell/hash_range.rs	rust/crates/domain	kernel	5	5	0	0	0	0	
 rust/crates/domain/src/cell/interval.rs	rust/crates/domain	kernel	8	8	0	0	0	0	0	0	0	0	8	0	placement_intervals;w21_c02_steps
 rust/crates/domain/src/cell/ownership.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w21_c02_steps
 rust/crates/domain/src/cell_account.rs	rust/crates/domain	kernel+test	6	0	0	1	0	0	0	2	1	2	0	0	-
-rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	8	0	0	1	0	5	0	0	2	0	0	0	-
+rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	8	0	0	1	0	3	0	2	2	0	0	0	-
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/name_validation_step.rs	rust/crates/domain	kernel	10	10	0	0	0	0	0	0	0	0	10	0	operator_names;w19_c14_steps
 rust/crates/domain/src/names.rs	rust/crates/domain	kernel+test	33	0	0	15	0	0	0	16	2	0	0	0	-
@@ -4832,8 +4832,8 @@ rust/crates/value/src/cbor_record.rs	rust/crates/value	kernel+test	2	0	0	0	0	1	0
 rust/crates/value/src/cell.rs	rust/crates/value	kernel+test	8	0	0	0	0	4	0	0	4	0	0	0	-
 rust/crates/value/src/cell/number.rs	rust/crates/value	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	placement_intervals;w21_c02_steps;w21_c03_steps
 rust/crates/value/src/cell/routing.rs	rust/crates/value	kernel	7	6	0	0	0	0	0	0	0	1	6	0	placement_intervals;w21_c02_steps;w21_c03_steps
-rust/crates/value/src/claim.rs	rust/crates/value	kernel+test	12	0	0	1	0	5	0	0	5	1	0	0	-
-rust/crates/value/src/claim/limits.rs	rust/crates/value	kernel	3	3	0	0	0	0	0	0	0	0	3	0	claim_limits
+rust/crates/value/src/claim.rs	rust/crates/value	kernel+test	13	0	0	1	0	5	0	0	6	1	0	0	-
+rust/crates/value/src/claim/limits.rs	rust/crates/value	kernel	4	4	0	0	0	0	0	0	0	0	4	0	claim_limits
 rust/crates/value/src/codec.rs	rust/crates/value	kernel+test	33	1	3	1	0	0	0	20	7	1	4	0	canonical_codec;generation_floor;header_image;staged_payload;timeline_tree
 rust/crates/value/src/codec/codec_step.rs	rust/crates/value	kernel	10	10	0	0	0	0	0	0	0	0	10	0	canonical_codec;generation_floor;header_image;staged_payload;timeline_tree;w17_c07_steps
 rust/crates/value/src/coercion.rs	rust/crates/value	kernel+test	9	4	0	0	0	0	0	0	2	3	4	0	bits;cast_table;coercion;common_type;integer_result;operator_row;operator_type;widening

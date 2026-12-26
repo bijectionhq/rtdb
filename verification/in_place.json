@@ -93965,6 +93965,7 @@
         "rtdb_value::cell::routing::Cell::place": "rust/crates/value/src/cell/routing.rs",
         "rtdb_value::claim::limits::coarsen_table": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::footprint_fits": "rust/crates/value/src/claim/limits.rs",
+        "rtdb_value::claim::limits::may_open_table": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::claim::limits::region_fits": "rust/crates/value/src/claim/limits.rs",
         "rtdb_value::codec::codec_step::first_byte": "rust/crates/value/src/codec/codec_step.rs",
         "rtdb_value::codec::codec_step::high_word": "rust/crates/value/src/codec/codec_step.rs",
@@ -95684,6 +95685,12 @@
           "file": "rust/crates/value/src/schema/frame.rs",
           "find": "{ self.schema }",
           "replace": "{ SchemaId([0; 32]) }"
+        },
+        "the_thirty_third_table_stays_precise": {
+          "function": "rtdb_value::claim::limits::may_open_table",
+          "file": "rust/crates/value/src/claim/limits.rs",
+          "find": "count < MAX_CLAIM_TABLES",
+          "replace": "count <= MAX_CLAIM_TABLES"
         },
         "a_full_table_is_coarsened": {
           "function": "rtdb_value::claim::limits::coarsen_table",

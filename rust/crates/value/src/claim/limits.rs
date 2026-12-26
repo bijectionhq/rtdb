@@ -11,6 +11,14 @@ pub const MAX_REGIONS_PER_TABLE: usize = 16;
 pub const MAX_FOOTPRINT_BYTES: usize = 16 * 1024;
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 const MAX_REGION_BYTES: usize = 1024;
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+const MAX_CLAIM_TABLES: usize = 32;
+
+/// A vacant entry costs a table slot. Revisiting an occupied entry costs none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count + 1 <= 32))]
+pub(super) fn may_open_table(count: usize) -> bool {
+    count < MAX_CLAIM_TABLES
+}
 
 /// At the limit the individual regions are still retained.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> count > 16))]
