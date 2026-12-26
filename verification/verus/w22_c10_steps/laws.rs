@@ -1,15 +1,39 @@
 //! Composition laws for the decisions used by the five production callers.
 
+use crate::{canonical_step as layout, coverage_step as cover, epoch_step, placer_step as placer};
 use vstd::prelude::*;
 
 verus! {
 
 /// A cut that is past the empty one is never taken for it, whatever it says of its time.
-proof fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>)
-    ensures
-        epochs::timed(position, time) == epochs::CutTime::Genesis ==> position == 0 && time is None,
-        position > 0 ==> epochs::timed(position, time) == epochs::CutTime::Stated(time),
-{
+fn only_the_empty_cut_goes_without_a_time(position: u64, time: Option<i64>) {
+    let decoded = epoch_step::cut_time(position, time);
+    match time {
+        None => {
+            assert(decoded == Ok(0) <==> position == 0);
+            assert(decoded == Err(epoch_step::TimeProblem::UndatedCommit) <==> position > 0);
+        },
+        Some(value) => {
+            assert(decoded == Ok(value) <==> position > 0);
+            assert(decoded == Err(epoch_step::TimeProblem::DatedGenesis) <==> position == 0);
+        },
+    }
+}
+
+/// A matching entry cannot excuse an extra or missing observation.
+fn epoch_observations_align(
+    expected: usize, received: usize, wanted: &crate::domain::DomainName, seen: &crate::domain::DomainName,
+    bucket: Option<crate::domain::DomainBucket>, wire: Option<u32>,
+) {
+    let count = epoch_step::same_count(expected, received);
+    let key = epoch_step::write_bucket(bucket);
+    match epoch_step::read_bucket(wire) {
+        Ok(observed) => {
+            let aligned = epoch_step::aligned(wanted, bucket, seen, observed);
+            assert((count && aligned) <==> (expected == received && wanted.text() == seen.text() && key == wire));
+        },
+        Err(_) => assert(key != wire),
+    }
 }
 
 /// A null that covers a struct covers each child below it, however deep.

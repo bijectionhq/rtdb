@@ -1,5 +1,19 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+mod big_endian;
+#[path = "../../../rust/crates/value/src/domain/declared.rs"]
+mod declared;
+mod domain { pub use crate::declared::*; }
+#[path = "../../../rust/crates/adapter-api/src/typed/epochs/epoch_step.rs"]
+mod epoch_step;
+
 #[path = "../../../rust/crates/columnar/src/documents/canonical_step.rs"]
 mod canonical_step;
 #[path = "../../../rust/crates/index/src/coverage_step.rs"]

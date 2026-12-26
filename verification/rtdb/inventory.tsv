@@ -87,7 +87,7 @@ rust/crates/adapter-api/src/typed/encode/encode_step.rs	w19_c09_steps	verus	keep
 rust/crates/adapter-api/src/typed/epochs.rs	domain_epoch	verus	keep	r-w11-adapter	Wire epoch observations keep the request's domain order and report a timestamp exactly off genesis (domain_epoch)	design	active
 rust/crates/adapter-api/src/typed/epochs.rs	w22_c10_steps	verus	keep	r-w1-core	W22-C10: Pure decisions for epoch codecs, gathered document layouts, COPY reservations, index-only plans and typed row keys. (w22_c10_steps)	inferred	active
 rust/crates/adapter-api/src/typed/epochs/epoch_step.rs	domain_epoch	verus	keep	r-w11-adapter	The optional bucket codec preserves whole domains and bucket zero, aligns each entry and validates cut time (domain_epoch)	design	active
-rust/crates/adapter-api/src/typed/epochs_step.rs	w22_c10_steps	verus	keep	r-w1-core	W22-C10: Pure decisions for epoch codecs, gathered document layouts, COPY reservations, index-only plans and typed row keys. (w22_c10_steps)	design	active
+rust/crates/adapter-api/src/typed/epochs/epoch_step.rs	w22_c10_steps	verus	keep	r-w1-core	Typed domain alignment, bucket inversion and exact epoch cut time (w22_c10_steps)	design	active
 rust/crates/adapter-api/src/typed/fences.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-typed]	design	active
 rust/crates/adapter-api/src/typed/fences.rs	w15_c07_steps	verus	keep	r-w1-core	W15-C07: Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences. (w15_c07_steps)	inferred	active
 rust/crates/adapter-api/src/typed/fences/fences_step.rs	w15_c07_steps	verus	keep	r-w1-core	W15-C07: Pure decisions for change pages, embedded forks and feeds, prepared geometry, row deadlines, text input and tenure fences. (w15_c07_steps)	design	active
@@ -7651,6 +7651,7 @@ rust/crates/value/src/big_endian.rs	w20_c03_steps	verus	keep	r-w4-query	Version 
 rust/crates/value/src/big_endian.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL atoms preserve key families, the signed scale and the full coefficient when projected into key fields	design	active
 rust/crates/value/src/big_endian.rs	w21_c02_steps	verus	keep	r-w1-core	The cells of a place occupy exactly the range from its anchor up to the next anchor or the top of the space (w21_c02_steps)	design	active
 rust/crates/value/src/big_endian.rs	w21_c03_steps	verus	keep	r-w1-core	Bytes of a cell number and its place	design	active
+rust/crates/value/src/big_endian.rs	w22_c10_steps	verus	keep	r-w1-core	Shared input of epoch bucket encoding (w22_c10_steps)	inferred	active
 rust/crates/value/src/big_endian.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-1..7: which form of a number MIN, MAX and a group's key show depends on the rows alone, in a query and in a live view (written_order)	design	active
 rust/crates/value/src/big_endian.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/bin_start.rs	bin_start	verus	keep	r-w4-query	The bin that SQL DATE_BIN puts an instant in starts at or before it (bin_start).	design	active
@@ -8027,6 +8028,7 @@ rust/crates/value/src/division.rs	operator_row	verus	keep	r-w4-query	RTDB.Query.
 rust/crates/value/src/domain.rs	domain_epoch	verus	keep	r-w1-core	A dependency domain and its epochs, beside RTDB.Read.EpochSlice: the string that a bucket hashes, how one advance moves the epochs of a domain, and which entries of an expectation differ (domain_epoch)	inferred	active
 rust/crates/value/src/domain/declared.rs	domain_epoch	verus	keep	r-w1-core	A dependency domain and its epochs, beside RTDB.Read.EpochSlice: the string that a bucket hashes, how one advance moves the epochs of a domain, and which entries of an expectation differ (domain_epoch)	design	active
 rust/crates/value/src/domain/declared.rs	epoch_mask	verus	keep	r-w1-core	The epochs that a committed change advances, by the name of a domain (epoch_mask)	design	active
+rust/crates/value/src/domain/declared.rs	w22_c10_steps	verus	keep	r-w1-core	Declared domain names and bucket numbers for the epoch codec (w22_c10_steps)	inferred	active
 rust/crates/value/src/domain_hash.rs	reply_inputs	verus	keep	r-w10-system	Bijection ReplyInputs.shipped_noCollision and namespace_free: production hashes exactly the byte strings of RTDB.Transaction.ReplyHashes	design	active
 rust/crates/value/src/ending.rs	burst_step	verus	keep	r-w1-core	One rule says whether a stopped or failed write may have applied (WriteState::effect)	design	active
 rust/crates/value/src/ending.rs	ingress_route	verus	keep	r-w1-core	What the cell ingress decides about a call before it knows the answer of the pool [rtdb-adapter-server]	design	active
@@ -8586,6 +8588,7 @@ rust/crates/value/src/lex.rs	w20_c16_steps	verus	keep	r-w1-core	Ordered SQL atom
 rust/crates/value/src/lex.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
 rust/crates/value/src/lex.rs	w21_c08_steps	verus	keep	r-w4-query	The ordered merge keeps each suffix and place with its range and distinguishes exhaustion from an empty suffix	design	active
 rust/crates/value/src/lex.rs	w22_c04_steps	verus	keep	r-w1-core	W22-C04: Pure steps for local files, table schemas, Arrow pages, row charges, pins at a time and key services. (w22_c04_steps)	design	active
+rust/crates/value/src/lex.rs	w22_c10_steps	verus	keep	r-w1-core	Shared byte order for domain names (w22_c10_steps)	inferred	active
 rust/crates/value/src/lex.rs	walk_ranges	verus	keep	r-w4-query	WALK-RANGES-1: the pages over the rows of a table show each selected row once, in the order of the walk	design	active
 rust/crates/value/src/lex.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 rust/crates/value/src/lex.rs	window_rows	verus	keep	r-w4-query	WINDOW-ROWS-1: a window tells its rows in the order of the page, each once, with just the staged rows up to its end	design	active
@@ -8974,6 +8977,7 @@ rust/crates/value/src/text_order.rs	tenant_share	verus	keep	r-w1-core	Shared inp
 rust/crates/value/src/text_order.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/text_order.rs	value_bytes	verus	keep	r-w1-core	VALUE-BYTES-1..5: the bytes of a value end and say one thing, and two rows show the same bytes exactly where they are alike (value_bytes)	design	active
 rust/crates/value/src/text_order.rs	w21_c07_steps	verus	keep	r-w1-core	W21-C07: Sort classes, nested column places, trust anchors, counter addresses, drop labels and flat key cells. (w21_c07_steps)	design	active
+rust/crates/value/src/text_order.rs	w22_c10_steps	verus	keep	r-w1-core	Shared domain name equality for the epoch codec (w22_c10_steps)	inferred	active
 rust/crates/value/src/text_order.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 rust/crates/value/src/text_order.rs	written_value	verus	keep	r-w1-core	WRITTEN-VALUE-1..3: the values that a live view holds have a lawful order, and a distinct count holds one entry for each group of values (written_value)	design	active
 rust/crates/value/src/tighter_limit.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active

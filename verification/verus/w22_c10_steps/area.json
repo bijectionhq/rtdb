@@ -15,10 +15,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::epochs_step::answers_each": "rust/crates/adapter-api/src/typed/epochs_step.rs",
-    "proof::epochs_step::answers_entry": "rust/crates/adapter-api/src/typed/epochs_step.rs",
-    "proof::epochs_step::bucket_word": "rust/crates/adapter-api/src/typed/epochs_step.rs",
-    "proof::epochs_step::cut_time": "rust/crates/adapter-api/src/typed/epochs_step.rs",
+    "proof::epoch_step::same_count": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::aligned": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::read_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::write_bucket": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+    "proof::epoch_step::cut_time": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
     "proof::canonical_step::masks": "rust/crates/columnar/src/documents/canonical_step.rs",
     "proof::canonical_step::leg_stays": "rust/crates/columnar/src/documents/canonical_step.rs",
     "proof::canonical_step::plain": "rust/crates/columnar/src/documents/canonical_step.rs",
@@ -45,6 +46,7 @@
     "proof::placer_step::part_fits": "rust/crates/tx/src/typed/placer_step.rs",
     "proof::placer_step::key_fits": "rust/crates/tx/src/typed/placer_step.rs",
     "proof::laws::only_the_empty_cut_goes_without_a_time": "verification/verus/w22_c10_steps/laws.rs",
+    "proof::laws::epoch_observations_align": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::a_cover_reaches_every_level": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::packed_values_lie_side_by_side": "verification/verus/w22_c10_steps/laws.rs",
     "proof::laws::clean_parts_make_a_clean_whole": "verification/verus/w22_c10_steps/laws.rs",
@@ -55,6 +57,32 @@
     "proof::laws::a_larger_bound_keeps_every_key": "verification/verus/w22_c10_steps/laws.rs"
   },
   "controls": {
+    "w22_c10_epoch_dated_genesis": {
+      "defect": "A genesis cut accepts an explicit timestamp.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "find": "(0, Some(_)) => Err(TimeProblem::DatedGenesis)",
+        "replace": "(0, Some(_)) => Ok(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "function": "cut_time",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "w22_c10_epoch_extra_entries": {
+      "defect": "A longer observation passes when its prefix agrees.",
+      "mutate": [{
+        "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "find": "    observed == expected\n",
+        "replace": "    observed >= expected\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/adapter-api/src/typed/epochs/epoch_step.rs",
+        "function": "same_count",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "w22_c10_canonical_masks": {
       "defect": "Forgets a null further up.",
       "mutate": [
