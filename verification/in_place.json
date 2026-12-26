@@ -72379,6 +72379,7 @@
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::clock_ended": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::ends_slot": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::has_versions": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
+        "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::history_read": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::inspect_write": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::needs_ledger": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
         "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::read_separately": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
@@ -75587,6 +75588,12 @@
           "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
           "find": "    count != 0\n",
           "replace": "    count > 1\n"
+        },
+        "w22_c11_deadlines_history_read": {
+          "function": "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::history_read",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
+          "find": "    else { HistoryRead::Read }\n",
+          "replace": "    else { HistoryRead::ConsultLedger }\n"
         },
         "w22_c11_deadlines_inspect_write": {
           "function": "rtdb_tx::transact::adapter_resolve::deadlines::deadlines_step::inspect_write",

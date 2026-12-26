@@ -51,6 +51,25 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("version-time", law, original, (mutant,))
 
+    def test_deadline_cancellation_consumes_the_observed_evidence(self):
+        planning = "only a typed surviving write without explicit erases consults the ledger for its own row"
+        survivors = "a cancelled slot relies on actual erased membership and the surviving versions of its own row"
+        clock = "the clock evidence belongs to the slot being resolved at the decision time"
+        reads = "missing removal or written row evidence stops a cancellation receipt"
+        for law, original, mutant in (
+            (planning, "history_read(typed, removals.removes(row), erased.len())", "history_read(typed, false, 0)"),
+            (planning, "HistoryRead::Read => true,", "HistoryRead::Read => false,"),
+            (planning, "HistoryRead::ConsultLedger => erase_names_row(view, table, &row.row_key),", "HistoryRead::ConsultLedger => false,"),
+            (survivors, "erased.contains(version)", "!erased.contains(version)"),
+            (survivors, "deadlines_step::ends_slot(nothing_left, *ended)", "deadlines_step::ends_slot(false, *ended)"),
+            (clock, "has_ended(*at, now.0, &slices)", "has_ended(*at, i64::MAX, &slices)"),
+            (clock, "armed: view.reads.deadline_identity(armed)? }, ended", "armed }, ended"),
+            (reads, "held_deadlines(view, table, key)?", "held_deadlines(view, table, key).unwrap_or_default()"),
+            (reads, "asked_row(view, table, &key, now)?.ended", "asked_row(view, table, &key, now).unwrap_or_default().ended"),
+        ):
+            with self.subTest(law=law, original=original):
+                self.check_rejected_replacements("receipt-extension", law, original, (mutant,))
+
     def test_a_series_read_takes_its_slot_and_mask_from_the_proved_steps(self):
         for law, before, after in (
             ("a row is hidden by the base and by the deltas that name it", "masked_at(self.base.contains(row_idx), ", "masked_at(false, "),

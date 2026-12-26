@@ -70,6 +70,7 @@
     "proof::deadlines_step::read_separately": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::deadlines_step::inspect_write": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::deadlines_step::needs_ledger": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
+    "proof::deadlines_step::history_read": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::deadlines_step::clock_ended": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::laws::retaining_a_key_never_reduces_the_charge": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::the_same_component_is_never_charged_twice": "verification/verus/w22_c11_steps/laws.rs",
@@ -78,6 +79,7 @@
     "proof::laws::an_admitted_range_has_an_owner_and_a_first_entry": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::no_target_only_seal_with_unregistered_sources": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::erasing_the_last_version_ends_every_slot": "verification/verus/w22_c11_steps/laws.rs",
+    "proof::laws::an_explicit_erase_reads_before_cancelling_the_last_version": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_surviving_version_preserves_the_clock_decision": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_wider_spread_cannot_advance_a_sweep": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_retained_sample_prevents_resampling": "verification/verus/w22_c11_steps/laws.rs",
@@ -859,6 +861,19 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w22_c11_deadlines_history_read": {
+      "defect": "Makes an explicit erase wait for a ledger entry before reading a row's history.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
+        "find": "    else { HistoryRead::Read }\n",
+        "replace": "    else { HistoryRead::ConsultLedger }\n"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
+        "function": "history_read",
+        "category": "postcondition not satisfied"
+      }]
     },
     "w22_c11_deadlines_clock_ended": {
       "defect": "Treats a missing arm time as an elapsed deadline.",

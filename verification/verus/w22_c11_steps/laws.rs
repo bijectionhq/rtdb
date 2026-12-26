@@ -59,6 +59,15 @@ proof fn no_target_only_seal_with_unregistered_sources(count: usize, owed: bool)
 {
 }
 
+proof fn an_explicit_erase_reads_before_cancelling_the_last_version(erased: usize, elapsed: bool)
+    requires erased > 0,
+    ensures
+        deadlines_step::plan(true, false, erased) == deadlines_step::HistoryRead::Read,
+        deadlines_step::cancelled(deadlines_step::gone(erased, false), elapsed),
+        deadlines_step::cancelled(deadlines_step::gone(erased, true), elapsed) == elapsed,
+{
+}
+
 proof fn erasing_the_last_version_ends_every_slot(erased: usize, elapsed: bool)
     requires erased > 0,
     ensures deadlines_step::cancelled(deadlines_step::gone(erased, false), elapsed),

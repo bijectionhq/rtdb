@@ -11201,7 +11201,7 @@ verification/rtdb/shells/read-only-participant.json	-	shell	retire	r-shard-xact	
 verification/rtdb/shells/read-reply-edep.json	-	shell	keep	r-w11-adapter	R103 both live refusal exits carry examined evidence [rtdb-adapter-server, rtdb-database, rtdb-typed-memory, RTDB protobuf]	design	active
 verification/rtdb/shells/reader-epoch.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/reader-refuses-below-cutover-floor.json	-	shell	keep	r-shard-xact	Exact retained cuts honor the checked marker while its floor is being published [rtdb-writer, rtdb-fold-persisted, rtdb-cell]	design	active
-verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	A transaction record and its retained row carry one receipt, written and opened by the same codec [rtdb-tx]	design	active
+verification/rtdb/shells/receipt-extension.json	-	shell	keep	r-w1-log-link	A transaction record and its retained row carry one receipt, written and opened by the same codec, with cancellation checked against the selected row history and observed clock evidence [rtdb-tx]	design	active
 verification/rtdb/shells/receipt-handoff.json	-	shell	keep	r-shard-xact	retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, keeping an earlier mark [rtdb-tx]	design	active
 verification/rtdb/shells/receipt-namespace-encoding.json	-	shell	keep	eg-w8-access	Exact receipt namespaces frame the original birth key [rtdb-trust]	design	active
 verification/rtdb/shells/receiver-placed.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

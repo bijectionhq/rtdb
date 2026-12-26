@@ -149,11 +149,14 @@ fn needs_history(
     view: &View<'_>, removals: &rtdb_row_deadlines::RowRemovals,
     row: &rtdb_history::row_deadline::RowAddress, erased: &[EraseMark],
 ) -> bool {
+    use deadlines_step::HistoryRead;
     let table = &row.table;
-    if !deadlines_step::inspect_write(rtdb_typed::model::typed_table(&table.schema, &table.table), removals.removes(row)) {
-        return false;
+    let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
+    match deadlines_step::history_read(typed, removals.removes(row), erased.len()) {
+        HistoryRead::Skip => false,
+        HistoryRead::ConsultLedger => erase_names_row(view, table, &row.row_key),
+        HistoryRead::Read => true,
     }
-    !deadlines_step::needs_ledger(erased.len()) || erase_names_row(view, table, &row.row_key)
 }
 
 fn written_rows<'a>(
@@ -188,4 +191,14 @@ pub(in crate::transact) fn cancelled_deadlines(
     })).collect();
     cancelled.sort_by(|left, right| (&left.address.key, &left.address.role).cmp(&(&right.address.key, &right.address.role)));
     Ok(cancelled)
+}
+
+#[cfg(test)]
+#[test]
+fn explicit_erases_need_history_before_the_ledger_names_the_row() {
+    use deadlines_step::{HistoryRead, history_read};
+    assert!(matches!(history_read(true, false, 1), HistoryRead::Read));
+    assert!(matches!(history_read(true, false, 0), HistoryRead::ConsultLedger));
+    assert!(matches!(history_read(true, true, 1), HistoryRead::Skip));
+    assert!(matches!(history_read(false, false, 1), HistoryRead::Skip));
 }

@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/deadlines.rs"],
+      "require": {
+        "only a typed surviving write without explicit erases consults the ledger for its own row": "let typed = rtdb_typed::model::typed_table\\(&table\\.schema, &table\\.table\\);\\s*match deadlines_step::history_read\\(typed, removals\\.removes\\(row\\), erased\\.len\\(\\)\\) \\{\\s*HistoryRead::Skip => false,\\s*HistoryRead::ConsultLedger => erase_names_row\\(view, table, &row\\.row_key\\),\\s*HistoryRead::Read => true,\\s*\\}",
+        "a cancelled slot relies on actual erased membership and the surviving versions of its own row": "let taken: Vec<_> = self\\.standing\\.iter\\(\\)\\.map\\(\\|version\\| erased\\.contains\\(version\\)\\)\\.collect\\(\\);\\s*let nothing_left = deadlines_step::row_gone\\(erased\\.len\\(\\), rtdb_history::row_deadline::removal::names_row\\(&taken\\)\\);\\s*self\\.held\\.iter\\(\\)\\.filter\\(\\|\\(_, ended\\)\\| deadlines_step::ends_slot\\(nothing_left, \\*ended\\)\\)",
+        "the clock evidence belongs to the slot being resolved at the decision time": "let ended = deadlines_step::clock_ended\\(armed_at\\.get\\(&armed\\.event_id\\)\\.map\\(\\|at\\| has_ended\\(\\*at, now\\.0, &slices\\)\\)\\);\\s*Some\\(\\(HeldDeadline \\{ row_key: key\\.to_vec\\(\\), role, armed: view\\.reads\\.deadline_identity\\(armed\\)\\? \\}, ended\\)\\)",
+        "missing removal or written row evidence stops a cancellation receipt": "let held = all_read\\(rows\\.chain\\(tables\\)\\.map\\(\\|\\(table, key\\)\\| Ok\\(\\(table, held_deadlines\\(view, table, key\\)\\?\\)\\)\\)\\)\\?;\\s*let written = written_rows\\(view, removals, effects\\);\\s*let ended = all_read\\(written\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, key\\), erased\\)\\| Ok\\(\\(table, asked_row\\(view, table, &key, now\\)\\?\\.ended\\(&erased\\)\\)\\)\\)\\)\\?;"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/model/receipt.rs"
       ],

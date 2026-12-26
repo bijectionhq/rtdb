@@ -6,6 +6,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum HistoryRead { Skip, ConsultLedger, Read }
+
 #[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn gone(erased: usize, survives: bool) -> bool {
@@ -18,6 +21,12 @@ pub open spec fn cancelled(removed: bool, elapsed: bool) -> bool {
 
 pub open spec fn inspect(typed: bool, removed: bool) -> bool {
     !removed && typed
+}
+
+pub(crate) open spec fn plan(typed: bool, removed: bool, explicit: usize) -> HistoryRead {
+    if removed || !typed { HistoryRead::Skip }
+    else if explicit > 0 { HistoryRead::Read }
+    else { HistoryRead::ConsultLedger }
 }
 }
 
@@ -68,6 +77,16 @@ pub(super) fn inspect_write(typed: bool, removed: bool) -> bool {
 ))]
 pub(super) fn needs_ledger(explicit: usize) -> bool {
     explicit == 0
+}
+
+/// An explicit erase names the affected versions even before the ledger records them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == plan(typed, removed, explicit),
+))]
+pub(super) fn history_read(typed: bool, removed: bool, explicit: usize) -> HistoryRead {
+    if !inspect_write(typed, removed) { HistoryRead::Skip }
+    else if needs_ledger(explicit) { HistoryRead::ConsultLedger }
+    else { HistoryRead::Read }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
