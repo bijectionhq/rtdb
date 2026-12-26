@@ -79004,8 +79004,11 @@
         "rtdb_reclaim_ledger::receipt_seals::address::publication_slot": "rust/crates/reclaim-ledger/src/receipt_seals/address.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::checkpoint": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::projection": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::resume_seal": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::RootHistory::uncovered_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::RootHistory::winners": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::apply": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::contains": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -79016,6 +79019,7 @@
         "rtdb_reclaim_ledger::root_history::coverage::past": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::position": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::resume": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+        "rtdb_reclaim_ledger::root_history::coverage::stage_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::coverage::trim": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
         "rtdb_reclaim_ledger::root_history::projection::dense": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
         "rtdb_reclaim_ledger::root_history::projection::newest": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
@@ -79106,6 +79110,30 @@
           "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
           "find": "{ self.root }",
           "replace": "{ (0, self.root.1) }"
+        },
+        "opening_ignores_the_applied_cut": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::stage_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if root.0 > head { None } else { Some(root) }",
+          "replace": "Some(root)"
+        },
+        "a_birth_substitutes_another_catalog": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::imported_birth",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "let birth = CoveredRoot { root: (0, catalog),",
+          "replace": "let birth = CoveredRoot { root: (0, [0u8; 32]),"
+        },
+        "the_writer_ignores_a_conflicting_catalog": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::overtaken",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "held.0 != root.0 || !digest_eq(&held.1, &root.1)",
+          "replace": "held.0 != root.0"
+        },
+        "the_writer_drops_its_uncovered_root": {
+          "function": "rtdb_reclaim_ledger::root_history::coverage::RootHistory::uncovered_root",
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "if contains(&self.covered, root) { None } else { Some(root) }",
+          "replace": "None"
         },
         "a_trim_removes_nothing": {
           "function": "rtdb_reclaim_ledger::root_history::coverage::trim",

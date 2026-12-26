@@ -38,10 +38,10 @@ impl<'a> WriterRoots<'a> {
 
     /// Adds the root this writer is about to upload, which cannot lie past the prefix it was cut from.
     pub fn staging(self, root: RegisteredRoot) -> Result<Self> {
-        if root.0 > self.head {
+        let Some(root) = crate::root_history::coverage::stage_root(root, self.head) else {
             return Err(Anomaly::from_code(crate::errors::ROOT_REGISTRY,
                 format!("A root at {} lies past the applied prefix, which ends at {}", root.0, self.head)));
-        }
+        };
         Ok(Self { staging: Some(root), ..self })
     }
 

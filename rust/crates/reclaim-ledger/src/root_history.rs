@@ -1,7 +1,7 @@
 //! Passive fold of committed root observations. A certified replay image without a
 //! publication is only a basis. Neither listing it nor staging its upload covers it.
 
-use crate::collection::{Coverage, CoveredRoot, RegisteredRoot};
+use crate::collection::RegisteredRoot;
 use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -25,13 +25,6 @@ impl RootCheckpoint {
 }
 
 impl RootHistory {
-    pub fn imported_birth(catalog: [u8; 32]) -> Self {
-        Self {
-            publications: Vec::new(),
-            covered: vec![CoveredRoot { root: (0, catalog), evidence: Coverage::ImportedBirth }],
-        }
-    }
-
     pub fn publish(&mut self, at: u64, root: RegisteredRoot) -> Result<()> {
         publication::record(&mut self.publications, (at, root)).then_some(()).ok_or_else(malformed)
     }
@@ -71,7 +64,20 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::{Coverage, CoveredRoot, WriterRoots};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn an_import_has_one_birth_and_staging_preserves_the_applied_cut() {
+        let history = RootHistory::imported_birth([7; 32]);
+        assert!(history.publications.is_empty());
+        assert_eq!(history.winners(), &[CoveredRoot { root: (0, [7; 32]), evidence: Coverage::ImportedBirth }]);
+        let opening = || WriterRoots::opened(&history, Some((0, [7; 32])), 5, 0, None);
+        assert_eq!(coverage::stage_root((5, [3u8; 32]), 5), Some((5, [3; 32])));
+        assert!(opening().staging((5, [3; 32])).is_ok());
+        assert!(opening().staging((6, [3; 32])).is_err());
+        assert!(!history.covers((5, [3; 32])));
+    }
 
     #[test]
     fn a_frozen_seal_requires_an_object_and_a_successor_position() {

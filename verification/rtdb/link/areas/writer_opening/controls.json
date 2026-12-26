@@ -1,0 +1,16 @@
+[
+  {
+    "name": "the_applied_head_is_excluded",
+    "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "find": "if root.0 <= head { Some(root) } else { None }",
+    "replace": "if root.0 < head { Some(root) } else { None }",
+    "theorem": "link_stage_root_spec"
+  },
+  {
+    "name": "a_future_root_stages",
+    "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "find": "if root.0 <= head { Some(root) } else { None }",
+    "replace": "Some(root)",
+    "theorem": "link_stage_root_spec"
+  }
+]

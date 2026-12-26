@@ -25844,6 +25844,8 @@ rust/crates/reclaim-ledger/src/collection/loss_holds.rs	release_lost_holds	shell
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	replace_loss_holds	shell	skips identical records and maps unsuccessful tagged replacement to busy
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	settled	shell	projects the recorded stage to loss_step::settled
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	tagged_loss_holds	shell	one tagged read followed by LossHolds::decode and its storable_loss check
+rust/crates/reclaim-ledger/src/collection/opening.rs	opened	shell	Collects the predecessor positions of both floors and the tail and active segments from the same writer opening (shells/registered-retained-roots.json).
+rust/crates/reclaim-ledger/src/collection/opening.rs	staging	shell	Passes the proposed root and applied head to stage_root, reports a typed refusal and stores exactly the returned root (shells/registered-retained-roots.json).
 rust/crates/reclaim-ledger/src/collection/parked.rs	store_parked	shell	claims the object for the writer epoch and writes it before issuing ParkedObject::written, propagating each error
 rust/crates/reclaim-ledger/src/collection/register.rs	published_objects	shell	iterates only covered entries and forwards each to PublishedRoot::own_object, with traversal bound by retained-trust-predecessor
 rust/crates/reclaim-ledger/src/collection/register.rs	root_published	shell	maps PublishedRoot::root over published_objects without reselecting a position or catalog

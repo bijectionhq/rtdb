@@ -380,6 +380,8 @@
     "proof::checkpoint_record::Checkpoint::valid_cut": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::checkpoint_record::Checkpoint::reference": "verification/rtdb/dependencies/segment_collection/checkpoint_record.rs",
     "proof::coverage::RootCheckpoint::open": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::RootHistory::imported_birth": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+    "proof::coverage::stage_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::RootHistory::resume_seal": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::inclusion": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "proof::coverage::extensional": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
@@ -556,6 +558,21 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "a_birth_supplies_an_unrelated_catalog": {
+      "defect": "The imported basis silently substitutes another catalog.",
+      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"let birth = CoveredRoot { root: (0, catalog),","replace":"let birth = CoveredRoot { root: (0, [0u8; 32]),"}],
+      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"imported_birth","category":"postcondition not satisfied"}]
+    },
+    "a_birth_invents_a_local_publication": {
+      "defect": "An imported image claims to be published in the local log.",
+      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"Self { publications: Vec::new(), covered }","replace":"{ let mut publications = Vec::new(); publications.push((1u64, (0u64, catalog))); Self { publications, covered } }"}],
+      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"imported_birth","category":"postcondition not satisfied"}]
+    },
+    "a_writer_stages_past_the_applied_head": {
+      "defect": "The opening accepts an upload from a future prefix.",
+      "mutate": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","find":"if root.0 > head { None } else { Some(root) }","replace":"Some(root)"}],
+      "expect": [{"file":"rust/crates/reclaim-ledger/src/root_history/coverage.rs","function":"stage_root","category":"postcondition not satisfied"}]
+    },
     "restore_authority_reuses_the_exhausted_epoch": {
       "defect": "A parked base at the final version supplies an authority for another writer.",
       "mutate": [{"file": "rust/crates/log/src/scoped_head/restore.rs", "find": "    base.checked_add(1)\n}", "replace": "    Some(base.saturating_add(1))\n}"}],

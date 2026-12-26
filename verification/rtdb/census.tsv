@@ -3709,7 +3709,7 @@ rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs	rust/crates/reclaim-
 rust/crates/reclaim-ledger/src/collection/loss_holds.rs	rust/crates/reclaim-ledger	kernel+test	52	0	0	0	0	0	0	31	15	6	0	0	-
 rust/crates/reclaim-ledger/src/collection/loss_step.rs	rust/crates/reclaim-ledger	kernel	21	14	2	0	0	0	0	0	0	5	16	0	loss_step
 rust/crates/reclaim-ledger/src/collection/object_names.rs	rust/crates/reclaim-ledger	kernel	7	7	0	0	0	0	0	0	0	0	7	0	retirement_names
-rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	kernel	6	0	0	4	0	2	0	0	0	0	0	0	-
+rust/crates/reclaim-ledger/src/collection/opening.rs	rust/crates/reclaim-ledger	kernel	6	0	0	4	0	0	0	2	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/parked.rs	rust/crates/reclaim-ledger	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/reclaim-ledger/src/collection/parked/identity.rs	rust/crates/reclaim-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	segment_collection
 rust/crates/reclaim-ledger/src/collection/readback.rs	rust/crates/reclaim-ledger	kernel	2	2	0	0	0	0	0	0	0	0	2	0	segment_collection
@@ -3729,8 +3729,8 @@ rust/crates/reclaim-ledger/src/held_answers_step.rs	rust/crates/reclaim-ledger	k
 rust/crates/reclaim-ledger/src/receipt_seals.rs	rust/crates/reclaim-ledger	kernel	13	0	0	0	0	0	0	13	0	0	0	0	-
 rust/crates/reclaim-ledger/src/receipt_seals/address.rs	rust/crates/reclaim-ledger	kernel+test	4	2	1	0	0	0	0	0	1	0	3	0	receipt_lifetime
 rust/crates/reclaim-ledger/src/recovery.rs	rust/crates/reclaim-ledger	kernel	4	0	0	0	0	0	0	4	0	0	0	0	-
-rust/crates/reclaim-ledger/src/root_history.rs	rust/crates/reclaim-ledger	kernel+test	20	0	0	4	0	1	0	4	11	0	0	0	-
-rust/crates/reclaim-ledger/src/root_history/coverage.rs	rust/crates/reclaim-ledger	kernel	18	18	0	0	0	0	0	0	0	0	18	0	segment_collection
+rust/crates/reclaim-ledger/src/root_history.rs	rust/crates/reclaim-ledger	kernel+test	20	0	0	4	0	0	0	4	12	0	0	0	-
+rust/crates/reclaim-ledger/src/root_history/coverage.rs	rust/crates/reclaim-ledger	kernel	20	19	1	0	0	0	0	0	0	0	20	0	segment_collection
 rust/crates/reclaim-ledger/src/root_history/projection.rs	rust/crates/reclaim-ledger	kernel	5	5	0	0	0	0	0	0	0	0	5	0	segment_collection
 rust/crates/reclaim-ledger/src/root_history/publication.rs	rust/crates/reclaim-ledger	kernel	7	7	0	0	0	0	0	0	0	0	7	0	segment_collection
 rust/crates/reclaim-ledger/src/root_history/search.rs	rust/crates/reclaim-ledger	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection

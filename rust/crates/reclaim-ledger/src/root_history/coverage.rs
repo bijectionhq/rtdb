@@ -92,6 +92,11 @@ pub(crate) open spec fn opens(s: Seq<CoveredRoot>, through: u64) -> bool {
     &&& forall|i: int| 0 <= i < s.len() ==> #[trigger] s[i].frozen(through)
 }
 
+// lean-link: writer_opening = RTDB.Reclaim.WriterOpening.staging
+pub(crate) open spec fn stage_root_spec<T>(root: (u64, T), head: u64) -> Option<(u64, T)> {
+    if root.0 <= head { Some(root) } else { None }
+}
+
 pub(super) open spec fn prefix(s: Seq<CoveredRoot>, through: u64, n: int) -> bool {
     &&& 0 <= n <= s.len()
     &&& forall|i: int| 0 <= i < s.len() ==> (#[trigger] s[i].root.0 <= through) == (i < n)
@@ -485,8 +490,38 @@ fn apply(entries: &mut Vec<CoveredRoot>, entry: CoveredRoot) -> bool {
     }
 }
 
+/// A pending upload belongs to this applied prefix and keeps its exact catalog identity.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stage_root_spec(root, head)))]
+pub(crate) fn stage_root<T>(root: (u64, T), head: u64) -> Option<(u64, T)> {
+    if root.0 > head { None } else { Some(root) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootHistory {
+    /// An imported image establishes one physical basis without a local publication.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.publications@.len() == 0,
+            out.covered@.len() == 1,
+            out.covered@[0].root == (0u64, catalog),
+            out.covered@[0].evidence == Coverage::ImportedBirth,
+            opens(out.covered@, 0),
+    ))]
+    pub fn imported_birth(catalog: [u8; 32]) -> Self {
+        let mut covered = Vec::new();
+        let birth = CoveredRoot { root: (0, catalog), evidence: Coverage::ImportedBirth };
+        #[cfg(verus_keep_ghost)]
+        proof! { extend(covered@, birth); }
+        covered.push(birth);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < covered@.len() implies #[trigger] covered@[i].frozen(0) by {
+                assert(i == 0);
+            }
+        }
+        Self { publications: Vec::new(), covered }
+    }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.covered@))]
     pub(crate) fn winners(&self) -> &[CoveredRoot] { &self.covered }
 

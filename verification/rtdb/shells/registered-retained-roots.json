@@ -250,7 +250,7 @@
     {
       "paths": ["rust/crates/reclaim-ledger/src/collection/opening.rs"],
       "require": {
-        "one opening derives its required positions from both floors and every live segment": "(?s)pub\\s+fn\\s+opened\\(.*?BTreeSet::from\\(\\[previous_or_first\\(log_floor\\)\\]\\);.*?required\\.insert\\(previous_or_first\\(stand\\.floor\\(\\)\\.0\\)\\);\\s+required\\.extend\\(stand\\.tail\\.iter\\(\\)\\.skip\\(1\\)\\.chain\\(std::iter::once\\(&stand\\.segment\\)\\)\\s+\\.map\\(\\|segment\\|\\s+segment\\.genesis\\.predecessor_end\\(\\)\\.0\\)\\);.*?pub\\s+fn\\s+staging\\(.*?if\\s+root\\.0\\s+>\\s+self\\.head\\s+\\{.*?self\\.history\\.overtaken\\(self\\.newest,\\s+winner\\).*?self\\.history\\.uncovered_root\\(self\\.newest\\)"
+        "one opening derives its required positions from both floors and every live segment": "(?s)pub\\s+fn\\s+opened\\(.*?BTreeSet::from\\(\\[previous_or_first\\(log_floor\\)\\]\\);.*?required\\.insert\\(previous_or_first\\(stand\\.floor\\(\\)\\.0\\)\\);\\s+required\\.extend\\(stand\\.tail\\.iter\\(\\)\\.skip\\(1\\)\\.chain\\(std::iter::once\\(&stand\\.segment\\)\\)\\s+\\.map\\(\\|segment\\|\\s+segment\\.genesis\\.predecessor_end\\(\\)\\.0\\)\\);.*?pub\\s+fn\\s+staging\\(.*?let Some\\(root\\) = crate::root_history::coverage::stage_root\\(root, self\\.head\\) else \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,.*?\\};\\s*Ok\\(Self \\{ staging: Some\\(root\\), \\.\\.self \\}\\).*?self\\.history\\.overtaken\\(self\\.newest,\\s+winner\\).*?self\\.history\\.uncovered_root\\(self\\.newest\\)"
       }
     },
     {
