@@ -186,7 +186,7 @@ pub trait BatchWork: Sync {
     fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
 
     fn check_cancelled_at(&self, index: usize) -> rtdb_value::error::Result<()> {
-        if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
+        if batch_step::poll_due(index) { self.check_cancelled() } else { Ok(()) }
     }
 }
 

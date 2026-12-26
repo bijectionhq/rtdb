@@ -942,11 +942,11 @@ rust/crates/codec-derive/src/codec_step.rs	rust/crates/codec-derive	kernel	12	10
 rust/crates/codec-derive/src/lib.rs	rust/crates/codec-derive	kernel+test	23	0	0	0	0	5	0	15	3	0	0	0	-
 rust/crates/columnar/src/apply.rs	rust/crates/columnar	kernel+test	32	0	0	8	0	0	0	22	1	1	0	0	-
 rust/crates/columnar/src/apply/apply_step.rs	rust/crates/columnar	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w18_c05_steps
-rust/crates/columnar/src/arguments.rs	rust/crates/columnar	kernel+test	24	0	0	7	0	7	0	8	2	0	0	0	-
+rust/crates/columnar/src/arguments.rs	rust/crates/columnar	kernel+test	24	0	0	7	0	3	0	12	2	0	0	0	-
 rust/crates/columnar/src/arguments_step.rs	rust/crates/columnar	kernel+test	13	11	0	0	0	0	0	0	2	0	11	0	format_col_engine_steps;w19_c05_steps;w20_c03_steps
-rust/crates/columnar/src/batch.rs	rust/crates/columnar	kernel+test	212	0	0	5	0	0	0	199	3	5	0	0	-
+rust/crates/columnar/src/batch.rs	rust/crates/columnar	kernel+test	214	0	0	5	0	0	0	199	5	5	0	0	-
 rust/crates/columnar/src/batch_contract.rs	rust/crates/columnar	test	22	0	0	0	0	0	0	0	22	0	0	0	-
-rust/crates/columnar/src/batch_step.rs	rust/crates/columnar	kernel	27	26	0	0	0	0	0	0	0	1	26	0	format_col_engine_steps
+rust/crates/columnar/src/batch_step.rs	rust/crates/columnar	kernel	29	27	1	0	0	0	0	0	0	1	28	0	format_col_engine_steps
 rust/crates/columnar/src/builders.rs	rust/crates/columnar	kernel	101	0	0	23	0	0	0	78	0	0	0	0	-
 rust/crates/columnar/src/builders/bit_run.rs	rust/crates/columnar	kernel+test	14	9	0	0	0	0	0	0	5	0	9	0	arrow_allocation;bit_run;built_rows;column_page;under_null
 rust/crates/columnar/src/builders/builder_step.rs	rust/crates/columnar	kernel	13	13	0	0	0	0	0	0	0	0	13	0	w8_ffc_steps
@@ -979,7 +979,7 @@ rust/crates/columnar/src/documents/floats_step.rs	rust/crates/columnar	kernel	10
 rust/crates/columnar/src/documents/shape.rs	rust/crates/columnar	kernel+test	61	0	0	0	0	0	0	57	1	3	0	0	-
 rust/crates/columnar/src/documents/shape/shape_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c04_steps
 rust/crates/columnar/src/documents/stored.rs	rust/crates/columnar	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
-rust/crates/columnar/src/documents/union.rs	rust/crates/columnar	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
+rust/crates/columnar/src/documents/union.rs	rust/crates/columnar	kernel	3	0	0	0	0	2	0	1	0	0	0	0	-
 rust/crates/columnar/src/entity_id.rs	rust/crates/columnar	kernel+test	24	0	0	0	0	0	0	16	7	1	0	0	-
 rust/crates/columnar/src/entity_id/id_step.rs	rust/crates/columnar	kernel	11	7	0	0	0	0	0	0	0	4	7	0	w20_c03_steps
 rust/crates/columnar/src/execution.rs	rust/crates/columnar	kernel+test	6	0	0	0	0	2	0	3	1	0	0	0	-
@@ -1008,7 +1008,7 @@ rust/crates/columnar/src/kernel.rs	rust/crates/columnar	kernel+test	39	0	0	1	0	0
 rust/crates/columnar/src/kernel/kernel_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w13_c04_steps
 rust/crates/columnar/src/layout.rs	rust/crates/columnar	kernel	11	0	0	0	0	0	0	11	0	0	0	0	-
 rust/crates/columnar/src/layout_step.rs	rust/crates/columnar	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w21_c17_steps
-rust/crates/columnar/src/lib.rs	rust/crates/columnar	kernel	7	0	0	0	0	6	1	0	0	0	0	0	-
+rust/crates/columnar/src/lib.rs	rust/crates/columnar	kernel	7	0	0	0	0	1	1	5	0	0	0	0	-
 rust/crates/columnar/src/memory.rs	rust/crates/columnar	kernel+test	28	0	0	14	0	0	0	8	5	1	0	0	-
 rust/crates/columnar/src/memory/memory_step.rs	rust/crates/columnar	kernel+test	6	1	4	0	0	0	0	0	1	0	5	0	w22_c09_steps
 rust/crates/columnar/src/one_type.rs	rust/crates/columnar	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	one_type

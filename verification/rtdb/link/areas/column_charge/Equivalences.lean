@@ -5,6 +5,17 @@ namespace RTDB.Link.column_charge
 
 open RTDB.Read.ColumnCharge
 
+theorem link_list_span_bytes (pages slot logical spans : Nat) :
+    list_span_bytes pages slot logical spans = listSpans pages slot logical spans := by
+  simp [list_span_bytes, listSpans, Nat.mul_add]
+
+theorem split_retains_all_sources (pages slot logical spans : Nat) :
+    list_span_bytes pages slot logical spans - spans = pages * slot + pages * logical + 1024 := by
+  rw [link_list_span_bytes, list_sources_after_split]
+
+#print axioms link_list_span_bytes
+#print axioms split_retains_all_sources
+
 theorem link_owed_bytes_spec (capacity : Nat) (lent : Bool) :
     owed_bytes_spec capacity lent = contribution capacity lent := by
   cases lent <;> rfl

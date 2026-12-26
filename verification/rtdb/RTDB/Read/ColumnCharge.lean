@@ -13,6 +13,14 @@ def within (base size start width : Nat) : Prop :=
 def funded (bytes reserved : Nat) : Prop :=
   ∀ index < bytes, index < reserved
 
+/-- Each retained page owns a source slot and a copy of the logical type. -/
+def listSpans (pages slot logical spans : Nat) : Nat :=
+  spans + (pages * slot + pages * logical + 1024)
+
+theorem list_sources_after_split (pages slot logical spans : Nat) :
+    listSpans pages slot logical spans - spans = pages * slot + pages * logical + 1024 := by
+  simp [listSpans]
+
 /-- Packed components, optional dense tags and offsets, row storage, field copies and scratch. -/
 def packedFloats (count rows field : Nat) (dense : Bool) : Nat :=
   16 * count + (if dense then count + 4 * count else 0) + 8 * rows + 4 * field + 8192

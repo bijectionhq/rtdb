@@ -16764,6 +16764,8 @@
         "rtdb_columnar::arguments_step::with_entry": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::arguments_step::with_field": "rust/crates/columnar/src/arguments_step.rs",
         "rtdb_columnar::batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
+        "rtdb_columnar::batch_step::poll_due": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::appended_slot_index": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::cell_copy_bound_step": "rust/crates/columnar/src/batch_step.rs",
         "rtdb_columnar::batch_step::column_batch_capacity_bytes": "rust/crates/columnar/src/batch_step.rs",
@@ -17321,6 +17323,18 @@
           "file": "rust/crates/columnar/src/arguments_step.rs",
           "find": "{ columns > limit }",
           "replace": "{ columns >= limit }"
+        },
+        "span_sources_drop_logical_type": {
+          "function": "rtdb_columnar::batch_step::list_span_reservation",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "let Some(width) = plus(slot, logical)",
+          "replace": "let Some(width) = plus(slot, 0)"
+        },
+        "batch_poll_skips_every_second_block": {
+          "function": "rtdb_columnar::batch_step::poll_due",
+          "file": "rust/crates/columnar/src/batch_step.rs",
+          "find": "    index % 1024 == 0\n",
+          "replace": "    index % 2048 == 0\n"
         },
         "argument_columns_hide_excess_rows": {
           "function": "rtdb_columnar::batch_step::admit_arguments",

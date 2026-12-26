@@ -1048,14 +1048,14 @@ pub async fn retain_list_spans<F: std::future::Future<Output = Result<()>>>(
     let Some([Column::Arrow { field, logical, .. }]) = pages.first().map(|page| page.columns.as_slice()) else { return Ok(None); };
     let span_bytes = PageSpans::bytes(pages.len())?;
     let logical_bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
-    let source_bytes = size_of::<Option<StoredVector>>().checked_add(logical_bytes)
-        .and_then(|bytes| bytes.checked_mul(pages.len())).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
-    let Some(mut charge) = memory.try_reserve(span_bytes.checked_add(source_bytes).ok_or_else(size_error)?) else { return Ok(None); };
+    let total = batch_step::list_span_reservation(pages.len(), size_of::<Option<StoredVector>>(), logical_bytes, span_bytes)
+        .ok_or_else(size_error)?;
+    let Some(mut charge) = memory.try_reserve(total) else { return Ok(None); };
     let reservation = sole_charge(&mut charge)?.split_off(span_bytes)?;
     let mut spans = RowRuns::with_capacity(pages.len());
     let mut sources = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
-        if index % 1024 == 0 { pause().await?; }
+        if batch_step::poll_due(index) { pause().await?; }
         let Some(source) = list_page_matches_layout(page, field, logical) else { return Ok(None); };
         if !spans.push(page.len, ()) { return Err(size_error()); }
         sources.push(source);
@@ -2549,6 +2549,22 @@ pub type BoxBatchCursor = Box<dyn BatchCursor>;
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;
+
+    #[test]
+    fn list_span_charges_include_every_source_and_the_split_reservation() {
+        use batch_step::list_span_reservation;
+        assert_eq!(list_span_reservation(3, 5, 7, 42), Some(1102));
+        assert_eq!(list_span_reservation(1, 0, 0, usize::MAX - 1024), Some(usize::MAX));
+        assert_eq!(list_span_reservation(1, 0, 0, usize::MAX - 1023), None);
+        assert_eq!(list_span_reservation(0, usize::MAX, 1, 0), None);
+        assert_eq!(list_span_reservation(usize::MAX, 1, 1, 0), None);
+        assert_eq!(list_span_reservation(1, 1, usize::MAX - 1, 0), None);
+    }
+
+    #[test]
+    fn cancellation_and_pauses_start_each_block() {
+        assert_eq!([0, 1, 1023, 1024, 1025, 2048].map(batch_step::poll_due), [true, false, false, true, false, true]);
+    }
 
     #[test]
     fn batch_reservations_reject_the_first_unrepresentable_charge() {

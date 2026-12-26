@@ -1,5 +1,12 @@
 [
   {
+    "name": "charge_only_one_logical_type",
+    "file": "rust/crates/columnar/src/batch_step.rs",
+    "find": "spans + (pages * (slot + logical) + 1024)",
+    "replace": "spans + (pages * slot + logical + 1024)",
+    "theorem": "link_list_span_bytes"
+  },
+  {
     "name": "a_lent_allocation_contributes_its_capacity",
     "file": "rust/crates/columnar/src/memory/memory_step.rs",
     "find": "if lent { 0 } else { capacity }",

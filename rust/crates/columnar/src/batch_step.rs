@@ -14,7 +14,38 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::arguments_step::{batch_breach, has_first_row, row_breach};
+use crate::arguments_step::{all_of, batch_breach, has_first_row, plus, row_breach};
+
+/// Check before processing the first item of each block, including the first block.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (index % 1024 == 0)))]
+pub(crate) fn poll_due(index: usize) -> bool {
+    index % 1024 == 0
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: column_charge = RTDB.Read.ColumnCharge.listSpans
+pub open spec fn list_span_bytes(pages: nat, slot: nat, logical: nat, spans: nat) -> nat {
+    spans + (pages * (slot + logical) + 1024)
+}
+}
+
+/// Reserve the row spans and the sources together before splitting off the span allocation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> slot + logical <= usize::MAX
+        && list_span_bytes(pages as nat, slot as nat, logical as nat, spans as nat) <= usize::MAX,
+    out matches Some(total) ==> {
+        &&& total == list_span_bytes(pages as nat, slot as nat, logical as nat, spans as nat)
+        &&& spans <= total
+        &&& total - spans == pages * (slot + logical) + 1024
+    },
+))]
+pub(crate) fn list_span_reservation(pages: usize, slot: usize, logical: usize, spans: usize) -> Option<usize> {
+    let Some(width) = plus(slot, logical) else { return None };
+    let Some(sources) = all_of(pages, width) else { return None };
+    let Some(retained) = plus(sources, 1024) else { return None };
+    plus(spans, retained)
+}
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ArgumentAdmission {

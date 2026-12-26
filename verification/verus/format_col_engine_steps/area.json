@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/lib.rs",
     "rust/crates/format/src/ipc/flight.rs",
     "rust/crates/format/src/ipc/read.rs",
     "rust/crates/format/src/metadata.rs",
@@ -17,6 +18,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::col_batch_step::list_span_reservation": "rust/crates/columnar/src/batch_step.rs",
+    "proof::col_batch_step::poll_due": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::admit_arguments": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::is_absent_null_source": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::filter_slice_within_budget": "rust/crates/columnar/src/batch_step.rs",
@@ -119,6 +122,16 @@
     "proof::laws::appended_slot_index_in_bounds": "verification/verus/format_col_engine_steps/laws.rs"
   },
   "controls": {
+    "forget_the_split_reservation": {
+      "defect": "The grant omits the row spans that the caller immediately splits off.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    plus(spans, retained)\n", "replace": "    Some(retained)\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "list_span_reservation", "category": "postcondition not satisfied"}]
+    },
+    "miss_the_initial_poll": {
+      "defect": "A cancelled request may consume a whole block before its first poll.",
+      "mutate": [{"file": "rust/crates/columnar/src/batch_step.rs", "find": "    index % 1024 == 0\n", "replace": "    index > 0 && index % 1024 == 0\n"}],
+      "expect": [{"file": "rust/crates/columnar/src/batch_step.rs", "function": "poll_due", "category": "postcondition not satisfied"}]
+    },
     "gather_drops_schema_overhead": {
       "defect": "A gathered column reserves no fixed schema overhead.",
       "mutate": [{"file": "rust/crates/format/src/batch/batch_step.rs", "find": "linear_column_bytes(field, 8, 4096)", "replace": "linear_column_bytes(field, 8, 0)"}],
