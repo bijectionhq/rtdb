@@ -291,6 +291,23 @@
         }
       ]
     },
+    "a_group_is_reported_as_its_previous_list": {
+      "defect": "The point frame always reports the previous group, including when its last member was removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "find": "only(*old(map), *final(map), group, final(map).held(group))",
+          "replace": "only(*old(map), *final(map), group, old(map).held(group))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/keyed_index.rs",
+          "function": "list_under",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_list_stays": {
       "defect": "A group stays after its last item.",
       "mutate": [

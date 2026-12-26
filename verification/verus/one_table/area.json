@@ -113,6 +113,23 @@
         }
       ]
     },
+    "an_absent_entry_is_not_removed": {
+      "defect": "A point update to absence is equated with the old map even when it held a value at the edited key.",
+      "mutate": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "find": "        None => before@.remove(key),",
+          "replace": "        None => before@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/one_table/laws.rs",
+          "function": "standard_map_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_occupied_key_appears_absent": {
       "defect": "The logical view drops a key even after an insertion.",
       "mutate": [

@@ -9,8 +9,15 @@
   {
     "name": "a_definition_rewrites_every_other_table",
     "file": "rust/crates/value/src/keyed.rs",
-    "find": "if other == table { Some(made) } else { held }",
-    "replace": "if other != table { Some(made) } else { held }",
+    "find": "if other == table { made } else { held }",
+    "replace": "if other != table { made } else { held }",
+    "theorem": "link_defined_entry"
+  },
+  {
+    "name": "a_removal_leaves_the_previous_entry",
+    "file": "rust/crates/value/src/keyed.rs",
+    "find": "if other == table { made } else { held }",
+    "replace": "if other == table { match made { Some(value) => Some(value), None => held } } else { held }",
     "theorem": "link_defined_entry"
   }
 ]

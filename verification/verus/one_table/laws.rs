@@ -7,23 +7,27 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 verus! {
 
 /// Exactly the point update in the standard map view satisfies the table frame.
-pub proof fn standard_map_frame<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, V>, key: K, made: V)
-    ensures only(before, after, key, made) <==> after@ == before@.insert(key, made),
+pub proof fn standard_map_frame<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, V>, key: K, made: Option<V>)
+    ensures only(before, after, key, made) <==> after@ == match made {
+        Some(value) => before@.insert(key, value),
+        None => before@.remove(key),
+    },
 {
+    let edited = match made { Some(value) => before@.insert(key, value), None => before@.remove(key) };
     if only(before, after, key, made) {
-        assert(after@ =~= before@.insert(key, made)) by {
-            assert forall|k: K| #[trigger] after@.dom().contains(k) == before@.insert(key, made).dom().contains(k) by {
-                assert(after.held(k) == if k == key { Some(made) } else { before.held(k) });
+        assert(after@ =~= edited) by {
+            assert forall|k: K| #[trigger] after@.dom().contains(k) == edited.dom().contains(k) by {
+                assert(after.held(k) == if k == key { made } else { before.held(k) });
             }
-            assert(after@.dom() =~= before@.insert(key, made).dom());
-            assert forall|k: K| after@.contains_key(k) implies #[trigger] after@[k] == before@.insert(key, made)[k] by {
-                assert(after.held(k) == if k == key { Some(made) } else { before.held(k) });
+            assert(after@.dom() =~= edited.dom());
+            assert forall|k: K| after@.contains_key(k) implies #[trigger] after@[k] == edited[k] by {
+                assert(after.held(k) == if k == key { made } else { before.held(k) });
             }
         }
     }
-    if after@ == before@.insert(key, made) {
-        assert(after.held(key) == Some(made));
-        assert forall|k: K| #[trigger] after.held(k) == if k == key { Some(made) } else { before.held(k) } by {}
+    if after@ == edited {
+        assert(after.held(key) == made);
+        assert forall|k: K| #[trigger] after.held(k) == if k == key { made } else { before.held(k) } by {}
     }
 }
 
@@ -45,11 +49,11 @@ pub proof fn standard_set<K: Ord, V>(before: BTreeMap<K, V>, after: BTreeMap<K, 
     ensures
         btree_map_inv(&after),
         previous == before.held(key),
-        only(before, after, key, made),
+        only(before, after, key, Some(made)),
 {
     lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq(&before, &after, key, made, previous);
     assert(previous == before.held(key));
-    standard_map_frame(before, after, key, made);
+    standard_map_frame(before, after, key, Some(made));
 }
 
 /// Read any key through the shipped lookup after replacing an entry through the shipped insert.
@@ -61,7 +65,7 @@ fn standard_read_after_replace<K: Ord, V>(
     ensures
         previous == old(map).held(key),
         btree_map_inv(final(map)),
-        only(*old(map), *final(map), key, made),
+        only(*old(map), *final(map), key, Some(made)),
 {
     let ghost before = *map;
     let previous = map_replace(map, key, made);

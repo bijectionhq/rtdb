@@ -103,14 +103,14 @@ verus! {
         exists|given: Option<&V>| owned(given) == held && #[trigger] call_ensures(change, (given,), Ok::<V, E>(made))
     }
 
-    /// What a successful definition leaves at one table, including an absent entry elsewhere.
+    /// What each reader sees after replacing one entry or removing it altogether.
     // lean-link: whole_change = RTDB.Transaction.WholeChange.moves
-    pub open spec fn defined_entry<K, V>(table: K, other: K, held: Option<V>, made: V) -> Option<V> {
-        if other == table { Some(made) } else { held }
+    pub open spec fn defined_entry<K, V>(table: K, other: K, held: Option<V>, made: Option<V>) -> Option<V> {
+        if other == table { made } else { held }
     }
 
-    /// `after` holds `made` for `key`, and for every other key what `before` held.
-    pub open spec fn only<K, V, M: Shown<K, V>>(before: M, after: M, key: K, made: V) -> bool {
+    /// `after` holds `made` for `key` (absent for `None`), and for every other key what `before` held.
+    pub open spec fn only<K, V, M: Shown<K, V>>(before: M, after: M, key: K, made: Option<V>) -> bool {
         forall|other: K| #[trigger] after.held(other) == defined_entry(key, other, before.held(other), made)
     }
 
@@ -385,7 +385,7 @@ mod believed {
     requires forall|held: Option<&V>| #[trigger] call_requires(change, (held,)),
     ensures
         out is Ok ==> exists|made: V| #[trigger] makes(change, old(tables).held(table), made)
-            && only(*old(tables), *final(tables), table, made),
+            && only(*old(tables), *final(tables), table, Some(made)),
         out is Err ==> *final(tables) == *old(tables),
         out matches Err(refused) ==> exists|given: Option<&V>| owned(given) == old(tables).held(table)
             && #[trigger] call_ensures(change, (given,), Err::<V, E>(refused)),
@@ -409,6 +409,7 @@ pub fn change_one<K: Copy, V, E, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> 
     requires call_requires(change, (old(map).held(key),)),
     ensures
         call_ensures(change, (old(map).held(key),), final(map).held(key)),
+        only(*old(map), *final(map), key, final(map).held(key)),
         forall|other: K| other != key ==> #[trigger] final(map).held(other) == old(map).held(other),
 ))]
 pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &mut M, key: K, change: Change) {
@@ -486,6 +487,14 @@ mod tests {
             assert_eq!(map.len(), plain.0.len());
             agrees_table(&map, &plain);
         }
+        Tables::set(&mut map, 3_u32, 10);
+        Tables::set(&mut map, 8_u32, 20);
+        let both = map.clone();
+        alter(&mut map, 3, |held| held.filter(|&value| value != 10));
+        assert_eq!((map.get(&3), map.get(&8)), (None, Some(&20)));
+        assert_eq!((both.get(&3), both.get(&8)), (Some(&10), Some(&20)));
+        alter(&mut map, 3, |held| held.or(Some(11)));
+        assert_eq!((map.get(&3), map.get(&8)), (Some(&11), Some(&20)));
         for (map, plain) in &before { agrees_table(map, plain); }
     }
 

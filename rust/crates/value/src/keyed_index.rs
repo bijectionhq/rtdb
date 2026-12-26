@@ -12,7 +12,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use crate::keyed::{Contained, Shown};
+use crate::keyed::{Contained, Shown, only};
 use crate::{id::Iid, keyed::{Grouped, Members, Rows}};
 use std::collections::BTreeMap;
 #[cfg(verus_keep_ghost)]
@@ -76,6 +76,7 @@ pub fn renote<A: Copy, K: Copy, Times: Members<(A, K)>, Marks: Members<K>>(
     requires no_empty_list::<G, T, S, M>(*old(map)),
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
+        only(*old(map), *final(map), group, final(map).held(group)),
         forall|other: G| other != group ==> #[trigger] final(map).held(other) == old(map).held(other),
         forall|other: G, one: T| #[trigger] listed(*final(map), other, one)
             == if other == group && one == item { stands } else { listed(*old(map), other, one) },
