@@ -513,7 +513,7 @@ impl ControlPlane {
         }
         let record = NamedRecord {
             ordering: request.ordering,
-            class: request.class,
+            custody: request.custody, class: request.class,
             feed_key: request.feed_key.clone(),
             provisioned: Some(Provisioned {
                 owner: owner.clone(), request: fingerprint.clone(), pool: pool.clone(),
@@ -575,7 +575,7 @@ impl ControlPlane {
         self.desk.admit_placed(&caller, order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
-            class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
+            custody: request.custody, class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
         }, node).await.map_err(|refused| if unborn { refused } else { refused.open() })
     }
@@ -1102,7 +1102,7 @@ impl ControlPlane {
                     // an interrupted one left, and the operator orders the create again.
                     founder: FounderProvision::Declare { stale_work_bound_micros, id_chosen: false },
                     custody_edep: None, name: db_name, pool, history_window: window_secs.map(Duration::from_secs),
-                    planned: Db(crate::fresh_uuid(self.desk.entropy())?), class: DatabaseClass::Data, statement,
+                    planned: Db(crate::fresh_uuid(self.desk.entropy())?), custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data, statement,
                     census: CensusRegister::ungrouped(), audience, ceilings: explicit_ceilings,
                 }, budget).await?;
                 self.created_reply(name, outcome)

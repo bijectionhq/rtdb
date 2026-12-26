@@ -67,9 +67,9 @@ pub enum LossHoldDecision {
     /// The owners released the remains although a hold stands. `statement` is the digest of what they signed. RTDB checks
     /// no signature: the custodian checks the signers and that the statement names this loss.
     Released { statement: [u8; 32] },
-    /// The database belongs to no installation, so nobody can have placed a hold on it.
+    /// Only the lost database itself, whose birth establishes standalone custody.
     #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
-    NoInstallation,
+    Standalone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +107,25 @@ pub struct LossNamed {
     pub end_version: Version,
 }
 
+/// Only a decision checked against the lost birth can reach the mutating port.
+/// It is bound to the exact loss and cannot be deserialized from a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdmittedLossDecision {
+    named: LossNamed,
+    decision: LossHoldDecision,
+}
+
 impl LossNamed {
+    pub fn admit(self, custody: rtdb_history::disposal::Custody, decision: LossHoldDecision) -> Option<AdmittedLossDecision> {
+        use rtdb_history::disposal::{Evidence, Operation};
+        let evidence = match decision {
+            LossHoldDecision::Standalone => Evidence::TargetOnly,
+            LossHoldDecision::Released { .. } => Evidence::Release,
+            LossHoldDecision::NoneStands { .. } => Evidence::Read,
+        };
+        custody.admits(Operation::Loss, evidence).then_some(AdmittedLossDecision { named: self, decision })
+    }
+
     /// The loss that `lost` shows, as [`rtdb_log::DatabaseLog::surviving`] read it, on the version `line` of the lost log
     /// ([`rtdb_log::DatabaseLog::loss_line`]).
     pub fn of(lost: LostEnd, line: FrameCoordinates) -> Result<Self> {
@@ -180,7 +198,7 @@ impl LossHolds {
                 basis == NoneStandsBasis::ReadToEnd, self.above_end == AboveEnd::Unknown,
                 database == self.loss.successor, version.0, self.loss.end_version.0,
             )),
-            LossHoldDecision::Released { .. } | LossHoldDecision::NoInstallation => None,
+            LossHoldDecision::Released { .. } | LossHoldDecision::Standalone => None,
         };
         let same = loss_step::same_loss_name(
             (named.database.as_u128(), named.successor.as_u128(), named.end_version.0),
@@ -370,8 +388,9 @@ impl CollectionRecords<'_> {
     /// that the lost database left in the slot of its family. Its repeat, and the next pass over the loss, do so where the first
     /// call stopped in between.
     pub async fn decide_loss_holds(
-        &self, named: LossNamed, decision: LossHoldDecision, now: i64,
+        &self, admitted: AdmittedLossDecision, now: i64,
     ) -> Result<Option<std::result::Result<LossHolds, LossDecisionRefusal>>> {
+        let AdmittedLossDecision { named, decision } = admitted;
         let Some((held, tag)) = self.tagged_loss_holds(named.database).await? else { return Ok(None) };
         Ok(Some(match held.decide(named, decision, now) {
             Ok(next) => {
@@ -454,8 +473,8 @@ mod tests {
     #[test]
     fn a_decision_or_a_lease_with_a_field_that_its_kind_does_not_have_is_refused() {
         let decision = |text: &str| serde_json::from_str::<LossHoldDecision>(text);
-        assert_eq!(decision(r#"{"kind":"no_installation"}"#).unwrap(), LossHoldDecision::NoInstallation);
-        assert!(decision(r#"{"kind":"no_installation","statement":[1]}"#).is_err());
+        assert_eq!(decision(r#"{"kind":"standalone"}"#).unwrap(), LossHoldDecision::Standalone);
+        assert!(decision(r#"{"kind":"standalone","statement":[1]}"#).is_err());
         let lease = |text: &str| serde_json::from_str::<super::super::LeaseScope>(text);
         assert_eq!(lease(r#"{"kind":"unbounded"}"#).unwrap(), super::super::LeaseScope::Unbounded);
         assert!(lease(r#"{"kind":"unbounded","at":7}"#).is_err());
@@ -474,7 +493,9 @@ mod tests {
         }
         assert!(!record.settled());
         assert!(record.decide(LOSS, LossHoldDecision::Released { statement: [1; 32] }, 6).unwrap().settled());
-        assert!(record.decide(LOSS, LossHoldDecision::NoInstallation, 6).unwrap().settled());
+        assert!(record.decide(LOSS, LossHoldDecision::Standalone, 6).unwrap().settled());
+        assert!(LOSS.admit(rtdb_history::disposal::Custody::Managed, LossHoldDecision::Standalone).is_none());
+        assert!(LOSS.admit(rtdb_history::disposal::Custody::Standalone, LossHoldDecision::Standalone).is_some());
     }
 
     #[test]
@@ -500,7 +521,7 @@ mod tests {
         let released = LossHoldDecision::Released { statement: [1; 32] };
         let read = none_stands(3, 7, NoneStandsBasis::ConfirmedByCustody);
         for (first, others) in [
-            (released, vec![LossHoldDecision::Released { statement: [2; 32] }, LossHoldDecision::NoInstallation, read]),
+            (released, vec![LossHoldDecision::Released { statement: [2; 32] }, LossHoldDecision::Standalone, read]),
             (read, vec![none_stands(3, 8, NoneStandsBasis::ConfirmedByCustody), none_stands(4, 7, NoneStandsBasis::ConfirmedByCustody),
                 none_stands(3, 7, NoneStandsBasis::ReadToEnd), released]),
         ] {
@@ -514,8 +535,8 @@ mod tests {
         let decided = waiting(AboveEnd::Unknown).decide(LOSS, released, 6).unwrap();
         assert_eq!(decided.nothing_left(7), decided);
         let empty = waiting(AboveEnd::Unknown).nothing_left(6);
-        let late = empty.decide(LOSS, LossHoldDecision::NoInstallation, 7).unwrap();
-        assert_eq!(late.state, LossHoldState::Decided { decision: LossHoldDecision::NoInstallation, since_micros: 7 });
+        let late = empty.decide(LOSS, LossHoldDecision::Standalone, 7).unwrap();
+        assert_eq!(late.state, LossHoldState::Decided { decision: LossHoldDecision::Standalone, since_micros: 7 });
         assert_eq!(late.nothing_left(8), late, "a decision is never closed over");
         let early = none_stands(2, 109, NoneStandsBasis::ConfirmedByCustody);
         assert_eq!(empty.decide(LOSS, early, 7), Err(LossDecisionRefusal::ReadTooEarly), "the reading is judged as before");
@@ -600,7 +621,7 @@ mod tests {
         assert!(!sealed.decided());
         assert_eq!(records.loss_holds(db).await.unwrap(), Some(empty));
         let decision = LossHoldDecision::Released { statement: [9; 32] };
-        let decided = records.decide_loss_holds(LOSS, decision, 12).await.unwrap().unwrap().unwrap();
+        let decided = records.decide_loss_holds(LOSS.admit(rtdb_history::disposal::Custody::Managed, decision).unwrap(), 12).await.unwrap().unwrap().unwrap();
         assert_eq!(read().await, decided);
         assert!(decided.decided());
     }

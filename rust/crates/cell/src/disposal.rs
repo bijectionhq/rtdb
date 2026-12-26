@@ -103,7 +103,7 @@ fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOr
     };
     match &stored.holds {
         DropHolds::Unbound => OrderedHolds::Unknown,
-        DropHolds::Ordered(statement) if statement.dropped != dropped || statement.decision == HoldDecision::TargetOnly => OrderedHolds::Unknown,
+        DropHolds::Ordered(statement) if statement.dropped != dropped || !statement.evidence().covers_family_member() => OrderedHolds::Unknown,
         DropHolds::Ordered(statement) => match serde_json::to_string(statement) {
             Ok(decision) => OrderedHolds::Clear {
                 decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),

@@ -1188,11 +1188,11 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
     collector.collect_db(&log).await.unwrap();
     assert!(matches!(heads.loss_holds(db).await.unwrap(), Some(LossHolds { loss, state: LossHoldState::Waiting { .. }, .. }) if loss == named));
     let other = LossNamed { end_version: rtdb_value::coord::Version(named.end_version.0 + 1), ..named };
-    assert_eq!(heads.decide_loss_holds(other, decision).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
+    assert_eq!(heads.decide_loss_holds(other.admit(rtdb_history::disposal::Custody::Standalone, decision).unwrap()).await.unwrap(), LossHoldsAnswer::Refused(LossDecisionRefusal::OtherLoss));
     assert!(collector.collect_db(&log).await.unwrap().pending > 0, "the pass over D stays owed");
     assert!(matches!(cell.segment_key(POOL, db, last).await.unwrap(), SegmentKey::Present(_)), "nobody decided about this loss");
 
-    assert!(matches!(heads.decide_loss_holds(named, decision).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
+    assert!(matches!(heads.decide_loss_holds(named.admit(rtdb_history::disposal::Custody::Standalone, decision).unwrap()).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
     for _ in 0..60 {
         collector.collect_db(&log).await.unwrap();
         if cell.segment_key(POOL, db, last).await.unwrap() == SegmentKey::Retired { break; }
@@ -1301,13 +1301,13 @@ async fn a_loss_of_two_segments_keeps_both_keys_until_the_decision_about_it() {
         (LossNamed { end_version: rtdb_value::coord::Version(lost.end()), ..named }, decision, LossDecisionRefusal::OtherLoss),
         (named, read, LossDecisionRefusal::UnreadAboveEnd),
     ] {
-        assert_eq!(heads.decide_loss_holds(about, answer).await.unwrap(), LossHoldsAnswer::Refused(refusal));
+        assert_eq!(heads.decide_loss_holds(about.admit(rtdb_history::disposal::Custody::Standalone, answer).unwrap()).await.unwrap(), LossHoldsAnswer::Refused(refusal));
         assert!(collector.collect_db(&log).await.unwrap().pending > 0, "the pass over D stays owed");
         both_kept("nobody decided about this loss").await;
         assert!(waits().await);
     }
 
-    assert!(matches!(heads.decide_loss_holds(named, decision).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
+    assert!(matches!(heads.decide_loss_holds(named.admit(rtdb_history::disposal::Custody::Standalone, decision).unwrap()).await.unwrap(), LossHoldsAnswer::Holds(holds) if holds.settled()));
     for segment in [older.id, last.id] {
         for _ in 0..60 {
             if cell.segment_key(POOL, db, segment).await.unwrap() == SegmentKey::Retired { break; }
@@ -4239,7 +4239,7 @@ async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
     node.acts().restore(parent, rtdb_cell::lifecycle::acts::RestoreOrder {
         target: TerminalCut { position: first, time_micros: None },
         statement: rtdb_cell_records::records::RestoreStatement {
-            restored: parent, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit },
+            restored: parent, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit },
         },
         sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: Some((DatabaseName::parse("before").unwrap(), kept)),
@@ -4283,7 +4283,7 @@ async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
         let order = |name: &str, kept: Db, retry: u8| rtdb_cell::lifecycle::acts::RestoreOrder {
             target: rtdb_value::coord::TerminalCut { position: at, time_micros: None },
             statement: rtdb_cell_records::records::RestoreStatement {
-                restored: parent, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit },
+                restored: parent, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit },
             },
             sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
             keep_as: Some((DatabaseName::parse(name).unwrap(), kept)),

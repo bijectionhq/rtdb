@@ -80,7 +80,7 @@ async fn image_of(
         deadlines: b"deadlines".to_vec().into(),
         open_erases: b"open erases".to_vec().into(),
         units: Vec::new(),
-        birth: ImageBirth { realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        birth: ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), class, access, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) },
         founder: CERTIFIED_BOUND,
         replaced,
@@ -328,12 +328,12 @@ async fn a_second_loss_keeps_the_first_region_until_each_is_stated_destroyed() {
 
     let statement = async |cell: &str, loss| fixture.history.sign_destroyed(DestroyedRegion {
         source_cell: cell.into(), loss: Uuid::from_u128(loss), replacement_cell: "partner".into(), statement: "Closed.".into(),
-        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::Released { statement: [9; 32] },
         carried_from: None,
     }).await.unwrap();
     let foreign = DestroyedRegion {
         source_cell: "source".into(), loss: Uuid::from_u128(4), replacement_cell: "partner".into(), statement: "Closed.".into(),
-        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::Released { statement: [9; 32] },
         carried_from: None,
     };
     let stranger = partner_control().await;
@@ -358,7 +358,7 @@ async fn an_import_takes_over_the_statements_that_its_image_carries() {
     let earlier = ReplacedRegion::new("first", Uuid::from_u128(3), "west", Timestamp(5), Timestamp(5)).unwrap();
     let told = DestroyedRegion {
         source_cell: "first".into(), loss: Uuid::from_u128(3), replacement_cell: "source".into(), statement: "Closed.".into(),
-        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
+        holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::Released { statement: [9; 32] },
         carried_from: None,
     };
     let carried = ReplacedRegions::default().followed_by(earlier.clone()).unwrap();
@@ -554,6 +554,7 @@ async fn a_cell_pool_catalog_root_data_database_is_born_and_admitted_like_any_da
     fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
     let binding = fixture.records.binding(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().expect("admitted");
     assert_eq!(binding.birth.class, DatabaseClass::Data);
+    assert_eq!(binding.birth.custody, rtdb_history::disposal::Custody::Managed);
     assert_eq!(binding.birth.birth_access, None, "a Cell-pool database serves no tenant before or after recovery");
     assert!(matches!(binding.access, rtdb_database::serving::AttachmentAccess::Closed));
     assert_eq!(fixture.records.read_route(&Cell::new("partner"), Db(REPLACEMENT)).await.unwrap().unwrap().value.pool, Pool::new("partner"));

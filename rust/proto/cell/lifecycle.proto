@@ -103,6 +103,9 @@ message CreateRequest {
   // Required: 32 bytes, not all zero. RTDB signs them in the birth and never interprets or changes them.
   // A replay of this create with other bytes is refused.
   bytes statement = 17;
+  // Only for a standalone database outside managed custody. Omission is protected.
+  // Immutable. Fork, restore and succession never take this choice again.
+  bool standalone = 18;
 }
 
 message TenantDisposition {
@@ -1014,12 +1017,12 @@ message LossHoldDecision {
   // The holds that stand were released for this loss by a signed statement, named by its 32-byte digest. RTDB checks no
   // signature and cannot give the statement back.
   message Released { bytes statement_digest = 1; }
-  // The database belonged to no installation, so no hold can cover it.
-  message NoInstallation {}
+  // The immutable birth must record standalone custody for this target.
+  message Standalone {}
   oneof decision {
     NoneStands none_stands = 1;
     Released released = 2;
-    NoInstallation no_installation = 3;
+    Standalone standalone = 3;
   }
 }
 

@@ -25,7 +25,7 @@ Usage: rtdb --build-info\n\
        rtdb destroyed-keeper-store --config FILE --cell CELL --keeper UUID --store UUID --statement TEXT\n\
        rtdb ended-node-logs --config FILE --cell CELL --pool POOL --node UUID --statement TEXT\n\
        rtdb destroyed-region OPERATOR --control ADDR --db-id DATABASE --lost-cell CELL --loss UUID --statement TEXT\n\
-                    --holds none-stand --readings HEX --read-micros N | --holds released --release HEX | --holds no-installation\n\
+                    --holds none-stand --readings HEX --read-micros N | --holds released --release HEX\n\
        rtdb release-import OPERATOR --control ADDR --lost-cell CELL --loss UUID --source DATABASE --db-id DATABASE\n\
        rtdb bind-pool-domain --config FILE --pool POOL\n\
        rtdb move-domain-media --from FILE --config FILE\n\
@@ -74,19 +74,14 @@ digest is refused, and so is one that names a digest for a database that is not 
 A drop is refused while the database owes owner counters. Resume it and settle them, or send owed_counters_abandoned: true\n\
 to give them up.\n\
 restore undoes commits, and a legal hold is a commit. holds is what the owner of the holds decided, with the id of the\n\
-database: {\"restored\":DB,\"basis\":{\"no_installation\":{\"last_commit\":N}}} for a database of no installation, or the basis\n\
+database: {\"restored\":DB,\"basis\":{\"standalone\":{\"last_commit\":N}}} for a standalone database, or the basis\n\
 {\"released\":{\"statement\":[32 bytes],\"last_commit\":N}} for holds that a signed statement released. RTDB cannot check it. Take\n\
 last_commit from restore_points before you look at the holds. If anything was committed since, the call is refused with\n\
 rtdb/head-moved: ask again and look again, or suspend a database that is written all the time. A suspended\n\
 database takes only {\"none_stands\":{\"writer_epoch\":E,\"retry_key\":[bytes],\"fence\":{\"position\":P,\"time_micros\":T}}}\n\
 with the values of its suspension receipt: no hold stood while that suspension stood, and the restore ends it.\n\
-Never send restore for a database of a hosted installation. The command restores a running database by its name. It checks no\n\
-suspension there, does not look at the legal holds and does not tell the installation. Commits and holds would be undone, and the\n\
-installation would stop without a receipt for it. Such a database is restored only by the service that runs the installation,\n\
-which suspends it first. RTDB cannot tell such a database from another one, so it takes no_installation for it. Never state\n\
-that: it is false, and it hides the holds that the restore undoes. Its\n\
-name is installation-domain- and 32 hexadecimal digits, and the ledger of its holds is ledger- and an id. A branch can have\n\
-another name, so another name proves nothing. If you do not know who created the database, ask before you restore it.\n\
+RTDB refuses an operator restore of a managed database, including under suspension. Only its custodian may restore\n\
+it under a matching freeze. Control checks the immutable birth even after a fork, loss or regional replacement.\n\
 When a restore gave no answer, the same request can be sent again, unchanged. It cannot undo anything twice: a restore is a\n\
 commit itself, so once it landed, the request with its old N is refused with rtdb/head-moved. That refusal means that the\n\
 restore landed or that somebody committed. Then look at the data, and at the holds, before you order anything. Never only put\n\
@@ -189,7 +184,7 @@ imported by the declared loss UUID. Every erase of a family imported by that los
 a false statement makes erase receipts false. Control signs it. A second loss needs a statement of its own.\n\
 The lost cell can hold commits above its certified cut that nobody else has, and a legal hold may cover them. Let the owner of\n\
 the legal holds decide BEFORE you destroy anything, and give that decision: none-stand with the SHA-256 of its list of\n\
-readings and the time of the earliest, released with the SHA-256 of the signed release, or no-installation. While a hold\n\
+readings and the time of the earliest, or released with the SHA-256 of the signed release. While a hold\n\
 stands, or nobody can tell, destroy nothing and record nothing: only this statement waits.\n\
 release-import frees the database --source of the lost cell CELL from an import into this cell that can never end, because the\n\
 id --db-id was spent before the import bore it. The source can then be imported under another id. Run it when an import answers\n\

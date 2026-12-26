@@ -34,7 +34,7 @@ use rtdb_cell_records::records::{
     WriterAdmission,
 };
 use rtdb_cell_records::standing::Standing;
-use rtdb_reclaim_ledger::collection::{CollectionRecords, LossHoldDecision, LossHolds, LossHoldsAnswer, LossNamed};
+use rtdb_reclaim_ledger::collection::{AdmittedLossDecision, CollectionRecords, LossHolds, LossHoldsAnswer};
 
 #[path = "node_heads_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -425,9 +425,9 @@ impl HeadAuthority for NodeHeads {
 
     async fn loss_holds(&self, db: Db) -> Result<Option<LossHolds>> { self.losses().custody_question(db.0).await }
 
-    async fn decide_loss_holds(&self, named: LossNamed, decision: LossHoldDecision) -> Result<LossHoldsAnswer> {
+    async fn decide_loss_holds(&self, admitted: AdmittedLossDecision) -> Result<LossHoldsAnswer> {
         crate::lifecycle::may_stand();
-        Ok(match self.losses().decide_loss_holds(named, decision, self.wall.now().as_micros()).await? {
+        Ok(match self.losses().decide_loss_holds(admitted, self.wall.now().as_micros()).await? {
             None => LossHoldsAnswer::NotOpen,
             Some(Ok(holds)) => LossHoldsAnswer::Holds(holds),
             Some(Err(refusal)) => LossHoldsAnswer::Refused(refusal),

@@ -285,12 +285,12 @@ message RegionHoldDecision {
   // The holds that stand were released for this loss by a signed statement,
   // named by its 32-byte digest. RTDB checks no signature.
   message Released { bytes statement_digest = 1; }
-  // No database of the cell belonged to an installation.
-  message NoInstallation {}
+  // A single target exemption cannot cover every family in a lost region.
+  reserved 3;
+  reserved "no_installation";
   oneof decision {
     NoneStands none_stands = 1;
     Released released = 2;
-    NoInstallation no_installation = 3;
   }
 }
 

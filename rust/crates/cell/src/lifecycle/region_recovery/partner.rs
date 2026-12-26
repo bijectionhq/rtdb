@@ -119,6 +119,7 @@ pub struct PartnerBirthRequest {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartnerBirth {
+    pub custody: rtdb_history::disposal::Custody,
     pub source: Uuid,
     pub replacement: Uuid,
     /// The source's logical version and system time at the certified cut.
@@ -246,6 +247,7 @@ impl ReplacementPlane {
             binding: bound,
             database_certificate_digest: binding.certificate_digest,
             access,
+            custody: image.birth().custody,
             statement: image.birth().statement,
             audience_seed: image.birth().audience_seed,
             founder: lineage.founder(),

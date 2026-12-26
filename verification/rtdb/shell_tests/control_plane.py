@@ -478,6 +478,9 @@ class ControlPlaneShellTests(ShellCase):
              "self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;",
              ""),
             ("a restore is judged with its sender under the turn",
+             "let custody = acts.records.custody(&acts.cell, db).await?;",
+             "let custody = rtdb_history::disposal::Custody::Standalone;"),
+            ("a restore is judged with its sender under the turn",
              "}, &current, last_commit, sender) {",
              "}, &current, last_commit, &SuspensionParty::operator(\"\")) {"),
             ("a hosted drop checks the audience and the grant before the desk",
@@ -4610,7 +4613,7 @@ class ControlPlaneShellTests(ShellCase):
              "    if named.carried_from.is_none() { named.holds.read_after(lost)?; }\n", ("",)),
             ("a destroyed region is stated only with a decision about legal holds",
              "match region_of(form).map_err(field_refused)? {",
-             ("match region_of(form).unwrap_or(RegionRuling::NoInstallation) {",)),
+             ("match region_of(form).unwrap_or(RegionRuling::Released { statement: [0; 32] }) {",)),
             ("the issuer's follow-up stays armed while a lost region is outstanding",
              "match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },", ("",)),
         ):

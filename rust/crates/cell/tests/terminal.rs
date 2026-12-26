@@ -122,7 +122,7 @@ impl HeadAuthority for StubHeads {
     async fn lost_erases(&self, _: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { unreachable!() }
     async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { unreachable!() }
     async fn decide_loss_holds(
-        &self, _: rtdb_cell::lifecycle::desk::LossNamed, _: rtdb_cell::lifecycle::desk::LossHoldDecision,
+        &self, _: rtdb_reclaim_ledger::collection::AdmittedLossDecision,
     ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {
@@ -249,7 +249,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            class: DatabaseClass::Data,
+            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )
@@ -298,7 +298,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
             pool: Pool::new("p"),
             history_window: None,
             planned: db,
-            class: DatabaseClass::Data,
+            custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(), ceilings: Default::default(),
         },
     )

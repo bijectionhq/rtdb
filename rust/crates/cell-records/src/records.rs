@@ -411,6 +411,8 @@ pub struct CensusFenceRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
+    /// Fixed by Control at creation. Missing custody is never treated as standalone.
+    pub custody: rtdb_history::disposal::Custody,
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
@@ -459,6 +461,7 @@ impl NamedRecord {
 
     pub fn at_birth(name: Option<String>, statement: Option<BirthStatement>) -> Self {
         Self {
+            custody: rtdb_history::disposal::Custody::Standalone,
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
@@ -1091,6 +1094,12 @@ impl ControlRecords {
     pub async fn class(&self, cell: &Cell, db: Db) -> Result<DatabaseClass> {
         self.named(cell, db).await?.map(|named| named.value.class)
             .ok_or_else(|| unrecorded_class(db))
+    }
+
+    /// A pre-birth fence or an absent record supplies no exemption.
+    pub async fn custody(&self, cell: &Cell, db: Db) -> Result<rtdb_history::disposal::Custody> {
+        self.named(cell, db).await?.filter(|named| named.value.statement.is_some())
+            .map(|named| named.value.custody).ok_or_else(|| unrecorded_class(db))
     }
 
     /// What `db`'s signed birth binds ([`DatabaseBinding::terms`]) and its seed. A birth derived from `db` may repeat the terms.

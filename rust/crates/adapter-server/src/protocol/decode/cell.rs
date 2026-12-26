@@ -745,6 +745,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
         let placement = PlacedCreate {
+            custody: if request.standalone { rtdb_history::disposal::Custody::Standalone } else { rtdb_history::disposal::Custody::Managed },
             custody_edep: request.custody_edep,
             stale_work_bound_micros: request.stale_work_bound_micros,
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
@@ -1346,6 +1347,9 @@ mod tests {
         assert_eq!(decoded.placement.name.as_str(), "orders");
         assert_eq!(decoded.placement.pool_class, PoolClass::parse("installation").unwrap());
         assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
+        assert_eq!(decoded.placement.custody, rtdb_history::disposal::Custody::Managed);
+        let standalone = DecodedCreate::try_from(proto::CreateRequest { standalone: true, ..request.clone() }).unwrap();
+        assert_eq!(standalone.placement.custody, rtdb_history::disposal::Custody::Standalone);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
         assert_eq!(decoded.placement.stale_work_bound_micros, request.stale_work_bound_micros);
         assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());

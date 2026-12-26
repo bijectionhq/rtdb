@@ -46,12 +46,12 @@ fn decision(wire: Option<proto::LossHoldDecision>) -> Decoded<LossHoldDecision> 
             statement: released.statement_digest.as_ref().try_into()
                 .map_err(|_| invalid_request_status("A hold release names its statement by a 32-byte digest"))?,
         },
-        Decision::NoInstallation(_) => LossHoldDecision::NoInstallation,
+        Decision::Standalone(_) => LossHoldDecision::Standalone,
     })
 }
 
 fn wire_decision(decision: &LossHoldDecision) -> proto::LossHoldDecision {
-    use proto::loss_hold_decision::{Basis, Decision, NoInstallation, NoneStands, Released};
+    use proto::loss_hold_decision::{Basis, Decision, Standalone, NoneStands, Released};
 
     let decision = match *decision {
         LossHoldDecision::NoneStands { database, version, basis } => Decision::NoneStands(NoneStands {
@@ -62,7 +62,7 @@ fn wire_decision(decision: &LossHoldDecision) -> proto::LossHoldDecision {
             }.into(),
         }),
         LossHoldDecision::Released { statement } => Decision::Released(Released { statement_digest: statement.to_vec().into() }),
-        LossHoldDecision::NoInstallation => Decision::NoInstallation(NoInstallation {}),
+        LossHoldDecision::Standalone => Decision::Standalone(Standalone {}),
     };
     proto::LossHoldDecision { decision: Some(decision) }
 }
@@ -185,7 +185,7 @@ mod tests {
     fn decisions() -> [LossHoldDecision; 4] {
         let none = |basis| LossHoldDecision::NoneStands { database: Uuid::from_u128(3), version: Version(12), basis };
         [none(NoneStandsBasis::ReadToEnd), none(NoneStandsBasis::ConfirmedByCustody),
-            LossHoldDecision::Released { statement: [7; 32] }, LossHoldDecision::NoInstallation]
+            LossHoldDecision::Released { statement: [7; 32] }, LossHoldDecision::Standalone]
     }
 
     /// The custodian can lose its own note of what it decided. It reads the whole decision back and sends that again.

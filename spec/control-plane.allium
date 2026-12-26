@@ -376,6 +376,12 @@ enum MemberLiveness {
     unknown
 }
 
+enum DatabaseCustody {
+    -- Chosen once, independently of access, placement, ledger class and the erasure dependency.
+    managed
+    standalone
+}
+
 enum DatabaseClass {
     -- Fixed at birth in the database's name-binding record and never changed.
     -- The signed birth binds the class, so a caller that reopens the database can refuse a wrong class from the reply alone.
@@ -511,6 +517,8 @@ entity GenesisDeclaration {
 entity ControlDatabase {
     database: history/DatabaseId
     class: DatabaseClass
+    custody: DatabaseCustody
+    inherited_custody: DatabaseCustody?
     -- The class of the database this one was forked from, or whose declared loss it succeeds; absent for a created database.
     rebuilt_from_class: DatabaseClass?
     restored_in_place: Boolean
@@ -546,6 +554,13 @@ entity ControlDatabase {
         -- The hosted child carries the registry definitions for the selected typed tables.
         -- A payload-free place carry can follow a selection of the whole place.
         fork_filter != null implies fork_filter.entries.length <= 64
+    }
+
+    invariant DerivedBirthRetainsCustody {
+        -- A prepared fork, kept copy, loss successor and regional replacement all derive the same custody.
+        -- An in-place restore keeps the immutable name binding.
+        (rebuilt_from_class != null implies inherited_custody != null)
+        and (inherited_custody != null implies custody == inherited_custody)
     }
 
     invariant LedgerNeverRebuilt {
@@ -1547,7 +1562,9 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.
 -- The owner of the holds decides whether a named or census database may be dropped.
 -- Each order carries exactly one authority: a complete register read at a position, a signed release digest, a target-only exemption or the end of a fork recorded by its parent.
--- Target-only authority cannot clear an unreadable range or settle a relative.
+-- Target-only authority requires a standalone birth. It cannot clear an unreadable range or settle a relative.
+-- A loss decision is judged against the lost birth and the exact database, successor and surviving version.
+-- A declaration of loss grants no permission to destroy the remains. Only a reading or release covers a lost region.
 -- Only a read of the target itself is compared with the suspension fence. The issuer guarantees completeness and ordering for a read of another register.
 -- A fresh Drop arms its configured bound from the keeper lower bound under the same checked rule as an erase.
 -- The duration rounds up to whole microseconds and an unrepresentable deadline refuses the order before any End is sealed.
@@ -2052,7 +2069,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
     -- No successor starts from a restore that was not decided.
     -- A restore whose own segment has lost its keepers cannot be ended by them. A declaration whose evidence names those keepers gives the restore up: the key of the restore records it once and first, then the head returns to its parked base. Nothing is declared lost, and the database wakes from the state before the restore. That key restores nothing any more.
     -- A pending restore ends by its own due. While that fails it is tried again without an end, and after an hour each failure tells an operator.
-    -- An operator's restore of a serving database tells nobody. It must not be used for a database of a hosted installation, whose service suspends it first. Nothing refuses it there, nor a no_installation that is false for it.
+    -- An operator restore requires the immutable standalone birth. A managed database requires its custodian's suspended order.
     -- An operator's restore has no retry key. A second one with a newer last commit is a new order and undoes what was committed since.
     -- A restore whose receipt is stored is decided and is never given up. An erase that waited for the hidden head stays owed.
     -- A rewind is finished from its receipt and the parked base, and no keeper of its segment is asked. The receipt keeps the fence. A finisher that reads fewer erases than the receipt names is refused.
@@ -2211,13 +2228,13 @@ rule RestoreDatabaseAdvancesWriterEpoch {
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
     -- The order names the suspension under which its sender looked at the legal holds: writer epoch, retry key and the version of the fence. It carries the decision that no hold stood, and that decision names the database.
     -- It is judged under the database's turn before its record is written. A fresh order runs only while exactly that suspension stands, so no commit and no hold lies between the decision and the cut that it undoes. An order that arrives after a resume undoes nothing.
-    -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something and Control freezes one for a rebuild, and no hosted restore lifts either or undoes commits under it. The configured operator restores under any suspension that it names.
+    -- A hosted caller must have begun that suspension, not necessarily the one that restores. An operator freezes a database to look at something and Control freezes one for a rebuild, and no hosted restore lifts either or undoes commits under it. The configured operator may restore a standalone database under the suspension that it names.
     -- A restore that was given up undid nothing and never will. Every repeat under its key is refused RestoreGivenUp, and only an order under a new key restores.
     -- A declared loss gives a restore up, and so does a refusal that no repeat can escape (restore_step::refused_for_good): the order names a suspension, and its decision is about another database, its target lies past the head or is the head that it would stamp, or the history has no such cut.
     -- The word is stored under the key before the refusal is answered, in the place of the receipt, which is written once. So an attempt that still runs shows no restored head after it.
     -- A first refusal keeps its own reason. A repeat that finds the word is refused RestoreGivenUp, and both are NOT_APPLIED.
     -- A refusal that can pass is not recorded, nor one of an order that keeps the undone head, which can have borne that fork. A repeat of those leaves the effect open.
-    -- An operator of the cell can state instead that the database belongs to no installation, or that a signed statement released its holds. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
+    -- For a standalone birth the operator may instead state standalone custody or supply the digest of a signed release. Either covers a serving database only, and names the last commit that the operator saw before looking at the holds.
     -- The last commit of the head must be exactly that one, when the order is judged and again on the parked head that the restore replaces. Records that only maintain storage are no commits.
     -- A refusal leaves the suspension as it was. The write that shows the restored head ends it and retires every epoch through the head that it replaced.
     -- A restore to the head undoes nothing and leaves the suspension. With a custody dependency it is refused on a suspended database.

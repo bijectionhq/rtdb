@@ -117,6 +117,7 @@ pub enum ImageAccess {
 /// Birth-gated rights (Erase and Export beyond an assignment root's ceiling) apply only where these facts extend them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImageBirth {
+    pub custody: rtdb_history::disposal::Custody,
     pub realm: CellName,
     pub class: ImageClass,
     pub access: ImageAccess,
@@ -143,7 +144,7 @@ impl ImageBirth {
             }
             other => other.clone(),
         };
-        Ok(Self { realm: to.clone(), class: self.class, access, statement: self.statement, audience_seed: self.audience_seed })
+        Ok(Self { realm: to.clone(), class: self.class, custody: self.custody, access, statement: self.statement, audience_seed: self.audience_seed })
     }
 
     /// What the birth of a replacement in the Cell `to` signs: the source's statement, and the digest of the source's
@@ -352,7 +353,8 @@ fn write_birth(out: &mut Writer, birth: &ImageBirth) {
         ImageClass::Data => CLASS_DATA,
         ImageClass::Ledger => CLASS_LEDGER,
     };
-    out.array(5).str(birth.realm.as_str()).u8(class).bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
+    out.array(6).str(birth.realm.as_str()).u8(class).bool(birth.custody == rtdb_history::disposal::Custody::Managed)
+        .bytes(&birth.statement.bytes()).bytes(&birth.audience_seed.bytes());
     match &birth.access {
         ImageAccess::Closed => { out.array(1).u8(ACCESS_CLOSED); }
         ImageAccess::Hidden => { out.array(1).u8(ACCESS_HIDDEN); }
@@ -391,13 +393,14 @@ fn read_class(input: &mut Reader<'_>) -> Option<ImageClass> {
 }
 
 fn read_birth(input: &mut Reader<'_>) -> Option<ImageBirth> {
-    array(input, 5)?;
+    array(input, 6)?;
     let realm = CellName::try_from(input.str()?.to_owned()).ok()?;
     let class = read_class(input)?;
+    let custody = if input.bool()? { rtdb_history::disposal::Custody::Managed } else { rtdb_history::disposal::Custody::Standalone };
     let statement = BirthStatement::from_slice(input.bytes()?)?;
     let audience_seed = AudienceSeed::new(input.bytes()?.try_into().ok()?);
     let access = read_access(input)?;
-    Some(ImageBirth { realm, class, access, statement, audience_seed })
+    Some(ImageBirth { realm, class, custody, access, statement, audience_seed })
 }
 
 fn read_access(input: &mut Reader<'_>) -> Option<ImageAccess> {

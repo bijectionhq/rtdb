@@ -259,6 +259,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     let db = Db(REPLACEMENT);
     let pool = rtdb_cell_records::records::Pool::new("recovery");
     let born = BornReplacement {
+        custody: rtdb_history::disposal::Custody::Managed,
         enrollment: records.reserve_import(&cell, &pool, db).await.unwrap(),
         source: SOURCE, version: 11, time: Timestamp(14), committed_birth_digest: first.binding.replacement_birth_digest,
         binding: [9; 32], access: None, statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),

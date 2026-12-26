@@ -171,7 +171,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
             },
             custody_edep: None,
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
-            planned: request.database, class: request.class, census: request.census,
+            planned: request.database, custody: request.custody, class: request.class, census: request.census,
             audience: request.audience, ceilings: Default::default(),
         }).await
     }
@@ -496,7 +496,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
     let restore = |db: Db, mode| crate::protocol::decode::cell::DecodedRestore {
         custody_edep: None, scope: ScopeRef { database_id: db, writer_epoch: 2 },
         target: TerminalCut { position: 3, time_micros: Some(300) }, keep_name: None, retry_key: issued_key(20),
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } }, mode: Some(mode),
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } }, mode: Some(mode),
     };
 
     for db in [foreign, unattached, absent] {
@@ -539,7 +539,7 @@ async fn a_hosted_caller_drops_and_restores_only_a_database_of_its_own_audience(
 #[tokio::test]
 async fn a_loss_is_decided_once_and_only_by_its_own_access_bits_over_the_lost_database() {
     use super::super::{LossHoldsOrder, LossHoldsQuestion};
-    use crate::protocol::{proto::{loss_hold_decision::{Decision, NoInstallation, Released}, loss_holds_reply::Answer}, status::WriteRefused};
+    use crate::protocol::{proto::{loss_hold_decision::{Decision, Standalone, Released}, loss_holds_reply::Answer}, status::WriteRefused};
     use rtdb_cell::lifecycle::desk::{AboveEnd, LossHoldState, LossHolds, LossNamed};
     use rtdb_cell_records::records::NamedRecord;
     use rtdb_database::attached::TenantAccess;
@@ -596,7 +596,7 @@ async fn a_loss_is_decided_once_and_only_by_its_own_access_bits_over_the_lost_da
     let Answer::Holds(first) = decide(released()).await else { panic!("the first decision is recorded") };
     assert!(matches!(first.state.as_ref().unwrap().state, Some(proto::loss_hold_state::State::Decided(_))));
     assert_eq!(decide(released()).await, Answer::Holds(first.clone()), "an exact repeat gets the first answer");
-    let Answer::Refused(refused) = decide(Decision::NoInstallation(NoInstallation {})).await else { panic!("another decision is refused") };
+    let Answer::Refused(refused) = decide(Decision::Standalone(Standalone {})).await else { panic!("another decision is refused") };
     assert_eq!(refused.reason(), proto::loss_holds_refused::Reason::AlreadyDecided);
     assert_eq!(custodian.reads().read_loss_holds(question(lost)).await, Ok(Answer::Holds(first)));
 }
@@ -722,7 +722,7 @@ async fn the_holds_of_a_lost_database_are_read_and_decided_under_two_rights_over
             successor_database_id: id(7).0.as_bytes().to_vec().into(), end_version: Some(4),
         }),
         decision: Some(proto::LossHoldDecision {
-            decision: Some(proto::loss_hold_decision::Decision::NoInstallation(Default::default())),
+            decision: Some(proto::loss_hold_decision::Decision::Standalone(Default::default())),
         }),
     }).unwrap();
     let decided = async |caller: &super::super::BoundLifecycle, db: Db|
@@ -1671,7 +1671,7 @@ async fn a_repeated_restore_refused_for_its_caller_may_have_applied() {
     let restore = || crate::protocol::decode::cell::DecodedRestore {
         custody_edep: None, scope: lapsed.scope(), target: TerminalCut { position: 3, time_micros: Some(300) }, keep_name: None,
         retry_key: issued_key(20), mode: Some(proto::LifecycleMode::Order),
-        statement: RestoreStatement { restored: lapsed.own, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+        statement: RestoreStatement { restored: lapsed.own, basis: RestoreBasis::Standalone { last_commit: 15 } },
     };
     let _ = lapsed.before.restore(restore()).await;
     lapsed.assert_open(crate::protocol::Verb::Restore, lapsed.after.restore(restore()).await);

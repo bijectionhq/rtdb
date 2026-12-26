@@ -258,13 +258,12 @@ pub mod operator {
         impl RegionHoldDecision {
             /// The message that says `ruling`.
             pub fn of(ruling: &rtdb_wire::told::holds::RegionRuling) -> Self {
-                use region_hold_decision::{Decision, NoInstallation, NoneStands, Released};
+                use region_hold_decision::{Decision, NoneStands, Released};
                 use rtdb_wire::told::holds::{RegionForm, region_form};
                 Self { decision: Some(match region_form(ruling) {
                     RegionForm::NoneStands { readings, read_micros } =>
                         Decision::NoneStands(NoneStands { readings_digest: readings.to_vec(), read_micros }),
                     RegionForm::Released { statement } => Decision::Released(Released { statement_digest: statement.to_vec() }),
-                    RegionForm::NoInstallation => Decision::NoInstallation(NoInstallation {}),
                 }) }
             }
         }

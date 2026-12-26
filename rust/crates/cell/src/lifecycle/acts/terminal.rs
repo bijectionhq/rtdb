@@ -358,7 +358,20 @@ impl LifecycleActs {
     /// that never looked at its holds. RTDB's records of the names come from the same source as that answer, so they decide
     /// nothing here.
     async fn require_listed(&self, db: Db, holds: &rtdb_cell_records::records::DropHolds) -> Result<()> {
-        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else { return Ok(()) };
+        let rtdb_cell_records::records::DropHolds::Ordered(statement) = holds else {
+            // Internal cleanup of unpublished births uses drop_unbound_locked.
+            // A reachable managed birth cannot be discarded that way by a named order.
+            if self.records.named(&self.cell, db).await?.is_some_and(|birth| birth.value.custody == rtdb_history::disposal::Custody::Managed) {
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                    format!("{db} requires its custodian's decision before drop")));
+            }
+            return Ok(());
+        };
+        statement.require_dropped(db)?;
+        if !self.records.custody(&self.cell, db).await?.admits(rtdb_history::disposal::Operation::Drop, statement.evidence()) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_STATEMENT,
+                format!("{db} requires its custodian's decision before drop")));
+        }
         let (mut at, mut line) = (db, std::collections::BTreeSet::from([db]));
         while at != statement.listed {
             match self.heads.signed_predecessor(at).await? {
@@ -571,12 +584,12 @@ impl LifecycleActs {
                 Told::Waited
             }
             Act::Birth { over, checked: LossChecked { after, source }, .. } => {
-                let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
+                let origin = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value;
                 let (terms, seed) = self.records.birth_terms(&self.cell, db).await?;
                 let named = NamedRecord {
                     succeeds: Some(db),
                     succeeds_at: Some(over),
-                    ordering,
+                    ordering: origin.ordering, custody: origin.custody,
                     birth_access: Some(self.inherited_tenant_access(db).await?),
                     audience_seed: Some(seed),
                     ..NamedRecord::new(successor_name.as_str(), terms.statement)

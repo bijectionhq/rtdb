@@ -67,6 +67,7 @@ pub trait ReplacementRoot: Send + Sync {
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BornReplacement {
+    pub custody: rtdb_history::disposal::Custody,
     /// The original reserved pool reference, retained across interrupted admission.
     pub enrollment: PoolReference,
     pub source: Uuid,
@@ -93,7 +94,7 @@ impl BornReplacement {
     pub(super) fn named(&self, replacement: Uuid) -> NamedRecord {
         NamedRecord {
             feed_key: replacement.as_bytes().to_vec(),
-            class: DatabaseClass::Data, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
+            custody: self.custody, class: DatabaseClass::Data, birth_access: self.access.clone(), succeeds: Some(Db(self.source)),
             audience_seed: Some(self.audience_seed),
             ..NamedRecord::at_birth(None, Some(self.statement))
         }
@@ -253,6 +254,7 @@ impl ReplacementHistory for ImportedHistory {
             enrollment,
             source: born.source, version: born.version, time: born.time,
             committed_birth_digest: born.committed_birth_digest, binding: born.binding, access: born.access,
+            custody: born.custody,
             statement: born.statement,
             audience_seed: born.audience_seed,
         };

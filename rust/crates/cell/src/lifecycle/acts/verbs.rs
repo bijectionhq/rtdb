@@ -74,8 +74,8 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, class, census, access, statement, claim, custody_edep } => {
-                self.create(db, &name, super::Created { window, class, census, access, statement, claim, custody_edep }).await
+            LifecycleAct::Create { name, db, window, custody, class, census, access, statement, claim, custody_edep } => {
+                self.create(db, &name, super::Created { window, custody, class, census, access, statement, claim, custody_edep }).await
             }
             LifecycleAct::Fork { child, db, parent, cut_position, filter, window, custody_edep } => {
                 self.fork(parent, db, &child, cut_position, filter, window, custody_edep).await
@@ -104,8 +104,14 @@ impl LifecycleActs {
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::DecideLossHolds { loss, decision } => {
+                let db = rtdb_store::register::Db(loss.database);
+                let custody = self.records.custody(&self.cell, db).await?;
+                let admitted = loss.admit(custody, decision).ok_or_else(|| Anomaly::from_code(
+                    rtdb_cell_records::errors::LOSS_EVIDENCE,
+                    format!("{db} requires its custodian's decision before disposal of loss remains"),
+                ))?;
                 crate::lifecycle::begun();
-                self.heads.decide_loss_holds(loss, decision).await.map(LifecycleOutcome::LossHolds)
+                self.heads.decide_loss_holds(admitted).await.map(LifecycleOutcome::LossHolds)
             }
             LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,

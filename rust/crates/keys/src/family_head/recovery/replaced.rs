@@ -140,17 +140,21 @@ pub enum RegionHoldDecision {
     NoneStands { readings: [u8; 32], read_at: Timestamp },
     /// The owners released what is left although a hold stands. `statement` is the digest of what they signed.
     Released { statement: [u8; 32] },
-    /// No database of the Cell belonged to an installation, so nobody can have placed a hold.
-    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
-    NoInstallation,
 }
 
 impl RegionHoldDecision {
     fn check(&self) -> Result<()> {
+        use rtdb_history::disposal::Evidence;
+        let evidence = match self {
+            Self::NoneStands { .. } => Evidence::Read,
+            Self::Released { .. } => Evidence::Release,
+        };
+        if !evidence.covers_region() {
+            return Err(invalid("A lost region requires a reading or release covering every affected family"));
+        }
         let named = match self {
             Self::NoneStands { readings, .. } => step::names_digest(readings),
             Self::Released { statement } => step::names_digest(statement),
-            Self::NoInstallation => true,
         };
         if named { Ok(()) } else { Err(invalid("The decision about legal holds names what it rests on by a digest")) }
     }
@@ -158,10 +162,11 @@ impl RegionHoldDecision {
     /// Refuses a reading that is no younger than the certified cut of `lost`: it can have missed a hold that came back with
     /// the replacement. The custodian answers for the databases of other families, whose cuts are not known here.
     pub fn read_after(&self, lost: &ReplacedRegion) -> Result<()> {
+        self.check()?;
         match self {
             Self::NoneStands { read_at, .. } if step::read_too_early(read_at.0, lost.since.0) =>
                 Err(invalid("The holds were read before the certified cut of the lost Cell")),
-            Self::NoneStands { .. } | Self::Released { .. } | Self::NoInstallation => Ok(()),
+            Self::NoneStands { .. } | Self::Released { .. } => Ok(()),
         }
     }
 
@@ -169,7 +174,6 @@ impl RegionHoldDecision {
         match self {
             Self::NoneStands { .. } => DecisionForm::NoneStands,
             Self::Released { .. } => DecisionForm::Released,
-            Self::NoInstallation => DecisionForm::NoInstallation,
         }
     }
 
@@ -179,7 +183,6 @@ impl RegionHoldDecision {
         match self {
             Self::NoneStands { readings, read_at } => { out.bytes(readings).i64(read_at.0); }
             Self::Released { statement } => { out.bytes(statement); }
-            Self::NoInstallation => {}
         }
     }
 
@@ -188,7 +191,6 @@ impl RegionHoldDecision {
         Some(match step::decision_form(input.u8()?, fields)? {
             DecisionForm::NoneStands => Self::NoneStands { readings: fixed(input)?, read_at: Timestamp(input.i64()?) },
             DecisionForm::Released => Self::Released { statement: fixed(input)? },
-            DecisionForm::NoInstallation => Self::NoInstallation,
         })
     }
 }
@@ -403,7 +405,7 @@ mod tests {
         let (signer, other) = (ControlKey::of(1), ControlKey::of(2));
         let sign = |cell: &str| DestroyedRegion {
             source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: cell.into(), statement: "Closed.".into(),
-            holds: RegionHoldDecision::NoInstallation, carried_from: None,
+            holds: RegionHoldDecision::Released { statement: [9; 32] }, carried_from: None,
         }.sign(&signer, CertifiedControl { trust_revision: NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() }).unwrap();
         let ours = OneControl(signer.public_key().clone());
         assert_eq!(sign("b").checked(&ours).await.unwrap().signed(), &sign("b"));
@@ -446,7 +448,8 @@ mod tests {
     #[test]
     fn a_decision_about_holds_keeps_its_form_and_a_reading_lies_above_the_cut() {
         let none = |read_at| RegionHoldDecision::NoneStands { readings: [7; 32], read_at: Timestamp(read_at) };
-        for holds in [none(18), RegionHoldDecision::Released { statement: [8; 32] }, RegionHoldDecision::NoInstallation] {
+        assert!(step::decision_form(2, 1).is_none(), "a target exemption has no regional form");
+        for holds in [none(18), RegionHoldDecision::Released { statement: [8; 32] }] {
             let mut out = Writer::new();
             holds.write(&mut out);
             let bytes = out.finish();

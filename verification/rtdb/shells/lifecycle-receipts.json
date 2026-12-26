@@ -292,7 +292,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "a restore is judged with its sender under the turn": "let\\s+admitted\\s+=\\s+match\\s+statement\\.admit\\(\\&ServingScope\\s+\\{[\\s\\S]*?\\},\\s+\\&current,\\s+last_commit,\\s+sender\\)\\s+\\{[\\s\\S]*?let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+let\\s+target\\s+=\\s+order\\.target\\.position;"
+        "a restore is judged with its sender under the turn": "let custody = acts\\.records\\.custody\\(&acts\\.cell, db\\)\\.await\\?;\\s+let\\s+admitted\\s+=\\s+match\\s+statement\\.admit\\(custody,\\s+\\&ServingScope\\s+\\{[\\s\\S]*?\\},\\s+\\&current,\\s+last_commit,\\s+sender\\)\\s+\\{[\\s\\S]*?let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;\\s+let\\s+target\\s+=\\s+order\\.target\\.position;"
       }
     },
     {

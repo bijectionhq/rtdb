@@ -137,12 +137,10 @@ fn decode_holds(holds: Option<proto::RegionHoldDecision>) -> Result<RegionHoldDe
     let form = told.as_ref().map(|told| match told {
         Decision::NoneStands(none) => RegionForm::NoneStands { readings: &none.readings_digest, read_micros: none.read_micros },
         Decision::Released(released) => RegionForm::Released { statement: &released.statement_digest },
-        Decision::NoInstallation(_) => RegionForm::NoInstallation,
     });
     Ok(match region_of(form).map_err(field_refused)? {
         RegionRuling::NoneStands { readings, read_micros } => RegionHoldDecision::NoneStands { readings, read_at: Timestamp(read_micros) },
         RegionRuling::Released { statement } => RegionHoldDecision::Released { statement },
-        RegionRuling::NoInstallation => RegionHoldDecision::NoInstallation,
     })
 }
 
@@ -150,7 +148,6 @@ fn encode_holds(holds: RegionHoldDecision) -> proto::RegionHoldDecision {
     proto::RegionHoldDecision::of(&match holds {
         RegionHoldDecision::NoneStands { readings, read_at } => RegionRuling::NoneStands { readings, read_micros: read_at.0 },
         RegionHoldDecision::Released { statement } => RegionRuling::Released { statement },
-        RegionHoldDecision::NoInstallation => RegionRuling::NoInstallation,
     })
 }
 

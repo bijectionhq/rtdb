@@ -49,7 +49,7 @@ fn fork_conflict(child: Db) -> Anomaly {
 
 /// Whether the record `bound` is the one that the birth of `named` writes.
 fn same_birth(bound: &NamedRecord, named: &NamedRecord) -> bool {
-    bound.name == named.name && bound.class == named.class && bound.fork_source == named.fork_source
+    bound.name == named.name && bound.custody == named.custody && bound.class == named.class && bound.fork_source == named.fork_source
         && bound.birth_access == named.birth_access && bound.statement == named.statement
         && bound.audience_seed == named.audience_seed
         && bound.succeeds == named.succeeds && bound.succeeds_at == named.succeeds_at
@@ -132,6 +132,7 @@ fn unborn(db: Db, unborn: Unborn<Anomaly>) -> Anomaly {
 pub struct Created {
     pub custody_edep: Option<u64>,
     pub window: Duration,
+    pub custody: rtdb_history::disposal::Custody,
     pub class: DatabaseClass,
     pub census: CensusRegister,
     pub access: TenantAccess,
@@ -435,13 +436,13 @@ impl LifecycleActs {
 
     /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, class, census, access, statement, claim, custody_edep } = created;
+        let Created { window, custody, class, census, access, statement, claim, custody_edep } = created;
         let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
         // A reserved id has its record before its founder entry, and every other one gets its record from its first attempt, with
         // the seed of the founder entry. Neither seed changes, so each attempt signs the same bytes.
         let reserved = self.records.named(&self.cell, db).await?.and_then(|record| record.value.audience_seed);
         let named = NamedRecord {
-            class, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
+            custody, class, birth_access: Some(access), audience_seed: Some(match reserved { Some(seed) => seed, None => founder.birth_seed()? }),
             ..NamedRecord::new(name.as_str(), statement)
         };
         let born = self.execute_birth(db, BirthPlan::Created { founder, window, class, census, custody_edep }, named, claim).await?;
@@ -499,6 +500,7 @@ impl LifecycleActs {
         // The child takes its parent's whole audience, so it keeps its parent's statement.
         let (terms, seed) = self.records.birth_terms(&self.cell, parent).await?;
         let named = NamedRecord {
+            custody: self.records.custody(&self.cell, parent).await?,
             birth_access: Some(self.inherited_tenant_access(parent).await?),
             fork_source: Some(ForkSource {
                 parent,
@@ -692,7 +694,7 @@ impl LifecycleActs {
             bound.fork_source == named.fork_source,
             bound.feed_key == named.feed_key,
             bound.fork_reservation_pool == named.fork_reservation_pool,
-            bound.statement == named.statement,
+            bound.custody == named.custody && bound.statement == named.statement,
             bound.prepared_audience == named.prepared_audience,
             bound.audience_seed == named.audience_seed,
         )
@@ -758,6 +760,7 @@ impl LifecycleActs {
         }
         let parent = fork.parent;
         let named = NamedRecord {
+            custody: self.records.custody(&self.cell, parent).await?,
             feed_key: rtdb_log::feed_key::at_birth(&fork.feed_key, child.0),
             fork_source: Some(ForkSource { parent, cut: fork.cut }),
             fork_reservation_pool: Some(self.pool.clone()),

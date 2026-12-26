@@ -21,17 +21,17 @@ pub(super) struct StatementParts {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum DecisionForm { NoneStands, Released, NoInstallation }
+pub(super) enum DecisionForm { NoneStands, Released }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 pub(super) open spec fn tag_of(form: DecisionForm) -> int {
-    match form { DecisionForm::NoneStands => 0, DecisionForm::Released => 1, DecisionForm::NoInstallation => 2 }
+    match form { DecisionForm::NoneStands => 0, DecisionForm::Released => 1 }
 }
 
 /// The length of the list that holds the tag and the parts of a decision.
 pub(super) open spec fn fields_of(form: DecisionForm) -> int {
-    match form { DecisionForm::NoneStands => 3, DecisionForm::Released => 2, DecisionForm::NoInstallation => 1 }
+    match form { DecisionForm::NoneStands => 3, DecisionForm::Released => 2 }
 }
 
 pub(super) open spec fn is_whole(parts: StatementParts) -> bool {
@@ -144,7 +144,6 @@ pub(super) fn decision_tag(form: DecisionForm) -> u8 {
     match form {
         DecisionForm::NoneStands => 0,
         DecisionForm::Released => 1,
-        DecisionForm::NoInstallation => 2,
     }
 }
 
@@ -156,7 +155,6 @@ pub(super) fn decision_fields(form: DecisionForm) -> u64 {
     match form {
         DecisionForm::NoneStands => 3,
         DecisionForm::Released => 2,
-        DecisionForm::NoInstallation => 1,
     }
 }
 
@@ -171,7 +169,6 @@ pub(super) fn decision_form(tag: u8, fields: u64) -> Option<DecisionForm> {
     match (tag, fields) {
         (0, 3) => Some(DecisionForm::NoneStands),
         (1, 2) => Some(DecisionForm::Released),
-        (2, 1) => Some(DecisionForm::NoInstallation),
         _ => None,
     }
 }

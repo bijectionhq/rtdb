@@ -165,6 +165,7 @@ pub enum LifecycleRequest {
         history_window: Option<Duration>,
         planned: Db,
         /// The class the database is born with, fixed for its life.
+        custody: rtdb_history::disposal::Custody,
         class: DatabaseClass,
         /// Signed in the birth and kept for the database's life. RTDB never interprets it.
         statement: rtdb_history::lineage::BirthStatement,
@@ -425,11 +426,11 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { founder, history_window, planned, class, statement, census, audience, ceilings, .. } => {
+            Self::Create { founder, history_window, planned, custody, class, statement, census, audience, ceilings, .. } => {
                 h.update(planned.0.as_bytes());
                 h.update(statement.bytes());
                 window(&mut h, *history_window);
-                h.update([step::class_tag(matches!(class, DatabaseClass::Ledger))]);
+                h.update([step::class_tag(matches!(class, DatabaseClass::Ledger)), u8::from(*custody == rtdb_history::disposal::Custody::Standalone)]);
                 json(&mut h, census)?;
                 json(&mut h, audience)?;
                 // A birth without extensions keeps its original fingerprint.
@@ -614,6 +615,7 @@ pub enum LifecycleAct {
         name: DatabaseName,
         db: Db,
         window: Duration,
+        custody: rtdb_history::disposal::Custody,
         class: DatabaseClass,
         census: CensusRegister,
         access: TenantAccess,
@@ -699,8 +701,8 @@ impl LifecycleAct {
     /// This act as a retry of its receipt dispatches it: a create no longer claims its id.
     fn retried(self) -> Self {
         match self {
-            Self::Create { name, db, window, class, census, custody_edep, access, statement, .. } => {
-                Self::Create { name, db, window, class, census, custody_edep, access, statement, claim: IdClaim::Again }
+            Self::Create { name, db, window, custody, class, census, custody_edep, access, statement, .. } => {
+                Self::Create { name, db, window, custody, class, census, custody_edep, access, statement, claim: IdClaim::Again }
             }
             other => other,
         }

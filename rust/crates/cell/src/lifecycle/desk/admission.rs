@@ -390,7 +390,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, statement, census, custody_edep, audience, ceilings, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, custody, class, statement, census, custody_edep, audience, ceilings, .. } => {
                 ceilings.require_within(audience)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
@@ -398,7 +398,7 @@ impl LifecycleDesk {
                     name: name.clone(),
                     db: *planned,
                     window,
-                    class: *class,
+                    custody: *custody, class: *class,
                     census: census.clone(),
                     access: TenantAccess::restricted(audience.clone(), ceilings.clone()),
                     statement: *statement,
@@ -501,7 +501,7 @@ impl LifecycleDesk {
             let mut continued = false;
             // The caller chose the id, so whichever of its keys came first, a birth under the id is its own.
             let mut held = false;
-            if let LifecycleRequest::Create { founder, planned, name, class, statement, audience, ceilings, .. } = request_ref {
+            if let LifecycleRequest::Create { founder, planned, name, custody, class, statement, audience, ceilings, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
                     FounderProvision::Declare { stale_work_bound_micros, id_chosen } => {
@@ -513,7 +513,7 @@ impl LifecycleDesk {
                             held_until_micros: id_chosen.then(|| rtdb_cell_records::records::Provisioned::held_from(now_millis)),
                         };
                         let birth = rtdb_cell_records::records::NamedRecord {
-                            class: *class,
+                            custody: *custody, class: *class,
                             birth_access: Some(TenantAccess::restricted(audience.clone(), ceilings.clone())),
                             provisioned: Some(provision.clone()),
                             ..rtdb_cell_records::records::NamedRecord::new(name.as_str(), *statement)

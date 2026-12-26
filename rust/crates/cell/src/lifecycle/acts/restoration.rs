@@ -92,7 +92,8 @@ impl OrderPort<'_> {
         let source = acts.records.require_rebuildable(&acts.cell, db).await?;
         let recorded = acts.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
         let RestoreFrontier { version: frontier, last_commit, .. } = recorded;
-        let admitted = match statement.admit(&ServingScope {
+        let custody = acts.records.custody(&acts.cell, db).await?;
+        let admitted = match statement.admit(custody, &ServingScope {
             r#ref: ScopeRef { database_id: db, writer_epoch: head_epoch }, pool: acts.pool.clone(), cell: acts.cell.clone(),
         }, &current, last_commit, sender) {
             Ok(admitted) => admitted,

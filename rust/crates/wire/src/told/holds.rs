@@ -56,7 +56,6 @@ pub enum RulingForm<'a> {
 pub enum RegionRuling {
     NoneStands { readings: [u8; 32], read_micros: i64 },
     Released { statement: [u8; 32] },
-    NoInstallation,
 }
 
 /// The fields of `RegionHoldDecision` as they came or as they go.
@@ -64,7 +63,6 @@ pub enum RegionRuling {
 pub enum RegionForm<'a> {
     NoneStands { readings: &'a [u8], read_micros: Option<i64> },
     Released { statement: &'a [u8] },
-    NoInstallation,
 }
 
 /// Where a copy under a hold goes: to one named place, or to the place of each erased version.
@@ -128,7 +126,6 @@ impl RegionForm<'_> {
                 &&& ruling matches RegionRuling::Released { statement: digest } && statement@ == digest@
                 &&& statement@.len() == 32
             },
-            Self::NoInstallation => ruling is NoInstallation,
         }
     }
 }
@@ -229,7 +226,6 @@ pub fn region_form(ruling: &RegionRuling) -> RegionForm<'_> {
         RegionRuling::NoneStands { readings, read_micros } =>
             RegionForm::NoneStands { readings: readings.as_slice(), read_micros: Some(*read_micros) },
         RegionRuling::Released { statement } => RegionForm::Released { statement: statement.as_slice() },
-        RegionRuling::NoInstallation => RegionForm::NoInstallation,
     }
 }
 
@@ -247,7 +243,6 @@ pub fn region_of(form: Option<RegionForm<'_>>) -> Result<RegionRuling, Refused> 
         },
         RegionForm::Released { statement } =>
             RegionRuling::Released { statement: exact::<32>("holds.released.statement_digest", statement)? },
-        RegionForm::NoInstallation => RegionRuling::NoInstallation,
     })
 }
 

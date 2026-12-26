@@ -73,13 +73,11 @@ pub enum Request {
     /// With `keep_undone`, the undone head is first kept as a fork bound to that name in the same pool.
     /// A restore undoes commits, and a legal hold is a commit. `holds` is what the owner of the holds decided, with the id of
     /// the database it decided about, and RTDB refuses the order for another database. A serving database takes
-    /// `no_installation` or `released`, each with the `last_commit` that `restore_points` answered before the holds were
+    /// `standalone` or `released`, each with the `last_commit` that `restore_points` answered before the holds were
     /// looked at. A later commit refuses the order, so a database that is written all the time is suspended first. A suspended one takes `none_stands` with exactly its suspension, which the restore ends.
     ///
-    /// Never for a database of a hosted installation (`installation-domain-<32 hex digits>`, its ledger `ledger-<id>`, or a
-    /// branch of one under any name): nothing here tells the installation, which would lose commits and holds and then stop
-    /// without a receipt. The service that runs the installation suspends it first and then restores it. RTDB cannot tell such a
-    /// database from another one, so it does not refuse the order, and it takes a false `no_installation` for it.
+    /// Control checks custody from the immutable birth. An operator cannot restore managed
+    /// data, even under a suspension. Its custodian must order the restore under a matching freeze.
     ///
     /// The request has no retry key, so each one is a new order. After a lost answer the unchanged request can be sent again:
     /// a restore is a commit, so once it landed the old `last_commit` refuses the order. One with a newer `last_commit` undoes
@@ -334,23 +332,23 @@ mod tests {
         alone::<TenantAccess>("state", "open", r#""identities":[]"#);
         alone::<TenantAccess>("state", "hidden", r#""identities":[]"#);
         alone::<rtdb_cell_records::records::ForkDisposition>("state", "expired", r#""binding":null"#);
-        alone::<rtdb_lineage::lineage_secrets::RegionHoldDecision>("kind", "no_installation", r#""statement":[1]"#);
+        assert!(serde_json::from_str::<rtdb_lineage::lineage_secrets::RegionHoldDecision>(r#"{"kind":"standalone"}"#).is_err());
         alone::<Reply>("outcome", "done", r#""name":"orders""#);
         alone::<Reply>("outcome", "gone", r#""name":"orders""#);
     }
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {
-        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":{"no_installation":{"last_commit":40}}}}"#).unwrap();
+        let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone","holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":{"standalone":{"last_commit":40}}}}"#).unwrap();
         assert_eq!(request, Request::Restore {
             name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()),
             holds: rtdb_cell_records::records::RestoreStatement {
-                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 40 },
+                restored: Db(uuid::Uuid::from_u128(5)), basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit: 40 },
             },
         });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5}"#).is_err(),
             "a restore without a hold decision is no order");
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5,"holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"no_installation"}}"#).is_err(),
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"restore","name":"orders","as_of_micros":5,"holds":{"restored":"00000000-0000-0000-0000-000000000005","basis":"standalone"}}"#).is_err(),
             "the decision names the last commit that the operator saw");
         let key = serde_json::to_string(&[7u8; 32]).unwrap();
         let wire = format!(r#"{{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"holds":"none_known","retry_key":{key}}}"#);

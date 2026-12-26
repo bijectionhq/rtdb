@@ -27,6 +27,7 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
     pub name: DatabaseName,
     pub database: Db,
     pub history_window: Option<Duration>,
+    pub custody: rtdb_history::disposal::Custody,
     pub class: DatabaseClass,
     pub statement: BirthStatement,
     pub census: CensusRegister,
@@ -39,9 +40,9 @@ pub struct PlacedCreate<A = rtdb_domain::tenant::TenantSelectors> {
 
 impl<A> PlacedCreate<A> {
     pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
-        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, statement, census, audience, ceilings, feed_key } = self;
+        let Self { custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, class, statement, census, audience, ceilings, feed_key } = self;
         Ok(PlacedCreate {
-            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, class, statement, census,
+            custody_edep, stale_work_bound_micros, ordering, pool_class, name, database, history_window, custody, class, statement, census,
             audience: admit(audience)?, ceilings, feed_key,
         })
     }
@@ -88,6 +89,7 @@ impl InstallationCreate {
             pool,
             history_window: None,
             planned: self.database,
+            custody: rtdb_history::disposal::Custody::Managed,
             class: DatabaseClass::Data,
             statement: self.statement,
             census: CensusRegister::ungrouped(),

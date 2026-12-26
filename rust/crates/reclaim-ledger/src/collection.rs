@@ -980,7 +980,7 @@ pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_b
 use retirement::SEGMENT_RETIREMENT_FORMAT;
 use retirement::{Edit as DropEdit, Live as LiveDrop, extent_matches};
 pub use loss_holds::{
-    AboveEnd, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, LossRemains, NoneStandsBasis,
+    AboveEnd, AdmittedLossDecision, LossDecisionRefusal, LossHoldDecision, LossHoldState, LossHolds, LossHoldsAnswer, LossNamed, LossRemains, NoneStandsBasis,
 };
 pub use staged_payload::StagedPayloadKey;
 

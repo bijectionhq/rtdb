@@ -606,7 +606,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     desk.admit(&caller, &key, 1_000, request.clone()).await.unwrap_err();
@@ -648,7 +648,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key = |principal: &str, key: &str| ReceiptKey { issued_at_millis: 1_000, principal: principal.into(), key: key.into() };
@@ -699,7 +699,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let asked = async |principal: &str, key: &str, name: &str| {
@@ -789,7 +789,7 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(planned)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: key.into() };
@@ -836,7 +836,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(7200)),
         planned: db,
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -859,7 +859,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(11)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     assert_eq!(desk.admit(&caller, &key, 1_002, conflict).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
@@ -878,7 +878,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(12)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: outside,
     };
     let other_key = ReceiptKey { key: "req-ceiling".into(), ..key.clone() };
@@ -896,7 +896,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(90_000)),
         planned: Db(Uuid::from_u128(12)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
@@ -969,7 +969,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: db,
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -1026,7 +1026,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         pool: pool.clone(),
         history_window: None,
         planned: Db(Uuid::from_u128(99)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
 
@@ -1320,7 +1320,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         pool: Pool::new("p1"),
         history_window: None,
         planned: Db(Uuid::from_u128(1)),
-        class: DatabaseClass::Data,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), ceilings: Default::default(),
     };
     let LifecycleRequest::Create { name, pool, history_window, planned, census, .. } = data.clone() else {
@@ -1335,10 +1335,14 @@ fn a_create_fingerprint_binds_its_database_class() {
         pool: pool.clone(),
         history_window,
         planned,
-        class: DatabaseClass::Ledger,
+        custody: rtdb_history::disposal::Custody::Standalone, class: DatabaseClass::Ledger,
         census: census.clone(), ceilings: Default::default(),
     };
     assert_ne!(data.fingerprint().unwrap(), ledger.fingerprint().unwrap());
+    let mut managed = data.clone();
+    let LifecycleRequest::Create { custody, .. } = &mut managed else { unreachable!() };
+    *custody = rtdb_history::disposal::Custody::Managed;
+    assert_ne!(data.fingerprint().unwrap(), managed.fingerprint().unwrap());
 }
 
 #[tokio::test]
@@ -1371,7 +1375,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         pool: Pool::new("p1"),
         db: ledger,
         target: TerminalCut { position: 4, time_micros: None },
-        statement: no_installation(ledger), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        statement: standalone(ledger), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,
     };
@@ -1663,8 +1667,8 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
     assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7, record: rtdb_cell_records::records::DropRecord::stamp(0, std::time::Duration::ZERO, Default::default(), rtdb_cell_records::records::DropHolds::Unbound).unwrap() }, false, Some(&pending)), FinishReceiptStep::Unavailable);
 }
 
-fn no_installation(restored: Db) -> RestoreStatement {
-    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit: 15 } }
+fn standalone(restored: Db) -> RestoreStatement {
+    RestoreStatement { restored, basis: rtdb_cell_records::records::RestoreBasis::Standalone { last_commit: 15 } }
 }
 
 /// Two orders for the same cut are two restores. The record of the first must not answer the second.
@@ -1673,7 +1677,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     let db = Db(Uuid::from_u128(72));
     let order = |pool: &str, time_micros| LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new(pool), db, target: TerminalCut { position: 15, time_micros },
-        statement: no_installation(db), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(db), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     let key = |key: &str| ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: key.into() };
     let first = order("p1", None).restore_digest(&key("first")).unwrap();
@@ -1683,7 +1687,7 @@ fn a_restore_order_is_known_by_its_key_and_not_by_its_pool() {
     assert_ne!(order("p1", None).fingerprint().unwrap(), order("p1", Some(5)).fingerprint().unwrap());
     let elsewhere = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: Pool::new("p1"), db, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(Db(Uuid::from_u128(73))), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
+        statement: standalone(Db(Uuid::from_u128(73))), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"), keep_as: None, history_window: None,
     };
     assert_ne!(order("p1", None).fingerprint().unwrap(), elsewhere.fingerprint().unwrap());
 }
@@ -1745,7 +1749,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
         custody_edep: None, name: None, pool: pool.clone(), db: parent, target: TerminalCut { position: 15, time_micros: None },
-        statement: no_installation(parent), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+        statement: standalone(parent), sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
     };
     let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };

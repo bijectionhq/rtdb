@@ -327,7 +327,7 @@ impl HeadAuthority for FakeHeads {
     async fn lost_erases(&self, _db: Db) -> Result<rtdb_cell::lifecycle::desk::LostErases> { Ok(Default::default()) }
     async fn loss_holds(&self, _: Db) -> Result<Option<rtdb_cell::lifecycle::desk::LossHolds>> { Ok(None) }
     async fn decide_loss_holds(
-        &self, _: rtdb_cell::lifecycle::desk::LossNamed, _: rtdb_cell::lifecycle::desk::LossHoldDecision,
+        &self, _: rtdb_reclaim_ledger::collection::AdmittedLossDecision,
     ) -> Result<rtdb_cell::lifecycle::desk::LossHoldsAnswer> { Ok(rtdb_cell::lifecycle::desk::LossHoldsAnswer::NotOpen) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
@@ -1259,7 +1259,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 pool: Pool::new("p1"),
                 db,
                 target: TerminalCut { position: 15, time_micros: None },
-                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
                 sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
@@ -1287,7 +1287,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
                 pool: Pool::new("p1"),
                 db,
                 target: TerminalCut { position: 8, time_micros: None },
-                statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+                statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
                 sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
                 keep_as: None,
                 history_window: None,
@@ -1329,7 +1329,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_ends_only_the_sus
         keep_as: None,
         history_window: None,
     };
-    let err = desk.admit(&caller, &susp_key, 4_020, order(RestoreBasis::NoInstallation { last_commit: 15 })).await.unwrap_err();
+    let err = desk.admit(&caller, &susp_key, 4_020, order(RestoreBasis::Standalone { last_commit: 15 })).await.unwrap_err();
     assert_eq!(err.code.name, rtdb_value::error::SUSPENDED);
     assert!(heads.heads.lock()[&suspended_db].3.is_suspended());
 
@@ -1425,7 +1425,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
         pool: pool.clone(),
         db,
         target: TerminalCut { position: 8, time_micros: None },
-        statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit: 15 } },
+        statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit: 15 } },
         sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
         keep_as: None,
         history_window: None,

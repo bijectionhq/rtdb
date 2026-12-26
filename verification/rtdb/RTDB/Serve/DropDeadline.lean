@@ -39,6 +39,104 @@ theorem widening_the_drop_witness_can_only_advance_the_deadline {earlier later f
     · contradiction
   · contradiction
 
+/-! Birth fixes one policy independently of ledger class or audience. A fork,
+a restore (including its kept copy), a loss successor and a replacement
+transport the original policy. Absence of the birth is no authority. -/
+inductive Custody where
+  | standalone | managed
+  deriving DecidableEq
+
+inductive Transition where
+  | fork | restore | successor | replacement
+
+inductive Line : Custody → Custody → Prop where
+  | birth (c : Custody) : Line c c
+  | next {c d e : Custody} (previous : Line c d) (event : Transition)
+      (inherited : e = d) : Line c e
+
+theorem custody_follows_the_entire_line {c d : Custody} (line : Line c d) : d = c := by
+  induction line with
+  | birth => rfl
+  | next _ _ inherited ih => exact inherited.trans ih
+
+inductive Operation where
+  | restore | drop | loss
+  deriving DecidableEq
+
+inductive Evidence where
+  | targetOnly | read | release | parentEnd | suspension (byOwner : Bool)
+  deriving DecidableEq
+
+def eligible (origin : Custody) (op : Operation) : Evidence → Prop
+  | .targetOnly => origin = .standalone
+  | .suspension owner => op = .restore ∧ (origin = .standalone ∨ owner = true)
+  | .read => op ≠ .restore
+  | .release => op ≠ .restore ∨ origin = .standalone
+  | .parentEnd => op = .drop
+
+def population : Evidence → Prop
+  | .read | .release => True
+  | _ => False
+
+theorem a_target_exemption_cannot_dispose_of_a_managed_descendant
+    {c : Custody} (line : Line .managed c) (op : Operation) :
+    ¬ eligible c op .targetOnly := by
+  simp [eligible, custody_follows_the_entire_line line]
+
+theorem loss_cannot_spend_a_parent_end (origin : Custody) :
+    ¬ eligible origin .loss .parentEnd := by simp [eligible]
+
+theorem a_population_requires_a_read_or_release (e : Evidence) :
+    population e ↔ e = .read ∨ e = .release := by cases e <;> simp [population]
+
+structure Freeze where
+  database : Nat
+  epoch : Nat
+  retry : Nat
+  position : Nat
+  time : Option Int
+  deriving DecidableEq
+
+inductive Standing where
+  | serving (last : Nat)
+  | suspended (actual : Freeze) (ownerBegan relied : Bool)
+
+inductive Rewind where
+  | frozen (named : Freeze) (byOwner : Bool)
+  | operator (last : Nat) (release : Bool)
+
+def mayRestore (origin : Custody) (db : Nat) : Standing → Rewind → Prop
+  | .suspended actual ownerBegan relied, .frozen named owner =>
+      eligible origin .restore (.suspension owner) ∧ actual.database = db ∧
+      named = actual ∧ (owner = true → ownerBegan = true ∧ relied = false)
+  | .serving last, .operator seen release =>
+      eligible origin .restore (if release then .release else .targetOnly) ∧ last = seen
+  | _, _ => False
+
+theorem a_managed_restore_requires_the_unrelied_owner_freeze {c : Custody}
+    (line : Line .managed c) {db : Nat} {s : Standing} {order : Rewind}
+    (ok : mayRestore c db s order) :
+    ∃ held, s = .suspended held true false ∧ order = .frozen held true ∧ held.database = db := by
+  rw [custody_follows_the_entire_line line] at ok
+  cases s with
+  | serving last =>
+    cases order with
+    | frozen => simp [mayRestore] at ok
+    | operator seen release => cases release <;> simp [mayRestore, eligible] at ok
+  | suspended held began relied =>
+    cases order with
+    | operator => simp [mayRestore] at ok
+    | frozen named owner =>
+      change (Operation.restore = .restore ∧ (Custody.managed = .standalone ∨ owner = true)) ∧
+        held.database = db ∧ named = held ∧ (owner = true → began = true ∧ relied = false) at ok
+      have byOwner : owner = true := ok.1.2.resolve_left (by decide)
+      obtain ⟨hb, hr⟩ := ok.2.2.2 byOwner
+      exact ⟨held, by rw [hb, hr], by rw [ok.2.2.1, byOwner], ok.2.1⟩
+
+theorem standalone_operator_requires_the_exact_commit (db last seen : Nat) (release : Bool) :
+    mayRestore .standalone db (.serving last) (.operator seen release) ↔ last = seen := by
+  cases release <;> simp [mayRestore, eligible]
+
 /-! A fresh drop: the issuer supplies a statement, the database supplies the
 authenticated predecessor line, current restore, suspension and fork origin.
 Writer epoch, quarantine and counter checks have already succeeded here.
@@ -57,6 +155,7 @@ structure Statement where
   decision : Authority
 
 structure Head where
+  custody : Custody
   database : Nat
   predecessors : List Nat
   restore : Option Nat
@@ -68,7 +167,7 @@ def overFence (head : Head) (told read : Option Nat) : Prop :=
   RTDB.Reclaim.Kernel.dropFence told read head.fence head.barred = true
 
 def justified (head : Head) : Authority → Prop
-  | .targetOnly => True
+  | .targetOnly => eligible head.custody .drop .targetOnly
   | .parentEnd parent _ => head.parent = some parent
   | .released _ told => overFence head told none
   | .noneStands db pos told => overFence head told (if db = head.database then some pos else none)
@@ -94,6 +193,13 @@ theorem an_end_names_the_origin {head : Head} {s : Statement} {parent pos : Nat}
   have bound := yes.2.2.2
   rw [ended] at bound ⊢
   exact ⟨bound, fun impossible => impossible⟩
+
+theorem a_target_only_drop_requires_a_standalone_birth {head : Head} {s : Statement}
+    (yes : admits head s) (exempt : s.decision = .targetOnly) :
+    head.custody = .standalone := by
+  have bound := yes.2.2.2
+  rw [exempt] at bound
+  exact bound
 
 theorem a_target_only_order_never_clears_the_family : ¬ familyRuling .targetOnly :=
   fun impossible => impossible

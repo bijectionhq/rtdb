@@ -457,8 +457,7 @@ fn region_holds(arguments: &Arguments) -> Result<rtdb_adapter_api::operator::v1:
             read_micros: arguments.required("read-micros")?.parse().map_err(|_| usage("--read-micros must be a whole number".into()))?,
         },
         "released" => RegionRuling::Released { statement: digest("release")? },
-        "no-installation" => RegionRuling::NoInstallation,
-        _ => return Err(usage("--holds must be none-stand, released or no-installation".into())),
+        _ => return Err(usage("--holds must be none-stand or released".into())),
     };
     Ok(RegionHoldDecision::of(&ruling))
 }

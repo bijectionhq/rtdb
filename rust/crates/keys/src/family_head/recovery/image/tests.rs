@@ -55,7 +55,7 @@ fn birth() -> ImageBirth {
     let ceilings = ExplicitCeilings::declared(
         vec![ExplicitCeiling { identity: conductor, rights: ExtendedRights { erase: true, export: false } }], &identities,
     ).unwrap();
-    ImageBirth { realm: realm("source"), class: ImageClass::Data, access: ImageAccess::Restricted { identities, ceilings },
+    ImageBirth { custody: rtdb_history::disposal::Custody::Managed, realm: realm("source"), class: ImageClass::Data, access: ImageAccess::Restricted { identities, ceilings },
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             audience_seed: rtdb_history::lineage::AudienceSeed::new([0x5c; 32]) }
 }
@@ -98,6 +98,9 @@ fn the_image_objects_round_trip_exactly_and_refuse_trailing_or_foreign_bytes() {
     let base = base();
     let encoded = base.encode(&ImageSalt::FIXTURE).unwrap();
     assert_eq!(ImageBase::decode(&encoded).unwrap(), base);
+    let mut other = base.clone();
+    other.birth.custody = rtdb_history::disposal::Custody::Standalone;
+    assert_ne!(other.encode(&ImageSalt::FIXTURE).unwrap(), encoded);
     let mut trailing = encoded.to_vec();
     trailing.push(0);
     assert!(ImageBase::decode(&trailing).is_err());

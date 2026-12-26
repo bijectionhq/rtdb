@@ -1,6 +1,7 @@
 //! Evidence retained by a completed restore.
 
 use super::*;
+use rtdb_history::disposal::{Custody, Evidence, Operation};
 use super::restore_step::{Frozen, Ground, Refusal, RestoreRefusal, Stand, admit_restore, refused_for_good};
 use crate::standing::{Service, Standing, SuspensionParty};
 use rtdb_value::coord::{Lsn, TerminalCut, Version};
@@ -52,9 +53,9 @@ pub enum RestoreBasis {
     /// No hold stood in the database, nor in the ledger that records its holds, while exactly this suspension stood. The
     /// restore runs only while it still stands, and ends it. `fence` is a version, as the receipt of the suspension told it. For a caller of a hosted cell, a hosted caller must have begun it.
     NoneStands { writer_epoch: u64, retry_key: Vec<u8>, fence: TerminalCut },
-    /// An operator restores a serving database that belonged to no installation when `last_commit` was its last commit, so no
-    /// hold could cover it. A database that commits all the time is suspended first and restored under `NoneStands`.
-    NoInstallation { last_commit: u64 },
+    /// An operator names the current commit of a standalone database. The birth,
+    /// never this statement, establishes standalone custody.
+    Standalone { last_commit: u64 },
     /// An operator restores a serving database. The holds that stood when `last_commit` was its last commit were released by
     /// the signed statement of this digest.
     Released { statement: [u8; 32], last_commit: u64 },
@@ -69,15 +70,24 @@ impl RestoreStatement {
     /// Admits the order over the head that `current` wrote, its `standing` and its `last_commit`, or refuses it before anything
     /// is undone. `sender` sent the order. A refusal leaves a suspension as it is.
     pub fn admit(
-        &self, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
+        &self, custody: Custody, current: &ServingScope, standing: &Standing, last_commit: Version, sender: &SuspensionParty,
     ) -> Result<AdmittedRestore> {
         let id = current.r#ref.database_id;
+        let evidence = match &self.basis {
+            RestoreBasis::NoneStands { .. } => Evidence::Suspension { by_owner: matches!(sender, SuspensionParty::Caller { .. }) },
+            RestoreBasis::Standalone { .. } => Evidence::TargetOnly,
+            RestoreBasis::Released { .. } => Evidence::Release,
+        };
+        if !custody.admits(Operation::Restore, evidence) {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_STATEMENT,
+                format!("{id} requires its custodian's decision under suspension before restore")));
+        }
         let ground = match &self.basis {
             RestoreBasis::NoneStands { writer_epoch, retry_key, fence } => Ground::Suspension {
                 named: Frozen { epoch: *writer_epoch, retry_key, position: fence.position, time_micros: fence.time_micros },
                 by: sender.judged(),
             },
-            RestoreBasis::NoInstallation { last_commit } | RestoreBasis::Released { last_commit, .. } => {
+            RestoreBasis::Standalone { last_commit } | RestoreBasis::Released { last_commit, .. } => {
                 Ground::Operator { last_commit: *last_commit }
             }
         };
@@ -136,6 +146,23 @@ mod tests {
         ServingScope { r#ref: ScopeRef { database_id: Db(ID), writer_epoch }, pool: Pool::new("pool"), cell: Cell::new("cell") }
     }
 
+    #[test]
+    fn managed_restore_requires_the_custodian_even_at_the_exact_last_commit() {
+        let operator = SuspensionParty::operator("operator");
+        for basis in [RestoreBasis::Standalone { last_commit: AT.0 },
+            RestoreBasis::Released { statement: [9; 32], last_commit: AT.0 }]
+        {
+            let order = RestoreStatement { restored: Db(ID), basis };
+            assert!(order.admit(Custody::Standalone, &head(5), &Standing::default(), AT, &operator).is_ok());
+            let denied = order.admit(Custody::Managed, &head(5), &Standing::default(), AT, &operator).unwrap_err();
+            assert_eq!(denied.code, crate::errors::RESTORE_STATEMENT);
+        }
+        let order = named(5, b"first", TerminalCut { position: 40, time_micros: Some(700) });
+        let held = suspended(5, b"first", 40);
+        assert!(order.admit(Custody::Managed, &head(5), &held, AT, &operator).is_err());
+        assert!(order.admit(Custody::Managed, &head(5), &held, AT, &owner()).unwrap().ends_suspension());
+    }
+
     fn suspended(epoch: u64, key: &[u8], version: u64) -> Standing { suspended_by(owner(), epoch, key, version) }
 
     /// Suspended at `version` of an imported database, whose log is 30 records shorter than its versions say.
@@ -162,19 +189,19 @@ mod tests {
     fn a_restore_runs_only_under_the_suspension_its_hold_decision_names() {
         let fence = TerminalCut { position: 40, time_micros: Some(700) };
         let order = named(5, b"first", fence);
-        assert!(order.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap().ends_suspension());
+        assert!(order.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap().ends_suspension());
 
         for other in [suspended(6, b"first", 40), suspended(5, b"second", 40), suspended(5, b"first", 41)] {
-            let refused = order.admit(&head(6), &other, AT, &owner()).unwrap_err();
+            let refused = order.admit(Custody::Standalone, &head(6), &other, AT, &owner()).unwrap_err();
             assert!(refused.is(&Kind::Conflict(ConflictKind::Suspended)), "the database stays in the suspension it has");
         }
         let physical = named(5, b"first", TerminalCut { position: 10, ..fence });
-        assert!(physical.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).is_err(), "the log position of the fence names nothing");
+        assert!(physical.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).is_err(), "the log position of the fence names nothing");
         let untimed = named(5, b"first", TerminalCut { time_micros: None, ..fence });
-        assert!(untimed.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).is_err());
+        assert!(untimed.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).is_err());
 
         let resumed = suspended(5, b"first", 40).step(StandingEvent::Restore { replaced_epoch: 5 }).unwrap();
-        let late = order.admit(&head(8), &resumed, AT, &owner()).unwrap_err();
+        let late = order.admit(Custody::Standalone, &head(8), &resumed, AT, &owner()).unwrap_err();
         assert!(late.is(&Kind::Conflict(ConflictKind::WriterEpochStale)), "a delayed order undoes nothing");
     }
 
@@ -208,7 +235,7 @@ mod tests {
             (control, operator, true),
         ] {
             let held = suspended_by(began_by.clone(), 5, b"first", 40);
-            match order.admit(&head(5), &held, AT, &sender) {
+            match order.admit(Custody::Standalone, &head(5), &held, AT, &sender) {
                 Ok(admitted) => assert!(runs && admitted.ends_suspension(), "{sender:?} under {began_by:?}"),
                 Err(refused) => {
                     assert!(!runs && refused.is(&Kind::Conflict(ConflictKind::Suspended)), "{sender:?} under {began_by:?}");
@@ -225,8 +252,8 @@ mod tests {
         assert_eq!(frozen.relied_on_by(SuspensionOrder::Freeze, 9).unwrap(), None);
         for act in [SuspensionOrder::Drop, SuspensionOrder::Rebuild] {
             let held = frozen.relied_on_by(act, 9).unwrap().unwrap();
-            assert!(order.admit(&head(5), &held, AT, &owner()).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
-            assert!(order.admit(&head(5), &held, AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
+            assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &owner()).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
+            assert!(order.admit(Custody::Standalone, &head(5), &held, AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
         }
     }
 
@@ -234,10 +261,10 @@ mod tests {
     fn a_statement_covers_one_database_and_an_operator_never_ends_a_suspension() {
         let fence = TerminalCut { position: 40, time_micros: Some(700) };
         let foreign = RestoreStatement { restored: Db(Uuid::from_u128(2)), ..named(5, b"first", fence) };
-        assert_eq!(foreign.admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap_err().code, crate::errors::RESTORE_STATEMENT);
-        let operator = RestoreStatement { restored: Db(ID), basis: RestoreBasis::NoInstallation { last_commit: AT.0 } };
-        assert!(!operator.admit(&head(5), &Standing::default(), AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
-        assert!(operator.admit(&head(5), &suspended(5, b"first", 40), AT, &SuspensionParty::operator("operator")).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
+        assert_eq!(foreign.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap_err().code, crate::errors::RESTORE_STATEMENT);
+        let operator = RestoreStatement { restored: Db(ID), basis: RestoreBasis::Standalone { last_commit: AT.0 } };
+        assert!(!operator.admit(Custody::Standalone, &head(5), &Standing::default(), AT, &SuspensionParty::operator("operator")).unwrap().ends_suspension());
+        assert!(operator.admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &SuspensionParty::operator("operator")).unwrap_err().is(&Kind::Conflict(ConflictKind::Suspended)));
     }
 
     /// A hold is a commit, so one that came after the operator looked refuses the order, also when it came between the
@@ -245,18 +272,18 @@ mod tests {
     #[test]
     fn an_operator_undoes_no_commit_it_did_not_see() {
         let serving = Standing::default();
-        for basis in [RestoreBasis::NoInstallation { last_commit: AT.0 }, RestoreBasis::Released { statement: [3; 32], last_commit: AT.0 }] {
+        for basis in [RestoreBasis::Standalone { last_commit: AT.0 }, RestoreBasis::Released { statement: [3; 32], last_commit: AT.0 }] {
             let order = RestoreStatement { restored: Db(ID), basis };
             for other in [41, 39] {
-                assert_eq!(order.admit(&head(5), &serving, Version(other), &SuspensionParty::operator("operator")).unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+                assert_eq!(order.admit(Custody::Standalone, &head(5), &serving, Version(other), &SuspensionParty::operator("operator")).unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
             }
-            let admitted = order.admit(&head(5), &serving, AT, &SuspensionParty::operator("operator")).unwrap();
+            let admitted = order.admit(Custody::Standalone, &head(5), &serving, AT, &SuspensionParty::operator("operator")).unwrap();
             assert!(admitted.covers(ID.as_u128(), false, 40));
             assert!(!admitted.covers(ID.as_u128(), false, 41), "a commit before the park");
             assert!(!admitted.covers(ID.as_u128(), true, 40) && !admitted.covers(2, false, 40));
         }
         let fence = TerminalCut { position: 40, time_micros: Some(700) };
-        let named = named(5, b"first", fence).admit(&head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap();
+        let named = named(5, b"first", fence).admit(Custody::Standalone, &head(5), &suspended(5, b"first", 40), AT, &owner()).unwrap();
         assert!(named.covers(ID.as_u128(), true, 41), "a suspension takes no commit, and its fence is compared instead");
     }
 

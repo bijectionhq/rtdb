@@ -296,7 +296,7 @@ impl CellLogs {
         let records = CollectionRecords::new(self.store.as_ref());
         let line = rtdb_history::frame_header::FrameCoordinates::default();
         records.open_loss_holds(lost, line, 0).await?;
-        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?, LossHoldDecision::NoInstallation, 0).await?;
+        let decided = records.decide_loss_holds(LossNamed::of(lost, line)?.admit(rtdb_history::disposal::Custody::Standalone, LossHoldDecision::Standalone).unwrap(), 0).await?;
         assert!(decided.is_some_and(|decided| decided.is_ok_and(|holds| holds.settled())));
         Ok(())
     }

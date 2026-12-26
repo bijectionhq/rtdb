@@ -1550,7 +1550,7 @@ impl Node {
         });
         match self.acts().restore(db, RestoreOrder {
             target: TerminalCut { position: target_position, time_micros: None },
-            statement: RestoreStatement { restored: db, basis: RestoreBasis::NoInstallation { last_commit } },
+            statement: RestoreStatement { restored: db, basis: RestoreBasis::Standalone { last_commit } },
             sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
             keep_as: None, window: None, retry_digest: digest, custody_edep: None,
         }).await? {
