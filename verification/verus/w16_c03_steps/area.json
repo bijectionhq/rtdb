@@ -51,6 +51,7 @@
     "proof::net_step::live_peer": "rust/crates/net/src/net_step.rs",
     "proof::net_step::reserved": "rust/crates/net/src/net_step.rs",
     "proof::net_step::names_endpoint": "rust/crates/net/src/net_step.rs",
+    "proof::laws::host_has_no_inner_component": "verification/verus/w16_c03_steps/laws.rs",
     "proof::net_step::names_memory": "rust/crates/net/src/net_step.rs",
     "proof::net_step::memory_offset": "rust/crates/net/src/net_step.rs",
     "proof::laws::memory_name_round_trip": "verification/verus/w16_c03_steps/laws.rs",
@@ -77,6 +78,11 @@
     "proof::laws::io_requires_a_live_sample_and_pending_timer": "verification/verus/w16_c03_steps/laws.rs"
   },
   "controls": {
+    "host_port_lost_before_resolution": {
+      "defect": "The check substitutes a default for the parsed port and admits port zero.",
+      "mutate": [{"file":"verification/verus/w16_c03_steps/laws.rs","find":"let accepted = net_step::names_endpoint(port, host, blank);","replace":"let accepted = net_step::names_endpoint(1, host, blank);"}],
+      "expect": [{"file":"verification/verus/w16_c03_steps/laws.rs","function":"host_has_no_inner_component","category":"assertion failed"}]
+    },
     "memory_non_scheme": {
       "defect": "A nonempty suffix turns a different scheme into a memory endpoint.",
       "mutate": [{"file":"rust/crates/net/src/net_step.rs","find":"if prefix[i] != scheme[i] { return None; }","replace":"if prefix[i] != scheme[i] { return Some(scheme.len()); }"}],

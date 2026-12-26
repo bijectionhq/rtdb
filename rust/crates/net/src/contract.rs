@@ -733,6 +733,12 @@ mod tests {
             assert!(crate::named_member_endpoint(&format!("{host}:42")).is_err());
         }
         assert_eq!(crate::named_member_endpoint("π:65535").unwrap(), ("π", u16::MAX));
+        for delimiter in ['/', ':', '[', ']', '\u{0085}', '\u{2003}', '\0'] {
+            for (left, right) in [("", "π"), ("π", "db"), ("π", "")] {
+                let endpoint = format!("{left}{delimiter}{right}:65535");
+                assert!(crate::named_member_endpoint(&endpoint).is_err());
+            }
+        }
         for endpoint in ["10.0.0.7:5432", "[::ffff:10.0.0.7]:5432"] {
             assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
         }

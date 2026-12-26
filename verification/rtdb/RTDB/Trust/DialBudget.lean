@@ -2,6 +2,20 @@ import Std
 
 namespace RTDB.Trust.DialBudget
 
+def delimiter (byte : UInt8) : Prop := byte ∈ [47, 58, 91, 93]
+
+def namedHost (port : Nat) (host : List UInt8) (blank : Bool) : Prop :=
+  port ≠ 0 ∧ host.length > 0 ∧ ¬ blank ∧ ∀ byte ∈ host, ¬ delimiter byte
+
+/-- No prefix or suffix can hide an embedded path, port or literal delimiter. -/
+theorem embedded_delimiter (port : Nat) (left right : List UInt8) (byte : UInt8)
+    (blank : Bool) (delimiterByte : delimiter byte) :
+    ¬ namedHost port (left ++ byte :: right) blank := by
+  intro accepted
+  exact accepted.2.2.2 byte (by simp) delimiterByte
+
+#print axioms embedded_delimiter
+
 def positive (remaining : Nat) : Prop := remaining ≠ 0
 
 /-- A saturated deadline can shorten the budget.

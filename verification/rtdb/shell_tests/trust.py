@@ -1828,6 +1828,12 @@ class TrustShellTests(ShellCase):
 
     def test_peer_io_lifetime_is_terminal(self):
         for law, original, mutant in (
+            ("the resolver receives the whole checked host and parsed port",
+             "c.is_whitespace() || c.is_control()", "c.is_ascii_whitespace()"),
+            ("the resolver receives the whole checked host and parsed port",
+             "step::names_endpoint(*port, host.as_bytes(), blank_or_control)", "step::names_endpoint(1, host.as_bytes(), false)"),
+            ("the resolver receives the whole checked host and parsed port",
+             "resolve_members(network, host, port, within).await?", "resolve_members(network, address, port, within).await?"),
             ("memory display and parsing share one scheme and preserve the complete name",
              'write!(f, "{MEMORY_SCHEME}{name}")', 'write!(f, "{name}")'),
             ("memory display and parsing share one scheme and preserve the complete name",

@@ -113,9 +113,24 @@ pub(crate) fn io_after_poll(timer_ready: Option<bool>) -> bool {
     matches!(timer_ready, Some(false))
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: dial_budget = RTDB.Trust.DialBudget.delimiter
+pub open spec fn reserved_spec(byte: u8) -> bool {
+    byte == 47 || byte == 58 || (byte == 91 || byte == 93)
+}
+
+// lean-link: dial_budget = RTDB.Trust.DialBudget.namedHost
+pub open spec fn names_endpoint_spec(port: u16, host: Seq<u8>, blank_or_control: bool) -> bool {
+    port != 0 && host.len() > 0 && !blank_or_control
+        && (forall|i: int| 0 <= i < host.len() ==> !reserved_spec(host[i]))
+}
+}
+
 /// Whether a byte of a host belongs to the syntax around it: `/`, `:`, `[` or `]`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> byte == 47 || byte == 58 || byte == 91 || byte == 93,
+    ensures out == reserved_spec(byte),
+        out <==> byte == 47 || byte == 58 || byte == 91 || byte == 93,
 ))]
 pub(crate) fn reserved(byte: u8) -> bool {
     byte == 47 || byte == 58 || byte == 91 || byte == 93
@@ -123,9 +138,11 @@ pub(crate) fn reserved(byte: u8) -> bool {
 
 /// The caller checks Unicode whitespace and controls. No host byte may be a delimiter.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> port != 0 && host@.len() > 0 && !blank_or_control
-        && (forall|i: int| 0 <= i < host@.len() ==> host@[i] != 47 && host@[i] != 58
-            && host@[i] != 91 && host@[i] != 93),
+    ensures
+        out == names_endpoint_spec(port, host@, blank_or_control),
+        out <==> port != 0 && host@.len() > 0 && !blank_or_control
+            && (forall|i: int| 0 <= i < host@.len() ==> host@[i] != 47 && host@[i] != 58
+                && host@[i] != 91 && host@[i] != 93),
 ))]
 #[allow(clippy::indexing_slicing, reason = "The index stays below the host byte count.")]
 pub(crate) fn names_endpoint(port: u16, host: &[u8], blank_or_control: bool) -> bool {

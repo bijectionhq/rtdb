@@ -5,6 +5,31 @@ namespace RTDB.Link.dial_budget
 
 open RTDB.Trust.DialBudget
 
+theorem link_reserved_spec (byte : UInt8) : reserved_spec byte ↔ delimiter byte := by
+  simp [reserved_spec, delimiter, or_assoc]
+
+theorem link_names_endpoint_spec (port : Nat) (host : List UInt8) (blank : Bool) :
+    names_endpoint_spec port host blank ↔ namedHost port host blank := by
+  simp only [names_endpoint_spec, namedHost, link_reserved_spec, and_assoc]
+  constructor
+  · rintro ⟨positivePort, present, clean, scan⟩
+    refine ⟨positivePort, present, clean, ?_⟩
+    intro byte member
+    obtain ⟨i, inside, rfl⟩ := exists_seqIndex member
+    exact scan i inside
+  · rintro ⟨positivePort, present, clean, every⟩
+    exact ⟨positivePort, present, clean, fun _ inside => every _ (seqIndex_mem inside)⟩
+
+theorem no_hidden_delimiter (port : Nat) (left right : List UInt8) (byte : UInt8)
+    (blank : Bool) (delimiterByte : reserved_spec byte) :
+    ¬ names_endpoint_spec port (left ++ byte :: right) blank := by
+  rw [link_names_endpoint_spec]
+  exact embedded_delimiter port left right byte blank ((link_reserved_spec byte).mp delimiterByte)
+
+#print axioms link_reserved_spec
+#print axioms link_names_endpoint_spec
+#print axioms no_hidden_delimiter
+
 theorem link_may_dial (left : Nat) : may_dial left ↔ positive left := by
   unfold may_dial positive
   omega

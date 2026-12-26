@@ -32,6 +32,15 @@ fn memory_name_reencodes(address: &[u8], scheme: &[u8]) {
     }
 }
 
+/// The byte tested at any offset of an admitted host cannot start a second address component.
+fn host_has_no_inner_component(host: &[u8], port: u16, blank: bool, at: usize) {
+    let accepted = net_step::names_endpoint(port, host, blank);
+    if accepted && at < host.len() {
+        let delimiter = net_step::reserved(host[at]);
+        assert(!delimiter && port > 0 && !blank);
+    }
+}
+
 /// Resolving the name and failing an earlier address both spend the same deadline.
 fn retries_cannot_renew_a_dial(start: u128, budget: u128, resolved: u128, retry: u128)
     requires start <= resolved <= retry,
