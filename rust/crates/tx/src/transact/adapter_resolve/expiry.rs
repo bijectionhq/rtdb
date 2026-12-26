@@ -4,7 +4,7 @@ use super::{*, predecessor_step::{ends_in, sought_ends}};
 
 pub(super) fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
     let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
-    let Some(deadline) = cells::expiry(stored)?.filter(|expiry| *expiry <= at.0) else { return Ok(None); };
+    let Some(deadline) = cells::expiry(stored)?.filter(|expiry| !rtdb_typed::model::expiry_live_at(Some(*expiry), at.0)) else { return Ok(None); };
     let version = expiry_event_version(event);
     Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
 }

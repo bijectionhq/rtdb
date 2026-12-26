@@ -23979,9 +23979,16 @@ rust/crates/tx/src/transact.rs	table_of_rows	shell	reads the one row effect of t
 rust/crates/tx/src/transact.rs	typed_request	shell	lowers literal unions and puts an empty submission together
 rust/crates/tx/src/transact.rs	with_publication_premises	shell	refuses parts that name different incarnations, and joins their claims
 rust/crates/tx/src/transact.rs	written_rows	shell	collects the rows of puts and deletes, and refuses a put without an id
+rust/crates/tx/src/transact/adapter_resolve/binding.rs	read_binding_probe	shell	Reads entity rows and binding state at the view cut and forwards both to descendant_probe, mapping invalid evidence to invalid_record
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	removal_ops	shell	Projects operations and continuation from named_ops for held copies
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	resolution_ops	shell	Passes the unit set, cut and byte budget to named_ops
 rust/crates/tx/src/transact/adapter_resolve/erasure.rs	versions	shell	Looks up the supplied row key in bound evidence and returns EvidenceUnavailable on a miss
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_event	shell	Reads the unmasked predecessor at the requested time and forwards the selected event to expired_put
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expired_put	shell	Projects only a Put and passes its decoded deadline to expiry_live_at before attaching the version and key
+rust/crates/tx/src/transact/adapter_resolve/expiry.rs	expiring_keys	shell	Scans the ranges from sought_ends and collects expiry addresses admitted by ends_in and admits_place
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_posted	shell	Projects version coordinates to EraseMark and forwards the erase to remove_posted, rejecting a missing batch
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	erase_row	shell	Digests each supplied unit and passes the unchanged versions, deadlines and permit to erase_posted
+rust/crates/tx/src/transact/adapter_resolve/lowering.rs	lowered	shell	Maps each ordered batch step to row_op, entry_op or engine_op and propagates the first error
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_binding_and_removable_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_read_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	add_guard_rows_keys	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
@@ -24005,7 +24012,7 @@ rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definitions_arc	shell
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	definitions_at	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	empty	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	ended_deadlines	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
-rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	erased_unit	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
+rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	erased_unit	shell	Passes the family answer and lazy marker read to closed_unit, with marker_told selecting the first decisive event
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	erases_in_parts	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	expiry_version	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step
 rust/crates/tx/src/transact/adapter_resolve/predecessor.rs	family_hold_versions	shell	thin predecessor-view wrapper delegating guard-row, unit-binding, cache, and series decisions to view_step

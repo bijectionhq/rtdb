@@ -5459,7 +5459,7 @@ class TransactionShellTests(ShellCase):
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expired_put(&key, ended, at)?", "expired_put(&key, ended, Timestamp::MAX)?"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
-             "cells::expiry(stored)?.filter(|expiry| *expiry <= at.0)",
+             "cells::expiry(stored)?.filter(|expiry| !rtdb_typed::model::expiry_live_at(Some(*expiry), at.0))",
              "cells::expiry(stored)?"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
