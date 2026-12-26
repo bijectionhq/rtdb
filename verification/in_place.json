@@ -26971,6 +26971,8 @@
         "rtdb_fold_core::erasure::ledger_mark::name_once": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::ledger_mark::older_of": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::erasure::left_step::answered": "rust/crates/fold-core/src/erasure/left_step.rs",
+        "rtdb_fold_core::erasure::left_walk::LeftOut::join_entries": "rust/crates/fold-core/src/erasure/left_walk.rs",
+        "rtdb_fold_core::erasure::left_walk::LeftOut::record_entry": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::all_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
         "rtdb_fold_core::erasure::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
@@ -27246,6 +27248,18 @@
           "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
           "find": "Some(at) => at >= required_version,\n        None => false,",
           "replace": "Some(at) => at >= required_version,\n        None => required_version == 0,"
+        },
+        "an_entry_changes_the_time_but_loses_its_position": {
+          "function": "rtdb_fold_core::erasure::left_walk::LeftOut::record_entry",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "record_position(&mut self.positions, position);",
+          "replace": "record_position(&mut self.positions, 0);"
+        },
+        "an_older_read_moves_the_table_erase_time_back": {
+          "function": "rtdb_fold_core::erasure::left_walk::LeftOut::join_entries",
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "self.t_e = latest_erase(self.t_e, more.t_e);",
+          "replace": "self.t_e = more.t_e;"
         },
         "a_join_omits_the_last_ledger_position": {
           "function": "rtdb_fold_core::erasure::left_walk::join_positions",

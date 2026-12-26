@@ -106,7 +106,7 @@ pub(super) fn latest_erase(held: Timestamp, incoming: Timestamp) -> Timestamp {
         btree_set_inv(final(positions)),
         final(positions)@ == old(positions)@.insert(position),
 ))]
-pub(super) fn record_position(positions: &mut BTreeSet<u64>, position: u64) {
+fn record_position(positions: &mut BTreeSet<u64>, position: u64) {
     #[cfg(verus_keep_ghost)]
     proof! {
         broadcast use vstd::laws_cmp::group_laws_cmp;
@@ -124,7 +124,7 @@ pub(super) fn record_position(positions: &mut BTreeSet<u64>, position: u64) {
         btree_set_inv(final(held)),
         forall|p: u64| #[trigger] final(held)@.contains(p) <==> old(held)@.contains(p) || more@.contains(p),
 ))]
-pub(super) fn join_positions(held: &mut BTreeSet<u64>, more: &BTreeSet<u64>) {
+fn join_positions(held: &mut BTreeSet<u64>, more: &BTreeSet<u64>) {
     #[cfg(verus_keep_ghost)]
     proof! {
         broadcast use vstd::laws_cmp::group_laws_cmp;
@@ -155,6 +155,36 @@ pub(super) fn join_positions(held: &mut BTreeSet<u64>, more: &BTreeSet<u64>) {
             let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]) == p;
             assert(held@.contains(*all[k]));
         }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl LeftOut {
+    /// A repeated position still contributes its erase time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires btree_set_inv(&old(self).positions),
+        ensures
+            btree_set_inv(&final(self).positions),
+            final(self).positions@ == old(self).positions@.insert(position),
+            final(self).t_e.0 == if old(self).t_e.0 < time.0 { time.0 } else { old(self).t_e.0 },
+    ))]
+    pub(super) fn record_entry(&mut self, position: u64, time: Timestamp) {
+        self.t_e = latest_erase(self.t_e, time);
+        record_position(&mut self.positions, position);
+    }
+
+    /// Two readings of the same issuer and table keep every position and the latest erase time.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires btree_set_inv(&old(self).positions), btree_set_inv(&more.positions),
+        ensures
+            btree_set_inv(&final(self).positions),
+            forall|p: u64| #[trigger] final(self).positions@.contains(p)
+                <==> old(self).positions@.contains(p) || more.positions@.contains(p),
+            final(self).t_e.0 == if old(self).t_e.0 < more.t_e.0 { more.t_e.0 } else { old(self).t_e.0 },
+    ))]
+    pub(super) fn join_entries(&mut self, more: &Self) {
+        self.t_e = latest_erase(self.t_e, more.t_e);
+        join_positions(&mut self.positions, &more.positions);
     }
 }
 

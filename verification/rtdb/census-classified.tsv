@@ -10637,6 +10637,7 @@ rust/crates/fold-core/src/erasure/mask.rs	leave_out	shell	thin erasure-mask shel
 rust/crates/fold-core/src/erasure/mask.rs	left_out	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	mark	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	may_name_version_of	shell	thin erasure-mask shell over verified mask_step and erasure steps
+rust/crates/fold-core/src/erasure/mask.rs	merge	shell	Dispatches ledger fields to join_step, open_runs and generation closure, copies or extends per-key boundaries, routes each issuer and table to LeftOut::join_entries, and clears derived projections and dependencies.
 rust/crates/fold-core/src/erasure/mask.rs	name_row	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	named_rows	shell	thin erasure-mask shell over verified mask_step and erasure steps
 rust/crates/fold-core/src/erasure/mask.rs	names_rows_of	shell	thin erasure-mask shell over verified mask_step and erasure steps

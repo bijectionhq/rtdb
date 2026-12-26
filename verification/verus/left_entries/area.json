@@ -15,6 +15,8 @@
     "proof::left_walk::latest_erase": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::record_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::join_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::LeftOut::record_entry": "rust/crates/fold-core/src/erasure/left_walk.rs",
+    "proof::left_walk::LeftOut::join_entries": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_position": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::first_left": "rust/crates/fold-core/src/erasure/left_walk.rs",
     "proof::left_walk::list_positions": "rust/crates/fold-core/src/erasure/left_walk.rs",
@@ -25,6 +27,40 @@
     "proof::laws::an_entry_is_told_once_for_a_table": "verification/verus/left_entries/laws.rs"
   },
   "controls": {
+    "an_old_entry_overwrites_a_newer_table_time": {
+      "defect": "Recording an older entry loses the time of the latest erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "self.t_e = latest_erase(self.t_e, time);",
+          "replace": "self.t_e = time;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "record_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_table_read_records_only_its_time": {
+      "defect": "Merging two readings updates the erase time but drops positions from the incoming reading.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "find": "join_positions(&mut self.positions, &more.positions);",
+          "replace": "if more.t_e.0 == 0 { join_positions(&mut self.positions, &more.positions); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "join_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_older_erase_replaces_the_table_time": {
       "defect": "A late read of an older entry moves the table's erase time back.",
       "mutate": [

@@ -1467,10 +1467,10 @@ rust/crates/fold-core/src/erasure/held_step.rs	rust/crates/fold-core	kernel	1	1	
 rust/crates/fold-core/src/erasure/join_step.rs	rust/crates/fold-core	kernel+test	12	10	0	0	0	0	0	0	2	0	10	0	bound_erases;closed_bounds;left_entries;mask_join;missed_erases
 rust/crates/fold-core/src/erasure/ledger_mark.rs	rust/crates/fold-core	kernel+test	12	8	1	0	0	0	0	0	3	0	9	0	ledger_mark
 rust/crates/fold-core/src/erasure/left_step.rs	rust/crates/fold-core	kernel	1	1	0	0	0	0	0	0	0	0	1	0	left_entries;settled_erases
-rust/crates/fold-core/src/erasure/left_walk.rs	rust/crates/fold-core	kernel+test	8	7	0	0	0	0	0	0	1	0	7	0	left_entries
+rust/crates/fold-core/src/erasure/left_walk.rs	rust/crates/fold-core	kernel+test	10	9	0	0	0	0	0	0	1	0	9	0	left_entries
 rust/crates/fold-core/src/erasure/mark_compare.rs	rust/crates/fold-core	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	bound_erases;closed_bounds;left_entries;missed_erases
 rust/crates/fold-core/src/erasure/mark_step.rs	rust/crates/fold-core	kernel	4	4	0	0	0	0	0	0	0	0	4	0	bound_erases;closed_bounds;left_entries;mark_order;mask_join;missed_erases;named_versions
-rust/crates/fold-core/src/erasure/mask.rs	rust/crates/fold-core	kernel+test	156	0	0	23	0	1	0	94	38	0	0	0	-
+rust/crates/fold-core/src/erasure/mask.rs	rust/crates/fold-core	kernel+test	157	0	0	23	0	0	0	95	39	0	0	0	-
 rust/crates/fold-core/src/erasure/mask/mask_step.rs	rust/crates/fold-core	kernel	21	16	2	0	0	0	0	0	0	3	18	0	typed_fold_core_steps
 rust/crates/fold-core/src/erasure/mask_step.rs	rust/crates/fold-core	kernel+test	9	3	1	0	0	0	0	0	2	3	4	0	compaction_step;deadline_rebuild;ledger_mark;masked_row;page_slots;restored_wake
 rust/crates/fold-core/src/erasure/missed_step.rs	rust/crates/fold-core	kernel+test	10	8	0	0	0	0	0	0	2	0	8	0	missed_erases

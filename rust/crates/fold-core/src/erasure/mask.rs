@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, conv
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::{ancestry::Ancestor, each_step::each_entry};
-use super::left_walk::{join_positions, latest_erase, record_position};
+use super::left_walk::latest_erase;
 use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, all_lacking, earlier, further, join, lacks, later, note, sooner, wider}, left_walk::{LeftInLedger, LeftKey, LeftOut, all_left, first_left}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}, named_walk::{all_named, any, first_named}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -418,8 +418,7 @@ impl LineageErasures {
         self.entries.insert((issuer, Version(position)));
         for table in tables {
             let left = self.left_out.entry((issuer, table.clone())).or_insert_with(|| LeftOut { t_e, positions: BTreeSet::new() });
-            left.t_e = latest_erase(left.t_e, t_e);
-            record_position(&mut left.positions, position);
+            left.record_entry(position, t_e);
         }
     }
 
@@ -919,9 +918,10 @@ impl LineageErasures {
         self.dependents = Dependents::default();
         self.closings.extend(closings);
         for ((issuer, table), left) in left_out {
-            let known = self.left_out.entry((*issuer, table.clone())).or_insert_with(|| left.clone());
-            known.t_e = latest_erase(known.t_e, left.t_e);
-            join_positions(&mut known.positions, &left.positions);
+            match self.left_out.entry((*issuer, table.clone())) {
+                Entry::Vacant(entry) => { entry.insert(left.clone()); }
+                Entry::Occupied(mut entry) => entry.get_mut().join_entries(left),
+            }
         }
     }
 
@@ -1252,6 +1252,24 @@ mod tests {
         assert_eq!(named, BTreeMap::from([(table.clone(), BTreeSet::from([iid(2), iid(3)]))]));
         assert_eq!(hidden(&others), [true, false, true, true], "a row that another issuer erased too stays hidden");
         assert!(masks.without_rows_erased_above([1; 16], 8).is_none());
+    }
+
+    #[test]
+    fn merging_left_rows_keeps_the_issuer_and_table_of_each_position() {
+        let a = TableRef::new("public", "a");
+        let b = TableRef::new("public", "b");
+        let mut masks = LineageErasures::default();
+        masks.leave_out([1; 16], 9, Timestamp(20), [&a]);
+        let mut more = LineageErasures::default();
+        more.leave_out([1; 16], 3, Timestamp(10), [&a, &b]);
+        more.leave_out([2; 16], 9, Timestamp(30), [&b]);
+        masks.extend(&more);
+        assert_eq!(masks.left_out(Some(&[a.clone()].into())), [([1; 16], 3), ([1; 16], 9)].into());
+        assert_eq!(masks.left_out(Some(&[b.clone()].into())), [([1; 16], 3), ([2; 16], 9)].into());
+        let mut receiver = LineageErasures::default();
+        receiver.extend_inherited(&masks);
+        assert_eq!(receiver.inherited_t_e(&a), Some(Timestamp(20)));
+        assert_eq!(receiver.inherited_t_e(&b), Some(Timestamp(30)));
     }
 
     #[test]
