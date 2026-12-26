@@ -52,6 +52,31 @@ def advancesDomain (partitioned keyed valued : Bool) : Entry → Bool
   | .row | .erases => !partitioned || keyed || valued
   | .places | .closes | .keeps => false
 
+/-- Whether expiry permits a put to contribute a partition value at its first valid instant. -/
+def arrives (expires : Option Int) (start : Int) : Prop :=
+  match expires with
+  | none => True
+  | some deadline => start < deadline
+
+/-- No instant of a live row can be missed by testing just the start.
+The key bucket still advances separately when this test fails. -/
+theorem arrives_iff_live_instant (expires : Option Int) (start : Int) :
+    arrives expires start ↔ ∃ instant : Int, start ≤ instant ∧
+      ∀ deadline, expires = some deadline → instant < deadline := by
+  cases expires with
+  | none => exact ⟨fun _ => ⟨start, Int.le_refl start, fun _ h => by cases h⟩, fun _ => True.intro⟩
+  | some stop =>
+    constructor
+    · intro before
+      refine ⟨start, Int.le_refl start, ?_⟩
+      intro deadline same
+      cases same
+      exact before
+    · rintro ⟨instant, begins, live⟩
+      change start < stop
+      have before := live stop rfl
+      omega
+
 /-- An epoch saturates here, and a checked epoch at this value is refused. -/
 def limit : Nat := 18446744073709551615
 

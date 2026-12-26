@@ -26603,6 +26603,7 @@ rust/crates/typed-memory/src/memory/ended_rows.rs	prune_active_candidates	shell	
 rust/crates/typed-memory/src/memory/ended_rows.rs	redact_receipts	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	remove_still_named	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
 rust/crates/typed-memory/src/memory/ended_rows.rs	rewrite_cut_table	shell	thin ended-rows shell delegating first-told, event-end and floor-commit rules to retention_step
+rust/crates/typed-memory/src/memory/epochs.rs	gates_erasure	shell	projects legal hold and binding membership for deletions into memory_step::epoch_gates_erasure
 rust/crates/typed-memory/src/memory/place_census.rs	census_frontier	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_hold	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step
 rust/crates/typed-memory/src/memory/place_census.rs	census_predecessor	shell	thin place-census shell delegating resume-cut and full-scope admission rules to retention_step

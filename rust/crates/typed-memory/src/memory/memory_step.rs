@@ -7,6 +7,26 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// A value enters a partition only if the row can still be live when its validity starts.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (expires matches Some(end) ==> start < end),
+))]
+// lean-link: memory_epoch = RTDB.Read.EpochSlice.arrives
+pub fn epoch_arrival(expires: Option<i64>, start: i64) -> bool {
+    match expires {
+        Some(deadline) => start < deadline,
+        None => true,
+    }
+}
+
+/// Only binding tables supply a flag. Creating a live binding leaves erasure unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (legal_hold || live_binding == Some(false)),
+))]
+pub fn epoch_gates_erasure(legal_hold: bool, live_binding: Option<bool>) -> bool {
+    legal_hold || matches!(live_binding, Some(false))
+}
+
 /// Access gate for `global_generations_at`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

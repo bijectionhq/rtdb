@@ -3961,9 +3961,9 @@ rust/crates/typed-memory/src/memory/decided.rs	rust/crates/typed-memory	kernel	2
 rust/crates/typed-memory/src/memory/decided_step.rs	rust/crates/typed-memory	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w7_typed_mem_steps
 rust/crates/typed-memory/src/memory/ended_rows.rs	rust/crates/typed-memory	kernel	14	0	0	0	0	0	0	14	0	0	0	0	-
 rust/crates/typed-memory/src/memory/engine_step.rs	rust/crates/typed-memory	kernel	20	17	0	0	0	0	0	0	0	3	17	0	w15_c07_steps
-rust/crates/typed-memory/src/memory/epochs.rs	rust/crates/typed-memory	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
+rust/crates/typed-memory/src/memory/epochs.rs	rust/crates/typed-memory	kernel	5	0	0	1	0	3	0	1	0	0	0	0	-
 rust/crates/typed-memory/src/memory/erase_turn.rs	rust/crates/typed-memory	kernel	2	1	0	0	0	0	0	0	0	1	1	0	erase_turn
-rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	39	25	0	0	0	0	0	0	0	14	25	0	typed_engine_steps
+rust/crates/typed-memory/src/memory/memory_step.rs	rust/crates/typed-memory	kernel	41	26	1	0	0	0	0	0	0	14	27	0	typed_engine_steps
 rust/crates/typed-memory/src/memory/place_census.rs	rust/crates/typed-memory	kernel	10	0	0	1	0	1	0	8	0	0	0	0	-
 rust/crates/typed-memory/src/memory/points.rs	rust/crates/typed-memory	kernel+test	5	0	0	0	0	4	0	0	1	0	0	0	-
 rust/crates/typed-memory/src/memory/predecessor.rs	rust/crates/typed-memory	kernel+test	79	0	0	5	0	0	1	72	1	0	0	0	-

@@ -11,6 +11,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// No visible instant escapes the arrival charge. Expiry at the start is already too late.
+pub fn epoch_arrival_covers_live_instants(start: i64, instant: i64, end: i64)
+    requires start <= instant < end,
+{
+    let charged = crate::memory_step::epoch_arrival(Some(end), start);
+    let ended = crate::memory_step::epoch_arrival(Some(start), start);
+    assert(charged && !ended);
+}
+
+/// A deletion of a binding and every edit to legal hold storage invalidate erasure.
+pub fn epoch_removal_invalidates_erasure(live: Option<bool>) {
+    let deletion = crate::memory_step::epoch_gates_erasure(false, Some(false));
+    let hold = crate::memory_step::epoch_gates_erasure(true, live);
+    let creation = crate::memory_step::epoch_gates_erasure(false, Some(true));
+    assert(deletion && hold && !creation);
+}
+
 /// No current table can revive a witness whose retained generation disappeared.
 pub fn lost_generation_blocks_ranges(current: u64, floor: u64, since: u64, predecessor: u64) {
     let table = crate::census_admission::table_admitted(true, true, true, true, None, Some(current), current);

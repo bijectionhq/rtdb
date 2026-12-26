@@ -37,9 +37,9 @@ impl State {
                 }
                 Write::Drop(table) => mask.record(Entry::Defines, false, held(table)),
                 Write::Put { table, row } => {
-                    let gates = table.is_legal_hold() || (binding::is_system_table(table) && !binding::is_live_system_row(table, row));
-                    // A row whose lifetime ends by the start of its valid time shows at no time, so it arrives at no value.
-                    let shows = row.expires.is_none_or(|end| end > row.valid.from);
+                    let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
+                    let gates = memory_step::epoch_gates_erasure(table.is_legal_hold(), live);
+                    let shows = memory_step::epoch_arrival(row.expires, row.valid.from);
                     mask.record_row(Entry::Row, gates, held(table), &row.key(), |column| row.partition_value(column)
                         .filter(|_| shows).and_then(|value| DomainBucket::of_partition(column, value)));
                 }
@@ -76,7 +76,9 @@ impl State {
 }
 
 /// Whether the rows of `table` decide what an erase reaches.
-fn gates_erasure(table: &TableName) -> bool { table.is_legal_hold() || binding::is_system_table(table) }
+fn gates_erasure(table: &TableName) -> bool {
+    memory_step::epoch_gates_erasure(table.is_legal_hold(), binding::is_system_table(table).then_some(false))
+}
 
 impl MemoryDatabase {
     /// The structural epochs in force at the head.

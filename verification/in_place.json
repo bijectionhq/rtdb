@@ -64645,6 +64645,8 @@
         "rtdb_typed_memory::memory::memory_step::decide_purge_slot": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::decide_put_origin": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::decide_slice_path": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::epoch_arrival": "rust/crates/typed-memory/src/memory/memory_step.rs",
+        "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::gate_global_generations": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::is_sole_edit": "rust/crates/typed-memory/src/memory/memory_step.rs",
         "rtdb_typed_memory::memory::memory_step::is_told_no_more": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -64774,6 +64776,18 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "        ChangeVisKind::TouchedOrErasedAddress => unrestricted,",
           "replace": "        ChangeVisKind::TouchedOrErasedAddress => true,"
+        },
+        "memory_epoch_arrival_at_expiry": {
+          "function": "rtdb_typed_memory::memory::memory_step::epoch_arrival",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "Some(deadline) => start < deadline,",
+          "replace": "Some(deadline) => start <= deadline,"
+        },
+        "memory_epoch_binding_creation_gates": {
+          "function": "rtdb_typed_memory::memory::memory_step::epoch_gates_erasure",
+          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
+          "find": "legal_hold || matches!(live_binding, Some(false))",
+          "replace": "legal_hold || matches!(live_binding, Some(true))"
         },
         "memory_feed_bounds_skips_clamp": {
           "function": "rtdb_typed_memory::memory::memory_step::decide_feed_bounds",

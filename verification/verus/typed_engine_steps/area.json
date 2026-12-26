@@ -6,6 +6,7 @@
     "rust/crates/typed/src/maintained/ranked_state.rs",
     "rust/crates/typed/src/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/epochs.rs",
     "rust/crates/typed-memory/src/memory/reads.rs",
     "rust/crates/typed-memory/src/memory/state.rs"
   ],
@@ -13,6 +14,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::memory_step::epoch_arrival": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
+    "proof::laws::epoch_arrival_covers_live_instants": "verification/verus/typed_engine_steps/laws.rs",
+    "proof::laws::epoch_removal_invalidates_erasure": "verification/verus/typed_engine_steps/laws.rs",
     "proof::census_admission::table_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
     "proof::census_admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
@@ -113,6 +118,16 @@
     "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
   },
   "controls": {
+    "memory_epoch_arrival_at_expiry": {
+      "defect": "A put whose expiry equals the first valid instant advances a value bucket.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "Some(deadline) => start < deadline,", "replace": "Some(deadline) => start <= deadline,"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "epoch_arrival", "category": "postcondition not satisfied"}]
+    },
+    "memory_epoch_binding_creation_gates": {
+      "defect": "A live binding creation advances erasure while its deletion leaves erasure unchanged.",
+      "mutate": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "find": "legal_hold || matches!(live_binding, Some(false))", "replace": "legal_hold || matches!(live_binding, Some(true))"}],
+      "expect": [{"file": "rust/crates/typed-memory/src/memory/memory_step.rs", "function": "epoch_gates_erasure", "category": "postcondition not satisfied"}]
+    },
     "census_admission_table_admitted": {
       "defect": "A different live generation inherits a witness.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/admission.rs", "find": "&& old_generation == sealed && now == sealed,", "replace": "&& old_generation == sealed,"}],
