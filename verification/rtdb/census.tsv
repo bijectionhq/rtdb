@@ -1551,7 +1551,7 @@ rust/crates/fold-core/src/erasure/bind_step.rs	rust/crates/fold-core	kernel	9	8	
 rust/crates/fold-core/src/erasure/bound_step.rs	rust/crates/fold-core	kernel	9	9	0	0	0	0	0	0	0	0	9	0	bound_fit
 rust/crates/fold-core/src/erasure/closed_bounds.rs	rust/crates/fold-core	kernel	4	4	0	0	0	0	0	0	0	0	4	0	closed_bounds
 rust/crates/fold-core/src/erasure/closed_runs.rs	rust/crates/fold-core	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
-rust/crates/fold-core/src/erasure/closes_step.rs	rust/crates/fold-core	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	closed_units
+rust/crates/fold-core/src/erasure/closes_step.rs	rust/crates/fold-core	kernel+test	7	2	2	0	0	0	0	0	1	2	4	0	closed_units
 rust/crates/fold-core/src/erasure/dependency.rs	rust/crates/fold-core	kernel+test	19	0	0	2	0	0	0	13	4	0	0	0	-
 rust/crates/fold-core/src/erasure/dependency_step.rs	rust/crates/fold-core	kernel	7	5	0	0	0	0	0	0	0	2	5	0	closed_bounds;receipt_dependency;w19_c17_steps
 rust/crates/fold-core/src/erasure/held_step.rs	rust/crates/fold-core	kernel	1	1	0	0	0	0	0	0	0	0	1	0	ledger_held

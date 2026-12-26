@@ -1,3 +1,5 @@
+import Std
+
 /-!
 # RTDB.Erase.ClosedUnits
 
@@ -11,6 +13,51 @@ deployment mints no unit twice, and an existing unit is admitted only through it
 -/
 
 namespace RTDB.Erase.ClosedUnits
+
+/-- Without a covering negative filter only the runs can settle the question. -/
+def needsLookup (retired : Nat) (runs : Option (Nat × Bool)) : Prop :=
+  match runs with
+  | none => True
+  | some (through, admits) => through < retired ∨ admits = true
+
+/-- Replacing one prefix with another must preserve the answer at every retirement. -/
+def sameCoverage (left right : Nat) : Prop :=
+  ∀ retired admits, needsLookup retired (some (left, admits)) ↔ needsLookup retired (some (right, admits))
+
+theorem coverage_iff (left right : Nat) : sameCoverage left right ↔ left = right := by
+  constructor
+  · intro same
+    have a := same left false
+    have b := same right false
+    simp [needsLookup] at a b
+    omega
+  · rintro rfl
+    exact fun _ _ => Iff.rfl
+
+structure Probe where
+  retired : Nat
+  runs : Option (Nat × Bool)
+
+/-- If the mask answers open, every issuer has a covering run with a negative filter.
+No other issuer can make up for a missing or stale run. -/
+theorem skipped_iff (probes : List Probe) :
+    (¬ ∃ p ∈ probes, needsLookup p.retired p.runs) ↔
+      ∀ p ∈ probes, ∃ through, p.runs = some (through, false) ∧ p.retired ≤ through := by
+  constructor
+  · intro skip p mem
+    have no : ¬ needsLookup p.retired p.runs := fun ask => skip ⟨p, mem, ask⟩
+    cases h : p.runs with
+    | none => simp [h, needsLookup] at no
+    | some pair =>
+      obtain ⟨through, admits⟩ := pair
+      cases admits <;> simp [h, needsLookup] at no
+      exact ⟨through, rfl, no⟩
+  · rintro each ⟨p, mem, ask⟩
+    obtain ⟨through, covered, le⟩ := each p mem
+    simp [covered, needsLookup, Nat.not_lt.mpr le] at ask
+
+#print axioms coverage_iff
+#print axioms skipped_iff
 
 /-- `closing`: the record itself closes the unit. `closed`: a record before it did. -/
 def barred (closing closed : Bool) : Bool := closing || closed

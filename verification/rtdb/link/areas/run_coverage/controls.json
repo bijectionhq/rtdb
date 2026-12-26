@@ -1,0 +1,23 @@
+[
+  {
+    "name": "an_unopened_ledger_skips_the_lookup",
+    "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "find": "|| admits, None => true },",
+    "replace": "|| admits, None => false },",
+    "theorem": "link_asks"
+  },
+  {
+    "name": "a_stale_filter_hides_the_retirement",
+    "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "find": "through < retired || admits,",
+    "replace": "through < retired && admits,",
+    "theorem": "link_asks"
+  },
+  {
+    "name": "a_shorter_prefix_can_replace_a_longer_one",
+    "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+    "find": "ensures out == (left == right),",
+    "replace": "ensures out == (left <= right),",
+    "theorem": "link_same_coverage"
+  }
+]

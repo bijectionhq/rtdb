@@ -33205,6 +33205,12 @@
           "find": ".saturating_add(self.generations)\n",
           "replace": ".wrapping_add(self.generations)\n"
         },
+        "a_shorter_prefix_replaces_a_longer_one": {
+          "function": "rtdb_fold_core::erasure::closes_step::same_coverage",
+          "file": "rust/crates/fold-core/src/erasure/closes_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        },
         "a_filter_authorizes_stale_runs": {
           "function": "rtdb_fold_core::erasure::closes_step::run_lookup",
           "file": "rust/crates/fold-core/src/erasure/closes_step.rs",

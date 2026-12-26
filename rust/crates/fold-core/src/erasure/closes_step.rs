@@ -24,6 +24,7 @@ pub enum Closes {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (left == right),
 ))]
+// lean-link: run_coverage = RTDB.Erase.ClosedUnits.sameCoverage
 pub(super) fn same_coverage(left: u64, right: u64) -> bool {
     left == right
 }
@@ -60,6 +61,7 @@ pub(super) fn run_lookup(retired: u64, through: u64, admits: bool) -> RunLookup 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match runs { Some((through, admits)) => through < retired || admits, None => true },
 ))]
+// lean-link: run_coverage = RTDB.Erase.ClosedUnits.needsLookup
 pub fn asks(retired: u64, runs: Option<(u64, bool)>) -> bool {
     match runs {
         Some((through, admits)) => match run_lookup(retired, through, admits) {
@@ -93,5 +95,8 @@ mod tests {
         assert!(!same_coverage(u64::MAX, 0));
         assert!(asks(u64::MAX, Some((0, false))));
         assert!(!asks(u64::MAX, Some((u64::MAX, false))));
+        assert_eq!(closes(false, asks(0, None)), Closes::Ask);
+        assert_eq!(closes(false, asks(1, Some((1, true)))), Closes::Ask);
+        assert_eq!(closes(true, asks(1, None)), Closes::Closed);
     }
 }
