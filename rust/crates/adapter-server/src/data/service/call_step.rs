@@ -151,6 +151,30 @@ pub(super) fn enters_scoped(cross_pool: bool, scoped: bool) -> bool { !cross_poo
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < limit <= most)))]
 pub(super) fn page_fits(limit: usize, most: usize) -> bool { 0 < limit && limit <= most }
 
+/// A read expands its query thirty-two times but retains only four copies of the continuation.
+/// Neither a malformed split nor a machine-word overflow can turn into a smaller reservation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> resumed <= whole && 32 * (whole - resumed) + 4 * resumed <= usize::MAX,
+    out matches Some(bytes) ==> bytes == 32 * (whole - resumed) + 4 * resumed,
+))]
+pub(super) fn read_charge(whole: usize, resumed: usize) -> Option<usize> {
+    let queries = whole.checked_sub(resumed)?.checked_mul(32)?;
+    let cursors = resumed.checked_mul(4)?;
+    queries.checked_add(cursors)
+}
+
+/// A family service without a member router cannot take a scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (service matches Some((_, true))),
+    out matches Some(selected) ==> service == Some((selected, true)),
+))]
+pub(super) fn family_service<T>(service: Option<(T, bool)>) -> Option<T> {
+    match service {
+        Some((selected, true)) => Some(selected),
+        Some((_, false)) | None => None,
+    }
+}
+
 /// Which field fails first, in wire admission order.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -377,6 +401,24 @@ pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_and_continuation_charges_never_wrap() {
+        assert_eq!(read_charge(11, 3), Some(268));
+        assert_eq!(read_charge(11, 11), Some(44));
+        assert_eq!(read_charge(0, 0), Some(0));
+        assert_eq!(read_charge(10, 11), None);
+        assert_eq!(read_charge(usize::MAX, 0), None);
+        assert_eq!(read_charge(usize::MAX, usize::MAX), None);
+        assert_eq!(read_charge(usize::MAX / 32 + 8, 8), None);
+    }
+
+    #[test]
+    fn only_a_configured_router_serves_a_family() {
+        assert_eq!(family_service::<u8>(None), None);
+        assert_eq!(family_service(Some((7, false))), None);
+        assert_eq!(family_service(Some((7, true))), Some(7));
+    }
 
     #[test]
     fn a_release_keeps_earlier_obligations_and_a_relay_needs_a_bound() {

@@ -68,11 +68,8 @@ impl DataService {
             };
             body.check_bytes(body.encoded_len())?;
             let resumed = body.resume_bytes();
-            let charged = charge(
-                admitted.memory(),
-                32 * (body.encoded_len() - resumed) + 4 * resumed,
-                1,
-            )?;
+            let bytes = read_reservation(body.encoded_len(), resumed)?;
+            let charged = charge(admitted.memory(), bytes, 1)?;
             let report = ReadReport::from(body.report_work);
             let relay = FamilyRelay {
                 steps: steps.clone(),
@@ -123,7 +120,7 @@ impl DataService {
     }
 
     pub(super) fn family_subjects(&self) -> Option<&FamilySubjects> {
-        self.0.family_subjects.as_ref().filter(|family| family.routing().is_some())
+        call_step::family_service(self.0.family_subjects.as_ref().map(|family| (family, family.routing().is_some())))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -173,7 +170,7 @@ impl DataService {
         let (selection, _) = Selection::open(query)?;
         let body_bytes = request.get_ref().encoded_len();
         let resumed = query.resume_bytes();
-        let charged_bytes = 32 * (body_bytes - resumed) + 4 * resumed;
+        let charged_bytes = read_reservation(body_bytes, resumed)?;
         let page = if request.get_ref().routed.is_some() {
             let UnaryRequest { admitted, metadata, body, .. } =
                 self.unary_request(request, UnaryBudget::Uncharged)?;

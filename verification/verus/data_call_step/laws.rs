@@ -4,6 +4,21 @@ use crate::call_step::{carried, enters_scoped, leaves, page_witness, reads_parke
 
 verus! {
 
+pub(crate) fn a_continuation_does_not_discount_the_query(whole: usize, resumed: usize) {
+    let combined = crate::call_step::read_charge(whole, resumed);
+    if let Some(total) = combined {
+        let query = crate::call_step::read_charge(whole - resumed, 0);
+        assert(query is Some);
+        assert(total == query->0 + 4 * resumed);
+        assert(total >= 4 * whole);
+    }
+}
+
+pub(crate) fn no_family_without_a_router<T>(service: T) {
+    let selected = crate::call_step::family_service(Some((service, false)));
+    assert(selected is None);
+}
+
 pub(crate) fn a_second_window_retains_custody<C>(custody: C, same_clock: bool) {
     let decision = crate::call_step::window(same_clock, Some(custody));
     assert(!same_clock ==> decision is Foreign);

@@ -1658,7 +1658,8 @@ rust/crates/adapter-server/src/data/service.rs	read_pin_register	shell	thin data
 rust/crates/adapter-server/src/data/service.rs	read_release	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read_replies	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read_reply_kind	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-server/src/data/service.rs	read_request_bytes	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-server/src/data/service.rs	read_request_bytes	shell	measures the encoded request without its observational flag and restores the original value
+rust/crates/adapter-server/src/data/service.rs	read_reservation	shell	converts an unrepresentable read_charge to a typed internal refusal before acquiring a memory reservation
 rust/crates/adapter-server/src/data/service.rs	read_right	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read_time_status	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-server/src/data/service.rs	read_with_report	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
@@ -1711,8 +1712,12 @@ rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues	shell	
 rust/crates/adapter-server/src/data/service/directory.rs	pending_row_dues_reply	shell	translates page, restore and refusal outcomes to protobuf variants
 rust/crates/adapter-server/src/data/service/directory.rs	reaction_debt	shell	delegates read authorization, budget, decoding and observation before releasing the reply
 rust/crates/adapter-server/src/data/service/directory.rs	restorable_floors	shell	delegates rights, decoding and inventory admission while retaining the backend release
+rust/crates/adapter-server/src/data/service/family.rs	descendant_binding_probe	shell	dispatches the routed request through unary admission or the peer through PublicCall and hands the authenticated read_descendant_probe reply to handoff_member
+rust/crates/adapter-server/src/data/service/family.rs	family_member_page	shell	charges the complete request via read_reservation and dispatches to read_family_member under the client's unary admission or the peer's PublicCall
 rust/crates/adapter-server/src/data/service/family.rs	family_subject_read	shell	uses family_witness to select the relay metadata and rechecks the account before handing off and yielding the page
+rust/crates/adapter-server/src/data/service/family.rs	family_subjects	shell	passes the configured service with the availability of its member router to family_service
 rust/crates/adapter-server/src/data/service/family.rs	handoff_member	shell	sets the witness from the delivery cutoff and spends that same delivery and cutoff on stream egress
+rust/crates/adapter-server/src/data/service/family.rs	read	shell	sends one member instruction and receives its matching command variant, mapping a closed stream or a second opener to incomplete
 rust/crates/adapter-server/src/data/service/family_subjects.rs	asked_member	shell	stands decides under which authority the member is read
 rust/crates/adapter-server/src/data/service/family_subjects.rs	authorized_member	shell	OwnerGrant::check decides before the target is asked for; skew_micros bounds the skew
 rust/crates/adapter-server/src/data/service/family_subjects.rs	capability	shell	gives the capability of either authority

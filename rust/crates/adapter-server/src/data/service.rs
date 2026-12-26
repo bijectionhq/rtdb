@@ -646,6 +646,12 @@ fn relayed_with_deadline<T>(
     Ok(request)
 }
 
+fn read_reservation(whole: usize, resumed: usize) -> Result<usize, Status> {
+    call_step::read_charge(whole, resumed).ok_or_else(|| {
+        internal_status("The encoded Read and continuation sizes cannot be charged", RefusalEffect::NotApplied)
+    })
+}
+
 /// The query admission charges the request without its observational flag.
 fn read_request_bytes(request: &mut proto::ReadRequest) -> usize {
     let report_work = std::mem::take(&mut request.report_work);
@@ -1395,8 +1401,8 @@ impl DataService {
         let continues = rtdb_adapter_api::typed::continues(&body.queries);
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
-        let query_bytes = read_request_bytes(&mut body) - resume_bytes;
-        let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
+        let bytes = read_reservation(read_request_bytes(&mut body), resume_bytes)?;
+        let charged = charge(admitted.memory(), bytes, 1)?;
         let response = self.route_read(admitted, request_metadata, body, egress, report, deadline).await?;
         Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), continues)))
     }

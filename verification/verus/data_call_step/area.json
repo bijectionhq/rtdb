@@ -17,6 +17,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::call_step::read_charge": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
+    "proof::laws::a_continuation_does_not_discount_the_query": "verification/verus/data_call_step/laws.rs",
+    "proof::laws::no_family_without_a_router": "verification/verus/data_call_step/laws.rs",
     "proof::call_step::window": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::call_step::page_route": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "proof::laws::a_second_window_retains_custody": "verification/verus/data_call_step/laws.rs",
@@ -51,6 +55,33 @@
     "proof::laws::no_unknown_lane_is_interactive": "verification/verus/data_call_step/laws.rs"
   },
   "controls": {
+    "charge_queries_as_cursors": {
+      "defect": "The caller reserves only the continuation rate for the expanded query.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "whole.checked_sub(resumed)?.checked_mul(32)?",
+        "replace": "whole.checked_sub(resumed)?.checked_mul(4)?"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "read_charge", "category": "postcondition not satisfied"}]
+    },
+    "omit_continuation_charge": {
+      "defect": "Continuation bytes are retained without being charged.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "let cursors = resumed.checked_mul(4)?;",
+        "replace": "let cursors = 0;"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "read_charge", "category": "postcondition not satisfied"}]
+    },
+    "no_member_router": {
+      "defect": "A configured family service without a member router is selected.",
+      "mutate": [{
+        "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
+        "find": "Some((_, false)) | None => None,",
+        "replace": "Some((selected, false)) => Some(selected), None => None,"
+      }],
+      "expect": [{"file": "rust/crates/adapter-server/src/data/service/call_step.rs", "function": "family_service", "category": "postcondition not satisfied"}]
+    },
     "meet_a_foreign_clock": {
       "defect": "A release on another clock can replace a local deadline.",
       "mutate": [{
