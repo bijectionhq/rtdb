@@ -597,6 +597,9 @@ impl SignerActivation {
 }
 
 impl PoolSignerSlot {
+    /// The signer under the activation that its pool names. Whoever makes one has the key from a source that it authenticated.
+    pub fn new(version: u64, key: PublicKey) -> Result<Self> { Self { version, key }.checked() }
+
     /// A slot as its pool's register holds it: valid, or refused.
     pub fn checked(self) -> Result<Self> {
         if self.valid() { Ok(self) } else { Err(invalid_transition()) }

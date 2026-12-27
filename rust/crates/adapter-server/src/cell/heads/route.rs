@@ -69,8 +69,7 @@ mod owner_feed;
 pub use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
 
-/// The root id under which a pool's node names that pool's own signer, as `rtdb.cell.v1.GrantRoots` does.
-pub const POOL_SIGNER_ROOT: &str = "pool-signer";
+pub use rtdb_adapter_api::evidence::pool_signer::POOL_SIGNER_ROOT;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;

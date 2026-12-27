@@ -134,7 +134,10 @@ impl<'a> ReplyVerifier<'a> {
     }
 
     /// Verifies the database's signed birth. Its pool can be an earlier one, because a move keeps the birth.
-    pub fn birth(&self, evidence: &cell::BirthEvidence) -> Result<Birth> {
+    pub fn birth(&self, evidence: &cell::BirthEvidence) -> Result<Birth> { self.born(evidence).map(|(_, birth)| birth) }
+
+    /// [`Self::birth`] with the frame that holds it.
+    pub(super) fn born(&self, evidence: &cell::BirthEvidence) -> Result<(SealedFrame, Birth)> {
         use cell::birth_evidence::Birth as Wire;
         let (sealed, frame, created) = match required(&evidence.birth)? {
             Wire::Created(created) => (&created.sealed, &created.frame, true),
@@ -150,7 +153,7 @@ impl<'a> ReplyVerifier<'a> {
         self.admit_writer(&frame)?;
         let birth = frame.birth(&AlignedFacts)?;
         if !step::birth_form_matches(birth.created().is_some(), created) { return Err(Invalid::Malformed.anomaly()); }
-        Ok(birth)
+        Ok((frame, birth))
     }
 
     /// Verifies that the request `principal` sent was decided with exactly
