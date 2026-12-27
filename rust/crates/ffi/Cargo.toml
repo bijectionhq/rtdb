@@ -51,7 +51,7 @@ rtdb-trust.workspace = true
 prost-types.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-rtdb-format.workspace = true
+rtdb-format = { path = "../format", default-features = false }
 
 [lints]
 workspace = true
