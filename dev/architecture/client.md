@@ -55,7 +55,7 @@ The one exception is a definition with a label column, which `Describe` does not
 | `Unsettled` | A step can still be applied, for up to an hour. Apply the same schema before another one. |
 
 The handle needs authority over the whole database, as `Describe` does.
-The hosted client looks again after 100 ms and at most every 5 s. It does not use the stream `WatchIndexCoverage` of the cell.
+The hosted client looks again after 100 ms and at most every 5 s.
 
 ### What became of a submission
 

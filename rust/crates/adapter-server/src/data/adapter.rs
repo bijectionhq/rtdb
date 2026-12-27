@@ -16,7 +16,7 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
-use crate::protocol::decode::data::{DecodedEraseStatus, DecodedPlanJoinOrder, DecodedRead};
+use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
 use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
 #[cfg(test)]
@@ -29,7 +29,6 @@ use crate::protocol::pages::{
 use super::adapter_step::{self, ReadCutRefusalKind};
 use super::writer_step::{Grant, WriterVerb, needs, verb_of};
 pub use super::writer_step::WriterPurpose;
-pub use rtdb_database::serving::PlannedJoinOrder;
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
@@ -519,57 +518,6 @@ impl ReadCall {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
-    }
-
-    pub(crate) async fn watch_index_coverage(
-        &self, table: rtdb_typed::model::TableName, selected: &proto::IndexCoverageScope,
-        after: Option<&proto::IndexCoverageCursor>, wait: Duration,
-    ) -> Outcome<proto::WatchIndexCoverageReply> {
-        use proto::watch_index_coverage_reply::State;
-        use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_typed::{query::Answer, read::Read};
-
-        self.admit_describe()?;
-        self.bound_scope().await?;
-        let until = self.monotonic.now().saturating_add(wait);
-        let scope = self.reader_scope();
-        let database = self.attachment();
-        let mut applied = database.watch_applied().await;
-        loop {
-            // Subscribe before capture so a publication during the Describe is observed on the next turn.
-            applied.mark_seen();
-            let at = database.linearizable_head().await.map_err(|error| refusal_of(&error))?.cut().basis.position();
-            let (read, delivery) = database.adapter_read(
-                vec![Read::Describe { table: table.clone() }.into()], Some(at), AdapterReadEvidence::None,
-                &scope, &self.cancellation, false,
-            ).await.map_err(|error| read_cut_refusal(self.database_id(), Some(at), &error))?;
-            let [answer] = read.answers.as_slice() else { return Err(Reason::Unavailable(proto::Empty {})); };
-            let Answer::Described(description) = &answer.answer else { return Err(Reason::Unavailable(proto::Empty {})); };
-            let staged = description.staged.iter().find(|stage| {
-                stage.name == selected.index && stage.identity.as_slice() == selected.identity.as_ref()
-                    && stage.owner.as_slice() == selected.lease_owner.as_ref()
-            }).map(typed_wire::described_stage_to_wire);
-            let revision = coverage_revision(at, read.incarnation, &read.coverage_publications, staged.as_ref());
-            let cursor = proto::IndexCoverageCursor { scope: Some(selected.clone()), revision: revision.to_vec().into() };
-            let state = match staged {
-                None => Some(State::StageGone(proto::Empty {})),
-                Some(stage) if after != Some(&cursor) => Some(State::Staged(stage)),
-                Some(_) if self.monotonic.now() >= until => Some(State::Unchanged(proto::Empty {})),
-                Some(_) => None,
-            };
-            if let Some(state) = state {
-                let _grant = delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
-                self.bound_scope_after_snapshot(self.monotonic.now()).await?;
-                return Ok(proto::WatchIndexCoverageReply { cursor: Some(cursor), state: Some(state) });
-            }
-            drop((read, delivery));
-            tokio::select! {
-                biased;
-                changed = applied.local_changed() => changed.map_err(|error| refusal_of(&error))?,
-                _ = self.monotonic.sleep_until(until) => {},
-                _ = self.cancellation.cancelled() => return Err(Reason::Unavailable(proto::Empty {})),
-            }
-        }
     }
 
     pub(crate) async fn lookup_wakeup_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
@@ -1079,69 +1027,6 @@ impl ReadCall {
                 }
             }
         })
-    }
-
-    async fn execute_join_order_plan(
-        &self,
-        request: &DecodedPlanJoinOrder,
-        scope: &ScopeFilter,
-        report: &rtdb_typed::read::ReadReport,
-    ) -> Outcome<rtdb_database::serving::PlannedJoinOrder> {
-        let database = self.database_id();
-        let until = self.monotonic.now().saturating_add(request.wait);
-        match (&self.database, request.at) {
-            (Reading::Replica { attachment, read, .. }, _) => attachment
-                .plan_join_order_replica(*read, until, &request.plan_request, scope, &self.cancellation, report)
-                .await
-                .map_err(|error| read_cut_refusal(database, request.at.exact(), &error)),
-            (Reading::Catalog(_), typed_wire::planning::PlanSelector::AtLeast(position)) => {
-                let min_cut = MinCut { position, until };
-                self.attachment()
-                    .plan_join_order_at_least(min_cut, &request.plan_request, scope, &self.cancellation, report)
-                    .await
-                    .map_err(|error| read_cut_refusal(database, None, &error))
-            }
-            (
-                Reading::Catalog(_),
-                typed_wire::planning::PlanSelector::Head | typed_wire::planning::PlanSelector::Exact(_),
-            ) => self
-                .attachment()
-                .plan_join_order(request.at.exact(), &request.plan_request, scope, &self.cancellation, report)
-                .await
-                .map_err(|error| read_cut_refusal(database, request.at.exact(), &error)),
-        }
-    }
-
-    /// Plans a bounded multiway join order at the admitted cut under the same authority,
-    /// replica suitability, cancellation, and post-snapshot scope recheck as typed reads.
-    pub(crate) async fn plan_join_order(
-        &self,
-        request: &DecodedPlanJoinOrder,
-        report: &rtdb_typed::read::ReadReport,
-    ) -> Outcome<rtdb_database::serving::PlannedJoinOrder> {
-        self.bound_scope().await?;
-        let scope = self.reader_scope();
-        if scope != ScopeFilter::Unrestricted {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: rtdb_principal::ROW_VISIBILITY.into(),
-            }));
-        }
-        let planned = match self.execute_join_order_plan(request, &scope, report).await {
-            Ok(planned) => planned,
-            Err(reason) => {
-                if let Err(refusal) = self.bound_scope().await {
-                    report.discard();
-                    return Err(refusal);
-                }
-                return Err(reason);
-            }
-        };
-        let snapshot = self.monotonic.now();
-        if let Err(refusal) = self.bound_scope_after_snapshot(snapshot).await {
-            report.discard();
-            return Err(refusal);
-        }
-        Ok(planned)
     }
 
     /// The row changes after the feed's position of each table its interests read, read at the head under the
@@ -1996,40 +1881,6 @@ async fn signed_cut(attachment: &HostedDatabase, covers: u64, cancellation: &Can
 
 fn unsealable_cut(cut: proto::Cut, inherited_through: Option<u64>) -> Reason {
     Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through })
-}
-
-fn coverage_revision(
-    position: u64, incarnation: u64,
-    publications: &[(u32, rtdb_value::coord::Version)],
-    staged: Option<&proto::described::PreparedIndex>,
-) -> [u8; 32] {
-    use prost::Message as _;
-    use sha2::{Digest as _, Sha256};
-
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.data.v1/index-coverage/v1\0");
-    digest.update(position.to_be_bytes());
-    digest.update(incarnation.to_be_bytes());
-    digest.update((publications.len() as u64).to_be_bytes());
-    for (shard, version) in publications {
-        digest.update(shard.to_be_bytes());
-        digest.update(version.0.to_be_bytes());
-    }
-    if let Some(staged) = staged {
-        digest.update(staged.encode_length_delimited_to_vec());
-    }
-    digest.finalize().into()
-}
-
-#[cfg(test)]
-#[test]
-fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit() {
-    use rtdb_value::coord::Version;
-
-    let stage = proto::described::PreparedIndex::default();
-    let revision = |published| coverage_revision(5, 1, &[(rtdb_value::coord::HOME_OWNER, Version(published))], Some(&stage));
-    assert_ne!(revision(7), revision(8));
-    assert_eq!(revision(8), revision(8));
 }
 
 fn erased_frame_time(

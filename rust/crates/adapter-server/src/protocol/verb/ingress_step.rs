@@ -268,7 +268,6 @@ pub(crate) enum WriterRead {
     OwnerCounterPage,
     ObserveTransitions,
     ReadGlobalGenerations,
-    WatchIndexCoverage,
     LookupReactionLane,
     LookupReactionLayout,
     ReadRecoveryCertificate,
@@ -281,7 +280,6 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
         WriterRead::OwnerCounterPage => Verb::OwnerCounterPage,
         WriterRead::ObserveTransitions => Verb::ObserveTransitions,
         WriterRead::ReadGlobalGenerations => Verb::ReadGlobalGenerations,
-        WriterRead::WatchIndexCoverage => Verb::WatchIndexCoverage,
         WriterRead::LookupReactionLane => Verb::LookupReactionLane,
         WriterRead::LookupReactionLayout => Verb::LookupReactionLayout,
         WriterRead::ReadRecoveryCertificate => Verb::ReadRecoveryCertificate,
@@ -292,8 +290,8 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs_witness(verb)))]
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
-        Verb::Read | Verb::PlaceCensus | Verb::PlanJoinOrder | Verb::ReadFences | Verb::OwnerCounterPage
-        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::WatchIndexCoverage | Verb::LookupReactionLane
+        Verb::Read | Verb::PlaceCensus | Verb::ReadFences | Verb::OwnerCounterPage
+        | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::LookupReactionLane
         | Verb::LookupReactionLayout | Verb::ReadRecoveryCertificate => true,
         Verb::SubscribeGlobalChanges | Verb::ListFenceEnrollments | Verb::SwapFenceLineage | Verb::ReadFenceActor
         | Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
@@ -424,7 +422,7 @@ mod tests {
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {
         for read in [
-            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::ObserveTransitions, WriterRead::WatchIndexCoverage,
+            WriterRead::ReadFences, WriterRead::OwnerCounterPage, WriterRead::ReadGlobalGenerations, WriterRead::ObserveTransitions,
             WriterRead::LookupReactionLane, WriterRead::LookupReactionLayout, WriterRead::ReadRecoveryCertificate,
         ] {
             assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));

@@ -109,8 +109,6 @@ rust/crates/adapter-api/src/typed/outcome_step.rs	rust/crates/adapter-api	kernel
 rust/crates/adapter-api/src/typed/owner_counter.rs	rust/crates/adapter-api	kernel+test	7	0	0	0	0	0	0	6	1	0	0	0	-
 rust/crates/adapter-api/src/typed/owner_counter/identity.rs	rust/crates/adapter-api	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w21_c07_steps
 rust/crates/adapter-api/src/typed/owner_counter_step.rs	rust/crates/adapter-api	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w24_c13_steps
-rust/crates/adapter-api/src/typed/planning.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	33	3	1	0	0	-
-rust/crates/adapter-api/src/typed/planning/planning_step.rs	rust/crates/adapter-api	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w18_c10_steps
 rust/crates/adapter-api/src/typed/purge.rs	rust/crates/adapter-api	kernel+test	37	0	0	0	0	0	0	31	6	0	0	0	-
 rust/crates/adapter-api/src/typed/purge_step.rs	rust/crates/adapter-api	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w23_c01_steps
 rust/crates/adapter-api/src/typed/reply_bytes.rs	rust/crates/adapter-api	kernel+test	10	0	0	1	0	0	0	6	3	0	0	0	-
@@ -229,7 +227,6 @@ rust/crates/adapter-server/src/data/service/fences.rs	rust/crates/adapter-server
 rust/crates/adapter-server/src/data/service/fences_step.rs	rust/crates/adapter-server	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w22_c12_steps
 rust/crates/adapter-server/src/data/service/globals.rs	rust/crates/adapter-server	kernel	11	0	0	0	0	0	0	11	0	0	0	0	-
 rust/crates/adapter-server/src/data/service/globals_step.rs	rust/crates/adapter-server	kernel+test	5	4	0	0	0	0	0	0	1	0	4	0	data_call_step;w23_c03_steps
-rust/crates/adapter-server/src/data/service/index_coverage.rs	rust/crates/adapter-server	kernel+test	5	0	0	0	0	0	0	2	3	0	0	0	-
 rust/crates/adapter-server/src/data/service/index_step.rs	rust/crates/adapter-server	kernel	6	3	0	0	0	0	0	0	0	3	3	0	peer_read_index
 rust/crates/adapter-server/src/data/service/owner_counters.rs	rust/crates/adapter-server	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-
 rust/crates/adapter-server/src/data/service/page_release.rs	rust/crates/adapter-server	kernel	8	0	0	1	0	0	0	7	0	0	0	0	-
@@ -1147,7 +1144,6 @@ rust/crates/conformance/src/adapter.rs	rust/crates/conformance	not-shipped	40	0	
 rust/crates/conformance/src/adapter/due_scope.rs	rust/crates/conformance	not-shipped	1	0	0	0	0	1	0	0	0	0	0	0	-
 rust/crates/conformance/src/adapter/erased_address.rs	rust/crates/conformance	not-shipped	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/conformance/src/adapter/family.rs	rust/crates/conformance	not-shipped	17	0	0	0	0	16	0	0	0	1	0	0	-
-rust/crates/conformance/src/adapter/planning.rs	rust/crates/conformance	not-shipped	2	0	0	0	0	2	0	0	0	0	0	0	-
 rust/crates/conformance/src/adapter/read_limits.rs	rust/crates/conformance	not-shipped	4	0	0	0	0	4	0	0	0	0	0	0	-
 rust/crates/conformance/src/adapter/submit.rs	rust/crates/conformance	not-shipped	8	0	0	0	0	4	0	0	3	1	0	0	-
 rust/crates/conformance/src/adapter/work.rs	rust/crates/conformance	not-shipped	8	0	0	0	0	8	0	0	0	0	0	0	-

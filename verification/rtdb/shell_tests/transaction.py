@@ -2529,26 +2529,6 @@ class TransactionShellTests(ShellCase):
             "    let (live_held, live_missing) = snapshot.live().section_coverage(key, cut);",
             ("    let (live_held, live_missing) = (snapshot.live().row_count().min(1), 0);",))
 
-    def test_watch_coverage_keeps_the_exact_diagnostic_label_in_its_scope(self):
-        shell = "section-coverage"
-        self.check_rejected_replacements(
-            shell, "Watch admits the same diagnostic label lengths as Prepare",
-            "scope.lease_owner.len(), StageLease::MAX_OWNER_BYTES",
-            ("if scope.lease_owner.is_empty() { usize::MAX } else { scope.lease_owner.len() }, StageLease::MAX_OWNER_BYTES", "0, StageLease::MAX_OWNER_BYTES",
-             "scope.lease_owner.len(), usize::MAX"))
-        self.check_rejected_replacements(
-            shell, "Watch binds the entire selector to its echoed cursor scope",
-            "after.scope.as_ref() == Some(scope), after.revision.len()",
-            ("true, after.revision.len()", "after.scope.as_ref() == Some(scope), 32"))
-        self.check_rejected_replacements(
-            shell, "Watch validates the selector before opening the writer route",
-            "if !valid_selector(scope, body.after.as_ref()) {",
-            ("if false {",))
-        self.check_rejected_replacements(
-            shell, "Watch matches the diagnostic label exactly even when it is empty",
-            "stage.owner.as_slice() == selected.lease_owner.as_ref()",
-            ("(selected.lease_owner.is_empty() || stage.owner.as_slice() == selected.lease_owner.as_ref())",))
-
     def test_prefetch_bounds_charge_and_batch_basis(self):
         horizon = "every history key prevents a cut-only prefetch"
         count = "the earliest count horizon reaches both the reader and its reuse account"

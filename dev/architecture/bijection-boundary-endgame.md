@@ -22,9 +22,9 @@ The same rule holds for authority and keys, and their records state what is cut 
 
 ## What is there today
 
-The six gRPC services declare 108 RPCs in `rust/proto/`, counted on 2026-12-27.
-`rtdb.data.v1.Data` has 38, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
-The internal `rtdb.peer.v1.PeerPort` has one more, which makes 109.
+The six gRPC services declare 106 RPCs in `rust/proto/`, counted on 2026-12-27.
+`rtdb.data.v1.Data` has 36, `rtdb.cell.v1.Cell` 31, `rtdb.operator.v1.Operator` 27, `rtdb.v1.Rtdb` 5, `rtdb.admin.v1.Admin` 6 and `rtdb.maintenance.v1.Maintenance` 1.
+The internal `rtdb.peer.v1.PeerPort` has one more, which makes 107.
 
 ## The six primitives
 
@@ -51,11 +51,11 @@ No primitive names a pool, a member, a shard or a route.
 | --- | --- |
 | `Submit` | Commit. A large batch is [one request](#one-submit-for-every-batch) of the stream. |
 | `SwapFenceLineage`, `Place` | Commit, as edits of a system table. |
-| `Read`, `PlanJoinOrder`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. A join order is a planner's matter and leaves the wire. |
+| `Read`, `ReadIndex`, `SealedRead` | Read. A sealed database is a cut that no longer moves. |
 | `ReadFences`, `ListFenceEnrollments`, `ReadGlobalGenerations`, `OwnerCounterPage`, `PlaceCensus`, `ReadPinRegister`, `RetainedFootprint`, `RestorableFloors`, `RetainedFloor`, `LogicalCensus`, `EraseStatus` | Read, over system tables. |
 | `ReadFenceActor` | Read, over the row of the caller itself. |
 | `PendingRowDues` | Read over the table of pending deadlines, then Watch. |
-| `Changes`, `SubscribeGlobalChanges`, `SealedChanges`, `WatchIndexCoverage`, `ObserveTransitions` | Watch. |
+| `Changes`, `SubscribeGlobalChanges`, `SealedChanges`, `ObserveTransitions` | Watch. |
 | `FamilyScan`, `FamilyMemberPage`, `FamilyRelayCapabilities`, `DescendantBindingProbe` | Peer. The router joins the members of a family below Read. |
 | `Handoff` | Peer. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |

@@ -284,10 +284,6 @@
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/data/adapter.rs::a_suspend_during_a_scoped_typed_change_poll_delivers_no_page"
     },
-    "rust/crates/adapter-server/src/data/adapter.rs::watch_index_coverage": {
-      "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-server/src/data/adapter.rs::index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit"
-    },
     "rust/crates/adapter-server/src/data/adapter/change_feed.rs::change_page": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-server/src/data/adapter/change_feed.rs::a_clock_premise_is_judged_at_the_keeper_lower_bound_and_rewoken_on_the_node_clock_after_it"

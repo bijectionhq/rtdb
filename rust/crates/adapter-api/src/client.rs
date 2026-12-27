@@ -26,7 +26,6 @@ use crate::{cell::v1 as cell, data::v1 as data, operator::v1 as operator, whole_
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = rtdb_wire::requirement::DATA_READ_PATH;
-    pub const PLAN_JOIN_ORDER: &str = "/rtdb.data.v1.Data/PlanJoinOrder";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
     pub const FAMILY_SCAN: &str = "/rtdb.data.v1.Data/FamilyScan";
@@ -34,7 +33,6 @@ pub mod data_paths {
     pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
-    pub const WATCH_INDEX_COVERAGE: &str = "/rtdb.data.v1.Data/WatchIndexCoverage";
     pub const SUBSCRIBE_GLOBAL_CHANGES: &str = "/rtdb.data.v1.Data/SubscribeGlobalChanges";
     pub const OWNER_COUNTER_PAGE: &str = "/rtdb.data.v1.Data/OwnerCounterPage";
     pub const OBSERVE_TRANSITIONS: &str = "/rtdb.data.v1.Data/ObserveTransitions";
@@ -298,17 +296,12 @@ where
             CheckedReplyCodec::new()).await
     }
 
-    unary!(
-        /// Bounded disclosure-safe multiway join-order planning at one admitted cut.
-        plan_join_order, data_paths::PLAN_JOIN_ORDER, data::PlanJoinOrderRequest, data::PlanJoinOrderReply
-    );
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
     unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
-    unary!(watch_index_coverage, data_paths::WATCH_INDEX_COVERAGE, data::WatchIndexCoverageRequest, data::WatchIndexCoverageReply);
     unary!(lookup_wakeup_layout, data_paths::LOOKUP_REACTION_LAYOUT, data::LookupReactionLayoutRequest, data::LookupReactionLayoutReply);
     unary!(wakeup_debt, data_paths::REACTION_DEBT, data::ReactionDebtRequest, data::ReactionDebtReply);
     unary!(lookup_wakeup_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);

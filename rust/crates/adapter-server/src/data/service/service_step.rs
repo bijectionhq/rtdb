@@ -2,7 +2,7 @@
 //!
 //! Covers authorization prechecks, scan-permit deadline gating, certified read-index
 //! admission and position bounds, relayed-page database checks, opening-head and demand
-//! counting rules, join-plan cut validation, witness forwarding/mode selection, submit
+//! counting rules, witness forwarding/mode selection, submit
 //! session frame matching, sealed-read cursor charging, and RPC dispatch grouping.
 //!
 //! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
@@ -144,24 +144,6 @@ pub fn counts_writer_certified_demand(
     eligible && is_catalog && has_routing
 }
 
-/// Whether a locally computed join-order plan answered at a compatible database and cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (same_db && may_leave_ok),
-))]
-pub fn planned_cut_valid(same_db: bool, may_leave_ok: bool) -> bool {
-    same_db && may_leave_ok
-}
-
-/// Whether a planned cut position carries a system timestamp (positive log position).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (position > 0),
-))]
-pub fn planned_cut_has_time(position: u64) -> bool {
-    position > 0
-}
-
 /// Whether a relayed response attaches the origin witness header for a routed downstream caller.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -266,24 +248,6 @@ pub fn sealed_read_charges_cursor(resume_bytes: usize) -> bool {
 ))]
 pub fn place_census_has_epoch(has_writer_epoch: bool) -> bool {
     has_writer_epoch
-}
-
-/// Whether a join-plan request names the same database as the supplied peer read-index basis.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == same_database,
-))]
-pub fn plan_database_matches_basis(same_database: bool) -> bool {
-    same_database
-}
-
-/// Whether a typed read or join-plan request comes from an unrestricted row-visibility reader.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == is_unrestricted,
-))]
-pub fn read_visibility_unrestricted(is_unrestricted: bool) -> bool {
-    is_unrestricted
 }
 
 /// Maps a data-service path category code (`1..=3`) to its top-level dispatch group.

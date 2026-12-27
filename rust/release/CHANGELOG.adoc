@@ -229,6 +229,12 @@ A call of one is refused as unimplemented.
 A reader of a pool feed goes on with `PoolWatch` from the position it holds, which repairs an expired keeper range or refuses with `CursorExpired`.
 A caller that attaches a fork hears from `Attach` itself whether the fork was still open.
 
+=== RTDB alone plans its queries
+
+`PlanJoinOrder` and `WatchIndexCoverage` are gone from `rtdb.data.v1.Data`, with their messages and the feature `typed.plan-join-order`.
+RTDB plans the queries that it runs, and the `PlanReceipt` in the work of a read still tells the choice.
+A caller that prepares an index reads the coverage of its stage from a `Describe` query of `Read`, and repeats the query while the stage is incomplete.
+
 === A family's erasure fence is stored under new keys
 
 The step is a reset for a cell whose databases have forked, or have placed or lost a retention hold.

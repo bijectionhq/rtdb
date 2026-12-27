@@ -86,8 +86,6 @@ pub struct AdapterRows {
     pub birth: Option<Box<rtdb_log::sealed_frame::SealedBirth>>,
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub scan: Option<ScanPage>,
-    /// Catalog publications captured for Describe, including all held placed owners.
-    pub coverage_publications: Vec<(u32, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub work: Vec<QueryWork>,
     pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
@@ -701,10 +699,6 @@ async fn read_typed_at_mode_inner(
     let answers = result.answers;
     let recorded_answers = records.answers;
     let fuse_records = records.components;
-    let mut coverage_publications = Vec::new();
-    if queries.iter().any(Query::is_describe) {
-        coverage_publications.push((rtdb_writer::cut_evidence::HOME_OWNER, head.state().catalog().at()));
-    }
     if let (Some((_, io)), Some(zones), Some(index)) = (&observation, &shared_zm_stats, &shared_index_stats)
         && let Ok(zones) = zones.lock() && let Ok(index) = index.lock()
     {
@@ -747,7 +741,7 @@ async fn read_typed_at_mode_inner(
         order_time: head.order_time(cut),
         cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: merged_work,
-        global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
+        global_generations: None, read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
     })
 }

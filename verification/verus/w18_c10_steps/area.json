@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for join-order plans, directory answers, node openings, text phrases, derived codecs and read allocations.",
+  "summary": "Pure decisions for directory answers, node openings, text phrases, derived codecs and read allocations.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/floors.rs",
-    "rust/crates/adapter-api/src/typed/planning.rs",
     "rust/crates/adapter-server/src/verbs/directory.rs",
     "rust/crates/session/src/node_runtime.rs",
     "rust/crates/text/src/query.rs",
@@ -17,17 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::planning_step::identifier_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::optional_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::wait_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::names_some": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::dependencies_fit": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::orders_each": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::ordinal_of": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::ordinals": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::places": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::names_database": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-    "proof::planning_step::all_said": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
     "proof::directory_step::exact_cut": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::bound_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
     "proof::directory_step::footprint_fits": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
@@ -105,8 +93,6 @@
     "proof::allocation_step::reads_nothing": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::allocation_step::entries_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
     "proof::allocation_step::runs_stand": "rust/crates/columnar/src/read_allocation/allocation_step.rs",
-    "proof::laws::ordinals_come_back_as_they_went": "verification/verus/w18_c10_steps/laws.rs",
-    "proof::laws::an_id_of_zeros_names_no_database": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::accepted_owner_pages_advance": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::birth_claims_exclude_one_origin": "verification/verus/w18_c10_steps/laws.rs",
     "proof::laws::a_head_never_moves_and_stands": "verification/verus/w18_c10_steps/laws.rs",
@@ -455,193 +441,6 @@
         {
           "file": "rust/crates/adapter-server/src/verbs/directory/directory_step.rs",
           "function": "bound_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_identifier_fits": {
-      "defect": "Takes a name of no bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    length != 0 && length <= most\n",
-          "replace": "    length <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "identifier_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_optional_fits": {
-      "defect": "Refuses a step that leaves its column out.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "optional_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_wait_fits": {
-      "defect": "Refuses the longest wait that is allowed.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    wait <= most\n",
-          "replace": "    wait < most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "wait_fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_names_some": {
-      "defect": "Takes a plan without steps.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "names_some",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_dependencies_fit": {
-      "defect": "Takes a step behind any number of others.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    parents <= most && barriers <= most\n",
-          "replace": "    parents <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "dependencies_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_orders_each": {
-      "defect": "Takes an answer that leaves a step out.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    ordered == steps\n",
-          "replace": "    ordered <= steps\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "orders_each",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_ordinal_of": {
-      "defect": "Sends every step as the first one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "{ None } else { Some(place as u32) }",
-          "replace": "{ None } else { Some(0) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "ordinal_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_ordinals": {
-      "defect": "Refuses places that the wire can hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    Some(wire)\n}",
-          "replace": "    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "ordinals",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_places": {
-      "defect": "Loses the order that an answer gives.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    named\n}",
-          "replace": "    Vec::new()\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "places",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_names_database": {
-      "defect": "Takes the id of zeros for that of a database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    false\n}",
-          "replace": "    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "names_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c10_plan_all_said": {
-      "defect": "Reads the flag of clear fields as that of admitted rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "=> Some((rows, clear, units, expiry)),",
-          "replace": "=> Some((clear, rows, units, expiry)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "function": "all_said",
           "category": "postcondition not satisfied"
         }
       ]

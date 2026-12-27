@@ -259,23 +259,6 @@ pub(super) fn recovery_request(database: bool, named: bool, epoch: u64, challeng
     RecoveryRequest::Accept
 }
 
-/// The lease owner is a diagnostic label, which may be empty.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (declared && identity == 32 && owner <= bound),
-))]
-// lean-link: data_call_step = RTDB.Read.DataAdmission.selector
-pub(super) fn coverage_selector(declared: bool, identity: usize, owner: usize, bound: usize) -> bool {
-    declared && identity == 32 && owner <= bound
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (same_scope && revision == 32),
-))]
-// lean-link: data_call_step = RTDB.Read.DataAdmission.resume
-pub(super) fn coverage_resume(same_scope: bool, revision: usize) -> bool {
-    same_scope && revision == 32
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (epoch > 0 && cursor <= bound),
 ))]

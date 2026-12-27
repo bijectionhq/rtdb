@@ -2443,18 +2443,8 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("scalar-trace", law, original, (mutant,))
 
-    def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
+    def test_a_certified_read_is_bound_to_the_peer_basis(self):
         for law, original, mutants in (
-            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
-              "            let (admission, captured_head) = self.admit_cut(at).await?;"),
-             (("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
-               "            let (admission, captured_head) = unchecked;"),)),
-            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             "                    let exact = at.selected(&head)?;", ("                    let exact = None;",)),
-            ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             "        let at = self.replica_cut(read, until)?;\n        self.plan_join_order_cut(",
-             ("        let at = TypedCut::Head;\n        self.plan_join_order_cut(",)),
             ("the certified read is bound to the peer basis before it is opened",
              ("\"The certified follower did not admit the read\", RefusalEffect::NotApplied));\n"
               "        };\n"

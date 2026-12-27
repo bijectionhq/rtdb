@@ -364,7 +364,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`sealed-changes`](shells/sealed-changes.json) | 67 | 4 | - | `adapter-server`, `catalog`, `cell`, `database`, `fold-persisted`, `format`, `host`, `maintenance`, `typed-memory`, `typed`, `writer` |
 | [`seat-candidates`](shells/seat-candidates.json) | 1 | 0 | - | `cell-membership` |
 | [`seat-roll`](shells/seat-roll.json) | 50 | 1 | - | `cell`, `host`, `log`, `writer` |
-| [`section-coverage`](shells/section-coverage.json) | 35 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
+| [`section-coverage`](shells/section-coverage.json) | 31 | 3 | - | `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
 | [`segment-unit-filter`](shells/segment-unit-filter.json) | 20 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
 | [`series-slots`](shells/series-slots.json) | 3 | 0 | - | `fold-persisted`, `format` |
 | [`shard-arm-observations`](shells/shard-arm-observations.json) | 3 | 0 | - | `tx` |

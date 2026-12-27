@@ -1675,7 +1675,7 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `ReadGlobalGenerations`, `LookupReactionLane`, `LookupReactionLayout`, `WatchIndexCoverage`) and each `SubscribeGlobalChanges` page, from `ReadCall::answer_release` after the capture.
+  - The writer-port unary reads (`ReadFences`, `OwnerCounterPage`, `ReadGlobalGenerations`, `LookupReactionLane`, `LookupReactionLayout`) and each `SubscribeGlobalChanges` page, from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.
@@ -2126,8 +2126,10 @@ Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a
 Callers can finish a validated `JoinOrderDecision::Static` before dispatch, with no statistics or read authority.
 Competing alternatives still require source admission, including reader scope for materialized counts.
 Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committed table statistics unavailable.
-Remote multiway join-order planning executes the exact same `rtdb_typed::planning::plan_join_order_from_source` planner inside `HostedDatabase::plan_join_order` over unary `rtdb.data.v1.Data/PlanJoinOrder` (capability `typed.plan-join-order`, 64 KiB pre-decode receive ceiling, `Route::Read` admission, read-index / bounded replica routing, custody `edep_evidence`, and `AdapterReadDelivery` + `AnswerRelease` + `GATEWAY_RELAY_WITNESS_HEADER` protected delivery).
-Requests carry only structural relationship metadata (never raw sketches or client-supplied table counts), disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants, and both server and client validate permutation bijection, parent/barrier precedence, and receipt consistency without downgrading transport, admission, authority, or malformed-reply refusals into static fallback.
+`rtdb_database::feeds::plan_join_order_at` runs the same `rtdb_typed::planning::plan_join_order_from_source` over the durable statistics of one captured head.
+Disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, and untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants.
+No RPC asks for a join order: planning belongs to the engine that runs the query, and a caller sees it only as the `PlanReceipt` in the work of its own read.
+A caller that waits for a staged index repeats a `Describe` query of `Read`, whose answer tells the coverage of each stage.
 
 `rtdb_typed::planning::plan_join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
 These are planning units only, and emission costs up to left times right pairs for every strategy.

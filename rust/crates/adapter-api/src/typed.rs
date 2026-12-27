@@ -24,7 +24,6 @@ pub mod analytical;
 pub mod append;
 pub mod epochs;
 pub mod owner_counter;
-pub mod planning;
 pub mod rows;
 pub mod changes;
 pub mod wakeup;
@@ -264,7 +263,7 @@ pub fn described_to_wire(answer: &Described) -> proto::Described {
     }
 }
 
-pub fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::PreparedIndex {
+fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::PreparedIndex {
     proto::described::PreparedIndex {
         name: stage.name.clone(),
         identity: Bytes::copy_from_slice(&stage.identity),

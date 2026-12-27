@@ -21,13 +21,11 @@ pub enum Verb {
     SwapFenceLineage,
     ReadFenceActor,
     Read,
-    PlanJoinOrder,
     ReadIndex,
     FamilyRelayCapabilities,
     FamilyScan,
     FamilyMemberPage,
     DescendantBindingProbe,
-    WatchIndexCoverage,
     Place,
     PlaceCensus,
     Submit,
@@ -136,9 +134,9 @@ pub(crate) fn work(verb: Verb) -> Work {
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
         Verb::ReadFences | Verb::OwnerCounterPage | Verb::ReadGlobalGenerations | Verb::ObserveTransitions | Verb::SubscribeGlobalChanges
-        | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::PlanJoinOrder | Verb::ReadIndex
+        | Verb::ListFenceEnrollments | Verb::ReadFenceActor | Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
-        | Verb::WatchIndexCoverage | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
+        | Verb::Place | Verb::PlaceCensus | Verb::Changes | Verb::SealedChanges
         | Verb::SealedRead | Verb::LookupReactionLane | Verb::LookupReactionLayout | Verb::PendingRowDues
         | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::LogicalCensus

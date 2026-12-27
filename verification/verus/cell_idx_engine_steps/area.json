@@ -61,15 +61,11 @@
     "proof::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::is_opening_head_read": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::counts_writer_certified_demand": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::planned_cut_valid": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::planned_cut_has_time": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::relay_witness_forwards": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::feed_witness_mode": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::submit_frame_matches_session": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::sealed_read_charges_cursor": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::place_census_has_epoch": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::plan_database_matches_basis": "rust/crates/adapter-server/src/data/service/service_step.rs",
-    "proof::service_step::read_visibility_unrestricted": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::service_step::dispatch_group_of": "rust/crates/adapter-server/src/data/service/service_step.rs",
     "proof::records_step::next_route_generation": "rust/crates/cell-records/src/records/records_step.rs",
     "proof::records_step::inherits_founder_lineage": "rust/crates/cell-records/src/records/records_step.rs",
@@ -904,40 +900,6 @@
         }
       ]
     },
-    "service_step_planned_cut_ignores_db": {
-      "defect": "Planned cut validation ignores database mismatch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    same_db && may_leave_ok\n}",
-          "replace": "{\n    may_leave_ok\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "planned_cut_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "service_step_planned_cut_time_at_zero": {
-      "defect": "Position zero reports a system timestamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    position > 0\n}",
-          "replace": "{\n    position >= 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "planned_cut_has_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "service_step_witness_forwards_unrouted": {
       "defect": "Unrouted response forwards internal relay witness header.",
       "mutate": [
@@ -1019,40 +981,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "function": "place_census_has_epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "service_step_plan_db_allows_foreign": {
-      "defect": "Join plan basis check accepts a foreign database.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    same_database\n}",
-          "replace": "{\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "plan_database_matches_basis",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "service_step_read_vis_admits_restricted": {
-      "defect": "Read visibility check admits restricted readers.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    is_unrestricted\n}",
-          "replace": "{\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "read_visibility_unrestricted",
           "category": "postcondition not satisfied"
         }
       ]

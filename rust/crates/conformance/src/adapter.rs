@@ -3,7 +3,6 @@
 mod due_scope;
 mod erased_address;
 mod family;
-mod planning;
 mod read_limits;
 mod work;
 mod submit;
@@ -882,7 +881,6 @@ impl crate::HostedCase {
             Self::UnitBindingAdoption => adapter.binding_adoption().await,
             Self::FamilySubjectHits => adapter.family_subject_hits().await,
             Self::FamilyMemberRelay => adapter.family_member_relay().await,
-            Self::PlanJoinOrder => adapter.plan_join_order().await,
             Self::UnwitnessedRead => adapter.unwitnessed_read().await,
         }
     }

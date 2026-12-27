@@ -42,13 +42,6 @@
     "theorem": "link_recovery_request_spec"
   },
   {
-    "name": "reject_the_longest_label",
-    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "find": "out == (declared && identity == 32 && owner <= bound)",
-    "replace": "out == (declared && identity == 32 && owner < bound)",
-    "theorem": "link_coverage_selector"
-  },
-  {
     "name": "unscoped_owner_feed_crosses_pools",
     "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
     "find": "out == (cross_pool ==> has_owner)",
@@ -61,12 +54,5 @@
     "find": "out == (epoch > 0 && cursor <= bound)",
     "replace": "out == (epoch > 0)",
     "theorem": "link_sweep_scope"
-  },
-  {
-    "name": "reuse_a_cursor_across_scopes",
-    "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-    "find": "out == (same_scope && revision == 32)",
-    "replace": "out == (revision == 32)",
-    "theorem": "link_coverage_resume"
   }
 ]

@@ -167,10 +167,10 @@ The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
-| `Read`, `PlanJoinOrder`, `ReadFences`, `ReadGlobalGenerations`, `SubscribeGlobalChanges`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
+| `Read`, `ReadFences`, `ReadGlobalGenerations`, `SubscribeGlobalChanges`, `Changes`, `LookupReactionLane`, `LookupReactionLayout` | A grant to read | Nothing |
 | `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `PlaceCensus` | The right to footprints | Nothing |
-| `OwnerCounterPage`, `WatchIndexCoverage` | A grant to read. The first also needs a scope without a row limit | Nothing |
+| `OwnerCounterPage` | A grant to read, with a scope without a row limit | Nothing |
 | `ReadFenceActor`, `ListFenceEnrollments` | A grant to read | Nothing. Also a caller in the audience hears of its own actor alone |
 | `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
 | `Submit` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |

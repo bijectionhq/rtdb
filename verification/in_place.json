@@ -410,17 +410,6 @@
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::retry_fields": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::settle": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
         "rtdb_adapter_api::typed::owner_counter::owner_counter_step::wait": "rust/crates/adapter-api/src/typed/owner_counter_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::all_said": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::dependencies_fit": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::identifier_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::names_database": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::names_some": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::optional_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::orders_each": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::ordinal_of": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::ordinals": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::places": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-        "rtdb_adapter_api::typed::planning::planning_step::wait_fits": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::holds_admitted": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::leads_family": "rust/crates/adapter-api/src/typed/purge_step.rs",
         "rtdb_adapter_api::typed::purge::purge_step::log_is_held": "rust/crates/adapter-api/src/typed/purge_step.rs",
@@ -2872,72 +2861,6 @@
           "find": "=> opened == marker && cap < above,",
           "replace": "=> opened == marker && cap <= above,"
         },
-        "w18_c10_plan_all_said": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::all_said",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "=> Some((rows, clear, units, expiry)),",
-          "replace": "=> Some((clear, rows, units, expiry)),"
-        },
-        "w18_c10_plan_dependencies_fit": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::dependencies_fit",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    parents <= most && barriers <= most\n",
-          "replace": "    parents <= most\n"
-        },
-        "w18_c10_plan_identifier_fits": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::identifier_fits",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    length != 0 && length <= most\n",
-          "replace": "    length <= most\n"
-        },
-        "w18_c10_plan_names_database": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::names_database",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    false\n}",
-          "replace": "    true\n}"
-        },
-        "w18_c10_plan_names_some": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::names_some",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    count >= 1 && count <= most\n",
-          "replace": "    count <= most\n"
-        },
-        "w18_c10_plan_optional_fits": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::optional_fits",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        },
-        "w18_c10_plan_orders_each": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::orders_each",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    ordered == steps\n",
-          "replace": "    ordered <= steps\n"
-        },
-        "w18_c10_plan_ordinal_of": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::ordinal_of",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "{ None } else { Some(place as u32) }",
-          "replace": "{ None } else { Some(0) }"
-        },
-        "w18_c10_plan_ordinals": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::ordinals",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    Some(wire)\n}",
-          "replace": "    None\n}"
-        },
-        "w18_c10_plan_places": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::places",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    named\n}",
-          "replace": "    Vec::new()\n}"
-        },
-        "w18_c10_plan_wait_fits": {
-          "function": "rtdb_adapter_api::typed::planning::planning_step::wait_fits",
-          "file": "rust/crates/adapter-api/src/typed/planning/planning_step.rs",
-          "find": "    wait <= most\n",
-          "replace": "    wait < most\n"
-        },
         "w19_c03_audit_begins_at": {
           "function": "rtdb_adapter_api::evidence::audit::audit_step::begins_at",
           "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
@@ -4458,8 +4381,6 @@
         "rtdb_adapter_server::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
         "rtdb_adapter_server::data::adapter::authority_step::requires_turn": "rust/crates/adapter-server/src/data/adapter/authority_step.rs",
         "rtdb_adapter_server::data::service::call_step::carried": "rust/crates/adapter-server/src/data/service/call_step.rs",
-        "rtdb_adapter_server::data::service::call_step::coverage_resume": "rust/crates/adapter-server/src/data/service/call_step.rs",
-        "rtdb_adapter_server::data::service::call_step::coverage_selector": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::enters_scoped": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::family_service": "rust/crates/adapter-server/src/data/service/call_step.rs",
         "rtdb_adapter_server::data::service::call_step::family_witness": "rust/crates/adapter-server/src/data/service/call_step.rs",
@@ -4553,10 +4474,6 @@
         "rtdb_adapter_server::data::service::service_step::listener_heads_feature_supported": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::needs_scoped_read_check": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::place_census_has_epoch": "rust/crates/adapter-server/src/data/service/service_step.rs",
-        "rtdb_adapter_server::data::service::service_step::plan_database_matches_basis": "rust/crates/adapter-server/src/data/service/service_step.rs",
-        "rtdb_adapter_server::data::service::service_step::planned_cut_has_time": "rust/crates/adapter-server/src/data/service/service_step.rs",
-        "rtdb_adapter_server::data::service::service_step::planned_cut_valid": "rust/crates/adapter-server/src/data/service/service_step.rs",
-        "rtdb_adapter_server::data::service::service_step::read_visibility_unrestricted": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::relay_witness_forwards": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::relayed_page_database_matches": "rust/crates/adapter-server/src/data/service/service_step.rs",
         "rtdb_adapter_server::data::service::service_step::scan_permit_expired": "rust/crates/adapter-server/src/data/service/service_step.rs",
@@ -5014,18 +4931,6 @@
           "file": "rust/crates/adapter-server/src/cell/service/call_step.rs",
           "find": "if reads { ToCapability::Served } else { ToCapability::NeedsRead }",
           "replace": "ToCapability::Served"
-        },
-        "coverage_resume_foreign_scope": {
-          "function": "rtdb_adapter_server::data::service::call_step::coverage_resume",
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "    same_scope && revision == 32\n",
-          "replace": "    revision == 32\n"
-        },
-        "coverage_selector_unbounded": {
-          "function": "rtdb_adapter_server::data::service::call_step::coverage_selector",
-          "file": "rust/crates/adapter-server/src/data/service/call_step.rs",
-          "find": "    declared && identity == 32 && owner <= bound\n",
-          "replace": "    declared && identity == 32\n"
         },
         "unscoped_feed_enters_another_pool": {
           "function": "rtdb_adapter_server::data::service::call_step::enters_scoped",
@@ -6124,30 +6029,6 @@
           "function": "rtdb_adapter_server::data::service::service_step::place_census_has_epoch",
           "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
           "find": "{\n    has_writer_epoch\n}",
-          "replace": "{\n    true\n}"
-        },
-        "service_step_plan_db_allows_foreign": {
-          "function": "rtdb_adapter_server::data::service::service_step::plan_database_matches_basis",
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    same_database\n}",
-          "replace": "{\n    true\n}"
-        },
-        "service_step_planned_cut_ignores_db": {
-          "function": "rtdb_adapter_server::data::service::service_step::planned_cut_valid",
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    same_db && may_leave_ok\n}",
-          "replace": "{\n    may_leave_ok\n}"
-        },
-        "service_step_planned_cut_time_at_zero": {
-          "function": "rtdb_adapter_server::data::service::service_step::planned_cut_has_time",
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    position > 0\n}",
-          "replace": "{\n    position >= 0\n}"
-        },
-        "service_step_read_vis_admits_restricted": {
-          "function": "rtdb_adapter_server::data::service::service_step::read_visibility_unrestricted",
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "{\n    is_unrestricted\n}",
           "replace": "{\n    true\n}"
         },
         "service_step_relayed_page_ignores_cut": {

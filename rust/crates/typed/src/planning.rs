@@ -44,9 +44,6 @@ use join_runs::{JoinRuns, Right};
 use checked::{OrderFault, may_list, order_fault};
 use scope_admitted::{is_public_clear, is_public_clear_atemporal};
 
-/// Capability feature advertised when `rtdb.data.v1.Data/PlanJoinOrder` is served.
-pub const PLAN_JOIN_ORDER_FEATURE: &str = "typed.plan-join-order";
-
 /// Maximum rejected alternative entries kept in one [`PlanReceipt`].
 pub const MAX_REJECTED_ALTERNATIVES: usize = 8;
 

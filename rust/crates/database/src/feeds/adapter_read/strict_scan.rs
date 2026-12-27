@@ -142,7 +142,7 @@ pub(crate) async fn read_strict_scan_at(
         cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
         register, answers, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
-        scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
+        scan: Some(ScanPage { window, predecessor }), frame: None,
         work, global_generations: None,
         memory: Arc::new(budget),
     })

@@ -13,15 +13,6 @@ theorem link_recovery_request_spec (database named : Bool) (epoch challenge : Na
       RTDB.Read.DataAdmission.recovery database named epoch challenge := by
   simp [recovery_request_spec, RTDB.Read.DataAdmission.recovery, and_assoc]
 
-theorem link_coverage_selector (declared : Bool) (identity owner bound : Nat) :
-    coverage_selector declared identity owner bound ↔
-      RTDB.Read.DataAdmission.selector declared identity owner bound := by
-  simp [coverage_selector, RTDB.Read.DataAdmission.selector, and_assoc]
-
-theorem link_coverage_resume (sameScope : Bool) (revision : Nat) :
-    coverage_resume sameScope revision ↔ RTDB.Read.DataAdmission.resume sameScope revision := by
-  simp [coverage_resume, RTDB.Read.DataAdmission.resume]
-
 theorem link_enters_scoped (crossPool hasOwner : Bool) :
     enters_scoped crossPool hasOwner ↔ RTDB.Read.DataAdmission.ownerScope crossPool hasOwner := by
   cases crossPool <;> simp [enters_scoped, RTDB.Read.DataAdmission.ownerScope]
@@ -70,9 +61,6 @@ theorem surviving_prefix {marker cap horizon : Option Nat} {database time valid 
 #print axioms RTDB.Read.DataAdmission.a_malformed_commit_blocks_the_set
 #print axioms RTDB.Read.DataAdmission.adding_a_new_build
 #print axioms link_recovery_request_spec
-#print axioms link_coverage_selector
-#print axioms link_coverage_resume
 #print axioms RTDB.Read.DataAdmission.recovery_at_later_epoch
-#print axioms RTDB.Read.DataAdmission.resumed_after_raise
 
 end RTDB.Link.data_call_step

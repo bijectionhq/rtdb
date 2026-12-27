@@ -79,7 +79,6 @@ macro_rules! admit_coordinate_evidence {
 admit_coordinate_evidence!(
     wire::WitnessInvalidated => |reply| position(reply.observed.as_ref())?,
     wire::PlaceCensusReply => |reply| position(reply.cut.as_ref())?,
-    wire::PlanJoinOrderAnswer => |reply| position(reply.cut.as_ref())?,
     wire::FamilyMemberPageReply => |reply| looked_to(reply.ceiling, false).map_err(flawed)?,
     wire::OwnerCounterPage => |reply| position(reply.through.as_ref())?,
 );

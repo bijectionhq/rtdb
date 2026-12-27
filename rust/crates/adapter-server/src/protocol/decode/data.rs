@@ -208,17 +208,6 @@ impl ReadFrame for proto::SealedReadRequest {
 
 impl ReadFrame for proto::SealedChangesRequest {}
 
-impl ReadFrame for proto::PlanJoinOrderRequest {
-    fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
-        let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
-        require_at_most(bytes, limit, proto::refusal::LimitKind::ReadRequestBytes, "the join-order plan request exceeds its receive budget")
-    }
-
-    fn check_bytes(&self, bytes: usize) -> std::result::Result<(), Status> {
-        Self::check_frame_budget(bytes)
-    }
-}
-
 /// The codec of a request. One that carries a field which this build does not have is refused before Prost can discard it.
 pub struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
@@ -521,36 +510,6 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
     }
 }
 
-pub struct DecodedPlanJoinOrder {
-    pub name: String,
-    pub database: DatabaseId,
-    pub writer_epoch: Option<u64>,
-    pub at: typed_wire::planning::PlanSelector,
-    pub wait: Duration,
-    pub plan_request: rtdb_typed::planning::JoinOrderPlanRequest,
-}
-
-impl TryFrom<&proto::PlanJoinOrderRequest> for DecodedPlanJoinOrder {
-    type Error = Status;
-
-    fn try_from(request: &proto::PlanJoinOrderRequest) -> std::result::Result<Self, Status> {
-        request.check_bytes(request.encoded_len())?;
-        let database = database(&request.database_id)?;
-        let at = typed_wire::planning::PlanSelector::from_wire(request.selector.as_ref());
-        let plan_request = typed_wire::planning::plan_join_order_request_from_wire(request)
-            .map_err(|status| status_from_external(status, RefusalEffect::NotApplied))?;
-        let wait = Duration::from_millis(u64::from(request.wait_millis));
-        Ok(Self {
-            name: request.database.clone(),
-            database,
-            writer_epoch: request.writer_epoch,
-            at,
-            wait,
-            plan_request,
-        })
-    }
-}
-
 pub struct DecodedRead {
     pub name: String,
     pub database: Option<DatabaseId>,
@@ -581,17 +540,6 @@ impl From<ReadAt> for ReadCut {
             ReadAt::Exact(position) => Self::Exact(position),
             ReadAt::AtLeast(position) => Self::AtLeast(position),
             ReadAt::Speculative => Self::Speculative,
-        }
-    }
-}
-
-impl From<typed_wire::planning::PlanSelector> for ReadCut {
-    fn from(at: typed_wire::planning::PlanSelector) -> Self {
-        use typed_wire::planning::PlanSelector;
-        match at {
-            PlanSelector::Head => Self::Head,
-            PlanSelector::Exact(position) => Self::Exact(position),
-            PlanSelector::AtLeast(position) => Self::AtLeast(position),
         }
     }
 }

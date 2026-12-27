@@ -1,28 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{admission_step, allocation_step, codec_step, directory_step, node_step, planning_step, query_step};
+use crate::{admission_step, allocation_step, codec_step, directory_step, node_step, query_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Places that go over the wire come back as the same places in the same order.
-proof fn ordinals_come_back_as_they_went(sent: Seq<usize>, wire: Seq<u32>, read: Seq<usize>)
-    requires planning_step::same_ordinals(sent, wire), planning_step::same_ordinals(read, wire),
-    ensures sent == read,
-{
-    assert forall|i: int| 0 <= i < sent.len() implies sent[i] == read[i] by {
-        assert(wire[i] == sent[i]);
-        assert(wire[i] == read[i]);
-    }
-    assert(sent =~= read);
-}
-
-/// An answer whose cut has the id of zeros is refused, however long the id is.
-proof fn an_id_of_zeros_names_no_database(id: Seq<u8>)
-    requires forall|i: int| 0 <= i < id.len() ==> #[trigger] id[i] == 0,
-    ensures !planning_step::some_set(id),
-{
-}
 
 /// Combining the two production checks rules out both regression and stalling.
 fn accepted_owner_pages_advance(place: directory_step::PagePlace, proved: bool) {

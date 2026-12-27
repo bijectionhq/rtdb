@@ -16,7 +16,6 @@ mod fences;
 mod globals;
 pub(crate) use globals::relayed_globals;
 mod owner_counters;
-mod index_coverage;
 mod wakeup_lanes;
 mod recovery;
 mod family;
@@ -98,10 +97,9 @@ use tonic::{
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
-use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
@@ -217,9 +215,9 @@ impl AdmittedRoutes for DataService {
             | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::READ_PIN_REGISTER | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
-            data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
+            data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
+            | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES | data_paths::REACTION_DEBT
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS | data_paths::READ_FENCE_ACTOR => Some(Route::Ordinary),
@@ -250,13 +248,13 @@ impl AdmittedRoutes for DataService {
     /// call holds, its memory, its cut and its place among the reads, is held until it ends. A family scan has its own limit.
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
-        matches!(path, data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
+        matches!(path, data_paths::READ | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
             | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
             | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
     }
 }
 
-/// A typed read or a join plan, as far as it decides where it runs.
+/// A typed read, as far as it decides where it runs.
 struct ReadRoute<'a> {
     name: &'a str,
     database: Option<DatabaseId>,
@@ -842,39 +840,6 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
         Served::Outside => return Err(invalid_request_status("The read selector is outside the writer certificate")),
     };
     Ok(Some(CertifiedCut { basis, signed_cut }))
-}
-
-fn plan_selector_to_asked(at: PlanSelector) -> Asked {
-    match at {
-        PlanSelector::Head => Asked::Head,
-        PlanSelector::Exact(position) => Asked::Exact(position),
-        PlanSelector::AtLeast(_) => Asked::Uncertified,
-    }
-}
-
-fn served_plan_basis(served: Served, basis: Cut) -> Result<Cut, Status> {
-    match served {
-        Served::At(position) => Ok(Cut::new(basis.database_id(), position)),
-        Served::AnotherHead | Served::AnotherPosition => Err(invalid_request_status("The requested join plan belongs to another database")),
-        Served::Outside => Err(invalid_request_status("The join plan selector is outside the writer certificate")),
-    }
-}
-
-fn peer_plan_read_index(
-    relayed: bool,
-    metadata: &MetadataMap,
-    request: &DecodedPlanJoinOrder,
-) -> Result<Option<CertifiedCut>, Status> {
-    let Some((basis, _)) = carried_index(relayed, metadata, true, false)? else {
-        return Ok(None);
-    };
-    // A plan always names its database, so a foreign one is refused before its selector is looked at.
-    if !service_step::plan_database_matches_basis(request.database == DatabaseId(basis.database_id())) {
-        return Err(invalid_request_status("The requested join plan belongs to another database"));
-    }
-    let asked = plan_selector_to_asked(request.at);
-    let basis = served_plan_basis(serve(asked, Named::Certified, request.writer_epoch.is_some(), basis.position()), basis)?;
-    Ok(Some(CertifiedCut { basis, signed_cut: None }))
 }
 
 fn require_owner_scope(cross_pool: bool, scoped: bool) -> Result<(), Status> {
@@ -1573,134 +1538,6 @@ impl DataService {
         Ok(response)
     }
 
-    async fn plan_join_order(
-        &self,
-        request: Request<proto::PlanJoinOrderRequest>,
-    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-        let report = ReadReport::default();
-        self.plan_join_order_with_report(request, &report)
-            .await
-            .map_err(|error| read_status(error, &report))
-    }
-
-    async fn plan_join_order_with_report(
-        &self,
-        request: Request<proto::PlanJoinOrderRequest>,
-        report: &ReadReport,
-    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-        self.require_features(request.metadata())?;
-        let admitted = Admitted::of(&request)?;
-        let controls = self.admit_controls(&admitted, request.metadata(), true)?;
-        let deadline = controls.deadline;
-        require_unrestricted_plan_visibility(admitted.principal(), &request.get_ref().database)?;
-        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        let (request_metadata, _, body) = request.into_parts();
-        let (decoded, _charged) = decode_plan_join_order_request(&admitted, &body)?;
-        let read_index = peer_plan_read_index(admitted.origin().relayed, &request_metadata, &decoded)?;
-        let seat = read_seat(decoded.at.into(), decoded.writer_epoch.is_some(), false);
-        let eligible = seat == ReadSeat::Certified;
-        let route = ReadRoute {
-            name: &decoded.name, database: Some(decoded.database), writer_epoch: decoded.writer_epoch, at: decoded.at.into(), seat,
-            want_signed_cut: false, index: read_index,
-        };
-        let (call, _held) = match self.place_read(&admitted, &request_metadata, route).await? {
-            ReadPlaced::Here(call, held) => (call, held),
-            ReadPlaced::Peer(peer, index) =>
-                return self.relay_plan_join_order(admitted, &egress, peer, request_metadata, body, decoded.at.into(), index, report, deadline).await,
-        };
-        let planned = match self.execute_plan_join_order(&admitted, &call, &decoded, report, deadline).await? {
-            Ok(planned) => planned,
-            Err(reason) => return self.plan_join_order_refusal(&admitted, &call, decoded.database, reason, report).await,
-        };
-        self.finish_plan_join_order(admitted, call, egress, &decoded, planned, eligible).await
-    }
-
-    async fn execute_plan_join_order(
-        &self, admitted: &Admitted, call: &ReadCall, decoded: &DecodedPlanJoinOrder, report: &ReadReport, deadline: Option<Tick>,
-    ) -> Result<Result<super::adapter::PlannedJoinOrder, Reason>, Status> {
-        match crate::protocol::database::admit(call.database_id(), &decoded.database.0) {
-            Ok(()) => run_until(admitted, self.0.monotonic.as_ref(), deadline, call.plan_join_order(decoded, report), RefusalEffect::NotApplied).await,
-            Err(rebound) => Ok(Err(rebound)),
-        }
-    }
-
-    async fn plan_join_order_refusal(
-        &self, admitted: &Admitted, call: &ReadCall, database: DatabaseId, reason: Reason, report: &ReadReport,
-    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-        if call.writer_epoch.is_none() {
-            self.check_serving(admitted, call).await?;
-        }
-        let refusal = build_plan_join_order_refusal(reason, report);
-        let mut response = Response::new(proto::PlanJoinOrderReply {
-            database_id: to_wire(database),
-            outcome: Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)),
-        });
-        self.announce_refusal(admitted, call).await?.attach(response.metadata_mut())?;
-        Ok(response)
-    }
-
-    async fn finish_plan_join_order(
-        &self, admitted: Admitted, call: ReadCall, egress: Arc<StreamEgress>, decoded: &DecodedPlanJoinOrder,
-        planned: super::adapter::PlannedJoinOrder, eligible: bool,
-    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-        let bound = call.database_id();
-        let database = call.database().clone();
-        let position = planned.cut.basis.position();
-        let may_leave_ok = may_leave(decoded.at.into(), PageCut { position, speculative: None, proven: false });
-        if !service_step::planned_cut_valid(planned.cut.basis.database_id() == bound.0, may_leave_ok) {
-            return Err(internal_status("adapter join-order planner answered at an incompatible cut", RefusalEffect::NotApplied));
-        }
-        let mut response = build_plan_join_order_response(bound, decoded, &planned)?;
-        let grant = read_grant(&admitted, planned.delivery.as_ref()).await?;
-        let announced = self.announce_page(&admitted, &call, &grant).await?;
-        announced.attach(response.metadata_mut())?;
-        self.release_page(&admitted, &call, &egress, grant, &announced).await?;
-        if service_step::counts_writer_certified_demand(eligible, database.catalog().is_some(), self.read_indexes().is_some())
-            && let Some(routing) = self.read_indexes()
-        {
-            routing.count_certified(bound, self.0.monotonic.now());
-        }
-        Ok(response)
-    }
-
-    /// Relays a join-order plan request to its serving peer and installs that peer's delivery cutoff.
-    #[allow(clippy::too_many_arguments)]
-    async fn relay_plan_join_order(
-        &self,
-        admitted: Admitted,
-        egress: &StreamEgress,
-        peer: CellChannel,
-        metadata: MetadataMap,
-        body: proto::PlanJoinOrderRequest,
-        asked: ReadCut,
-        index: Option<CertifiedCut>,
-        report: &ReadReport,
-        deadline: Option<Tick>,
-    ) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-        let session = peer
-            .read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool())
-            .map_err(pre)?;
-        let mut client = relay_to_peer(peer).await?;
-        let certified = index.as_ref().map(|index| index.basis);
-        let request = prepare_relayed_plan_request(&metadata, body, self.0.monotonic.as_ref(), deadline, index)?;
-        let anchor = RelayAnchor::sample(&self.0.monotonic);
-        let mut reply = relayed_reply(
-            run_until(&admitted, self.0.monotonic.as_ref(), deadline, client.plan_join_order(request), RefusalEffect::NotApplied).await,
-            RefusalEffect::NotApplied,
-        )?;
-        match &reply.get_ref().outcome {
-            Some(proto::plan_join_order_reply::Outcome::Plan(answer)) => {
-                observe_wire_edep(report, answer.admitted_edep())?;
-                let position = plan_answer_position(answer)?;
-                check_relayed_page(asked, certified.as_ref(), answer.cut.as_ref(), PageCut { position, speculative: None, proven: false })?;
-            }
-            Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => observe_wire_edep(report, refusal.admitted_edep())?,
-            None => return Err(internal_status("Missing plan join order reply outcome", RefusalEffect::NotApplied)),
-        }
-        self.admit_unary_relay_witness(&admitted, &session, egress, &anchor, reply.metadata_mut())?;
-        Ok(reply)
-    }
-
     fn admit_unary_relay_witness(
         &self, admitted: &Admitted, session: &RelaySession, egress: &StreamEgress, anchor: &RelayAnchor, metadata: &mut MetadataMap,
     ) -> Result<(), Status> {
@@ -2384,73 +2221,6 @@ fn placed_to_read_placed(placed: Placed<ReadCall>) -> ReadPlaced {
     }
 }
 
-fn require_unrestricted_plan_visibility(principal: &rtdb_auth::Principal, database: &str) -> Result<(), Status> {
-    if !service_step::read_visibility_unrestricted(principal.reader_scope(database) == ScopeFilter::Unrestricted) {
-        return Err(unsupported_status(rtdb_principal::ROW_VISIBILITY, "Typed join planning requires unrestricted row visibility"));
-    }
-    Ok(())
-}
-
-fn decode_plan_join_order_request(
-    admitted: &Admitted, body: &proto::PlanJoinOrderRequest,
-) -> Result<(DecodedPlanJoinOrder, Arc<MemoryReservation>), Status> {
-    let wire_bytes = body.encoded_len();
-    body.check_bytes(wire_bytes)?;
-    let charged = charge(admitted.memory(), wire_bytes, 32)?;
-    Ok((DecodedPlanJoinOrder::try_from(body)?, charged))
-}
-
-fn build_plan_join_order_refusal(reason: Reason, report: &ReadReport) -> proto::Refusal {
-    let mut refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, reason, true);
-    if let Err(error) = crate::protocol::status::attach_read_evidence(&mut refusal, report.evidence()) {
-        refusal = proto::Refusal::for_verb(Verb::PlanJoinOrder, crate::protocol::status::reason_for_anomaly(&error), true);
-    }
-    refusal
-}
-
-fn build_plan_join_order_response(
-    bound: DatabaseId, decoded: &DecodedPlanJoinOrder, planned: &super::adapter::PlannedJoinOrder,
-) -> Result<Response<proto::PlanJoinOrderReply>, Status> {
-    let position = planned.cut.basis.position();
-    let cut = proto::Cut {
-        database_id: to_wire(bound),
-        position: Some(position),
-        time_micros: service_step::planned_cut_has_time(position).then_some(planned.cut.system_time.0),
-    };
-    let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog, position).map_err(pre)?;
-    let answer = plan_join_order_answer_to_wire(
-        &decoded.plan_request, cut, &planned.choice, Some(planned.served_by_replica), edep_evidence,
-    ).map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
-    Ok(Response::new(proto::PlanJoinOrderReply {
-        database_id: to_wire(bound),
-        outcome: Some(proto::plan_join_order_reply::Outcome::Plan(answer)),
-    }))
-}
-
-fn prepare_relayed_plan_request(
-    metadata: &MetadataMap, body: proto::PlanJoinOrderRequest, monotonic: &dyn Monotonic, deadline: Option<Tick>, index: Option<CertifiedCut>,
-) -> Result<Request<proto::PlanJoinOrderRequest>, Status> {
-    let mut request = relayed_with_deadline(metadata, body, monotonic, deadline, RefusalEffect::NotApplied)?;
-    if let Some(CertifiedCut { basis, .. }) = index {
-        request.metadata_mut().insert_bin(
-            READ_INDEX_HEADER,
-            tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()),
-        );
-    }
-    request.metadata_mut().insert(GATEWAY_RELAY_WITNESS_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
-    Ok(request)
-}
-
-fn plan_answer_position(answer: &proto::PlanJoinOrderAnswer) -> Result<u64, Status> {
-    match &answer.cut {
-        Some(cut) => match cut.told() {
-            Ok(told) => Ok(told.position),
-            Err(_error) => Err(internal_status("The peer planned without a cut", RefusalEffect::NotApplied)),
-        },
-        None => Err(internal_status("The peer planned without a cut", RefusalEffect::NotApplied)),
-    }
-}
-
 async fn bind_changes_pin(
     admitted: &Admitted, port: &mut FeedPort, bound: DatabaseId, open: &DecodedChangesOpen,
 ) -> Result<(), Status> {
@@ -2465,11 +2235,11 @@ async fn bind_changes_pin(
 
 fn route_group_code(path: &str) -> u8 {
     match path {
-        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
+        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
         | data_paths::READ_INDEX
         | data_paths::FAMILY_RELAY_CAPABILITIES | data_paths::FAMILY_SCAN | data_paths::FAMILY_MEMBER_PAGE
         | data_paths::DESCENDANT_BINDING_PROBE | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::SEALED_READ => 1,
-        data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
+        data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR | data_paths::SUBSCRIBE_GLOBAL_CHANGES
         | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::OBSERVE_TRANSITIONS
         | data_paths::LOOKUP_REACTION_LAYOUT | data_paths::LOOKUP_REACTION_LANE => 2,
@@ -2483,7 +2253,7 @@ fn route_group_code(path: &str) -> u8 {
 
 fn data_ops_subgroup(path: &str) -> u8 {
     match path {
-        data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
+        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::SEALED_CHANGES
         | data_paths::READ_INDEX => 1,
         _ => 2,
     }
@@ -2491,7 +2261,7 @@ fn data_ops_subgroup(path: &str) -> u8 {
 
 fn control_ops_subgroup(path: &str) -> u8 {
     match path {
-        data_paths::READ_FENCES | data_paths::WATCH_INDEX_COVERAGE | data_paths::LIST_FENCE_ENROLLMENTS
+        data_paths::READ_FENCES | data_paths::LIST_FENCE_ENROLLMENTS
         | data_paths::SWAP_FENCE_LINEAGE | data_paths::READ_FENCE_ACTOR => 1,
         _ => 2,
     }
@@ -2551,9 +2321,6 @@ impl DataService {
                 server_streaming, request, move |request: Request<proto::ReadRequest>| async move { service.read(request).await },
                 ReadCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            data_paths::PLAN_JOIN_ORDER => {
-                unary_route!(service, request, plan_join_order, proto::PlanJoinOrderRequest, proto::PlanJoinOrderReply, ReadCodec::default())
-            }
             data_paths::SUBMIT => streaming_route!(
                 streaming, request, move |request: Request<Streaming<SubmitRequest>>| async move { service.submit(request).await.map_err(WriteStatus::into_status) },
                 CheckedRequestCodec::default(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
@@ -2594,7 +2361,6 @@ impl DataService {
         let service = self.clone();
         match request.uri().path() {
             data_paths::READ_FENCES => unary_route!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
-            data_paths::WATCH_INDEX_COVERAGE => unary_route!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary_route!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary_route!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply, CheckedRequestCodec::default()),
             data_paths::READ_FENCE_ACTOR => unary_route!(service, request, read_fence_actor, proto::ReadFenceActorRequest, proto::ReadFenceActorReply),
@@ -2879,9 +2645,9 @@ mod tests {
     #[test]
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
-            Verb::PlanJoinOrder, Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
+            Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
             Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations, Verb::ObserveTransitions,
-            Verb::OwnerCounterPage, Verb::WatchIndexCoverage, Verb::EraseStatus,
+            Verb::OwnerCounterPage, Verb::EraseStatus,
             Verb::ReadRecoveryCertificate,
         ] {
             for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
@@ -3091,7 +2857,6 @@ mod tests {
         assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
         assert_eq!(DataService::route(data_paths::SEALED_CHANGES), Some(Route::OwnerSealedChanges));
         assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
-        assert_eq!(DataService::route(data_paths::PLAN_JOIN_ORDER), Some(Route::Read));
         assert_eq!(DataService::route(data_paths::PLACE), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
         assert_eq!(DataService::route("/rtdb.cell.v1.Cell/Heads"), None);
@@ -4227,531 +3992,6 @@ mod tests {
     }
 
     #[test]
-    fn capabilities_publish_plan_join_order() {
-        assert_eq!(DataService::route(data_paths::PLAN_JOIN_ORDER), Some(Route::Read));
-        assert!(verbs::data_features()
-            .iter()
-            .any(|name| name == rtdb_adapter_api::typed::planning::PLAN_JOIN_ORDER_FEATURE));
-    }
-
-    #[test]
-    fn peer_plan_read_index_enforces_selector_database_and_no_signed_cut() {
-        use rtdb_adapter_api::typed::planning::plan_join_order_request_to_wire;
-        use rtdb_typed::{
-            algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
-            model::TableName,
-            planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget},
-            query::equijoin::Mode,
-        };
-
-        let db = DatabaseId([2; 16]);
-        let other = DatabaseId([3; 16]);
-        let req = JoinOrderPlanRequest {
-            base_table: Some(TableName::new("app", "orders").unwrap()),
-            base_admission: ScopeAdmission::PUBLIC,
-            base_valid_time: AlgebraValidTime::Atemporal,
-            base_staged: false,
-            protected_order_fixed: false,
-            allow_cost_alternatives: true,
-            steps: vec![JoinOrderStepSpec {
-                parents: vec![0],
-                must_precede_by: Vec::new(),
-                commutes: true,
-                mode: Mode::Inner,
-                unique: true,
-                right_admission: ScopeAdmission::PUBLIC,
-                right_valid_time: AlgebraValidTime::Atemporal,
-                staged: false,
-                base_key_column: Some("_id".into()),
-                target: JoinOrderTarget::Table {
-                    table: TableName::new("app", "small").unwrap(),
-                    index: "_id".into(),
-                    key_columns: vec!["_id".into()],
-                    index_shape: IndexShape::UniqueExactKey,
-                    filter_column: None,
-                    has_residual_filter: false,
-                },
-            }],
-        };
-        let wire = |database_id: DatabaseId, epoch: Option<u64>, selector: PlanSelector| {
-            let body = plan_join_order_request_to_wire(
-                "orders".into(),
-                to_wire(database_id),
-                epoch,
-                selector,
-                0,
-                &req,
-            )
-            .unwrap();
-            DecodedPlanJoinOrder::try_from(&body).unwrap()
-        };
-
-        let basis = Cut::new(db.0, 42);
-        let value = tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes());
-        let mut metadata = MetadataMap::new();
-        assert_eq!(peer_plan_read_index(false, &metadata, &wire(db, None, PlanSelector::Head)).unwrap(), None);
-
-        metadata.insert_bin(READ_INDEX_HEADER, value.clone());
-        assert!(peer_plan_read_index(false, &metadata, &wire(db, None, PlanSelector::Head)).is_err());
-        assert_eq!(
-            peer_plan_read_index(true, &metadata, &wire(db, None, PlanSelector::Head)).unwrap(),
-            Some(CertifiedCut { basis, signed_cut: None })
-        );
-        assert!(peer_plan_read_index(true, &metadata, &wire(other, None, PlanSelector::Head)).is_err());
-        assert!(peer_plan_read_index(true, &metadata, &wire(db, None, PlanSelector::Exact(40))).is_err());
-        assert!(peer_plan_read_index(true, &metadata, &wire(db, Some(7), PlanSelector::Exact(43))).is_err());
-        assert_eq!(
-            peer_plan_read_index(true, &metadata, &wire(db, Some(7), PlanSelector::Exact(40)))
-                .unwrap()
-                .unwrap()
-                .basis,
-            Cut::new(db.0, 40)
-        );
-        assert!(peer_plan_read_index(true, &metadata, &wire(db, Some(7), PlanSelector::AtLeast(40))).is_err());
-
-        metadata.insert_bin(
-            READ_INDEX_SIGNED_CUT_HEADER,
-            tonic::metadata::MetadataValue::from_bytes(&proto::SignedCut::default().encode_to_vec()),
-        );
-        assert!(peer_plan_read_index(true, &metadata, &wire(db, None, PlanSelector::Head)).is_err());
-    }
-
-    #[tokio::test]
-    async fn plan_join_order_rpc_serves_costed_skews_respects_disclosure_history_erasure_and_refuses_invalid() {
-        use std::{
-            collections::{BTreeMap, BTreeSet},
-            convert::Infallible,
-            future::Future,
-            net::SocketAddr,
-            pin::Pin,
-            task::{Context, Poll},
-        };
-        use rtdb_adapter_api::typed::planning::{
-            PLAN_JOIN_ORDER_FEATURE, PLAN_JOIN_ORDER_MAX_BYTES, plan_join_order_answer_from_wire,
-            plan_join_order_request_to_wire,
-        };
-        use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, Right, RightSet};
-        use rtdb_cell::seat::Seat;
-        use rtdb_cell_due::due_store::DueStore;
-        use rtdb_database::{
-            attached::{AttachmentGeneration, LocalAttachment, LocalCatalog},
-            serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
-        };
-        use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed::{
-            algebra::{ScopeAdmission, ValidTime as AlgebraValidTime},
-            model::{TableDef, TableName},
-            planning::{
-                IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget,
-                PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis,
-            },
-            query::equijoin::Mode,
-            submit::{EraseUnits, Mutation, PutRow, Submit},
-        };
-        use rtdb_value::{coord::LogId, scope::ScopeTagColumn, timestamp::Timestamp};
-        use tokio_util::sync::CancellationToken;
-        use tonic::body::Body;
-        use tower::Service;
-        use uuid::Uuid;
-        use crate::cell::test_support::hosted_cell::HostedCell;
-
-        struct OneAttachment {
-            name: String,
-            generation: Arc<AttachmentGeneration>,
-            placed: HostedDatabase,
-            cancellation: CancellationToken,
-        }
-        impl LocalAttachment for OneAttachment {
-            fn name(&self) -> &str { &self.name }
-            fn attachment_generation(&self) -> &Arc<AttachmentGeneration> { &self.generation }
-            fn cancel(&self) { self.cancellation.cancel(); }
-        }
-        impl ServingAttachment for OneAttachment {
-            fn placed(&self) -> &HostedDatabase { &self.placed }
-        }
-
-        #[derive(Clone)]
-        struct AuthGrpcChannel {
-            router: GrpcPathRouter,
-            auth: &'static str,
-        }
-        impl Service<http::Request<Body>> for AuthGrpcChannel {
-            type Response = http::Response<Body>;
-            type Error = Infallible;
-            type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-            fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-                <GrpcPathRouter as Service<http::Request<Body>>>::poll_ready(&mut self.router, cx)
-            }
-
-            fn call(&mut self, mut req: http::Request<Body>) -> Self::Future {
-                let mut origin = RequestOrigin::default();
-                origin.remote = Some(SocketAddr::from(([127, 0, 0, 1], 9)));
-                req.extensions_mut().insert(origin);
-                req.headers_mut().insert("authorization", self.auth.parse().unwrap());
-                self.router.call(req)
-            }
-        }
-
-        let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-        let registers = DueStore::in_memory();
-        let db_id = DatabaseId([43u8; 16]);
-        let db_uuid = Uuid::from_bytes(db_id.0);
-        cell.create(db_uuid).await;
-        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.row_deadline_store = Some(registers.deadlines().clone());
-            ports.census_fence_reader = Some(Arc::new(registers.control_records()));
-        }));
-        let seat = Seat::new(logs.writer(db_uuid, 1).await.unwrap());
-        let placed = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
-            .with_attachment_access(AttachmentAccess::Open);
-
-        let catalog = Arc::new(LocalCatalog::<OneAttachment>::new());
-        let generation = Arc::new(AttachmentGeneration { database: db_uuid.into(), writer_epoch: 1 });
-        catalog
-            .insert_open(Arc::new(OneAttachment {
-                name: "orders".into(),
-                generation,
-                placed,
-                cancellation: CancellationToken::new(),
-            }))
-            .unwrap();
-
-        let service = DataService::new(
-            catalog,
-            rtdb_effects::system::monotonic(),
-            rtdb_effects::system::wall(),
-            DataRoutes::Catalog,
-            None,
-            Duration::from_secs(300),
-        );
-        let authenticator = Authenticator::open(
-            AuthConfig::UserList {
-                users: BTreeMap::new(),
-                rules: vec![MethodRule::any(Method::Trust)],
-                grants: [
-                    (
-                        "rtdb".to_owned(),
-                        [("orders".to_owned(), PolicyGrant::rights(RightSet::DATABASE_ALL.with(Right::Erase)))].into(),
-                    ),
-                    (
-                        "public".to_owned(),
-                        [("orders".to_owned(), PolicyGrant::rights(RightSet::only(Right::Read)))].into(),
-                    ),
-                ]
-                .into(),
-            },
-            Arc::clone(&cell.memory),
-            rtdb_effects::system::monotonic(),
-            None,
-        )
-        .await
-        .unwrap();
-        let admission = AdmissionLayer::new(
-            authenticator,
-            None,
-            &cell.memory,
-            rtdb_effects::system::monotonic(),
-            rtdb_effects::system::wall(),
-            CancellationToken::new(),
-            16,
-        );
-        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
-        router.register_admitted(admission.admit(service));
-        let mut client = DataClient::new(AuthGrpcChannel { router: router.clone(), auth: "Basic cnRkYjo=" });
-        let mut public_client = DataClient::new(AuthGrpcChannel { router, auth: "Basic cHVibGljOg==" });
-
-        let t_orders = TableName::new("app", "orders").unwrap();
-        let t_big = TableName::new("app", "big").unwrap();
-        let t_small = TableName::new("app", "small").unwrap();
-        let t_gov = TableName::new("app", "gov").unwrap();
-        let def_of = |table: &TableName| TableDef {
-            table: table.clone(),
-            columns: vec![],
-            indexes: vec![],
-            valid_mode: false.into(),
-            expires: false,
-            place_by: None,
-            domain: None,
-        };
-        let put = |table: &TableName, id: &str, units: BTreeSet<Vec<u8>>| Mutation::Put {
-            table: table.clone(),
-            row: PutRow {
-                id: id.as_bytes().to_vec(),
-                place: b"p".to_vec(),
-                units,
-                valid_from: None,
-                valid_to: None,
-                expires: None,
-                columns: BTreeMap::new(),
-                bound_debits: Default::default(),
-            },
-        };
-        async fn apply(client: &mut DataClient<AuthGrpcChannel>, db_id: DatabaseId, retry: u8, ops: Vec<Mutation>) -> u64 {
-            let typed = Submit {
-                fence_lineage: None, blinding: None,
-                database_id: LogId::of(db_id).bytes(),
-                retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
-                guards: vec![],
-                ops,
-                alternative: None,
-                within: None,
-            };
-            let body = rtdb_adapter_api::typed::submit_to_wire(
-                &typed,
-                db_id,
-                "orders",
-                None,
-                None,
-            )
-            .unwrap();
-            let mut stream = client
-                .submit(Request::new(futures::stream::once(std::future::ready(body))))
-                .await
-                .unwrap()
-                .into_inner();
-            let mut applied_cut = None;
-            while let Some(reply) = stream.message().await.unwrap() {
-                if let Some(proto::submit_reply::Outcome::Applied(applied)) = reply.outcome {
-                    applied_cut = Some(applied.cut.unwrap().position.unwrap());
-                }
-            }
-            applied_cut.expect("submit should apply")
-        }
-
-        let mut unit = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
-        unit.extend_from_slice(b"erased-subject-unit");
-        let mut init_ops = vec![
-            Mutation::Define(def_of(&t_orders)),
-            Mutation::Define(def_of(&t_big)),
-            Mutation::Define(def_of(&t_small)),
-            Mutation::DefineGoverned {
-                def: def_of(&t_gov),
-                visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
-            },
-        ];
-        for i in 0..40u32 {
-            init_ops.push(put(&t_orders, &format!("o{i}"), BTreeSet::new()));
-            init_ops.push(put(&t_big, &format!("b{i}"), BTreeSet::new()));
-        }
-        init_ops.push(put(&t_small, "s0", BTreeSet::from([unit.clone()])));
-        init_ops.push(put(&t_gov, "g0", BTreeSet::new()));
-        let cut1 = apply(&mut client, db_id, 1, init_ops).await;
-
-        let step = |right: &TableName, parents: Vec<usize>| JoinOrderStepSpec {
-            parents,
-            must_precede_by: Vec::new(),
-            commutes: true,
-            mode: Mode::Inner,
-            unique: true,
-            right_admission: ScopeAdmission::PUBLIC,
-            right_valid_time: AlgebraValidTime::Atemporal,
-            staged: false,
-            base_key_column: Some("_id".into()),
-            target: JoinOrderTarget::Table {
-                table: right.clone(),
-                index: "_id".into(),
-                key_columns: vec!["_id".into()],
-                index_shape: IndexShape::UniqueExactKey,
-                filter_column: None,
-                has_residual_filter: false,
-            },
-        };
-        let req = JoinOrderPlanRequest {
-            base_table: Some(t_orders.clone()),
-            base_admission: ScopeAdmission::PUBLIC,
-            base_valid_time: AlgebraValidTime::Atemporal,
-            base_staged: false,
-            protected_order_fixed: false,
-            allow_cost_alternatives: true,
-            steps: vec![step(&t_big, vec![0]), step(&t_small, vec![0])],
-        };
-
-        // 1. Opposite skews at Head pick `[1, 0]` then `[0, 1]` when reversed.
-        let mut wire_req = Request::new(
-            plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &req).unwrap(),
-        );
-        wire_req.metadata_mut().insert(REQUIRE_HEADER, PLAN_JOIN_ORDER_FEATURE.parse().unwrap());
-        let reply = client.plan_join_order(wire_req).await.unwrap().into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(answer)) = reply.outcome else {
-            panic!("expected plan answer");
-        };
-        let decoded = plan_join_order_answer_from_wire(&req, &answer).unwrap();
-        assert_eq!(decoded.cut.position, Some(cut1));
-        assert_eq!(decoded.choice.plan, vec![1, 0]);
-        assert_eq!(decoded.choice.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-        assert_eq!(decoded.choice.receipt.basis, SelectionBasis::CostEstimated);
-
-        let flipped_req = JoinOrderPlanRequest {
-            steps: vec![step(&t_small, vec![0]), step(&t_big, vec![0])],
-            ..req.clone()
-        };
-        let reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::AtLeast(cut1), 1000, &flipped_req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(answer)) = reply.outcome else {
-            panic!("expected plan answer for AtLeast");
-        };
-        let decoded = plan_join_order_answer_from_wire(&flipped_req, &answer).unwrap();
-        assert!(decoded.cut.position >= Some(cut1));
-        assert_eq!(decoded.choice.plan, vec![0, 1]);
-        assert_eq!(decoded.choice.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
-
-        // 2. Dependent join preserves parent order `[0, 1]` despite skew.
-        let dep_req = JoinOrderPlanRequest {
-            steps: vec![step(&t_big, vec![0]), step(&t_small, vec![1])],
-            ..req.clone()
-        };
-        let reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &dep_req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(answer)) = reply.outcome else {
-            panic!("expected plan answer for dependent join");
-        };
-        let decoded = plan_join_order_answer_from_wire(&dep_req, &answer).unwrap();
-        assert_eq!(decoded.choice.plan, vec![0, 1]);
-
-        // 3. Advance head with an erasure of `unit`; historical cut fails closed with StatisticsStale,
-        //    governed right table at historical cut preserves DisallowedByScope precedence (F07-02),
-        //    and erased head fails closed on active erasure mask.
-        cell.pass_writes();
-        let cut2 = apply(
-            &mut client,
-            db_id,
-            2,
-            vec![Mutation::Erase(EraseUnits {
-                units: BTreeSet::from([unit]),
-                permit: [7; 32],
-                hold: None,
-                requested_at: None,
-            })],
-        )
-        .await;
-        assert!(cut2 > cut1);
-
-        let hist_reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Exact(cut1), 0, &req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(hist_answer)) = hist_reply.outcome else {
-            panic!("expected historical plan answer");
-        };
-        let hist = plan_join_order_answer_from_wire(&req, &hist_answer).unwrap();
-        assert_eq!(hist.cut.position, Some(cut1));
-        assert_eq!(hist.choice.plan, vec![0, 1]);
-        assert_eq!(hist.choice.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-        assert!(hist.choice.receipt.rejected.contains(&RejectedCandidate {
-            strategy: PhysicalStrategy::JoinOrderCosted,
-            reason: RejectionReason::StatisticsStale,
-        }));
-
-        let gov_req = JoinOrderPlanRequest {
-            steps: vec![step(&t_big, vec![0]), step(&t_gov, vec![0])],
-            ..req.clone()
-        };
-        let gov_hist_reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Exact(cut1), 0, &gov_req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(gov_answer)) = gov_hist_reply.outcome else {
-            panic!("expected governed historical plan answer");
-        };
-        let gov_hist = plan_join_order_answer_from_wire(&gov_req, &gov_answer).unwrap();
-        assert_eq!(gov_hist.choice.plan, vec![0, 1]);
-        assert!(gov_hist.choice.receipt.rejected.contains(&RejectedCandidate {
-            strategy: PhysicalStrategy::JoinOrderCosted,
-            reason: RejectionReason::DisallowedByScope,
-        }));
-
-        let erased_reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        let Some(proto::plan_join_order_reply::Outcome::Plan(erased_answer)) = erased_reply.outcome else {
-            panic!("expected erased head plan answer");
-        };
-        let erased = plan_join_order_answer_from_wire(&req, &erased_answer).unwrap();
-        assert_eq!(erased.cut.position, Some(cut2));
-        assert_eq!(erased.choice.plan, vec![0, 1]);
-        assert_eq!(erased.choice.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
-
-        // 4. Wrong database_id returns Outcome::Refusal(Gone / Rebound), never static fallback.
-        let wrong_db = DatabaseId([99u8; 16]);
-        let rebound_reply = client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(wrong_db), None, PlanSelector::Head, 0, &req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap()
-            .into_inner();
-        assert!(matches!(
-            rebound_reply.outcome,
-            Some(proto::plan_join_order_reply::Outcome::Refusal(proto::Refusal {
-                reason: Some(Reason::Gone(proto::refusal::Gone { cause, .. })),
-                ..
-            })) if cause == proto::refusal::GoneCause::Rebound as i32
-        ));
-
-        // 5. Restricted principal (PublicOnly) is refused ROW_VISIBILITY before planning.
-        let restricted_err = public_client
-            .plan_join_order(Request::new(
-                plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &req)
-                    .unwrap(),
-            ))
-            .await
-            .unwrap_err();
-        let restricted_refusal = rtdb_adapter_api::status::decode_refusal(&restricted_err).unwrap().unwrap();
-        assert!(matches!(
-            restricted_refusal.reason,
-            Some(Reason::Unsupported(ref u)) if u.feature == rtdb_principal::ROW_VISIBILITY
-        ));
-
-        // 6. Unknown enum and oversized 64 KiB receive frame are refused cleanly.
-        let mut bad_enum = plan_join_order_request_to_wire("orders".into(), to_wire(db_id), None, PlanSelector::Head, 0, &req).unwrap();
-        bad_enum.base_valid_time = 99;
-        let enum_err = client.plan_join_order(Request::new(bad_enum)).await.unwrap_err();
-        assert_eq!(enum_err.code(), tonic::Code::InvalidArgument);
-
-        let oversized = proto::PlanJoinOrderRequest {
-            database: "x".repeat(PLAN_JOIN_ORDER_MAX_BYTES + 1),
-            database_id: to_wire(db_id),
-            ..Default::default()
-        };
-        let size_err = client.plan_join_order(Request::new(oversized)).await.unwrap_err();
-        let size_refusal = rtdb_adapter_api::status::decode_refusal(&size_err).unwrap().unwrap();
-        assert!(matches!(
-            size_refusal.reason,
-            Some(Reason::LimitExceeded(proto::refusal::LimitExceeded { kind, .. }))
-                if kind == proto::refusal::LimitKind::ReadRequestBytes as i32
-        ));
-
-        drop(seat);
-    }
-
-    #[test]
     fn traffic_lane_metadata_defaults_to_interactive_and_rejects_invalid_or_duplicate() {
         let mut metadata = MetadataMap::new();
         assert_eq!(parse_traffic_lane(&metadata).unwrap(), TrafficLane::Interactive);
@@ -4947,10 +4187,10 @@ mod tests {
             LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
             Duration::from_secs(300),
         );
-        for path in [data_paths::READ, data_paths::PLAN_JOIN_ORDER, data_paths::SEALED_READ] {
+        for path in [data_paths::READ, data_paths::SEALED_READ] {
             assert_eq!(service.statement_time(path), Some(Duration::from_secs(300)), "{path}");
         }
-        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBSCRIBE_GLOBAL_CHANGES, data_paths::WATCH_INDEX_COVERAGE, data_paths::SUBMIT] {
+        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBSCRIBE_GLOBAL_CHANGES, data_paths::SUBMIT] {
             assert_eq!(service.statement_time(path), None, "{path}");
         }
 

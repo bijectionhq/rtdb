@@ -55,8 +55,6 @@ pub enum NoErasable {
     WakeupLane,
     /// A wakeup's lane count and layout generation.
     WakeupLayout,
-    /// The name, lease and coverage counts of an index under construction.
-    IndexCoverage,
     /// The positions and times below which a database no longer restores or retains history, and who holds them.
     HistoryFloors,
     /// Where databases are served and how far their signed logs reach: routes, scopes, head versions, positions, seals,

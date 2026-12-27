@@ -51,7 +51,6 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
         data::FamilyMemberPageReply,
         data::OwnerCounterPage,
         data::PlaceCensusReply,
-        data::PlanJoinOrderAnswer,
     ];
     let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
         (include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")), MESSAGE_SIZES),
