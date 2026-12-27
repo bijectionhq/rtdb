@@ -178,14 +178,14 @@
       "defect": "Maps unavailable errors into the busy family.",
       "mutate": [
         {
-          "file": "verification/verus/error_codes/proof.rs",
+          "file": "verification/verus/error_codes/carried.rs",
           "find": "Self::Unavailable(_) => \"unavailable\",",
           "replace": "Self::Unavailable(_) => \"busy\","
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/error_codes/proof.rs",
+          "file": "verification/verus/error_codes/carried.rs",
           "function": "name",
           "category": "postcondition not satisfied"
         }

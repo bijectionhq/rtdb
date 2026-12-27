@@ -116909,6 +116909,42 @@
           "file": "rust/crates/value/src/keyed_step.rs",
           "find": "PartialOrd::ge(lo, hi)",
           "replace": "PartialOrd::gt(lo, hi)"
+        },
+        "nine_decimal_places_fit_in_eight": {
+          "function": "rtdb_value::sql_time::fields::tens",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "ensures extent(size) <= 1_000_000_000,",
+          "replace": "ensures extent(size) <= 100_000_000,"
+        },
+        "a_fraction_digit_is_one_too_large": {
+          "function": "rtdb_value::sql_time::fields::digit_follows",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "10 * number(bytes.subrange(first, end)) + (bytes[end] - 48),",
+          "replace": "10 * number(bytes.subrange(first, end)) + (bytes[end] - 47),"
+        },
+        "every_digit_pair_is_a_minute": {
+          "function": "rtdb_value::sql_time::fields::one_pair",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "ensures n == m,",
+          "replace": "ensures n == m && m <= 59,"
+        },
+        "an_offset_cannot_reach_eighteen_hours": {
+          "function": "rtdb_value::sql_time::fields::same_offset",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "other == end, hour <= 23, minute <= 59, second <= 59,",
+          "replace": "other == end, hour < 18, minute <= 59, second <= 59,"
+        },
+        "a_zulu_marker_consumes_three_bytes": {
+          "function": "rtdb_value::sql_time::fields::one_offset_end",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "ensures x == y,",
+          "replace": "ensures x == y && x >= at + 3,"
+        },
+        "a_date_ends_before_its_last_digit": {
+          "function": "rtdb_value::sql_time::fields::year_ends_here",
+          "file": "rust/crates/value/src/sql_time/fields.rs",
+          "find": "date_from(bytes, year, month, day, end) ==> end == at + 6,",
+          "replace": "date_from(bytes, year, month, day, end) ==> end == at + 5,"
         }
       }
     },
