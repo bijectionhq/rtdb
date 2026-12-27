@@ -296,7 +296,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`placed-stage-binding`](shells/placed-stage-binding.json) | 1 | 0 | - | `writer` |
 | [`placed-typed-reads`](shells/placed-typed-reads.json) | 15 | 3 | - | `adapter-feeds`, `adapter-services`, `fold-persisted`, `typed-engine`, `typed-memory`, `typed-model` |
 | [`plaintext-egress`](shells/plaintext-egress.json) | 23 | 6 | - | `adapter-feeds`, `adapter-services`, `auth`, `blob`, `catalog`, `cell-membership`, `cell-registers`, `cell`, `cli`, `database`, `effects`, `erasure`, `ffi-core`, `ffi-sql`, `ffi`, `file-rewrite`, `flight-sql`, `fold-persisted`, `gc`, `history`, `host`, `keys`, `lineage`, `log`, `maintenance`, `pgwire`, `query-operators`, `query-scan`, `query`, `read-tiers`, `record-payload`, `resolve`, `restore-plan`, `scratch`, `seal`, `session`, `token-issuer`, `tx`, `typed-engine`, `typed-model`, `unit-store`, `writer`, every crate |
-| [`policy-codes`](shells/policy-codes.json) | 11 | 1 | - | `adapter-api`, `aws/terraform`, `trust`, `value`, `wire` |
+| [`policy-codes`](shells/policy-codes.json) | 12 | 1 | - | `adapter-api`, `aws/terraform`, `trust`, `value` |
 | [`pool-due-move`](shells/pool-due-move.json) | 25 | 0 | - | `cell`, `host`, `log`, `writer` |
 | [`pool-feed`](shells/pool-feed.json) | 45 | 2 | - | `adapter-services`, `cell-custody`, `pool-feed` |
 | [`predicate-erasure`](shells/predicate-erasure.json) | 51 | 0 | - | `database`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `history`, `host`, `log`, `value`, `writer` |
@@ -2518,7 +2518,7 @@ The behaviour is unchanged: `stable_actor` is exactly `TenantSelector::from_memb
 | (new) `policy-codes` · the stable-actor refusal is its own forbidden leaf | **ADDED** | Declaring it `PermissionDenied` is killed. |
 | (new) `policy-codes` · each refusal leaf's code name is its native code | **ADDED** | A generic `rtdb.error/forbidden-…` name is killed. |
 | (new) `policy-codes` · the encoder carries each refusal leaf as its own error kind | **ADDED** | Encoding drift as `ForbiddenPermissionDenied` is killed. |
-| (new) `policy-codes` · the decoder restores each refusal leaf from its error kind | **ADDED** | Decoding 188 as `PermissionDenied` is killed. |
+| (new) `policy-codes` · the decoder restores a declared detail only when its kind agrees | **ADDED** | Substituting tag 188 or skipping the kind check is caught. |
 | (new) `policy-codes` · each refusal leaf maps to its own Data refusal arm | **ADDED** | Mapping no-stable-actor to `Unauthorized` is killed. |
 | (new) `policy-codes` · Control records the cell's one configured access policy | **ADDED** | Rendering the raw nullable variable is killed. |
 | (new) `policy-codes` · the pool contract carries the same configured access policy | **ADDED** | A constant contract policy is killed. |

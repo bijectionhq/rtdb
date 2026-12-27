@@ -35,11 +35,12 @@
     {
       "paths": [
         "rust/crates/value/src/error/public.rs",
-        "rust/crates/wire/src/error_codec/table.rs"
+        "rust/crates/value/src/error.rs"
       ],
       "require": {
-        "the encoder carries each refusal leaf as its own error kind": "NO_STABLE_ACTOR: Detail = Detail\\(188\\);\\s*pub const CONFIGURATION_DRIFT: Detail = Detail\\(189\\);",
-        "the decoder restores each refusal leaf from its error kind": "153 \\| 188 \\| 189 \\| 198 => Row::Plain\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)\\),"
+        "the encoder carries each refusal leaf as its own error kind": "NO_STABLE_ACTOR: Detail = Detail\\(188\\);\\s*#\\[cfg_attr\\(verus_keep_ghost, verus_spec\\)\\]\\s*pub const CONFIGURATION_DRIFT: Detail = Detail\\(189\\);",
+        "the encoder carries the declared detail number alongside its kind": "detail: anomaly\\.code\\.detail\\.map\\(public::Detail::number\\),\\s*kind: anomaly\\.kind,",
+        "the decoder restores a declared detail only when its kind agrees": "let code = public::detail\\(number\\)\\.ok_or\\(\"Unknown refusal detail\"\\)\\?\\.code\\(\\);\\s*if !same_kind\\(&code\\.kind, &carried\\.kind\\) \\{ return Err\\(\"Refusal detail disagrees with its kind\"\\); \\}\\s*code\\s*\\}"
       }
     },
     {
