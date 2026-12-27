@@ -1,0 +1,162 @@
+{
+  "summary": "A relay caps from the origin floor, carries the ceiling by elapsed time and bounds release by both the answer deadline and the strict credential fence. Stream frames narrow the witness and use the incoming deadline.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "logkeeper_sources": [
+    "law/src/witnessed_time.rs"
+  ],
+  "caller_sources": [
+    "rust/crates/net/src/relay.rs"
+  ],
+  "required_functions": {
+    "proof::relay_witness::RelayWitness::capped": "rust/crates/net/src/relay_witness.rs",
+    "proof::relay_witness::RelayWitness::credential_margin_us": "rust/crates/net/src/relay_witness.rs",
+    "proof::relay_witness::RelayWitness::judge": "rust/crates/net/src/relay_witness.rs",
+    "proof::relay_witness::RelayWitness::left_us": "rust/crates/net/src/relay_witness.rs",
+    "proof::relay_witness::RelayWitness::meet": "rust/crates/net/src/relay_witness.rs",
+    "proof::relay_witness::RelayWitness::release_margin_us": "rust/crates/net/src/relay_witness.rs"
+  },
+  "controls": {
+    "a_relay_caps_from_the_ceiling": {
+      "defect": "The origin grants a window from the round's ceiling instead of its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "arm_deadline(Some(floor_us), remaining_us)",
+          "replace": "arm_deadline(Some(ceiling_us), remaining_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "capped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_relay_judges_the_uncarried_ceiling": {
+      "defect": "The hop ignores elapsed time when judging delivery.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "arm_deadline(Some(self.ceiling_us), elapsed_us), self.deadline_us)",
+          "replace": "Some(self.ceiling_us), self.deadline_us)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_relay_returns_the_uncarried_window": {
+      "defect": "The hop charges no elapsed time against the answer window.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "self.deadline_us as i128 - hi as i128",
+          "replace": "self.deadline_us as i128 - self.ceiling_us as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "left_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_credential_lives_through_its_fence": {
+      "defect": "The last permitted use falls on the credential fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "fence_us as i128 - hi as i128 - 1",
+          "replace": "fence_us as i128 - hi as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "credential_margin_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_takes_the_longer_margin": {
+      "defect": "Release outlives the earlier of the answer and credential limits.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "if answer <= peer",
+          "replace": "if answer >= peer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "release_margin_us",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_keeps_the_earlier_deadline": {
+      "defect": "The next frame inherits the previous frame's deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "deadline_us: later.deadline_us",
+          "replace": "deadline_us: self.deadline_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_loses_the_stronger_floor": {
+      "defect": "Combining frames lowers the known floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "self.floor_us >= later.floor_us",
+          "replace": "self.floor_us <= later.floor_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_widens_the_ceiling": {
+      "defect": "Combining frames raises the known ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "find": "self.ceiling_us <= later.ceiling_us",
+          "replace": "self.ceiling_us >= later.ceiling_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/relay_witness.rs",
+          "function": "meet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import Logkeeper.WitnessedTime
 import RTDB.Trust.CertificateEnd
 
 namespace RTDB.Link.peer_expiry
@@ -137,5 +138,18 @@ theorem permitted_io_precedes_end
 #print axioms admission_precedes_end
 #print axioms link_peer_window
 #print axioms poll_precedes_end
+
+open Logkeeper.WitnessedTime
+
+theorem link_carry_spec (floor : Option Int) (ceiling : Int) (elapsed : Nat) :
+    carry_spec ceiling elapsed = (Relay.carry ⟨floor, some ceiling⟩ elapsed).ceiling := by
+  change (if ceiling + elapsed > Logkeeper.i64Max then none else some (ceiling + elapsed)) = _
+  by_cases fits : ceiling + elapsed ≤ Logkeeper.i64Max
+  · rw [Relay.carry_some fits]
+    exact if_neg (not_lt.mpr fits)
+  · rw [Relay.carry_past_carrier fits]
+    exact if_pos (lt_of_not_ge fits)
+
+#print axioms link_carry_spec
 
 end RTDB.Link.peer_expiry

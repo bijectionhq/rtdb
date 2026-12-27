@@ -124,5 +124,12 @@
     "find": "ensures out == (tls && !(bound || backwards)),",
     "replace": "ensures out == (tls && !bound),",
     "theorem": "link_can_bind"
+  },
+  {
+    "name": "a_relay_drops_the_last_representable_ceiling",
+    "file": "rust/crates/net/src/relay_witness.rs",
+    "find": "ceiling as int + n as int > i64::MAX as int",
+    "replace": "ceiling as int + n as int >= i64::MAX as int",
+    "theorem": "link_carry_spec"
   }
 ]

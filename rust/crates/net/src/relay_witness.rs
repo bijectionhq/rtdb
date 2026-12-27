@@ -13,6 +13,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The ceiling [`arm_deadline`] returns for `Some(ceiling)` (Lean `Relay.carry`).
+// lean-link: peer_expiry = Logkeeper.WitnessedTime.Relay.carry
 pub open spec fn carry_spec(ceiling: i64, n: u64) -> Option<i64> {
     if ceiling as int + n as int > i64::MAX as int { None } else { Some((ceiling as int + n as int) as i64) }
 }
