@@ -16,6 +16,9 @@ mod change_step;
 mod record_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replay_w32_step;
+use replay_w32_step::Page;
 
 fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
     rtdb_typed::client_write::owner(&table.schema, &table.name)
@@ -91,6 +94,20 @@ impl<'a> Asked<'a> {
 
     fn deletes(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>) -> bool {
         self.removals(table, key).any(|op| matches!(op, adapter::Mutation::Delete { units: carried, .. } if carried == units))
+    }
+
+    /// Whether an operation asks for a delete of the row over `valid`. The deciding view chooses the all-time span for a table
+    /// without valid time, and the span from the commit for one with it. `check_binding_writes` matches each ended attachment
+    /// with its adoption.
+    fn ends(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>, valid: &adapter::DeleteValidTime, time: Timestamp) -> bool {
+        use rtdb_typed::erase::binding;
+        match valid {
+            adapter::DeleteValidTime::All => replay_w32_step::names_delete(
+                binding::is_system_table(table), *table == binding::attachment_table(), self.deletes(table, key, units),
+            ),
+            adapter::DeleteValidTime::FromCommit => self.deletes(table, key, units),
+            adapter::DeleteValidTime::Interval(valid) => self.retracts(table, key, units, *valid, time),
+        }
     }
 
     /// Whether a retract of the row carries `units` and asks for all of `valid`, once its ends are resolved at `time`.
@@ -571,6 +588,109 @@ fn finished_copies(step: &HeldCopiesStep) -> Option<u64> {
     }
 }
 
+/// The rows that the writes of a frame end, and the versions that they erase. Only an expiry fold asks for them.
+#[derive(Default)]
+struct Ended<'w> {
+    rows: BTreeSet<(&'w TableName, Vec<u8>)>,
+    versions: BTreeSet<((&'w TableName, Vec<u8>), VersionAt)>,
+}
+
+impl<'w> Ended<'w> {
+    fn by(writes: &'w [adapter::Write]) -> Self {
+        let mut ended = Self::default();
+        if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {
+            for write in writes { ended.add(write); }
+        }
+        ended
+    }
+
+    fn add(&mut self, write: &'w adapter::Write) {
+        match write {
+            adapter::Write::Put { table, row } => { self.rows.insert((table, row.key())); }
+            adapter::Write::Delete { table, key, .. } => { self.rows.insert((table, key.clone())); }
+            adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
+                self.versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the frame ends the row or the version of `event`, whose deadline has come at `time`.
+    fn explains(&self, table: &'w TableName, event: &adapter::ExpiredEvent, time: Timestamp) -> bool {
+        let row = (table, event.key.clone());
+        let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
+        let row_ended = self.rows.contains(&row);
+        record_step::expiry_explained(event.deadline, time.0, row_ended, self.versions.contains(&(row, version)))
+    }
+}
+
+/// The table that a write changes, and how. A global lies in no table.
+fn changed(write: &adapter::Write) -> Option<(&TableName, Change)> {
+    Some(match write {
+        adapter::Write::SetGlobal { .. } => return None,
+        adapter::Write::FoldExpired { table, .. } => (table, Change::Fold),
+        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_typed::instant::Edit { table, .. }) => (table, Change::Declare),
+        adapter::Write::Put { table, .. } => (table, Change::Put),
+        adapter::Write::Drop(table) => (table, Change::Drop),
+        adapter::Write::Erase { table, .. } => (table, Change::Erase),
+        adapter::Write::EndExpiries { table, .. } => (table, Change::EndExpiries),
+        adapter::Write::Delete { table, valid, .. } => (table, removal(valid)),
+    })
+}
+
+fn removal(valid: &adapter::DeleteValidTime) -> Change {
+    match valid {
+        adapter::DeleteValidTime::All => Change::RemoveAlways,
+        adapter::DeleteValidTime::FromCommit => Change::RemoveFromCommit,
+        adapter::DeleteValidTime::Interval(_) => Change::RemoveInterval,
+    }
+}
+
+/// What the operations say of a write, and whether it depends on no erasure unit.
+fn asks_of<'w>(write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> (Asks, bool) {
+    match write {
+        adapter::Write::FoldExpired { table, events, .. } => {
+            let all = events.iter().all(|event| ended.explains(table, event, time));
+            (Asks { row: replay_w32_step::fold_explained(events.len(), all), ..Asks::default() }, true)
+        }
+        adapter::Write::Put { table, row } => (asked.puts(table, row.key()), row.units.is_empty()),
+        adapter::Write::Drop(table) => (Asks { table: asked.drops(table), ..Asks::default() }, true),
+        adapter::Write::Erase { permit, units, .. } => (Asks { units: asked.erases(permit, units), ..Asks::default() }, units.is_empty()),
+        adapter::Write::Delete { table, key, valid, units } =>
+            (Asks { row: asked.ends(table, key, units, valid, time), ..Asks::default() }, units.is_empty()),
+        adapter::Write::Define { .. } | adapter::Write::InstantSeries(_) | adapter::Write::EndExpiries { .. }
+        | adapter::Write::SetGlobal { .. } => (Asks::default(), true),
+    }
+}
+
+fn decided_by(sweeps: bool, reclaims: bool) -> By {
+    match replay_w32_step::page_of(sweeps, reclaims) {
+        Page::Sweep => By::Sweep,
+        Page::Reclaim => By::Reclaim,
+        Page::None => By::Batch,
+    }
+}
+
+/// What the check of a frame rules on its writes, with the changes that it only reports.
+struct Rulings<'w> {
+    by: By,
+    occasion: Occasion,
+    unexplained: BTreeSet<(&'w TableName, Change)>,
+}
+
+impl<'w> Rulings<'w> {
+    fn allow(&mut self, write: &'w adapter::Write, asked: &Asked<'_>, ended: &Ended<'w>, time: Timestamp) -> bool {
+        // A global lies in no table.
+        let Some((table, change)) = changed(write) else { return matches!(self.by, By::Batch) };
+        let (asks, bare) = asks_of(write, asked, ended, time);
+        match ruling(self.occasion, licensed(self.by, owner_of(table), change, names(change, asks), bare)) {
+            Ruling::Pass => true,
+            Ruling::Report => { self.unexplained.insert((table, change)); true }
+            Ruling::Refuse => false,
+        }
+    }
+}
+
 /// Checks each write of an applied arm against the operations of the arm and the rows that a page names, which needs no prior
 /// row. `sole` is the submission where nothing of it was withheld, and `condition` the adds of its condition with their
 /// `results`. It answers the changes that no operation names, which a replay reports.
@@ -582,68 +702,14 @@ fn check_changes<'w>(
     if let Some(entries) = page { check_sweep(entries, writes)?; }
     let reclaimed = sole.and_then(adapter::Submit::bound_reclaim);
     if let Some(rows) = reclaimed { check_bound_reclaim(rows, writes)?; }
-    let mut ended_rows = BTreeSet::new();
-    let mut erased_versions = BTreeSet::new();
-    if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {
-        for write in writes {
-            match write {
-                adapter::Write::Put { table, row } => { ended_rows.insert((table, row.key())); }
-                adapter::Write::Delete { table, key, .. } => { ended_rows.insert((table, key.clone())); }
-                adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
-                    erased_versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
-                }
-                _ => {}
-            }
-        }
-    }
-    let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
+    let ended = Ended::by(writes);
     let asked = Asked::by(ops, condition);
-    let mut unexplained = BTreeSet::new();
-    let mut admits = |table, change, asks, bare| match ruling(occasion, licensed(by, owner_of(table), change, names(change, asks), bare)) {
-        Ruling::Pass => true,
-        Ruling::Report => { unexplained.insert((table, change)); true }
-        Ruling::Refuse => false,
-    };
+    let mut rulings = Rulings { by: decided_by(page.is_some(), reclaimed.is_some()), occasion, unexplained: BTreeSet::new() };
     for write in writes {
-        let allowed = match write {
-            adapter::Write::FoldExpired { table, events, .. } => {
-                let explained = !events.is_empty() && events.iter().all(|event| {
-                    let row = (table, event.key.clone());
-                    let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
-                    let row_ended = ended_rows.contains(&row);
-                    record_step::expiry_explained(event.deadline, time.0, row_ended, erased_versions.contains(&(row, version)))
-                });
-                admits(table, Change::Fold, Asks { row: explained, ..Asks::default() }, true)
-            }
-            adapter::Write::Define { def, .. } => admits(&def.table, Change::Declare, Asks::default(), true),
-            adapter::Write::InstantSeries(edit) => admits(&edit.table, Change::Declare, Asks::default(), true),
-            // A global lies in no table.
-            adapter::Write::SetGlobal { .. } => matches!(by, By::Batch),
-            adapter::Write::Put { table, row } =>
-                admits(table, Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
-            adapter::Write::Drop(table) =>
-                admits(table, Change::Drop, Asks { table: asked.drops(table), ..Asks::default() }, true),
-            adapter::Write::Erase { table, permit, units, .. } =>
-                admits(table, Change::Erase, Asks { units: asked.erases(permit, units), ..Asks::default() }, units.is_empty()),
-            adapter::Write::EndExpiries { table, .. } => admits(table, Change::EndExpiries, Asks::default(), true),
-            adapter::Write::Delete { table, key, valid, units } => {
-                let (change, row) = match valid {
-                    // The deciding view chooses the all-time span for a table without valid time, and the span from the
-                    // commit for one with it. `check_binding_writes` matches each ended attachment with its adoption.
-                    adapter::DeleteValidTime::All if rtdb_typed::erase::binding::is_system_table(table) =>
-                        (Change::RemoveAlways, *table == rtdb_typed::erase::binding::attachment_table()),
-                    adapter::DeleteValidTime::All => (Change::RemoveAlways, asked.deletes(table, key, units)),
-                    adapter::DeleteValidTime::FromCommit => (Change::RemoveFromCommit, asked.deletes(table, key, units)),
-                    adapter::DeleteValidTime::Interval(valid) =>
-                        (Change::RemoveInterval, asked.retracts(table, key, units, *valid, time)),
-                };
-                admits(table, change, Asks { row, ..Asks::default() }, units.is_empty())
-            }
-        };
-        if !allowed { return Err(invalid_record()); }
+        if !rulings.allow(write, &asked, &ended, time) { return Err(invalid_record()); }
     }
     check_condition_adds(condition, results, writes, time)?;
-    Ok(unexplained)
+    Ok(rulings.unexplained)
 }
 
 /// Whether `op` changes a row that one of `writes` names, an index of a written table, or the definition of one. The check
@@ -825,9 +891,11 @@ fn check_bound_crossing(
         || !debits.is_some_and(|debits| debits.entries().iter().any(|debit| {
             debit.group == group && debit.disposition == BoundDisposition::Refuse
         }))
-        || !record_step::tells_room(disclosure.full, crossing.headroom)
-        || !record_step::ordinals_fit(disclosure.contributors.mutations.last().copied(), ops.len())
-        || !record_step::ordinals_fit(disclosure.contributors.condition_adds.last().copied(), adds.len())
+        || !replay_w32_step::discloses(
+            record_step::tells_room(disclosure.full, crossing.headroom),
+            record_step::ordinals_fit(disclosure.contributors.mutations.last().copied(), ops.len()),
+            record_step::ordinals_fit(disclosure.contributors.condition_adds.last().copied(), adds.len()),
+        )
     {
         return Err(invalid_record());
     }

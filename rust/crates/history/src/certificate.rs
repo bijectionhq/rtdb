@@ -20,6 +20,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod certificate_step;
 use certificate_step::{self as step, AnomalyKind, Route};
+#[path = "certificate_w32_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_w32_step;
+use certificate_w32_step::{self as page_step, EmbeddedCut, Turn};
 
 pub use logkeeper_contract::EvidenceVerifier;
 
@@ -414,20 +418,6 @@ pub struct ScanContinuation {
     start: u64,
 }
 
-/// A held boundary can never silently restart an unresumed scan.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> (after && bound && previous is Some || !after && previous is None),
-    after ==> (out is Some ==> out == previous),
-    !after ==> (out is Some ==> out == Some(first)),
-))]
-fn scan_start(first: u64, previous: Option<u64>, after: bool, bound: bool) -> Option<u64> {
-    match (previous, after) {
-        (None, false) => Some(first),
-        (Some(start), true) if bound => Some(start),
-        _ => None,
-    }
-}
-
 impl ScanRequest {
     /// Open a Home frame under its genesis and advance the exact preceding
     /// window. The adapter authenticates that genesis and the request before
@@ -438,22 +428,23 @@ impl ScanRequest {
     ) -> Result<(Verified, Option<ScanContinuation>), Invalid> {
         let [requested] = self.selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
         let bound = previous.zip(after).is_some_and(|(held, token)| {
-            held.request == self && held.incarnation == state.incarnation_lsn && held.token.as_slice() == token
+            page_step::hold_stands(held.request == self, held.incarnation.0, state.incarnation_lsn.0, held.token.as_slice() == token)
         });
-        let start = scan_start(requested.start, previous.map(|held| held.start), after.is_some(), bound)
+        let start = page_step::scan_start(requested.start, previous.map(|held| held.start), after.is_some(), bound)
             .ok_or(Invalid::ScanWindow)?;
         let selected = scan_page_selection(&self.selection, window, start)?;
         let verified = verify_single_log_owner_cut(
             frame, self.cut.database_id(), self.cut.position(), &selected,
             &ReadKind::ScanPage { covered_from: start }, &mut state.clone(), None,
         )?;
-        let continuation = match (window.end, next) {
-            (end, None) if end == requested.end => return Ok((verified, None)),
-            (Some(end), Some(token)) if window.end != requested.end && !token.is_empty() && next != after =>
-                ScanContinuation { request: self, incarnation: state.incarnation_lsn, token: token.to_vec(), start: end },
-            _ => return Err(Invalid::ScanWindow),
-        };
-        Ok((verified, Some(continuation)))
+        let fresh = next.map(|token| !token.is_empty() && next != after);
+        match (page_step::page_turn(window.end, requested.end, fresh), next) {
+            (Turn::Last, _) => Ok((verified, None)),
+            (Turn::Next(start), Some(token)) => Ok((verified, Some(ScanContinuation {
+                request: self, incarnation: state.incarnation_lsn, token: token.to_vec(), start,
+            }))),
+            _ => Err(Invalid::ScanWindow),
+        }
     }
 }
 
@@ -509,12 +500,16 @@ pub fn judge(
             Route::Frame => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
             Route::Downgrade => Err(Invalid::Downgrade),
         },
-        CutEvidence::Embedded { cut } => {
-            if !step::embedded_allowed(owner, scan) { return Err(Invalid::Downgrade); }
-            if cut.basis.database_id() != database { return Err(Invalid::Identity); }
-            if cut.basis.position() != v { return Err(Invalid::Judge); }
-            Ok(Verdict::Embedded { cut: *cut })
-        },
+        CutEvidence::Embedded { cut } => judge_embedded(cut, step::embedded_allowed(owner, scan), database, v),
+    }
+}
+
+fn judge_embedded(cut: &rtdb_value::coord::TimedCut, allowed: bool, database: [u8; 16], v: u64) -> Result<Verdict, Invalid> {
+    match page_step::embedded_cut(allowed, cut.basis.database_id() == database, cut.basis.position(), v) {
+        EmbeddedCut::Stands => Ok(Verdict::Embedded { cut: *cut }),
+        EmbeddedCut::Unsigned => Err(Invalid::Downgrade),
+        EmbeddedCut::OtherDatabase => Err(Invalid::Identity),
+        EmbeddedCut::OtherVersion => Err(Invalid::Judge),
     }
 }
 
@@ -526,10 +521,19 @@ pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64
 
 fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<OpenedFrame, Invalid> {
     let opened = frame.open()?;
-    if opened.database != database || opened.version != v || !opened.header.witnesses_version() {
+    if !page_step::shows_version(opened.database == database, opened.version, v, opened.header.witnesses_version()) {
         return Err(Invalid::SingleLog);
     }
     Ok(opened)
+}
+
+/// What a reply without exactly one window fails.
+fn without_window(kind: &ReadKind) -> Invalid {
+    if matches!(kind, ReadKind::ScanPage { .. }) { Invalid::ScanWindow } else { Invalid::Owners }
+}
+
+fn require_cells(window: &CellRange) -> Result<(), Invalid> {
+    if page_step::holds_a_cell(window.start, window.end_wide()) { Ok(()) } else { Err(Invalid::Owners) }
 }
 
 /// Admits an owner page or a pass's opening cut on the single-log version line.
@@ -538,24 +542,17 @@ pub fn verify_single_log_owner_cut(
     keepers: Option<&dyn EvidenceVerifier>,
 ) -> Result<Verified, Invalid> {
     let opened = open_single_log(frame, database, v)?;
-    let [window] = selection.windows.as_slice() else {
-        return Err(if matches!(kind, ReadKind::ScanPage { .. }) { Invalid::ScanWindow } else { Invalid::Owners });
-    };
+    let [window] = selection.windows.as_slice() else { return Err(without_window(kind)) };
     let owner_page = match kind {
         ReadKind::OwnerPage { after, owner, witness } => {
-            if *after > v { return Err(Invalid::Feed); }
-            if *owner != HOME_OWNER || selection.tables.len() != 1 || window.end_wide() <= u128::from(window.start) {
-                return Err(Invalid::Owners);
-            }
+            if !page_step::is_within(*after, v) { return Err(Invalid::Feed); }
+            if *owner != HOME_OWNER || !page_step::is_of_one_table(selection.tables.len()) { return Err(Invalid::Owners); }
+            require_cells(window)?;
             let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
             Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time })
         }
-        ReadKind::ScanPage { covered_from } => {
-            scan_page_selection(selection, *window, *covered_from)?;
-            None
-        }
-        ReadKind::Pinned | ReadKind::Coverage if window.end_wide() > u128::from(window.start) => None,
-        ReadKind::Pinned | ReadKind::Coverage => return Err(Invalid::Owners),
+        ReadKind::ScanPage { covered_from } => scan_page_selection(selection, *window, *covered_from).map(|_| None)?,
+        ReadKind::Pinned | ReadKind::Coverage => require_cells(window).map(|()| None)?,
         _ => return Err(Invalid::Downgrade),
     };
     Ok(Verified { version: v, window: *window, owner_page })

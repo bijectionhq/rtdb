@@ -1,0 +1,449 @@
+{
+  "summary": "Pure decisions for simulated openings, journal receipts, family ends, shipments and scan pages.",
+  "caller_sources": [
+    "rust/crates/embedded/src/simulation.rs",
+    "rust/crates/effects/src/journal.rs",
+    "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/history/src/certificate.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::simulation_step::first_flags": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::simulation_step::gets_session": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::simulation_step::start_create": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::simulation_step::start_open": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::simulation_step::reaches_images": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::simulation_step::is_stored": "rust/crates/embedded/src/simulation_step.rs",
+    "proof::journal_step::next_decision": "rust/crates/effects/src/journal_step.rs",
+    "proof::journal_step::ends_with": "rust/crates/effects/src/journal_step.rs",
+    "proof::journal_step::is_root": "rust/crates/effects/src/journal_step.rs",
+    "proof::journal_step::holds_checkpoint": "rust/crates/effects/src/journal_step.rs",
+    "proof::journal_step::names_write": "rust/crates/effects/src/journal_step.rs",
+    "proof::collection_w32_step::is_object_of": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+    "proof::collection_w32_step::is_founder": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+    "proof::collection_w32_step::is_other": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+    "proof::collection_w32_step::is_swept": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+    "proof::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+    "proof::writer_w32_step::has_epoch": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+    "proof::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+    "proof::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+    "proof::writer_w32_step::bytes_due": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+    "proof::certificate_w32_step::scan_start": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::hold_stands": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::same_end": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::page_turn": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::is_within": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::holds_a_cell": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::is_of_one_table": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::shows_version": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::embedded_cut": "rust/crates/history/src/certificate_w32_step.rs",
+    "proof::laws::one_opening_proceeds": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::appends_take_their_own_positions": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::a_root_covers_one_prefix": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::a_family_has_one_founder": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::only_a_retained_failure_is_sent_again": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::a_page_begins_where_the_last_one_ended": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::a_scan_ends_where_it_asked": "verification/verus/w32_c08_steps/laws.rs",
+    "proof::laws::a_held_scan_never_restarts": "verification/verus/w32_c08_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c08_journal_next_decision": {
+      "defect": "An append takes the position of the decision before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "find": "{ Some(end + 1) } else",
+          "replace": "{ Some(end) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "next_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_journal_ends_with": {
+      "defect": "A journal that went past the appended decision counts as ending with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "find": "    end == appended\n",
+          "replace": "    end >= appended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "ends_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_journal_is_root": {
+      "defect": "A root for another prefix counts as the checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "find": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root == through && same_image",
+          "replace": "fn is_root(root: u64, through: u64, same_image: bool) -> bool {\n    root >= through && same_image"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "is_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_journal_holds_checkpoint": {
+      "defect": "A checkpoint that dropped decisions counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "find": "is_root(root, through, same_image) && ends_with(after, before)",
+          "replace": "is_root(root, through, same_image)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "holds_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_journal_names_write": {
+      "defect": "The receipt of a decision counts for the checkpoint at its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "find": "    receipt.0 == sent.0 && receipt.1 == sent.1\n",
+          "replace": "    receipt.1 == sent.1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/journal_step.rs",
+          "function": "names_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_collection_is_object_of": {
+      "defect": "Without a root, an object that names none counts as its object.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "find": "    asked && same\n",
+          "replace": "    same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "function": "is_object_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_collection_is_founder": {
+      "defect": "A member counts as the founder of its family where it is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "find": "-> bool {\n    founder == database\n",
+          "replace": "-> bool {\n    founder >= database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "function": "is_founder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_collection_is_other": {
+      "defect": "The database that ends counts as another member.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "find": "    member != database\n",
+          "replace": "    member >= database\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "function": "is_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_collection_is_swept": {
+      "defect": "A database whose root register stands counts as gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "find": "    !kept && !registered\n",
+          "replace": "    !kept\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w32_step.rs",
+          "function": "is_swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_writer_is_crowded": {
+      "defect": "A table at its limit still takes writes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "find": "    files >= limit\n",
+          "replace": "    files > limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "function": "is_crowded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_writer_has_epoch": {
+      "defect": "A later seat answers for the epoch that is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "find": "    held == asked\n",
+          "replace": "    held >= asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "function": "has_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_writer_is_successor": {
+      "defect": "A segment counts as following one that it does not state.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "find": "    stated == segment\n",
+          "replace": "    stated >= segment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "function": "is_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_writer_shipment_end": {
+      "defect": "A shipment that failed counts as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "find": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Retried\n    }\n}\n\n/// Whether the settled",
+          "replace": "shipped: bool) -> ShipmentEnd {\n    if !retained {\n        ShipmentEnd::Dropped\n    } else if shipped {\n        ShipmentEnd::Settled\n    } else {\n        ShipmentEnd::Settled\n    }\n}\n\n/// Whether the settled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "function": "shipment_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_writer_bytes_due": {
+      "defect": "A prefix of unknown size counts as large enough.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
+          "function": "bytes_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_scan_start": {
+      "defect": "A held boundary restarts a scan that does not resume it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "if after && bound { Some(start) }",
+          "replace": "if bound { Some(start) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "scan_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_hold_stands": {
+      "defect": "A hold of an earlier incarnation still stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "    same_request && held == current && same_token\n",
+          "replace": "    same_request && held <= current && same_token\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "hold_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_same_end": {
+      "defect": "A window without an end counts as ending where a bounded one does.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "(Some(_), None) | (None, Some(_)) => false,",
+          "replace": "(Some(_), None) | (None, Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "same_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_page_turn": {
+      "defect": "A page that stops early without a token ends the scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "(_, None) => if complete { Turn::Last } else { Turn::Refused },",
+          "replace": "(_, None) => if complete { Turn::Last } else { Turn::Last },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "page_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_is_within": {
+      "defect": "A cursor at the very end of the shown prefix is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "    after <= through\n",
+          "replace": "    after < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "is_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_holds_a_cell": {
+      "defect": "An empty window counts as holding a cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "    (start as u128) < end\n",
+          "replace": "    (start as u128) <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "holds_a_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_is_of_one_table": {
+      "defect": "A page of several tables counts as one of a single table.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "    tables == 1\n",
+          "replace": "    tables >= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "is_of_one_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_shows_version": {
+      "defect": "A stationary decision counts as the commit of its version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "    same_database && held == asked && witnesses\n",
+          "replace": "    same_database && held == asked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "shows_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_embedded_cut": {
+      "defect": "The cut of another version stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "find": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held != asked {",
+          "replace": "pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {\n    if !allowed {\n        EmbeddedCut::Unsigned\n    } else if !same_database {\n        EmbeddedCut::OtherDatabase\n    } else if held > asked {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/certificate_w32_step.rs",
+          "function": "embedded_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

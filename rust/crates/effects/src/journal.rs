@@ -4,6 +4,10 @@
 //! A standalone database keeps typed decisions through `rtdb_history::decision_log` instead.
 use std::io;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "journal_step.rs"]
+mod journal_step;
+
 #[derive(Clone, Copy)]
 pub enum Kind { Family, Installation, Attachment }
 
@@ -98,18 +102,27 @@ impl std::error::Error for CommitError {
     }
 }
 
+/// Whether a write is a checkpoint, and its position.
+fn place(position: Position) -> (bool, u64) {
+    match position {
+        Position::Decision(at) => (false, at),
+        Position::Checkpoint(through) => (true, through),
+    }
+}
+
 impl dyn Journal + '_ {
     pub fn append(&mut self, body: &[u8]) -> io::Result<()> {
-        let next = self.end().checked_add(1).ok_or(io::ErrorKind::InvalidData)?;
+        let next = journal_step::next_decision(self.end()).ok_or(io::ErrorKind::InvalidData)?;
         self.publish(Write { position: Position::Decision(next), bytes: body })?;
-        if self.end() != next { return Err(io::ErrorKind::InvalidData.into()); }
+        if !journal_step::ends_with(self.end(), next) { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(())
     }
 
     pub fn checkpoint(&mut self, through: u64, image: &[u8]) -> io::Result<()> {
         let end = self.end();
         self.publish(Write { position: Position::Checkpoint(through), bytes: image })?;
-        if self.root() != (through, image) || self.end() != end {
+        let (root, held) = self.root();
+        if !journal_step::holds_checkpoint(root, through, held == image, end, self.end()) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
@@ -117,7 +130,7 @@ impl dyn Journal + '_ {
 
     fn publish(&mut self, write: Write<'_>) -> io::Result<()> {
         let Held(receipt) = self.commit(write).map_err(io::Error::other)?;
-        if receipt.position != write.position { return Err(io::ErrorKind::InvalidData.into()); }
+        if !journal_step::names_write(place(receipt.position), place(write.position)) { return Err(io::ErrorKind::InvalidData.into()); }
         Ok(())
     }
 }

@@ -18,6 +18,9 @@ use rtdb_value::{error::Anomaly, hash::Digest, labels::{DecisionVisibility, Read
 
 use crate::{Decided, EmbeddedDatabase, SubmitError};
 
+mod replica_step;
+use replica_step::{Admission, Turn};
+
 const ROW: &[u8] = b"position";
 const CUT: &str = "cut";
 const CURSOR: &str = "cursor";
@@ -111,9 +114,14 @@ async fn stored(database: &MemoryDatabase) -> Result<Option<Option<Position>>, I
         return Err(InstallError::Malformed);
     };
     let Some((mut row, _)) = rows.into_iter().next() else { return Ok(Some(None)) };
-    match (row.columns.remove(CUT), row.columns.remove(CURSOR)) {
-        (Some(Value::Binary(cut)), Some(Value::Binary(cursor))) => Ok(Some(Some(Position { cut, cursor }))),
-        _ => Err(InstallError::Malformed),
+    replica_step::both(bytes(row.columns.remove(CUT)), bytes(row.columns.remove(CURSOR)))
+        .map(|(cut, cursor)| Some(Some(Position { cut, cursor }))).ok_or(InstallError::Malformed)
+}
+
+fn bytes(value: Option<Value>) -> Option<Vec<u8>> {
+    match value {
+        Some(Value::Binary(bytes)) => Some(bytes),
+        _ => None,
     }
 }
 
@@ -124,7 +132,7 @@ impl EmbeddedDatabase {
     pub async fn position(&self) -> Result<Option<Position>, InstallError> {
         let position = stored(&self.snapshot().map_err(storage)?).await;
         let _delivery = self.guard_cut().map_err(storage)?;
-        position.map(Option::flatten)
+        position.map(replica_step::position_of)
     }
 
     /// Writes the rows of a page and the position behind it in one decision.
@@ -132,19 +140,25 @@ impl EmbeddedDatabase {
     /// The position moves exactly if the page is applied ([`Decided::applied`]). A page that the judge refuses moves nothing.
     pub async fn install_page(&mut self, page: Page, principal: Digest) -> Result<Decided, InstallError> {
         let Page { after, position, mut rows } = page;
-        if rows.alternative.is_some() { return Err(InstallError::Conditional); }
-        if is_named(&rows) { return Err(InstallError::Submit(SubmitError::Reserved)); }
+        match replica_step::admission(rows.alternative.is_some(), is_named(&rows)) {
+            Admission::Open => {}
+            Admission::Conditional => return Err(InstallError::Conditional),
+            Admission::Reserved => return Err(InstallError::Submit(SubmitError::Reserved)),
+        }
         let stored = stored(&self.snapshot().map_err(storage)?).await;
-        let defined = {
+        let defines = {
             let _delivery = self.guard_cut().map_err(storage)?;
             let stored = stored?;
-            let defined = stored.is_some();
-            let current = stored.flatten();
-            if current != after { return Err(InstallError::Elsewhere { position: current }); }
-            defined
+            let defined = replica_step::is_defined(&stored);
+            let current = replica_step::position_of(stored);
+            match replica_step::turn(current == after, defined) {
+                Turn::Elsewhere => return Err(InstallError::Elsewhere { position: current }),
+                Turn::Define => true,
+                Turn::GoOn => false,
+            }
         };
         // Behind the rows, so that a refusal counts the operations as the page has them.
-        if !defined { rows.ops.push(definition()); }
+        if defines { rows.ops.push(definition()); }
         rows.ops.push(put(&position));
         self.decide(&rows, principal, &DecisionVisibility::unrestricted()).map_err(InstallError::Submit)
     }

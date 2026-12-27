@@ -89,6 +89,8 @@ mod ring_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod collection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod collection_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pass_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod checkpoint_step;
@@ -1543,7 +1545,7 @@ impl RootInventory {
     /// The damaged object of `root`, where no whole copy of it was selected.
     fn unopened(&self, member: Uuid, root: Option<RegisteredRoot>) -> Option<&(ObjectKey, Anomaly)> {
         if self.selected.is_some() { return None; }
-        self.damaged.iter().find(|(key, _)| root.is_some() && durable_roots::root_key_identity(member, key) == root)
+        self.damaged.iter().find(|(key, _)| collection_w32_step::is_object_of(root.is_some(), durable_roots::root_key_identity(member, key) == root))
     }
 
     async fn read(store: &UnitStore, member: Uuid, register: &RootRegister) -> Result<Self> {
@@ -4192,7 +4194,8 @@ impl Reclamation<'_> {
             }
         }
         self.puncture_retired(family, batch).await?;
-        let gone = !kept && collection.read_root_register(db_id).await?.is_none();
+        let registered = !kept && collection.read_root_register(db_id).await?.is_some();
+        let gone = collection_w32_step::is_swept(kept, registered);
         let (condemned, incidents) = self.condemned_kept(family, db_id, reached).await?;
         Ok(Swept { deleted: count, gone, condemned, incidents })
     }
@@ -4384,7 +4387,7 @@ impl Reclamation<'_> {
     async fn last_root(&self, database: Uuid) -> Result<Option<Uuid>> {
         let store = self.storage.store().as_ref();
         let Some(founder) = lineage_secrets::family_root(store, database).await? else { return Ok(None) };
-        if founder == database { return Ok(Some(founder)); }
+        if collection_w32_step::is_founder(founder.as_u128(), database.as_u128()) { return Ok(Some(founder)); }
         let seen = Dated::read(self.other_members(database, founder)).await?;
         match OtherMember::judge(&seen.members, seen.whole, seen.since()) {
             OtherMember::Nobody(_) => Ok(Some(founder)),
@@ -4401,7 +4404,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let listed = lineage::descendants(store, founder).await?;
         let mut members = Vec::new();
-        for &member in listed.iter().filter(|member| **member != database) {
+        for &member in listed.iter().filter(|member| collection_w32_step::is_other(member.as_u128(), database.as_u128())) {
             let seen = lineage::member_seen(store, member).await?;
             if disposal_plan::member_missing_birth_record(seen.spent, seen.recorded, seen.rooted, seen.begun) {
                 super::erasure::ErasureIncident::BirthRecordLost { database: member, owner: None, record: lineage::LostRecord::BirthRecord }
@@ -4418,7 +4421,7 @@ impl Reclamation<'_> {
     /// the family can still be imported from a lost region. They need the adopted key, and a destroyed one is never adopted
     /// again. So the members are listed again once a keeper round shows that every image has ended.
     async fn condemn_family(&self, database: Uuid, founder: Uuid) -> Result<std::result::Result<CondemnedFamily, FamilyWait>> {
-        let evidence = if founder == database {
+        let evidence = if collection_w32_step::is_founder(founder.as_u128(), database.as_u128()) {
             FamilyEvidence::FoundedHere
         } else {
             let regions = lineage_secrets::replaced_regions(self.storage.store().as_ref(), database).await?;

@@ -1,0 +1,462 @@
+{
+  "summary": "Pure decisions for relational reads, decision log tips and family directories.",
+  "caller_sources": [
+    "rust/crates/history/src/decision_log.rs",
+    "rust/crates/typed-memory/src/durable/local/family.rs",
+    "rust/crates/typed-memory/src/memory/relations.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decision_log_step::movement": "rust/crates/history/src/decision_log_step.rs",
+    "proof::decision_log_step::next_ordinal": "rust/crates/history/src/decision_log_step.rs",
+    "proof::decision_log_step::counters_after": "rust/crates/history/src/decision_log_step.rs",
+    "proof::family_w32_step::checkpoint_bytes": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+    "proof::family_w32_step::is_unbound": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+    "proof::family_w32_step::discarding": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+    "proof::family_w32_step::drops_copy": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+    "proof::family_w32_step::writes_base": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+    "proof::relations_step::page_limit": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::rows_left": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::scan_budget": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::row_bound": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::continuation": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::is_current": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::view_stands": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::window_full": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::drives": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::keys_carried": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::pairing": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::takes_residual": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::prefix_stands": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::folds_in_place": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::has_room": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::relations_step::is_whole": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+    "proof::laws::a_page_within_its_limit_shortens_the_read": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_read_goes_on_only_where_it_advanced": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_prefix_cuts_one_input": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::one_count_of_inputs_fits_one_plan": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_partner_is_never_left_out": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_decision_takes_the_next_place": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_later_decision_stands_later": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::no_decision_goes_back": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_new_version_counts_from_zero": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::an_attached_copy_is_never_discarded": "verification/verus/w32_c03_steps/laws.rs",
+    "proof::laws::a_checkpoint_grows_with_its_records": "verification/verus/w32_c03_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c03_decision_log_movement": {
+      "defect": "Takes a decision that leaves the version as it was for one that makes a new one.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "find": "        Movement::Stays\n    } else {",
+          "replace": "        Movement::Forward\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "function": "movement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_decision_log_next_ordinal": {
+      "defect": "Goes on with the count of the version before.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "find": "Movement::Forward => Some(0),",
+          "replace": "Movement::Forward => Some(ordinal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "function": "next_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_decision_log_counters_after": {
+      "defect": "Gives two decisions one place in the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "find": "Some((sequence + 1, behind))",
+          "replace": "Some((sequence, behind))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/decision_log_step.rs",
+          "function": "counters_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_family_checkpoint_bytes": {
+      "defect": "Leaves the digest out of the length of a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "find": "{ digest + records } else { usize::MAX }",
+          "replace": "{ records } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "function": "checkpoint_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_family_is_unbound": {
+      "defect": "Binds a member of another directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "find": "    families && projection && members\n",
+          "replace": "    families && projection\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "function": "is_unbound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_family_discarding": {
+      "defect": "Discards the copy that an attachment won.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "find": "        Discarding::Attached\n",
+          "replace": "        Discarding::Born\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "function": "discarding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_family_drops_copy": {
+      "defect": "Drops the copy of a reservation that is still open.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "function": "drops_copy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_family_writes_base": {
+      "defect": "Leaves erased contents in the base while no key was discarded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "find": "    discards || removals\n",
+          "replace": "    discards\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/local/family/family_w32_step.rs",
+          "function": "writes_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_page_limit": {
+      "defect": "Asks for a whole page where fewer rows are left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "let limit = if left <= most { left } else { most };",
+          "replace": "let limit = most;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_rows_left": {
+      "defect": "Refuses the page that ends the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "if taken <= left { Some(left - taken) }",
+          "replace": "if taken < left { Some(left - taken) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "rows_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_scan_budget": {
+      "defect": "Lets a page scan nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "{ available as usize } else { usize::MAX }",
+          "replace": "{ 0 } else { usize::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "scan_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_row_bound": {
+      "defect": "Reads nothing where no prefix is asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "row_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_continuation": {
+      "defect": "Asks for the same page again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "        Continuation::Stalled\n",
+          "replace": "        Continuation::Next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "continuation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_is_current": {
+      "defect": "Goes on after an erasure was admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    observed == epoch\n",
+          "replace": "    observed >= epoch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_view_stands": {
+      "defect": "Reads a view from before an erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    same_cut && same_epoch && same_places && same_family\n",
+          "replace": "    same_cut && same_places && same_family\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "view_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_window_full": {
+      "defect": "Lets a window grow one row past its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    rows >= most\n",
+          "replace": "    rows > most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "window_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_drives": {
+      "defect": "Cuts the first input of a join.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "scans > 0 && scans - 1 == keys && (!prefix || keys == 0)",
+          "replace": "scans > 0 && scans - 1 == keys"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "drives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_keys_carried": {
+      "defect": "Joins an input that does not carry the key.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    left && right\n",
+          "replace": "    left\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "keys_carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_pairing": {
+      "defect": "Gives a tuple without the partner that it needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "        _ => Pairing::Missing,\n",
+          "replace": "        _ => Pairing::Alone,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "pairing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_takes_residual": {
+      "defect": "Replaces the predicate that a statement has.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    !held && truth\n",
+          "replace": "    truth\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "takes_residual",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_prefix_stands": {
+      "defect": "Cuts the input before a predicate drops rows of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    !prefix || !residual\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "prefix_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_folds_in_place": {
+      "defect": "Counts a joined row without its partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    groups && !joins && !partner\n",
+          "replace": "    groups && !joins\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "folds_in_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_has_room": {
+      "defect": "Takes one value more than there are rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    keys < rows\n",
+          "replace": "    keys <= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "has_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c03_relations_is_whole": {
+      "defect": "Orders rows that have no value.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "find": "    keys == rows\n",
+          "replace": "    keys <= rows\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/relations/relations_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

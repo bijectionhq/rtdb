@@ -16,6 +16,8 @@ mod decisions_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decisions_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decisions_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 pub(in crate::pipeline) use member_step::fewer_rows;
 use member_step::{
@@ -25,7 +27,7 @@ use member_step::{
 
 /// The bound that the keepers judge for a record whose objects a collector may take from `end` on.
 pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_value::lapse::ClockBounds) -> i64 {
-    ceiling_before(end.0, i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX))
+    ceiling_before(end.0, decisions_w32_step::signed_bound(bounds.max_behind_us))
 }
 
 /// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
@@ -276,7 +278,7 @@ impl GroupClock {
         if append_may_witness(append_witness, erase_waits, request.uses_erasure()) && let Some(bounds) = authenticated_bounds
             && let Some(proposed) = database.db_log.seat().ok_or_else(no_writer)?.append_time(local, bounds.max_behind_us)
         {
-            let append_max_behind = i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX);
+            let append_max_behind = decisions_w32_step::signed_bound(bounds.max_behind_us);
             let lower = database.seat.phase.serving().ok_or_else(no_writer)?.keeper_time.lower();
             let writer = database.seat.phase.writer().ok_or_else(no_writer)?;
             let census_moment = Timestamp(member_step::append_floor(proposed.0, lower.0, writer.census_floor().0));
@@ -1315,7 +1317,7 @@ fn validation_frame(witnessed: Option<rtdb_log::Witnessed>) -> Frame {
 
 /// A speculative basis stands for a write, so an order that only validates may not name one.
 fn require_write_basis(request: &GuardedWrite, premises: rtdb_tx::adapter::FreshPremises<'_>) -> Result<()> {
-    if premises.generation.is_some() && request.validates_only() {
+    if decisions_w32_step::lacks_write(premises.generation.is_some(), request.validates_only()) {
         return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
             "A speculative basis requires a write decision"));
     }

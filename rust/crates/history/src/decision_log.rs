@@ -10,6 +10,10 @@ use rtdb_value::coord::Version;
 
 use crate::{certificate::SealedFrame, frame_header::{DecisionKind, FrameHeader, FrameOpening, LocalPlace}};
 
+#[path = "decision_log_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decision_log_step;
+
 /// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tip {
@@ -25,11 +29,7 @@ impl Tip {
     /// The tip behind one more decision, which leaves the database at `version`. `None` where a decision of this kind cannot
     /// do that, or where a counter is used up.
     pub fn after(self, kind: DecisionKind, version: Version) -> Option<Self> {
-        let ordinal = match version.0.checked_sub(self.version.0)? {
-            0 => self.ordinal.checked_add(1)?,
-            _ => 0,
-        };
-        let sequence = self.sequence.checked_add(1)?;
+        let (sequence, ordinal) = decision_log_step::counters_after(self.sequence, self.version.0, self.ordinal, version.0)?;
         kind.stands_at(ordinal).then_some(Self { sequence, version, ordinal })
     }
 }

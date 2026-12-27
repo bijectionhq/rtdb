@@ -4,40 +4,12 @@
 //! scan in place of an index that is missing.
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Capability {
-    /// Rows by the order of a key.
-    Ordered,
-    /// Counts and sums of a group.
-    Total,
-    Spatial,
-    Text,
-    Vector,
-    /// The stored result of a query that the writer keeps up to date.
-    MaintainedView,
-    /// The database as it was at an earlier cut, in place of what it is.
-    Restore,
-}
+mod capability_step;
+pub use capability_step::{Capability, Support, Unsupported, require, support};
 
 impl Capability {
     pub const ALL: [Self; 7] =
         [Self::Ordered, Self::Total, Self::Spatial, Self::Text, Self::Vector, Self::MaintainedView, Self::Restore];
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Support {
-    Present,
-    /// It belongs here and is not built yet.
-    Missing,
-    /// Another part of the system has it, and this one never will.
-    OutOfScope,
-}
-
-/// A program needs what this engine does not have.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Unsupported {
-    pub capability: Capability,
-    pub support: Support,
 }
 
 impl fmt::Display for Unsupported {
@@ -47,23 +19,6 @@ impl fmt::Display for Unsupported {
 }
 
 impl std::error::Error for Unsupported {}
-
-/// A vector search compares every vector of the rows that its filter admits. So it is exact, and its time grows with them.
-pub fn support(capability: Capability) -> Support {
-    match capability {
-        Capability::Ordered | Capability::Total | Capability::Spatial | Capability::Text | Capability::Vector => Support::Present,
-        Capability::MaintainedView => Support::Missing,
-        // A family directory orders the lifecycle of its members, also this. The log of one database only goes on.
-        Capability::Restore => Support::OutOfScope,
-    }
-}
-
-pub fn require(capability: Capability) -> Result<(), Unsupported> {
-    match support(capability) {
-        Support::Present => Ok(()),
-        support => Err(Unsupported { capability, support }),
-    }
-}
 
 #[cfg(test)]
 mod tests {

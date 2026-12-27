@@ -58,6 +58,8 @@ mod upkeep_step;
 mod witness_time;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod writer_w32_step;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
@@ -764,7 +766,7 @@ impl WriterStatus {
         let l0_limit = database.write_state.unpublished.limits().l0_files_per_table;
         let compaction_backlog = database.seat.phase.prefix().is_some_and(|state| {
             let catalog = state.transactions.head().catalog();
-            catalog.tables().any(|table| catalog.l0_count(table) >= l0_limit)
+            catalog.tables().any(|table| writer_w32_step::is_crowded(catalog.l0_count(table), l0_limit))
         });
         Self {
             opened_checkpoint: seat.opened_checkpoint(),
@@ -963,7 +965,7 @@ impl WriterHandle {
     ) -> Option<rtdb_log::scoped_head::Named> {
         if self.actor_gone() { return None; }
         let status = self.status.borrow();
-        let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
+        let seat = status.seat.as_ref().filter(|seat| writer_w32_step::has_epoch(seat.epoch.0, expected_epoch))?;
         seat.names_owned(observed)
     }
 
@@ -973,7 +975,7 @@ impl WriterHandle {
     ) -> Option<rtdb_log::scoped_head::Named> {
         if self.actor_gone() { return None; }
         let status = self.status.borrow();
-        let seat = status.seat.as_ref().filter(|seat| seat.epoch.0 == expected_epoch)?;
+        let seat = status.seat.as_ref().filter(|seat| writer_w32_step::has_epoch(seat.epoch.0, expected_epoch))?;
         seat.names_active(observed)
     }
 
@@ -1903,7 +1905,7 @@ impl RecoveryShipSchedule {
                 let Predecessor::Segment { id, end, .. } = &successor.genesis.predecessor else {
                     return None;
                 };
-                (*id == segment.id).then_some((segment, successor, *end))
+                writer_w32_step::is_successor(id.0, segment.id.0).then_some((segment, successor, *end))
             })
             .collect();
         let candidate_ids: Vec<SegmentId> = pairs.iter().map(|(segment, ..)| segment.id).collect();
@@ -1920,14 +1922,13 @@ impl RecoveryShipSchedule {
     }
 
     fn record_outcome_if_retained(&mut self, id: SegmentId, retained: bool, ok: bool, now: Tick) {
-        if !retained {
-            return;
-        }
-        let shipment = if ok {
-            RecoveryShipment::Settled
-        } else {
-            let pause = rtdb_value::pause::next_pause(self.pause(id), Self::FIRST_PAUSE, Self::LONGEST_PAUSE);
-            RecoveryShipment::Failed { due: now.saturating_add(pause), pause }
+        let shipment = match writer_w32_step::shipment_end(retained, ok) {
+            writer_w32_step::ShipmentEnd::Dropped => return,
+            writer_w32_step::ShipmentEnd::Settled => RecoveryShipment::Settled,
+            writer_w32_step::ShipmentEnd::Retried => {
+                let pause = rtdb_value::pause::next_pause(self.pause(id), Self::FIRST_PAUSE, Self::LONGEST_PAUSE);
+                RecoveryShipment::Failed { due: now.saturating_add(pause), pause }
+            }
         };
         self.shipments.insert(id, shipment);
     }
@@ -2855,7 +2856,7 @@ async fn cut_after_waiting(
     database: &mut WriterCore, status: &Observations, upload: &mut Option<CutTask>, leaves: bool, rolls: bool, wrote: bool,
 ) {
     let due = database.settled_prefix().ok().map(|prefix| prefix.bytes_due());
-    if cuts_again(leaves, rolls, due.is_some(), wrote, due == Some(true))
+    if cuts_again(leaves, rolls, due.is_some(), wrote, writer_w32_step::bytes_due(due))
         && let Some(slot) = IdleSlot::of(upload)
     {
         start_cut(database, slot).await;
@@ -3857,7 +3858,7 @@ impl WriteView<'_> {
     /// The authority to append records. Its [`Authority::prepare`] asks the seat's admission for each of them.
     pub(super) fn append_authority(&self, epoch: WriterEpoch) -> Result<Authority> {
         let writer_epoch = self.database.authority()?;
-        if writer_epoch.epoch != epoch {
+        if !writer_w32_step::has_epoch(writer_epoch.epoch.0, epoch.0) {
             return Err(no_writer());
         }
         let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;

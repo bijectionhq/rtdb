@@ -1,0 +1,131 @@
+{
+  "summary": "Pure decisions for the opening, submissions and clock of an embedded database, what its engine serves, the replay of a family journal and the size of a full snapshot.",
+  "caller_sources": [
+    "rust/crates/embedded/src/database.rs",
+    "rust/crates/embedded/src/capability.rs",
+    "rust/crates/typed-memory/src/durable/local/family/journal.rs",
+    "rust/crates/typed-memory/src/memory/snapshot.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::database_step::image_admitted": "rust/crates/embedded/src/database/database_step.rs",
+    "proof::database_step::opening": "rust/crates/embedded/src/database/database_step.rs",
+    "proof::database_step::submission_failure": "rust/crates/embedded/src/database/database_step.rs",
+    "proof::database_step::compacted": "rust/crates/embedded/src/database/database_step.rs",
+    "proof::database_step::ends_lives": "rust/crates/embedded/src/database/database_step.rs",
+    "proof::capability_step::support": "rust/crates/embedded/src/capability/capability_step.rs",
+    "proof::capability_step::require": "rust/crates/embedded/src/capability/capability_step.rs",
+    "proof::journal_w32_step::entry_admitted": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::journal_w32_step::root_admitted": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::journal_w32_step::placement": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::journal_w32_step::grown_suffix": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::journal_w32_step::suffix_admitted": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::journal_w32_step::replacement_of": "rust/crates/typed-memory/src/durable/local/family/journal_w32_step.rs",
+    "proof::snapshot_w32_step::charged": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+    "proof::snapshot_w32_step::spent": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+    "proof::snapshot_w32_step::known_size": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+    "proof::laws::a_database_that_is_there_is_never_created_over": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::an_unsettled_decision_is_never_told_as_a_refusal": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::only_a_missing_kind_can_still_arrive": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::a_root_never_stands_in_a_suffix": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::a_replacement_of_an_entry_that_stands_stands": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::only_the_first_entry_dates_the_root": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::a_replacement_is_admitted_after_any_suffix": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::charges_add_up": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::an_exceeded_allowance_stays_exceeded": "verification/verus/w32_c01_steps/laws.rs",
+    "proof::laws::what_was_charged_is_what_was_spent": "verification/verus/w32_c01_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c01_capability_support": {
+      "defect": "Says that a restore is only not built yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/capability/capability_step.rs",
+          "find": "        Capability::Restore => Support::OutOfScope,\n",
+          "replace": "        Capability::Restore => Support::Missing,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/capability/capability_step.rs",
+          "function": "support",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c01_capability_require": {
+      "defect": "Admits a program that needs what is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/capability/capability_step.rs",
+          "find": "        lacking => Err(Unsupported { capability, support: lacking }),\n",
+          "replace": "        Support::Missing => Ok(()),\n        lacking => Err(Unsupported { capability, support: lacking }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/capability/capability_step.rs",
+          "function": "require",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c01_snapshot_charged": {
+      "defect": "Gives an exceeded allowance back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "find": "            if length <= bytes { Some(bytes - length) } else { None }\n",
+          "replace": "            if length <= bytes { Some(bytes - length) } else { Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "function": "charged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c01_snapshot_spent": {
+      "defect": "Takes what is left for what was spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "find": "{ Some(before - rest) }",
+          "replace": "{ Some(rest) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "function": "spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c01_snapshot_known_size": {
+      "defect": "Takes the size of an entry that changed since.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "find": "            if same { Some(length) } else { None }\n",
+          "replace": "            Some(length)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w32_step.rs",
+          "function": "known_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

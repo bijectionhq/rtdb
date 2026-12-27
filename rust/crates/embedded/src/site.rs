@@ -16,6 +16,9 @@ use logkeeper_durable::{Disk, SyncPolicy, sync_directory};
 #[cfg(feature = "sim")]
 use logkeeper_local::LocalMemory;
 
+mod site_step;
+use site_step::Part;
+
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
 pub(crate) const CREATING: &str = "creating";
@@ -101,8 +104,9 @@ impl Site {
 /// Whether `path` holds a database. A directory with anything else in it does too: nothing is created over it, and it does
 /// not open.
 pub(crate) fn present(path: &Path) -> io::Result<bool> {
-    if !path.try_exists()? { return Ok(false); }
-    if path.join(CREATING).try_exists()? { return Ok(false); }
+    let exists = path.try_exists()?;
+    let creating = exists && path.join(CREATING).try_exists()?;
+    if !site_step::may_hold(exists, creating) { return Ok(false); }
     for entry in fs::read_dir(path)? {
         let name = entry?.file_name();
         if name != LOCK && name != IMAGE_LOCK { return Ok(true); }
@@ -139,13 +143,16 @@ fn locked(result: Result<(), TryLockError>, file: File) -> io::Result<Session> {
     }
 }
 
+/// Passes over a failure of the `expected` kind: then what the step should do was done before.
+fn unless(expected: io::ErrorKind, done: io::Result<()>) -> io::Result<()> {
+    let failure = done.as_ref().err().map(|error| error.kind() == expected);
+    if site_step::must_stop(failure) { done } else { Ok(()) }
+}
+
 /// Makes an empty site under an existing parent, or empties one whose creation was interrupted.
 pub(crate) fn create(path: &Path) -> io::Result<Site> {
     if present(path)? { return Err(io::ErrorKind::AlreadyExists.into()); }
-    match private_dir(path) {
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-        _ => {}
-    }
+    unless(io::ErrorKind::AlreadyExists, private_dir(path))?;
     let path = path.canonicalize()?;
     sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, SyncPolicy::Full)?;
     let session = lock(&path.join(LOCK))?;
@@ -155,10 +162,7 @@ pub(crate) fn create(path: &Path) -> io::Result<Site> {
     private_file().open(path.join(CREATING))?;
     sync_directory(&path, SyncPolicy::Full)?;
     for name in [LOG, IMAGES] {
-        match fs::remove_dir_all(path.join(name)) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
+        unless(io::ErrorKind::NotFound, fs::remove_dir_all(path.join(name)))?;
     }
     private_dir(&path.join(IMAGES))?;
     sync_directory(&path, SyncPolicy::Full)?;
@@ -169,10 +173,9 @@ pub(crate) fn open(path: &Path) -> io::Result<Site> {
     let path = path.canonicalize()?;
     if !present(&path)? { return Err(io::ErrorKind::NotFound.into()); }
     // Logkeeper makes a log where there is none. A database that lost its log must not get a new one.
-    for name in [LOG, IMAGES] {
-        if !path.join(name).is_dir() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
-        }
+    if let Some(part) = site_step::missing_part(path.join(LOG).is_dir(), path.join(IMAGES).is_dir()) {
+        let name = match part { Part::Log => LOG, Part::Images => IMAGES };
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("the database has no {name} directory")));
     }
     let session = lock(&path.join(LOCK))?;
     let image_turn = lock(&path.join(IMAGE_LOCK))?;

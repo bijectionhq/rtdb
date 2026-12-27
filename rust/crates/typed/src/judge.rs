@@ -77,6 +77,8 @@ mod decision_step;
 mod judge_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judge_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod judge_w32_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -665,55 +667,77 @@ fn updating_an_owned_counter_keeps_other_fields_and_live_units() {
 /// The writes of a `Condition::Adds`, or `None` when it is false: an add leaves its bounds, or would write a row already
 /// expired at the commit's time. [`conditional::Adds`] decides that.
 fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submit::BoundedAddGroup) -> Result<Option<Vec<Write>>, Refusal> {
-    let adds = group.adds();
     use crate::procedure::Invocation;
     let live_plan = match &group.procedure {
         Some(Invocation::Recorded(_)) => return Err(Refusal::EvidenceUnavailable),
-        Some(Invocation::Live { plan, amount, .. }) => Some((plan, *amount)),
+        Some(Invocation::Live { plan, amount, .. }) => Some((plan.as_ref(), *amount)),
         None => None,
     };
-    let guest = live_plan.and_then(|(plan, amount)| plan.guest().map(|(vm, limits)| (vm, amount, limits)));
     let mut judged = conditional::Adds::new();
-    let mut writes = Vec::with_capacity(adds.len());
-    // The opening decides each distinct cell and its expiry independently. Only the
-    // output image accumulates edits. Keep its index instead of cloning it into the map.
-    let mut rows: BTreeMap<_, (Option<Row>, Option<usize>)> = BTreeMap::new();
-    for (mutation, add) in adds.iter().enumerate() {
-        if let Some(work) = view.work { work.mutation_checked(); }
-        // A condition is judged before any binding is ordered, so its adds carry none.
-        if !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
-        let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
-        checked_add(def, add, mutation)?;
-        let labelled = view.view.label_column(&add.table);
-        view.require_place_write(labelled, &add.place)?;
-        let governed = live_plan.and_then(|_| labelled);
-        if let Some(column) = governed {
-            view.clear_point(column, &add.place)?;
+    let writes = judged_adds(view, group.adds(), live_plan.map(|(plan, _)| plan), &mut judged)?;
+    Ok(held_writes(&judged, live_plan, writes))
+}
+
+/// The opening row of each cell and the write that holds its accumulated edits. The opening decides each distinct cell and its
+/// expiry independently. Only the output image accumulates edits, so its index stands here instead of a clone.
+type AddRows<'a> = BTreeMap<(&'a TableName, Vec<u8>), (Option<Row>, Option<usize>)>;
+
+/// The definition and the label of the table of an add, for a caller that may write there.
+fn admitted_add<'v, V: Predecessor>(
+    view: &AtCommit<'v, V>, add: &BoundedAdd, planned: bool, mutation: usize,
+) -> Result<(&'v TableDef, Option<&'v str>), Refusal> {
+    if let Some(work) = view.work { work.mutation_checked(); }
+    // A condition is judged before any binding is ordered, so its adds carry none.
+    if !add.bindings.is_empty() { return Err(Refusal::InvalidMutation { mutation }); }
+    let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
+    checked_add(def, add, mutation)?;
+    let labelled = view.view.label_column(&add.table);
+    view.require_place_write(labelled, &add.place)?;
+    if planned && let Some(column) = labelled { view.clear_point(column, &add.place)?; }
+    Ok((def, labelled))
+}
+
+fn opened_row<'r, 'a, V: Predecessor>(
+    view: &AtCommit<'_, V>, rows: &'r mut AddRows<'a>, def: &TableDef, add: &'a BoundedAdd,
+) -> Result<&'r mut (Option<Row>, Option<usize>), Refusal> {
+    let key = row_key(&add.place, &add.id);
+    Ok(match rows.entry((&add.table, key)) {
+        std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            let opening = view.row(def, &entry.key().1)?;
+            entry.insert((opening, None))
         }
-        let key = row_key(&add.place, &add.id);
-        let (opening, last) = match rows.entry((&add.table, key)) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let opening = view.row(def, &entry.key().1)?;
-                entry.insert((opening, None))
-            }
-        };
+    })
+}
+
+/// A procedure shows what it read, so its caller may write the label of the opening, and no unit of it is closed.
+fn require_planned_opening<V: Predecessor>(
+    view: &AtCommit<'_, V>, labelled: Option<&str>, add: &BoundedAdd, live: Option<&Row>, mutation: usize,
+) -> Result<(), Refusal> {
+    if let Some(column) = labelled {
+        view.require_write_label(judge_w32_step::governing_label(
+            column == crate::model::PLACE, add.place.as_slice(), live.and_then(|row| row.visibility_label(column)),
+        ))?;
+    }
+    if let Some(row) = live { unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?; }
+    Ok(())
+}
+
+/// The write of each cell whose adds all hold. `judged` records what every add met, also where an earlier one failed.
+fn judged_adds<V: Predecessor>(
+    view: &AtCommit<'_, V>, adds: &[BoundedAdd], plan: Option<&crate::procedure::Plan>, judged: &mut conditional::Adds,
+) -> Result<Vec<Write>, Refusal> {
+    let mut writes = Vec::with_capacity(adds.len());
+    let mut rows = AddRows::new();
+    for (mutation, add) in adds.iter().enumerate() {
+        let (def, labelled) = admitted_add(view, add, plan.is_some(), mutation)?;
+        let (opening, last) = opened_row(view, &mut rows, def, add)?;
         let live = opening.as_ref();
         view.require_counter_write(labelled, &add.place, live)?;
-        if let Some(column) = governed {
-            let label = if column == crate::model::PLACE {
-                Some(add.place.as_slice())
-            } else {
-                live.and_then(|row| row.visibility_label(column))
-            };
-            view.require_write_label(label)?;
-        }
-        if live_plan.is_some() && let Some(row) = live {
-            unclosed(view.view, &BTreeSet::new(), &row.units, mutation)?;
-        }
+        if plan.is_some() { require_planned_opening(view, labelled, add, live, mutation)?; }
         let previous = counter_value(live, &add.column, mutation)?;
-        let accepted = match live_plan {
-            Some((plan, _)) => plan.accepts_state(previous).ok_or(Refusal::CounterBound { mutation })?,
+        let accepted = match plan {
+            Some(plan) => plan.accepts_state(previous).ok_or(Refusal::CounterBound { mutation })?,
             None => true,
         };
         // A false cell cannot conceal unavailable evidence for a later cell. A live opening cannot expire by extension. A
@@ -722,34 +746,51 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, group: &crate::submi
             previous, delta: add.delta, min: add.min, max: add.max, live: live.is_some(),
             unexpired: expiry_live_at(add.expires, view.time), accepted,
         }) else { continue };
-        let accumulated = match *last {
-            None => None,
-            Some(index) => {
-                let Some(Write::Put { row, .. }) = writes.get(index) else { return Err(Refusal::EvidenceUnavailable) };
-                Some(row)
-            }
-        };
-        let base = conditional::base(live.is_some(), accumulated.map(|row| row.units == add.units_on_create))
-            .ok_or(Refusal::InvalidMutation { mutation })?;
-        let edited = match base {
-            conditional::Base::Written => accumulated,
-            conditional::Base::Opening => live,
-            conditional::Base::Created => None,
-        };
-        let expires = added_expiry(edited, add.expires);
-        let base = match edited {
-            Some(row) => row.clone(),
-            None => created_row(add, view.free_span(def, || view.view.versions(&add.table, &row_key(&add.place, &add.id)))?),
-        };
-        let row = added_row(base, add, next, expires);
-        *last = Some(writes.len());
-        writes.push(Write::Put { table: add.table.clone(), row });
+        write_add(view, def, (add, next, mutation), live, last, &mut writes)?;
     }
+    Ok(writes)
+}
+
+/// Writes the row of `add` at its count `next`, over what an earlier add of the condition wrote there or else over its opening.
+fn write_add<V: Predecessor>(
+    view: &AtCommit<'_, V>, def: &TableDef, (add, next, mutation): (&BoundedAdd, i64, usize), live: Option<&Row>,
+    last: &mut Option<usize>, writes: &mut Vec<Write>,
+) -> Result<(), Refusal> {
+    let accumulated = match *last {
+        None => None,
+        Some(index) => {
+            let Some(Write::Put { row, .. }) = writes.get(index) else { return Err(Refusal::EvidenceUnavailable) };
+            Some(row)
+        }
+    };
+    let base = conditional::base(live.is_some(), accumulated.map(|row| row.units == add.units_on_create))
+        .ok_or(Refusal::InvalidMutation { mutation })?;
+    let edited = match base {
+        conditional::Base::Written => accumulated,
+        conditional::Base::Opening => live,
+        conditional::Base::Created => None,
+    };
+    let expires = added_expiry(edited, add.expires);
+    let base = match edited {
+        Some(row) => row.clone(),
+        None => created_row(add, view.free_span(def, || view.view.versions(&add.table, &row_key(&add.place, &add.id)))?),
+    };
+    let row = added_row(base, add, next, expires);
+    *last = Some(writes.len());
+    writes.push(Write::Put { table: add.table.clone(), row });
+    Ok(())
+}
+
+/// The writes of a condition whose adds hold, and which the guest of its procedure accepts.
+fn held_writes(
+    judged: &conditional::Adds, live_plan: Option<(&crate::procedure::Plan, i64)>, writes: Vec<Write>,
+) -> Option<Vec<Write>> {
+    let guest = live_plan.and_then(|(plan, amount)| plan.guest().map(|(vm, limits)| (vm, amount, limits)));
     let accepts = || guest.is_none_or(|(vm, amount, limits)| {
         let inputs: Vec<i64> = judged.cells().iter().map(|cell| cell.previous).collect();
         vm.accepts(&inputs, amount, limits)
     });
-    Ok((judged.hold() && accepts()).then_some(writes))
+    (judged.hold() && accepts()).then_some(writes)
 }
 
 fn conditional_assertions<V: Predecessor>(
@@ -1957,15 +1998,20 @@ fn materialize<'v, V: Predecessor>(
                 { return Err(invalid()); }
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
-                if def.instant_series() && label.is_some_and(|name| !matches!(name, crate::model::PLACE | "label")) {
+                if !judge_w32_step::series_label_admitted(
+                    def.instant_series(), label.map(|name| matches!(name, crate::model::PLACE | "label")),
+                ) {
                     return Err(invalid());
                 }
                 if let Some(column) = label && column != crate::model::PLACE
-                    && (!def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
-                        || def.indexes.iter().any(|index| matches!(index.kind,
-                            crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })
-                            || matches!(&index.kind, crate::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
-                                if !group_by.is_empty() || !sums.is_empty())))
+                    && !judge_w32_step::column_label_admitted(
+                        def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary),
+                        def.indexes.iter().any(|index| matches!(index.kind,
+                            crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })),
+                        def.indexes.iter().any(|index| matches!(&index.kind,
+                            crate::model::IndexKind::Total { keeps_erased: true, group_by, sums, .. }
+                                if !group_by.is_empty() || !sums.is_empty())),
+                    )
                 {
                     return Err(invalid());
                 }
@@ -2014,13 +2060,13 @@ fn materialize<'v, V: Predecessor>(
                                 return Err(Refusal::IndexBuilding { mutation, coverage });
                             }
                         }
-                        if next != *current || !committed.staged.is_empty() || visibility.as_ref().is_some_and(|visibility| {
-                            overlay.label_column(&def.table) != Some(visibility.column.as_str())
-                        }) {
+                        let relabels = visibility.as_ref()
+                            .is_some_and(|visibility| overlay.label_column(&def.table) != Some(visibility.column.as_str()));
+                        if judge_w32_step::redefines(next != *current, !committed.staged.is_empty(), relabels) {
                             let adds: BTreeSet<String> = next.columns.iter()
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
                             // The put and the column addition would have the same written position.
-                            if !adds.is_empty() && overlay.put.contains(&def.table) { return Err(incompatible()); }
+                            if judge_w32_step::adds_behind_put(adds.len(), overlay.put.contains(&def.table)) { return Err(incompatible()); }
                             let mut bounds = committed.kept_bounds(&next);
                             // A bound is enforced only over a ledger that counts every stored row.
                             for (index, bound) in crate::bound::beginning(&next, current) {
@@ -2043,7 +2089,7 @@ fn materialize<'v, V: Predecessor>(
                 if !def.instant_series() || edit.names_no_series() { return Err(invalid()); }
                 let edit = edit.at_commit(identity.time.0).ok_or_else(invalid)?;
                 let column = overlay.label_column(&edit.table);
-                if column == Some(crate::model::PLACE) && edit.label != edit.place { return Err(invalid()); }
+                if judge_w32_step::series_label_strays(column == Some(crate::model::PLACE), edit.label == edit.place) { return Err(invalid()); }
                 judged.require_write_label(Some(&edit.label))?;
                 match column {
                     Some(crate::model::PLACE) => {}
@@ -2059,8 +2105,8 @@ fn materialize<'v, V: Predecessor>(
                     }
                 }
                 if let crate::instant::Op::Put(row) = &edit.op {
-                    if !def.expires && row.expires_micros.is_some() { return Err(invalid()); }
-                    if row.expires_micros.is_some_and(|end| end <= identity.time.0) { return Err(Refusal::Expired { mutation }); }
+                    if judge_w32_step::undeclared_end(def.expires, row.expires_micros) { return Err(invalid()); }
+                    if judge_w32_step::born_over(row.expires_micros, identity.time.0) { return Err(Refusal::Expired { mutation }); }
                     admit_removal(view, &raised, judged.generations, &closing, &row.units, mutation)?;
                 }
                 emitted.push(Write::InstantSeries(edit));

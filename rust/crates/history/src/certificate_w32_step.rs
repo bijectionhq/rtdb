@@ -1,0 +1,136 @@
+//! Where a page of a scan begins and ends, and which cut a frame or an embedded reply is evidence of.
+//!
+//! `verification/verus/w32_c08_steps` mounts this file, and its crate verifies it in place.
+
+#![forbid(unsafe_code)]
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What follows a page of a scan.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Turn {
+    Last,
+    /// The next page begins at this cell.
+    Next(u64),
+    Refused,
+}
+
+/// What the cut of an embedded reply shows.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum EmbeddedCut {
+    Stands,
+    /// The kind of read needs a signed frame.
+    Unsigned,
+    OtherDatabase,
+    OtherVersion,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn turned(end: Option<u64>, asked: Option<u64>, token: Option<bool>) -> Turn {
+    match (end, token) {
+        (_, None) => if end == asked { Turn::Last } else { Turn::Refused },
+        (Some(cell), Some(fresh)) => if end != asked && fresh { Turn::Next(cell) } else { Turn::Refused },
+        (None, Some(_)) => Turn::Refused,
+    }
+}
+
+pub open spec fn started(first: u64, previous: Option<u64>, after: bool, bound: bool) -> Option<u64> {
+    if after { if bound { previous } else { None } } else if previous is None { Some(first) } else { None }
+}
+
+pub(super) open spec fn embedded(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {
+    if !allowed {
+        EmbeddedCut::Unsigned
+    } else if !same_database {
+        EmbeddedCut::OtherDatabase
+    } else if held != asked {
+        EmbeddedCut::OtherVersion
+    } else {
+        EmbeddedCut::Stands
+    }
+}
+
+}
+
+/// A held boundary can never silently restart an unresumed scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == started(first, previous, after, bound)))]
+pub(super) fn scan_start(first: u64, previous: Option<u64>, after: bool, bound: bool) -> Option<u64> {
+    match previous {
+        None => if after { None } else { Some(first) },
+        Some(start) => if after && bound { Some(start) } else { None },
+    }
+}
+
+/// Whether the hold of a scan is of this request, on the same incarnation, under the token that came with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_request && held == current && same_token))]
+pub(super) fn hold_stands(same_request: bool, held: u64, current: u64, same_token: bool) -> bool {
+    same_request && held == current && same_token
+}
+
+/// Whether two windows end at the same cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> one == other))]
+pub(super) fn same_end(one: Option<u64>, other: Option<u64>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one == other,
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+/// What follows a page that ends at `end` of a scan that `asked` for cells up to its own end. `token` says whether the reply has
+/// a token for the next page, and whether that one is fresh.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == turned(end, asked, token)))]
+pub(super) fn page_turn(end: Option<u64>, asked: Option<u64>, token: Option<bool>) -> Turn {
+    let complete = same_end(end, asked);
+    match (end, token) {
+        (_, None) => if complete { Turn::Last } else { Turn::Refused },
+        (Some(cell), Some(fresh)) => if !complete && fresh { Turn::Next(cell) } else { Turn::Refused },
+        (None, Some(_)) => Turn::Refused,
+    }
+}
+
+/// Whether a feed cursor lies within the prefix that the reply shows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> after > through))]
+pub(super) fn is_within(after: u64, through: u64) -> bool {
+    after <= through
+}
+
+/// Whether a window holds a cell. Its end is exclusive, and one past the largest cell where it has none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> start < end))]
+pub(super) fn holds_a_cell(start: u64, end: u128) -> bool {
+    (start as u128) < end
+}
+
+/// Whether a page is of one table.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> tables == 1))]
+pub(super) fn is_of_one_table(tables: usize) -> bool {
+    tables == 1
+}
+
+/// Whether a frame shows that its database committed the version `asked`. A stationary decision does not.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same_database && held == asked && witnesses))]
+pub(super) fn shows_version(same_database: bool, held: u64, asked: u64, witnesses: bool) -> bool {
+    same_database && held == asked && witnesses
+}
+
+/// Which cut an embedded reply is evidence of.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == embedded(allowed, same_database, held, asked)))]
+pub(super) fn embedded_cut(allowed: bool, same_database: bool, held: u64, asked: u64) -> EmbeddedCut {
+    if !allowed {
+        EmbeddedCut::Unsigned
+    } else if !same_database {
+        EmbeddedCut::OtherDatabase
+    } else if held != asked {
+        EmbeddedCut::OtherVersion
+    } else {
+        EmbeddedCut::Stands
+    }
+}

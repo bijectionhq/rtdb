@@ -10,6 +10,8 @@ use rtdb_value::{domain::DomainName, epochs::{DomainEpoch, StructuralEpochs}, re
 mod snapshot_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshot_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod snapshot_w32_step;
 
 use snapshot_step::Closing;
 
@@ -141,7 +143,7 @@ struct Remaining(Option<usize>);
 
 impl Remaining {
     fn charge(&mut self, length: usize) -> Result<()> {
-        self.0 = self.0.and_then(|left| left.checked_sub(length));
+        self.0 = snapshot_w32_step::charged(self.0, length);
         self.0.map(drop).ok_or_else(invalid)
     }
 }
@@ -174,14 +176,13 @@ impl FullSnapshotSize {
         for at in db.birth.positions(db.retention.floor, db.head) {
             let entry = db.history.get(&at).ok_or_else(invalid)?;
             let identity = Arc::downgrade(entry);
-            if let Some((old, length)) = self.entries.get(&at)
-                && old.ptr_eq(&identity)
-            {
-                out.charge(*length)?;
+            let held = self.entries.get(&at).map(|(old, length)| (old.ptr_eq(&identity), *length));
+            if let Some(length) = snapshot_w32_step::known_size(held) {
+                out.charge(length)?;
             } else {
                 let before = out.0.ok_or_else(invalid)?;
                 encode_full_entry(entry, out)?;
-                self.entries.insert(at, (identity, before - out.0.ok_or_else(invalid)?));
+                self.entries.insert(at, (identity, snapshot_w32_step::spent(before, out.0).ok_or_else(invalid)?));
             }
         }
         Ok(())

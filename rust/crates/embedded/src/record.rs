@@ -13,6 +13,9 @@ use rtdb_history::{
 };
 use rtdb_value::coord::Version;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod record_step;
+
 /// The most that a record is longer than its frame.
 pub(crate) const OVERHEAD: usize = 32 + 4 + 256;
 
@@ -33,8 +36,8 @@ pub(crate) fn compose(
     let opening = FrameOpening { header: FrameHeader::Local(header), record_leaf: record_leaf(&salt, body) };
     let header = opening.header.encode().map_err(io::Error::other)?;
     let length = u32::try_from(header.len()).map_err(io::Error::other)?;
-    let bytes = [salt.as_slice(), &length.to_be_bytes(), &header, body].concat();
-    if bytes.len() > body.len() + OVERHEAD { return Err(invalid("the frame header is too long")); }
+    let bytes = record_step::record_bytes(&salt, &length.to_be_bytes(), &header, body);
+    if !record_step::frame_fits(bytes.len(), body.len(), OVERHEAD) { return Err(invalid("the frame header is too long")); }
     Ok((Record::plain(bytes, opening.commitment().map_err(io::Error::other)?), opening))
 }
 
@@ -50,15 +53,14 @@ pub(crate) struct Frame {
 impl Frame {
     pub(crate) fn read(segment: SegmentId, at: Lsn, record: &Record) -> io::Result<Self> {
         let malformed = || invalid("malformed log record");
-        let (salt, rest) = record.bytes.split_first_chunk::<32>().ok_or_else(malformed)?;
-        let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
-        let (header, body) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
-        let decoded = FrameHeader::decode(header).map_err(io::Error::other)?;
+        let parts = record_step::record_parts(&record.bytes).ok_or_else(malformed)?;
+        let (salt, body) = (parts.salt.first_chunk::<32>().ok_or_else(malformed)?, parts.body);
+        let decoded = FrameHeader::decode(parts.header).map_err(io::Error::other)?;
         let FrameHeader::Local(local) = &decoded else { return Err(malformed()) };
         let (place, ordinal, named) = (local.place(), local.ordinal(), local.segment());
         let version = local.coordinates().version(at).map_err(io::Error::other)?;
         let opening = FrameOpening { header: decoded, record_leaf: record_leaf(salt, body) };
-        if named != segment || !verify_record_opening(&opening, salt, body)
+        if !record_step::frame_stands(named.0, segment.0, verify_record_opening(&opening, salt, body))
             || opening.commitment().map_err(io::Error::other)? != record.plain_commit
         {
             return Err(invalid("the record does not open its commitment"));
@@ -69,13 +71,11 @@ impl Frame {
 
     /// The tip that a segment goes on from, if this is its first record.
     pub(crate) fn opens(&self) -> io::Result<Tip> {
-        let sequence = self.body.strip_prefix(OPENING).and_then(|bytes| <[u8; 8]>::try_from(bytes).ok());
-        match (self.place, sequence) {
-            (LocalPlace::Opening, Some(sequence)) => {
-                Ok(Tip { sequence: u64::from_be_bytes(sequence), version: self.version, ordinal: self.ordinal })
-            }
-            _ => Err(invalid("the segment has no opening")),
-        }
+        let stated = self.body.strip_prefix(OPENING).and_then(|bytes| <[u8; 8]>::try_from(bytes).ok());
+        let sequence = record_step::opening_sequence(
+            matches!(self.place, LocalPlace::Opening), stated.map(u64::from_be_bytes),
+        ).ok_or_else(|| invalid("the segment has no opening"))?;
+        Ok(Tip { sequence, version: self.version, ordinal: self.ordinal })
     }
 
     /// The decision behind `prior`, if this record is one.

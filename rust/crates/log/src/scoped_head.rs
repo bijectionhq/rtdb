@@ -35,12 +35,15 @@ mod restore_debt;
 mod revision;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scoped_head_w30_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scoped_head_w32_step;
 pub use installed_keepers::{DepartingKeeper, DepartureCursor};
 use installed_keepers::KeepersOnRecord;
 use replaced::{HeadObject, Replaced};
 use restore::PendingRestore;
 use cut_walk::FencedPage;
 use evidence::{BirthEvidence, split_birth};
+use scoped_head_w32_step::ControlRefusal;
 use revision::WIDTH as HEADER_SIZE;
 #[cfg(test)]
 use revision::PREFIX;
@@ -101,7 +104,7 @@ impl RestoreTurn {
     }
 
     fn from_register_input(db: &DbRef, input: &Bytes) -> Result<Self, RegisterError> {
-        if input.len() != restore::TURN && input.len() != restore::ENDING { return Err(malformed()); }
+        if !scoped_head_w32_step::turn_length(input.len(), restore::TURN, restore::ENDING) { return Err(malformed()); }
         Ok(Self { db: db.clone(), input: input.clone() })
     }
 
@@ -888,7 +891,9 @@ impl ScopedHeadRegisters {
             return Err(Refusal::NotInScope);
         }
         let (_, record) = observed.public_record()?;
-        if !record.db.same_database(db) || record.db.pool == db.pool || !matches!(&record.head, Head::Cold(_)) {
+        if !scoped_head_w32_step::moves_from(
+            record.db.same_database(db), record.db.pool == db.pool, matches!(&record.head, Head::Cold(_)),
+        ) {
             return Err(Refusal::InvalidBasis);
         }
         let control = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?
@@ -994,12 +999,14 @@ impl ScopedHeadRegisters {
         if !annex_step::selects(
             actual, expected, matches!(&record.head, Head::Cold(_)), matches!(&record.head, Head::End { .. }),
         ) {
-            return Err(match (actual, expected) {
-                (ControlBasis::Moving(id), _) => move_refusal(Uuid::from_u128(id)),
-                (ControlBasis::Unfenced, ControlBasis::Moving(_)) =>
-                    Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
-                (ControlBasis::Resuming, _) if next.kind == ControlKind::Move => resume_refusal(),
-                _ => Refusal::InvalidBasis,
+            return Err(match scoped_head_w32_step::control_refusal(
+                move_of(actual), matches!(actual, ControlBasis::Resuming), move_of(expected).is_some(),
+                next.kind == ControlKind::Move,
+            ) {
+                ControlRefusal::Moving(id) => move_refusal(Uuid::from_u128(id)),
+                ControlRefusal::HeadMoved => Refusal::HeadMoved { current: Box::new(observed.head.clone()) },
+                ControlRefusal::Resuming => resume_refusal(),
+                ControlRefusal::Basis => Refusal::InvalidBasis,
             }.into());
         }
         if annex.row_deadline_append.is_some() {
@@ -1052,7 +1059,7 @@ impl ScopedHeadRegisters {
             Some(previous) if previous == bytes => Some(Self::history(&next)),
             Some(previous) => {
                 let current = HeadAnnex::decode(previous).ok_or_else(malformed)?;
-                if current.floor != next.floor || current.floor_lsn != next.floor_lsn {
+                if !scoped_head_w32_step::keeps_floor(current.floor == next.floor, current.floor_lsn == next.floor_lsn) {
                     return Err(malformed());
                 }
                 Some(Self::history(&current))
@@ -1116,7 +1123,7 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn publish_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
-        if !birth.is_created() && !birth.is_forked() {
+        if !scoped_head_w32_step::is_publishable(birth.is_created(), birth.is_forked()) {
             return Err(Refusal::Corrupted);
         }
         let evidence = birth.encode().map_err(|_| Refusal::Corrupted)?;
@@ -1160,7 +1167,7 @@ impl ScopedHeadRegisters {
 
     async fn read_view(&self, db: &DbRef, view: HeadView<'_>) -> ReadResult<HeadObservation> {
         if let Some(bound) = self.source.get()
-            && (bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain)
+            && !scoped_head_w32_step::serves_scope(bound.served.cell == db.cell, bound.served.pool.domain == db.pool.domain)
         {
             return Err(Refusal::NotInScope);
         }
@@ -1298,7 +1305,7 @@ impl ScopedHeadRegisters {
         let object = self.head_object(&head_key(db)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
         if restore::marked(object.bytes()) { return Err(Refusal::Busy); }
         let (head, ..) = decode(object.bytes()).ok_or(Refusal::Corrupted)?;
-        if head.db != *db || !matches!(head.head, Head::Cold(..)) { return Ok(()); }
+        if !scoped_head_w32_step::may_be_marked(head.db == *db, matches!(head.head, Head::Cold(..))) { return Ok(()); }
         self.fence_head(&object).await
     }
 
@@ -1548,6 +1555,14 @@ fn written_policy(record: &HeadRecord, runs: Replication) -> Option<Replication>
     }
 }
 
+/// The move that `control` names.
+fn move_of(control: ControlBasis) -> Option<u128> {
+    match control {
+        ControlBasis::Moving(id) => Some(id),
+        ControlBasis::Unfenced | ControlBasis::Resuming => None,
+    }
+}
+
 /// The replication policy that wrote `record`, which is `here` for a reader that runs one.
 fn written_under(record: &HeadRecord, here: Option<Replication>) -> ReadResult<Replication> {
     let runs = match here {
@@ -1555,7 +1570,7 @@ fn written_under(record: &HeadRecord, here: Option<Replication>) -> ReadResult<R
         None => Replication::Standard,
     };
     let written = written_policy(record, runs);
-    let other = here.is_some() && written.is_some_and(|written| written != runs);
+    let other = scoped_head_w32_step::written_elsewhere(here.is_some(), written.map(|written| written == runs));
     match (head_step::readable(written.is_some(), record.head.stands(&record.db), other), written) {
         (head_step::Readable::Yes, Some(written)) => Ok(written),
         (head_step::Readable::Contradicts, _) => Err(Refusal::DamagedHead { db: record.db.db }),
@@ -1763,7 +1778,7 @@ impl ScopedHeadRegisters {
         let log = log.upgrade().ok_or_else(malformed)?;
         let segment = current.head.segment().ok_or_else(malformed)?;
         let Predecessor::Segment { id, end, chain, fence, .. } = &genesis.predecessor else { return Err(malformed()); };
-        if *id != segment.id || *end != at { return Err(malformed()); }
+        if !scoped_head_w32_step::closes_segment(*id == segment.id, end.0, at.0) { return Err(malformed()); }
         let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(crate::log_error)?;
         recovered_cut(&prefix, &segment, at, cut, self.facts, self.replication).await
     }
@@ -1776,7 +1791,9 @@ impl ScopedHeadRegisters {
         let log = log.upgrade().ok_or_else(malformed)?;
         let segment = current.head.segment().ok_or_else(malformed)?;
         let CheckpointEvidence::Sealed { genesis, fence_certificate, .. } = &checkpoint.evidence else { return Err(malformed()); };
-        if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != chain {
+        if !scoped_head_w32_step::certifies_cut(
+            *genesis == segment.genesis.header(), checkpoint.through.0, at.0, checkpoint.chain == chain,
+        ) {
             return Err(malformed());
         }
         let prefix = log.fenced_prefix(&segment, at, chain, fence_certificate).map_err(crate::log_error)?;
@@ -2092,7 +2109,9 @@ impl ScopedHeadRegisters {
     }
 
     fn cursor_key(&self, db: &DbRef, kind: MaintenanceCursor) -> Result<String, RegisterError> {
-        if self.source.get().is_some_and(|bound| bound.served.cell != db.cell || bound.served.pool.domain != db.pool.domain) {
+        if self.source.get().is_some_and(|bound| {
+            !scoped_head_w32_step::serves_scope(bound.served.cell == db.cell, bound.served.pool.domain == db.pool.domain)
+        }) {
             return Err(malformed());
         }
         Ok(kind.key(db))

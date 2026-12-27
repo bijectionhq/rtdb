@@ -89,6 +89,23 @@ pub enum GenesisAppend {
     Imported,
 }
 
+impl GenesisAppend {
+    /// Refuses a genesis that is no beacon, or that stands at another place than its birth gives it.
+    fn require_place(
+        lsn: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>, birth: Birth, fork: Option<ForkGenesis>,
+    ) -> Result<()> {
+        // A fork starts at the version after its root's, which can lie above the log position.
+        let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some());
+        let version = coordinates.version(lsn)?.0;
+        let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
+        if !matches!(entry.record, Record::Beacon)
+            || (fork.is_some_and(|fork| !rtdb_value::counter::follows(lsn.0, fork.catalog().through.0)))
+            || !at_birth
+        { return Err(invalid_genesis()); }
+        Ok(())
+    }
+}
+
 /// The verified plaintext layout selected by the signed frame header.
 #[derive(Debug)]
 pub enum OpenedBody {
@@ -164,13 +181,7 @@ impl RecordLog for SegmentLog {
                 Birth::Created { database: self.database.into(), writer_epoch: entry.epoch, class: *class, terms: *terms },
                 None, sections, None,
             ),
-            GenesisAppend::EmptyLoss => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
-                if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
-                    return Err(invalid_genesis());
-                }
-                (Birth::Forked(birth), None, sections, None)
-            }
+            GenesisAppend::EmptyLoss => (Birth::Forked(empty_loss_birth(self)?), None, sections, None),
             GenesisAppend::Imported => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The replacement has no authenticated birth"))?;
                 if birth.open_import(lsn.0, coordinates).is_none() {
@@ -179,31 +190,12 @@ impl RecordLog for SegmentLog {
                 (Birth::Forked(birth), None, sections, None)
             }
             GenesisAppend::Forked { catalog, opening } => {
-                let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
-                let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
-                let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
-                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
+                let (birth, fork, body) = forked_genesis(self, *catalog, opening.as_ref(), &sections)?;
+                (birth, Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
             }
         };
-        let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
-        // A fork starts at the version after its root's, which can lie above the log position.
-        let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some());
-        let version = coordinates.version(lsn)?.0;
-        let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
-        if !matches!(entry.record, Record::Beacon)
-            || !log_entry_step::genesis_birth_fields_valid(
-                birth.database().0 == self.database.into_bytes(),
-                birth.created().is_some(),
-                lsn.0,
-                self.database.is_nil(),
-                entry.epoch.0,
-                is_empty_loss,
-            )
-            || (fork.is_some_and(|fork| !rtdb_value::counter::follows(lsn.0, fork.catalog().through.0)))
-            || !at_birth
-        {
-            return Err(invalid_genesis());
-        }
+        GenesisAppend::require_place(lsn, coordinates, entry, birth, fork)?;
+        require_birth_fields(self.database, lsn, entry.epoch, birth)?;
         let header = HeaderInput::Genesis { birth, filter };
         let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
         entry.witnessed = frame.witnessed.clone();
@@ -233,6 +225,37 @@ impl RecordLog for SegmentLog {
         let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
         Ok(DecodedEntry { entry, charge, digest: header.digest(), imported })
     }
+}
+
+/// The authenticated birth of a successor that starts empty after a declared loss.
+fn empty_loss_birth(log: &SegmentLog) -> Result<rtdb_history::lineage::ForkedBirth> {
+    use rtdb_history::lineage::{ForkOrigin, LossStart};
+    let birth = log.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
+    if !matches!(birth.origin(), ForkOrigin::SucceedsLoss { start: LossStart::Empty, .. }) {
+        return Err(invalid_genesis());
+    }
+    Ok(birth)
+}
+
+/// The birth of a fork with its genesis, and the body of its first frame: the lineage sections before the qualifiers.
+fn forked_genesis(
+    log: &SegmentLog, catalog: ForkCatalog, opening: Option<&ForkFilterOpening>, qualifiers: &HistoryEntry,
+) -> Result<(Birth, ForkGenesis, HistoryEntry)> {
+    let birth = log.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
+    let (fork, body) = ForkGenesis::encode(birth, catalog, opening)?;
+    let body = HistoryEntry::new(body.sections().iter().cloned().chain(qualifiers.sections().iter().cloned()).collect())?;
+    Ok((Birth::Forked(birth), fork, body))
+}
+
+/// Refuses a birth of another database, and one whose first position or epoch its kind does not allow.
+fn require_birth_fields(database: uuid::Uuid, lsn: Lsn, epoch: WriterEpoch, birth: Birth) -> Result<()> {
+    let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
+    if !log_entry_step::genesis_birth_fields_valid(
+        birth.database().0 == database.into_bytes(), birth.created().is_some(), lsn.0, database.is_nil(), epoch.0, is_empty_loss,
+    ) {
+        return Err(invalid_genesis());
+    }
+    Ok(())
 }
 
 fn decode_admitted_continuing(record: &[u8], coordinates: FrameCoordinates) -> Result<ContinuingBody> {
@@ -727,6 +750,11 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     {
         return true;
     }
+    changes_beyond_erasure(tx)
+}
+
+/// Whether the generation floors or the effects of `tx` commit anything beyond erasure.
+fn changes_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     if log_entry_step::tx_generation_floors_commit_beyond(
         tx.metadata().generation_floors().is_some(),
         tx.decoded_request().ok().and_then(|request| request.submission()).is_some(),

@@ -1,0 +1,331 @@
+{
+  "summary": "Pure decisions for opaque journals, maintained populations, and the pages of joins.",
+  "caller_sources": [
+    "rust/crates/embedded/src/journal.rs",
+    "rust/crates/typed/src/replication/population.rs",
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::journal_step::domain": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::excludes_caches": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::image_fits": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::names_store": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::is_covered": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::decision_standing": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::compares_image": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::checkpoint_standing": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::journal_step::follows": "rust/crates/embedded/src/journal/journal_step.rs",
+    "proof::population_step::is_weight": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::population_step::weight_of": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::population_step::change_of": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::population_step::withdrawal_of": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::population_step::is_next_release": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::population_step::corrected": "rust/crates/typed/src/replication/population/population_step.rs",
+    "proof::read_w32_step::told_ceiling": "rust/crates/typed/src/read/read_w32_step.rs",
+    "proof::read_w32_step::resumed_fact": "rust/crates/typed/src/read/read_w32_step.rs",
+    "proof::laws::registrations_keep_apart": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::laws::a_retired_checkpoint_stays_retired": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::laws::a_change_leads_from_the_earlier_weight_to_the_later": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::laws::a_withdrawal_empties_the_key": "verification/verus/w32_c05_steps/laws.rs",
+    "proof::laws::a_corrected_weight_is_a_weight": "verification/verus/w32_c05_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c05_journal_domain": {
+      "defect": "Gives a simulated installation the domain of a registered one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "        Registration::Simulation => 5,\n    }\n}\n\n/// Whether a journal",
+          "replace": "        Registration::Simulation => 3,\n    }\n}\n\n/// Whether a journal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "domain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_excludes_caches": {
+      "defect": "Lets two caches of one attachment run beside each other.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "        Registration::Installation | Registration::Attachment => true,\n        Registration::Family | Registration::Simulation => false,",
+          "replace": "        Registration::Installation => true,\n        Registration::Family | Registration::Attachment | Registration::Simulation => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "excludes_caches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_image_fits": {
+      "defect": "Takes an image that no object of the log can hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    bytes <= limit\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "image_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_names_store": {
+      "defect": "Settles a write against another incarnation of the store.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    installation && incarnation\n",
+          "replace": "    installation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "names_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_is_covered": {
+      "defect": "Looks for the receipt of the last decision that a checkpoint covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    at <= through\n",
+          "replace": "    at < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "is_covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_decision_standing": {
+      "defect": "Takes a decision without a receipt for a held one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    if found { Standing::Held } else { Standing::Excluded }",
+          "replace": "    Standing::Held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "decision_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_compares_image": {
+      "defect": "Compares the image of an earlier checkpoint with that of the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    at == through\n",
+          "replace": "    at <= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "compares_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_checkpoint_standing": {
+      "defect": "Takes another checkpoint of the same prefix for the expected one.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    } else if at == through && same_image {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision",
+          "replace": "    } else if at == through {\n        Standing::Held\n    } else {\n        Standing::Retired\n    }\n}\n\n/// Whether the decision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "checkpoint_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_journal_follows": {
+      "defect": "Lets a replay leave out a decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "find": "    previous < u64::MAX && next == previous + 1\n",
+          "replace": "    previous < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/journal/journal_step.rs",
+          "function": "follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_is_weight": {
+      "defect": "Keeps a key that has no weight.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "    weight > 0\n",
+          "replace": "    weight >= 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "is_weight",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_weight_of": {
+      "defect": "Counts a key that is not held.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "weight_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_change_of": {
+      "defect": "Tells a change of a key whose weight stayed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "    if now == before { None } else { Some(now - before) }\n}\n\n/// The change",
+          "replace": "    Some(now - before)\n}\n\n/// The change"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "change_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_withdrawal_of": {
+      "defect": "Takes away one of a key that is held more often.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "    -before\n",
+          "replace": "    -1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "withdrawal_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_is_next_release": {
+      "defect": "Corrects a population over a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "    prior < u64::MAX && next == prior + 1\n",
+          "replace": "    prior < next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "is_next_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_population_corrected": {
+      "defect": "Takes more of a key than there is, and calls it emptied.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "find": "    if sum < 0 {\n        Corrected::Refused\n    } else if sum == 0 {",
+          "replace": "    if sum <= 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "function": "corrected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_read_told_ceiling": {
+      "defect": "Tells a ceiling of no bytes where there is none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "find": "        None => u64::MAX,\n",
+          "replace": "        None => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "function": "told_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c05_read_resumed_fact": {
+      "defect": "Begins every page of a join at its first fact.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "find": "        Some(fact) => fact as usize,\n",
+          "replace": "        Some(_) => 0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "function": "resumed_fact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

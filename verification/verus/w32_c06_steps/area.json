@@ -1,0 +1,647 @@
+{
+  "summary": "Pure decisions for decision journals and attachments, labels and series edits, append claims and rolls, and head controls.",
+  "caller_sources": [
+    "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/log/src/seat.rs",
+    "rust/crates/typed-memory/src/durable/decisions.rs",
+    "rust/crates/typed-memory/src/durable/decisions/attachment.rs",
+    "rust/crates/typed/src/judge.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::decisions_w32_step::next_position": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::continues": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::images_fit": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::evidence_prefix": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::evidence_count": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::expansion_limit": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::unread": "rust/crates/typed-memory/src/durable/decisions/decisions_w32_step.rs",
+    "proof::attachment_step::root_bytes": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::admits_root": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::owes_replay": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::suffix": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::is_whole": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::fits": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::attachment_step::is_published": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+    "proof::judge_w32_step::governing_label": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::series_label_admitted": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::column_label_admitted": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::redefines": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::adds_behind_put": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::series_label_strays": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::undeclared_end": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::judge_w32_step::born_over": "rust/crates/typed/src/judge/judge_w32_step.rs",
+    "proof::seat_w32_step::clamped_sum": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::witness_ceiling": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::retains_claim": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::counted_submits": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::claimed_bytes": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::leaves_claims_unsettled": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::roll_concluded": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::same_opener": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::seat_w32_step::seal_unsettled": "rust/crates/log/src/seat/seat_w32_step.rs",
+    "proof::scoped_head_w32_step::turn_length": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::is_publishable": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::serves_scope": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::moves_from": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::keeps_floor": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::may_be_marked": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::written_elsewhere": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::control_refusal": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::closes_segment": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::scoped_head_w32_step::certifies_cut": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+    "proof::laws::a_replay_step_stays_in_the_journal": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::an_admitted_root_has_a_suffix": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::a_checkpoint_opens_live": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::a_ceiling_covers_the_local_clock": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::a_later_clock_lowers_no_ceiling": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::a_point_that_is_over_stays_over": "verification/verus/w32_c06_steps/laws.rs",
+    "proof::laws::a_turn_is_of_one_kind": "verification/verus/w32_c06_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c06_attachment_root_bytes": {
+      "defect": "Counts the image of a root without its header.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "{ Some(header + image) }",
+          "replace": "{ Some(image) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "root_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_admits_root": {
+      "defect": "Opens on a root that was moved to another position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "    generation != 0 && stated == through && end >= through\n",
+          "replace": "    generation != 0 && end >= through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "admits_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_owes_replay": {
+      "defect": "Asks for a replay where the root covers every decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "    through < end\n",
+          "replace": "    through <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "owes_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_suffix": {
+      "defect": "Counts the decisions that the root covers as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "    end - through\n",
+          "replace": "    end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "suffix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_is_whole": {
+      "defect": "Resumes behind the last decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "    at == end\n",
+          "replace": "    at <= end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "is_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_fits": {
+      "defect": "Takes a turn after which no checkpoint fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "Some(root) => body <= limit && root <= limit,",
+          "replace": "Some(_) => body <= limit,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_attachment_is_published": {
+      "defect": "Answers a checkpoint whose image the journal does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "find": "    end == at && image_held && same_position\n",
+          "replace": "    end == at && same_position\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
+          "function": "is_published",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_governing_label": {
+      "defect": "Judges a counter on the label that does not govern it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "    if by_place { Some(place) } else { stored }\n",
+          "replace": "    if by_place { stored } else { Some(place) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "governing_label",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_series_label_admitted": {
+      "defect": "Refuses every labelled series.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "Some(carried) => !series || carried,",
+          "replace": "Some(_) => !series,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "series_label_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_column_label_admitted": {
+      "defect": "Lets a kept total outlive the label of its rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "    binary && !folds_ended && !keeps_erased\n",
+          "replace": "    binary && !folds_ended\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "column_label_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_redefines": {
+      "defect": "Drops a change of label alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "    reshapes || staged || relabels\n",
+          "replace": "    reshapes || staged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "redefines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_adds_behind_put": {
+      "defect": "Refuses every added column.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "    added != 0 && put\n",
+          "replace": "    added != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "adds_behind_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_series_label_strays": {
+      "defect": "Refuses a label of its own where the place is no label.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "    by_place && !same\n",
+          "replace": "    !same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "series_label_strays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_undeclared_end": {
+      "defect": "Refuses an end where the table declares one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "Some(_) => !declared,",
+          "replace": "Some(_) => declared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "undeclared_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_judge_born_over": {
+      "defect": "Admits a point that ends at its own commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "find": "Some(at) => at <= now,",
+          "replace": "Some(at) => at < now,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/judge_w32_step.rs",
+          "function": "born_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_clamped_sum": {
+      "defect": "Forgets a shift into the past.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "        time + shift\n",
+          "replace": "        time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "clamped_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_witness_ceiling": {
+      "defect": "Proposes a ceiling without its margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "Some(clamped_sum(clamped_sum(local, offset), margin))",
+          "replace": "Some(clamped_sum(local, offset))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "witness_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_retains_claim": {
+      "defect": "Retains a claim of no record.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    same_segment && !empty\n",
+          "replace": "    same_segment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "retains_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_counted_submits": {
+      "defect": "Counts the records of another append as submissions.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "if submits && records != 0 {",
+          "replace": "if records != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "counted_submits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_claimed_bytes": {
+      "defect": "Lets an append of empty records claim nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    if total == 0 { 1 } else { total }\n",
+          "replace": "    total\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "claimed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_leaves_claims_unsettled": {
+      "defect": "Refuses the roll of a seat that can settle its claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    !bound && claims != 0\n",
+          "replace": "    claims != 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "leaves_claims_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_roll_concluded": {
+      "defect": "Leaves the end of a fenced segment in doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    held || fenced\n",
+          "replace": "    held\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "roll_concluded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_same_opener": {
+      "defect": "Takes the segment of another node for its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    same_database && same_writer && same_node\n",
+          "replace": "    same_database && same_writer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "same_opener",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_seat_seal_unsettled": {
+      "defect": "Waits for the keepers on a later roll as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "    first_roll && keepers_unknown\n",
+          "replace": "    keepers_unknown\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "seal_unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_turn_length": {
+      "defect": "Refuses the turn that ends a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    length == serving || length == ending\n",
+          "replace": "    length == serving\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "turn_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_is_publishable": {
+      "defect": "Refuses the birth of a fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    created || forked\n",
+          "replace": "    created\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "is_publishable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_serves_scope": {
+      "defect": "Serves a database of another domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_cell && same_domain\n",
+          "replace": "    same_cell\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "serves_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_moves_from": {
+      "defect": "Moves a database onto the pool where it lies.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_database && !same_pool && parked\n",
+          "replace": "    same_database && parked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "moves_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_keeps_floor": {
+      "defect": "Carries an annex whose floor was moved in the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_floor && same_position\n",
+          "replace": "    same_floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "keeps_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_may_be_marked": {
+      "defect": "Writes the head of another placement again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_placement && parked\n",
+          "replace": "    parked\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "may_be_marked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_written_elsewhere": {
+      "defect": "Compares the policy of a reader that runs none.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "Some(same) => reads_under && !same,",
+          "replace": "Some(same) => !same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "written_elsewhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_control_refusal": {
+      "defect": "Tells every edit over a resume that a move is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "if to_move { ControlRefusal::Resuming } else { ControlRefusal::Basis }",
+          "replace": "ControlRefusal::Resuming"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "control_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_closes_segment": {
+      "defect": "Reads the cut of a segment past its named end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_segment && end == at\n",
+          "replace": "    same_segment\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "closes_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c06_scoped_head_certifies_cut": {
+      "defect": "Takes a checkpoint of another chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "    same_genesis && through == at && same_chain\n",
+          "replace": "    same_genesis && through == at\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "certifies_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

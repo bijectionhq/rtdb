@@ -5,6 +5,9 @@
 #[path = "image_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod image_step;
+#[path = "image_w32_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod image_w32_step;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,7 +19,10 @@ use rtdb_index::read_token::{TokenPayload, TokenSealer};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use sha2::{Digest as _, Sha256};
 
-use super::{Authority, FamilySet, FamilyWriters, Id, MemoryDatabase, Origin};
+use super::{
+    Authority, Birth, FamilySet, FamilyWriters, Id, Member, MemoryDatabase, Origin, family_w30_step,
+    transition::{FamilyCut, SplitTarget, Terminal, TerminalRoute},
+};
 use super::super::{purge::{Family, MemberHistory}, snapshot::{invalid, other_format}};
 
 const MAGIC: &[u8; 8] = b"RTDBFAMS";
@@ -29,8 +35,12 @@ impl TokenPayload for FamilyDigest {
     fn invalid() -> Anomaly { invalid() }
 }
 
-type Parents = BTreeMap<Id, Option<(DatabaseId, Version)>>;
+/// A parent and the cut of it that a birth copies.
+type Edge = (DatabaseId, Version);
+type Parents = BTreeMap<Id, Option<Edge>>;
 type Members = BTreeMap<Id, MemoryDatabase>;
+
+fn edge(cut: FamilyCut) -> Edge { (DatabaseId(cut.database), Version(cut.position)) }
 
 /// Mutable leases never cross an image boundary. Only live direct parents
 /// own a hold and each hold points to the independently reopened child.
@@ -40,15 +50,24 @@ pub(super) fn link_births(ledger: &Family, live: &mut Members) -> Result<(), Ano
         if !image_step::needs_lease(active, live.contains_key(&parent.0)) { continue; }
         let mut child = live.remove(&id.0).ok_or_else(invalid)?;
         let source = live.get(&parent.0).ok_or_else(invalid)?;
-        if !image_step::cut_retained(source.retained_floor().0, source.head, cut.0)
-            || child.birth.root > source.head || source.birth.excludes(child.birth.root)
-            || !image_step::birth_matches(cut.0, child.birth.cut, child.inherited_restores.as_ref()
-                .is_none_or(|kept| **kept == source.inherited_through(child.birth.root)
-                    && child.birth.reported == source.reported_through(cut.0, child.birth.root)))
-        { return Err(invalid()); }
+        check_birth(&child, source, cut.0)?;
         source.retention.link_birth(cut.0, &mut child.retention);
         live.insert(id.0, child);
     }
+    Ok(())
+}
+
+/// Refuses a child that its live parent cannot have borne at `cut`.
+fn check_birth(child: &MemoryDatabase, source: &MemoryDatabase, cut: u64) -> Result<(), Anomaly> {
+    let root = child.birth.root;
+    let inherited = image_w32_step::inherits(
+        child.inherited_restores.as_ref().map(|kept| **kept == source.inherited_through(root)),
+        child.birth.reported == source.reported_through(cut, root),
+    );
+    if !image_step::cut_retained(source.retained_floor().0, source.head, cut)
+        || !image_w32_step::root_follows(root, source.head, source.birth.excludes(root))
+        || !image_step::birth_matches(cut, child.birth.cut, inherited)
+    { return Err(invalid()); }
     Ok(())
 }
 
@@ -157,60 +176,76 @@ impl<A: FamilyWriters> FamilySet<A> {
     fn validate_family<'a>(
         &self, root: Id, ledger: &Family, live: impl Fn(Id) -> Option<&'a MemoryDatabase>,
     ) -> Result<(), Anomaly> {
-        let mut parents = BTreeMap::new();
-        for (id, parent, active) in ledger.snapshot_parents() {
-            if !image_step::image_origin(
-                active, self.root(id.0) == Some(root), self.retired_root(id.0) == Some(root),
-                parent.is_some(), id.0 == root,
-            ) {
-                return Err(invalid());
-            }
-            if !active && self.retired_birth(id.0).and_then(|birth| birth.parent_cut())
-                .map(|cut| (DatabaseId(cut.database), Version(cut.position))) != parent
-            { return Err(invalid()); }
-            parents.insert(id.0, parent);
-        }
-        // A terminal decision outlives the route of every successor. Its
-        // physical birth edge remains even when the child has been dropped.
-        // Expiry and explicit discard can only retire a hidden preparation.
-        let was_published = |id| self.published(id) || self.retired.get(&id)
-            .is_some_and(|entry| entry.root() == Some(root) && entry.closure().is_none());
+        let parents = self.read_edges(root, ledger)?;
         for &id in parents.keys() {
-            use super::transition::{FamilyCut, TerminalRoute};
-            let Some(seal) = ledger.seal_record(DatabaseId(id)) else { continue };
-            let closing = seal.cut.basis.position();
-            match &seal.route {
-                TerminalRoute::Frozen => {}
-                TerminalRoute::Successor { child, .. } => {
-                    let birth = self.live_birth(*child).or_else(|| self.retired_birth(*child));
-                    if !matches!(birth, Some(super::Birth::Fork { .. }))
-                        || !was_published(*child) || self.filter_digest(*child).is_some()
-                        || parents.get(child) != Some(&Some((DatabaseId(id), Version(closing))))
-                    {
-                        return Err(invalid());
-                    }
-                }
-                TerminalRoute::Split { source, children, .. } => {
-                    let source = source.unwrap_or(FamilyCut {
-                        database: id, position: closing, time: Some(seal.cut.system_time),
-                    });
-                    for target in children {
-                        if !was_published(target.child)
-                            || parents.get(&target.child) != Some(&Some((DatabaseId(source.database), Version(source.position))))
-                        {
-                            return Err(invalid());
-                        }
-                        if self.members.contains_key(&target.child)
-                            && (self.fork_source(target.child) != Some(source)
-                                || self.filter_digest(target.child) != Some(target.filter)) {
-                            return Err(invalid());
-                        }
-                    }
-                }
-            }
+            if let Some(seal) = ledger.seal_record(DatabaseId(id)) { self.check_route(root, id, seal, &parents)?; }
         }
         self.validate_members(&parents, live)?;
         self.check_roster(root, &parents)
+    }
+
+    /// The parent of every identity of the ledger, which has to stand where the directory has it.
+    fn read_edges(&self, root: Id, ledger: &Family) -> Result<Parents, Anomaly> {
+        let mut parents = BTreeMap::new();
+        for (id, parent, active) in ledger.snapshot_parents() {
+            let placed = image_step::image_origin(
+                active, self.root(id.0) == Some(root), self.retired_root(id.0) == Some(root),
+                parent.is_some(), id.0 == root,
+            );
+            let retired = self.retired_birth(id.0).and_then(Birth::parent_cut).map(edge);
+            if !placed || !image_w32_step::edge_holds(active, retired == parent) { return Err(invalid()); }
+            parents.insert(id.0, parent);
+        }
+        Ok(parents)
+    }
+
+    /// A terminal decision outlives the route of every successor. Its physical birth edge remains even when the child has
+    /// been dropped.
+    fn check_route(&self, root: Id, id: Id, seal: &Terminal, parents: &Parents) -> Result<(), Anomaly> {
+        let closing = seal.cut.basis.position();
+        match &seal.route {
+            TerminalRoute::Frozen => Ok(()),
+            TerminalRoute::Successor { child, .. } => {
+                self.check_successor(root, *child, (DatabaseId(id), Version(closing)), parents)
+            }
+            TerminalRoute::Split { source, children, .. } => {
+                let source = source.unwrap_or(FamilyCut {
+                    database: id, position: closing, time: Some(seal.cut.system_time),
+                });
+                children.iter().try_for_each(|target| self.check_target(root, target, source, parents))
+            }
+        }
+    }
+
+    /// Expiry and explicit discard can only retire a hidden preparation.
+    fn was_published(&self, root: Id, id: Id) -> bool {
+        let retired = self.retired.get(&id);
+        family_w30_step::known_ancestor(
+            self.published(id), retired.and_then(|entry| entry.root()) == Some(root),
+            retired.and_then(|entry| entry.closure()).is_some(),
+        )
+    }
+
+    fn check_successor(&self, root: Id, child: Id, cut: Edge, parents: &Parents) -> Result<(), Anomaly> {
+        let birth = self.live_birth(child).or_else(|| self.retired_birth(child));
+        if !image_w32_step::successor_stands(
+            matches!(birth, Some(Birth::Fork { .. })), self.was_published(root, child), self.filter_digest(child).is_some(),
+            parents.get(&child) == Some(&Some(cut)),
+        ) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn check_target(&self, root: Id, target: &SplitTarget, source: FamilyCut, parents: &Parents) -> Result<(), Anomaly> {
+        let child = target.child;
+        if !image_w32_step::target_stands(
+            self.was_published(root, child), parents.get(&child) == Some(&Some(edge(source))), self.members.contains_key(&child),
+            self.fork_source(child) == Some(source), self.filter_digest(child) == Some(target.filter),
+        ) {
+            return Err(invalid());
+        }
+        Ok(())
     }
 
     fn check_roster(&self, root: Id, parents: &Parents) -> Result<(), Anomaly> {
@@ -231,16 +266,8 @@ impl<A: FamilyWriters> FamilySet<A> {
             let db = live(id).ok_or_else(invalid)?;
             if !entry.authority.holds(db) { return Err(invalid()); }
             if let Some(source) = entry.origin.parent_cut() {
-                // A retired direct parent can no longer supply its history.
-                // Its edge remains in the authenticated erasure ledger.
-                if *parent != Some((DatabaseId(source.database), Version(source.position)))
-                    || self.filter_digest(id).is_some() != db.inherited_restores.is_none()
-                    || matches!(entry.origin, Origin::Kept(_) if db.birth.root != source.position)
-                    || db.history.get(&source.position).is_some_and(|entry| entry.state.time != source.time)
-                { return Err(invalid()); }
-                if let Some(parent) = live(source.database)
-                    && parent.history.get(&source.position).map(|entry| entry.state.time) != Some(source.time)
-                { return Err(invalid()); }
+                let filtered = self.filter_digest(id).is_some();
+                check_copy(entry, db, source, *parent == Some(edge(source)), filtered, live(source.database))?;
             }
             if !image_step::member_history(parent.map(|(_, cap)| cap.0), db.birth.cut, entry.ancestors == ancestors, db.member.is_some())
                 || !image_step::head_matches(
@@ -252,6 +279,21 @@ impl<A: FamilyWriters> FamilySet<A> {
         }
         Ok(())
     }
+}
+
+/// Refuses a copy that is not what its order says. A retired direct parent, whose `origin` is `None`, can no longer supply its
+/// history. Its edge remains in the authenticated erasure ledger.
+fn check_copy(
+    entry: &Member, db: &MemoryDatabase, source: FamilyCut, same_edge: bool, filtered: bool, origin: Option<&MemoryDatabase>,
+) -> Result<(), Anomaly> {
+    let timed = |db: &MemoryDatabase| db.history.get(&source.position).map(|entry| entry.state.time == source.time);
+    let kept_root = matches!(entry.origin, Origin::Kept(_)).then_some(db.birth.root);
+    let own = timed(db);
+    let retained = origin.map(|origin| timed(origin) == Some(true));
+    if !image_w32_step::copy_stands(same_edge, filtered, db.inherited_restores.is_none(), kept_root, source.position)
+        || !image_w32_step::copy_timed(own, retained)
+    { return Err(invalid()); }
+    Ok(())
 }
 
 fn ancestor_set(parents: &Parents, parent: &Option<(DatabaseId, Version)>) -> Result<BTreeSet<Id>, Anomaly> {
@@ -314,7 +356,7 @@ impl MemoryDatabase {
     /// Publication and recovery both use the same canonical per-position
     /// encoder as offline snapshots. A missing position is a deletion.
     pub(crate) fn journal_entry(&self, at: u64) -> Result<Option<Vec<u8>>, Anomaly> {
-        if at < self.retention.floor { return Ok(None); }
+        if !image_w32_step::is_journaled(at, self.retention.floor) { return Ok(None); }
         let entry = self.history.get(&at).ok_or_else(invalid)?;
         let mut bytes = Vec::new();
         super::super::snapshot::encode_full_entry(entry, &mut bytes)?;
@@ -388,8 +430,8 @@ impl SnapshotEntries {
     pub(crate) fn edits(&self, db: &MemoryDatabase) -> impl Iterator<Item = (u64, bool)> {
         let retired = self.0.keys().filter(|at| !db.history.contains_key(*at)).map(|&at| (at, false));
         let changed = db.history.iter().filter_map(|(&at, entry)| {
-            let same = self.0.get(&at).is_some_and(|prior| prior.ptr_eq(&std::sync::Arc::downgrade(entry)));
-            (!same).then_some((at, true))
+            let same = self.0.get(&at).map(|prior| prior.ptr_eq(&std::sync::Arc::downgrade(entry)));
+            image_w32_step::is_new(same).then_some((at, true))
         });
         retired.chain(changed)
     }

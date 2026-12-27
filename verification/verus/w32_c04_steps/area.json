@@ -1,0 +1,252 @@
+{
+  "summary": "Pure decisions for the site of an embedded database, local log positions and images, claim clocks, ordered pages and replayed changes.",
+  "caller_sources": [
+    "rust/crates/embedded/src/site.rs",
+    "rust/crates/typed-memory/src/durable/local.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::site_step::may_hold": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::site_step::must_stop": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::site_step::missing_part": "rust/crates/embedded/src/site/site_step.rs",
+    "proof::local_w32_step::ends_at": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::receipt_fits": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::holds_through": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::is_answering": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::frame_follows": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::states_decision": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::root_fits": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::limit_allowed": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::local_w32_step::owes_checkpoint": "rust/crates/typed-memory/src/durable/local_w32_step.rs",
+    "proof::decisions_w32_step::signed_bound": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+    "proof::decisions_w32_step::lacks_write": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+    "proof::adapter_read_w32_step::range_bytes": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::adapter_read_w32_step::with_lookahead": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::adapter_read_w32_step::ends_page": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+    "proof::replay_w32_step::page_of": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+    "proof::replay_w32_step::fold_explained": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+    "proof::replay_w32_step::names_delete": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+    "proof::replay_w32_step::discloses": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+    "proof::laws::a_lost_log_is_named_first": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::laws::batches_join": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::laws::a_batch_has_one_end": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::laws::a_wider_bound_stays_wider": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::laws::a_page_asks_past_its_limit": "verification/verus/w32_c04_steps/laws.rs",
+    "proof::laws::a_system_table_ignores_what_is_asked": "verification/verus/w32_c04_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c04_site_may_hold": {
+      "defect": "Takes an interrupted creation for a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "find": "    exists && !creating\n",
+          "replace": "    exists\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_site_must_stop": {
+      "defect": "Goes on behind a failure that nobody expected.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "find": "        Some(expected) => !expected,\n",
+          "replace": "        Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "function": "must_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_site_missing_part": {
+      "defect": "Opens a database that lost its images.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "find": "    } else if !images {\n        Some(Part::Images)\n",
+          "replace": "    } else if !images {\n        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/site/site_step.rs",
+          "function": "missing_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_decisions_signed_bound": {
+      "defect": "Drops a bound that no signed time holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+          "find": "{ behind as i64 } else { i64::MAX }",
+          "replace": "{ behind as i64 } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+          "function": "signed_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_decisions_lacks_write": {
+      "defect": "Refuses a write that names its basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+          "find": "    names_basis && validates\n",
+          "replace": "    names_basis\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs",
+          "function": "lacks_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_adapter_read_range_bytes": {
+      "defect": "Leaves out the size of the range itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "find": "        from + to + fixed\n",
+          "replace": "        from + to\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "function": "range_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_adapter_read_with_lookahead": {
+      "defect": "Asks for no row behind the page.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "find": "{ limit + 1 } else",
+          "replace": "{ limit } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "function": "with_lookahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_adapter_read_ends_page": {
+      "defect": "Reads on after all the work that a page may do.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "find": "    lookahead || capped_work\n",
+          "replace": "    lookahead\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w32_step.rs",
+          "function": "ends_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_replay_page_of": {
+      "defect": "Takes a page of reclaimed bounds for a submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "find": "    } else if reclaims {\n        Page::Reclaim\n",
+          "replace": "    } else if reclaims {\n        Page::None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "function": "page_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_replay_fold_explained": {
+      "defect": "Takes a fold that counts nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "find": "    events != 0 && all\n",
+          "replace": "    all\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "function": "fold_explained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_replay_names_delete": {
+      "defect": "Asks an operation for a change to a table of the system.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "find": "fn names_delete(system: bool, attachment: bool, asked: bool) -> bool {\n    if system { attachment } else { asked }\n",
+          "replace": "fn names_delete(system: bool, attachment: bool, asked: bool) -> bool {\n    if system { asked } else { asked }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "function": "names_delete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c04_replay_discloses": {
+      "defect": "Takes a disclosure that names an add of no submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "find": "    room && mutations && adds\n",
+          "replace": "    room && mutations\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs",
+          "function": "discloses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

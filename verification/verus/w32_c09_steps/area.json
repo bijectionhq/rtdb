@@ -1,0 +1,194 @@
+{
+  "summary": "Pure decisions for retained releases, embedded clocks and checkpoint room.",
+  "caller_sources": [
+    "rust/crates/typed/src/replication.rs",
+    "rust/crates/embedded/src/client.rs",
+    "rust/crates/typed-memory/src/durable/checkpoint.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::replication_step::keeps_scope": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::advances": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::is_lawful_span": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::head_sequence": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::next_sequence": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::is_full": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::place": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::seen_releases": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::is_current": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::client_step::elapsed_micros": "rust/crates/embedded/src/client/client_step.rs",
+    "proof::client_step::counted_on": "rust/crates/embedded/src/client/client_step.rs",
+    "proof::checkpoint_w32_step::image_room": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
+    "proof::checkpoint_w32_step::fits": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
+    "proof::checkpoint_w32_step::is_initial": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
+    "proof::checkpoint_w32_step::may_answer": "rust/crates/typed-memory/src/durable/checkpoint/checkpoint_w32_step.rs",
+    "proof::laws::a_reader_at_the_head_has_seen_every_release": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::a_collected_release_moves_no_other_reader": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::a_reader_at_a_collected_baseline_starts_again": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::a_lawful_history_that_grows_by_one_stays_in_the_numbers": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::counting_on_twice_is_counting_on_once": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::a_stopwatch_never_goes_back": "verification/verus/w32_c09_steps/laws.rs",
+    "proof::laws::an_image_in_its_room_keeps_the_checkpoint_within_the_object": "verification/verus/w32_c09_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c09_replication_keeps_scope": {
+      "defect": "Lets a population move to another scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    prior_same && next_same\n",
+          "replace": "    prior_same\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "keeps_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_advances": {
+      "defect": "Takes a second release at the sequence of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    head < next\n",
+          "replace": "    head <= next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_is_lawful_span": {
+      "defect": "Takes an image whose releases run past the last sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    retained <= limit && retained as u64 <= u64::MAX - baseline\n",
+          "replace": "    retained <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "is_lawful_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_head_sequence": {
+      "defect": "Leaves the retained releases out of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "{ baseline + retained } else { u64::MAX }\n",
+          "replace": "{ baseline } else { u64::MAX }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "head_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_next_sequence": {
+      "defect": "Gives the next release the sequence of the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "{ Some(sequence + 1) } else",
+          "replace": "{ Some(sequence) } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "next_sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_is_full": {
+      "defect": "Drops releases while there is room, and none once the history is full.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    retained == limit\n",
+          "replace": "    retained != limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_place": {
+      "defect": "Finds no release for a reader at the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    } else if distance <= retained as u64 {\n",
+          "replace": "    } else if distance < retained as u64 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_seen_releases": {
+      "defect": "Skips the first release for a reader at the baseline.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "seen_releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c09_replication_is_current": {
+      "defect": "Tells a reader that lags that it has seen everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "find": "    seen == retained\n",
+          "replace": "    seen <= retained\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "function": "is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

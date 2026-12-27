@@ -112,6 +112,8 @@ mod read_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w31_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod select_step;
@@ -1240,17 +1242,13 @@ fn record_refused(clocked: bool, mut parts: Vec<QueryWork>, refused: &ReadReport
     if bound_step::reports_parts(clocked, parts.len()) { report.record(&[QueryWork::joined(parts.into_iter())]); }
 }
 
-/// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
-/// side is an ordinary spatial read with its own cover, deduplication, labels, staged overlay and footprint.
-#[allow(clippy::too_many_arguments)]
-async fn join_answer<S: SectionSource>(
-    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
-    max_page_bytes: Option<u64>,
-) -> Result<ReadResult> {
+/// The digest that a cursor of the spatial join `query` belongs to, over the request, its reader and the two projections it
+/// reads. Checks the join and the cut of the cursor it resumes from.
+fn spatial_binding<S: SectionSource>(
+    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ReaderScope,
+    erasures: [u8; 32], incarnation: u64,
+) -> Result<Sha256> {
     let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
-    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
-    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_join(left_def, right_def).map_err(invalid_predicate)?;
     if let Some(after) = after {
         crate::query::check_ranked_cut(after.cut, cut.basis)?;
@@ -1266,31 +1264,28 @@ async fn join_answer<S: SectionSource>(
         (cut.basis, cut.system_time.0, indexes),
         (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
     ));
-    let binding = binding.finish_digest();
-    let Some(IndexKind::Spatial { column, .. }) = left_def.index(index).map(|index| &index.kind) else {
-        return Err(invalid_predicate("No spatial projection"));
-    };
-    let mut parts = Vec::new();
-    let sub_report = ReadReport::from(clock.is_some());
-    let left = match Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.join_left().map_err(invalid_predicate)?), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
-    )).await {
-        Ok(left) => left,
-        Err(error) => {
-            record_refused(clock.is_some(), parts, &sub_report, report);
-            return Err(error);
-        }
-    };
-    let mut answer = left.answers.into_iter().next().ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
-    parts.extend(left.work);
-    let Answer::Ranked(mut page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
+    Ok(binding.finish_digest())
+}
+
+/// The geometry column that the spatial projection `index` of `def` holds.
+fn spatial_column<'def>(def: &'def TableDef, index: &str) -> Result<&'def String> {
+    match def.index(index).map(|index| &index.kind) {
+        Some(IndexKind::Spatial { column, .. }) => Ok(column),
+        _ => Err(invalid_predicate("No spatial projection")),
+    }
+}
+
+/// Takes the ranked page out of the left side's answer.
+fn spatial_left_page(answer: &mut TypedAnswer) -> Result<RankedPage<AdapterRow>> {
+    let Answer::Ranked(page) = std::mem::replace(&mut answer.answer, Answer::Count(0)) else {
         return Err(invalid_predicate("A spatial join's left side answers a ranked page"));
     };
-    let skip = after.as_ref().map_or(0, |after| after.skip as usize);
-    let total = page.rows.len();
-    // A skip or pending probe always points *at* a fact. At a page boundary
-    // the left ranked position alone identifies the next seek, even across empty pages.
-    let mut identities = Vec::with_capacity(total);
+    Ok(page)
+}
+
+/// The canonical bytes of each fact of a left page, by which a cursor names the fact it points at.
+fn left_identities(page: &RankedPage<AdapterRow>, budget: &mut impl Admission) -> Result<Vec<Vec<u8>>> {
+    let mut identities = Vec::with_capacity(page.rows.len());
     for ((row, origin), score) in &page.rows {
         let source = match origin {
             AdapterOrigin::Staged => None,
@@ -1299,57 +1294,109 @@ async fn join_answer<S: SectionSource>(
         let mut identity = Vec::with_capacity(64 + row.place.len() + row.id.len());
         bincode::serialize_into(&mut identity, &(&row.place, &row.id, &row.valid, source, score))
             .map_err(|_| invalid_predicate("A left fact has no canonical identity"))?;
-        admission.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
+        budget.charge((std::mem::size_of::<Vec<u8>>() + identity.len()) as u64)?;
         identities.push(identity);
     }
-    let generation = |cursor: &JoinCursor| -> Result<[u8; 32]> {
-        let mut digest = crate::Sha256Writer::new(binding.clone());
+    Ok(identities)
+}
+
+/// What the cursors of one spatial join page are bound to: the join, and the facts of its left page.
+struct SpatialCursors {
+    binding: Sha256,
+    identities: Vec<Vec<u8>>,
+    cut: Cut,
+}
+
+impl SpatialCursors {
+    /// A skip or pending probe always points *at* a fact. At a page boundary
+    /// the left ranked position alone identifies the next seek, even across empty pages.
+    fn generation(&self, cursor: &JoinCursor) -> Result<[u8; 32]> {
+        let mut digest = crate::Sha256Writer::new(self.binding.clone());
         digest.value(&(&cursor.left, cursor.skip, &cursor.right));
         if answer_step::points_at_fact(cursor.skip, cursor.right.is_some()) {
-            digest.update(identities.get(cursor.skip as usize).ok_or_else(|| invalid_predicate("A spatial join cursor names a left fact past its page"))?);
+            digest.update(self.identities.get(cursor.skip as usize).ok_or_else(|| invalid_predicate("A spatial join cursor names a left fact past its page"))?);
         }
         Ok(digest.finalize())
-    };
-    if let Some(cursor) = after {
-        if !read_step::join_cursor_in_bounds(skip, cursor.right.is_some(), total) {
-            return Err(invalid_predicate("A spatial join cursor names a left fact past its page"));
-        }
-        cursor.check(cut.basis, generation(cursor)?)?;
     }
+
+    /// The left fact at which the page begins that resumes `after`.
+    fn first_fact(&self, after: Option<&JoinCursor>) -> Result<usize> {
+        let skip = read_w32_step::resumed_fact(after.map(|after| after.skip));
+        if let Some(cursor) = after {
+            if !read_step::join_cursor_in_bounds(skip, cursor.right.is_some(), self.identities.len()) {
+                return Err(invalid_predicate("A spatial join cursor names a left fact past its page"));
+            }
+            cursor.check(self.cut.basis, self.generation(cursor)?)?;
+        }
+        Ok(skip)
+    }
+
+    /// The cursor of the next page. `stopped` says where this one stopped inside the left page: the next left fact and its
+    /// right cursor. `left_after` is where the left page began, and `left_next` where it ends.
+    fn resume(
+        &self, stopped: Option<(usize, Option<crate::query::RankedCursor>)>, left_after: Option<crate::query::RankedCursor>,
+        left_next: Option<crate::query::RankedCursor>,
+    ) -> Result<Option<JoinCursor>> {
+        let cut = self.cut.basis;
+        let mut resume = match read_step::join_resume_mode(stopped.as_ref().map(|(next, _)| *next), self.identities.len()) {
+            read_step::JoinResumeMode::WithinLeftPage(next) =>
+                Some(JoinCursor { cut, generation: [0; 32], left: left_after, skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
+            // Every left fact of the page is complete: resume after the left page.
+            read_step::JoinResumeMode::AfterLeftPage =>
+                left_next.map(|left| JoinCursor { cut, generation: [0; 32], left: Some(left), skip: 0, right: None }),
+        };
+        if let Some(cursor) = &mut resume { cursor.generation = self.generation(cursor)?; }
+        Ok(resume)
+    }
+}
+
+/// The right page of one spatial probe that was given `remaining` pairs of the join's `limit`.
+fn spatial_right_page(side: Option<TypedAnswer>, probe: &Query, cut: Cut, remaining: usize, limit: u32) -> Result<RankedPage<AdapterRow>> {
+    let Some(Answer::Ranked(mut page)) = side.map(|answer| answer.answer) else {
+        return Err(invalid_predicate("A spatial join's right side answers a ranked page"));
+    };
+    // This probe may have received only the unused pair budget.
+    // On continuation it runs first with the full budget.
+    if answer_step::is_narrowed(remaining, limit as usize) && let Some(cursor) = &mut page.resume {
+        let ranking = probe.spatial_ranking(cut, limit)?;
+        cursor.ranking = cursor.position.binding(cursor.generation, ranking);
+    }
+    Ok(page)
+}
+
+/// One spatial join page: its left spatial page, then the right read of each left fact's geometry, at one cut. Each
+/// side is an ordinary spatial read with its own cover, deduplication, labels, staged overlay and footprint.
+#[allow(clippy::too_many_arguments)]
+async fn join_answer<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
+) -> Result<ReadResult> {
+    let Shape::SpatialJoin { index, right, project, limit, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
+    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
+    let binding = spatial_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
+    let column = spatial_column(left_def, index)?;
+    let mut parts = Vec::new();
+    let mut answer = join_side(
+        captured, admission, definitions, &query.join_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
+        report, max_page_bytes, &mut parts,
+    ).await?.ok_or_else(|| invalid_predicate("A spatial join's left side has no answer"))?;
+    let mut page = spatial_left_page(&mut answer)?;
+    let cursors = SpatialCursors { binding, identities: left_identities(&page, admission)?, cut };
+    let skip = cursors.first_fact(after.as_ref())?;
     let rows = page.rows.split_off(skip);
-    let left_after = after.as_ref().and_then(|after| after.left.clone());
     let mut right_after = after.as_ref().and_then(|after| after.right.clone());
     let mut remaining = *limit as usize;
     let (mut kept, mut pages) = (Vec::new(), Vec::new());
-    // Where the page stops inside the left page: the next left fact and its right cursor.
     let mut stopped = None;
     for (number, (row, score)) in rows.into_iter().enumerate() {
-        let at = skip + number;
         let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32).map_err(invalid_predicate)? {
             Some(probe) => {
-                let sub_report = ReadReport::from(clock.is_some());
-                let read = match Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
-                )).await {
-                    Ok(read) => read,
-                    Err(error) => {
-                        record_refused(clock.is_some(), parts, &sub_report, report);
-                        return Err(error);
-                    }
-                };
-                parts.extend(read.work);
-                match read.answers.into_iter().next().map(|answer| answer.answer) {
-                    Some(Answer::Ranked(mut page)) => {
-                        // This probe may have received only the unused pair budget.
-                        // On continuation it runs first with the full budget.
-                        if answer_step::is_narrowed(remaining, *limit as usize) && let Some(cursor) = &mut page.resume {
-                            let ranking = probe.spatial_ranking(cut, *limit)?;
-                            cursor.ranking = cursor.position.binding(cursor.generation, ranking);
-                        }
-                        page
-                    },
-                    _ => return Err(invalid_predicate("A spatial join's right side answers a ranked page")),
-                }
+                let side = join_side(
+                    captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, max_page_bytes, &mut parts,
+                ).await?;
+                spatial_right_page(side, &probe, cut, remaining, *limit)?
             }
             None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
         };
@@ -1361,44 +1408,29 @@ async fn join_answer<S: SectionSource>(
         match read_step::join_probe_step(dense.is_some(), remaining) {
             // Dense matches: the next page resumes this left fact's right read.
             read_step::JoinProbeStep::StopDense | read_step::JoinProbeStep::StopExhausted => {
-                stopped = Some((read_w31_step::next_left(dense.is_some(), at), dense));
+                stopped = Some((read_w31_step::next_left(dense.is_some(), skip + number), dense));
                 break;
             }
             read_step::JoinProbeStep::Continue => {}
         }
     }
-    let mut resume = match read_step::join_resume_mode(stopped.as_ref().map(|(next, _)| *next), total) {
-        read_step::JoinResumeMode::WithinLeftPage(next) =>
-            Some(JoinCursor { cut: cut.basis, generation: [0; 32], left: left_after, skip: next as u32, right: stopped.and_then(|(_, r)| r) }),
-        // Every left fact of the page is complete: resume after the left page.
-        read_step::JoinResumeMode::AfterLeftPage =>
-            page.resume.take().map(|left| JoinCursor { cut: cut.basis, generation: [0; 32], left: Some(left), skip: 0, right: None }),
-    };
-    if let Some(cursor) = &mut resume { cursor.generation = generation(cursor)?; }
-    page.resume = None;
+    let left_after = after.as_ref().and_then(|after| after.left.clone());
+    let resume = cursors.resume(stopped, left_after, page.resume.take())?;
     page.rows = kept;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let mut work = if bound_step::reports_parts(clock.is_some(), parts.len()) { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
-    if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
+    let work = join_work(clock.is_some(), parts, &answer.answer);
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
 
-/// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
-/// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
-/// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
-/// resumes its left ranking alone; a right page's cursor only says that more facts lie within the radius. A list that the
-/// byte ceiling would cut short refuses the page (Lean `RTDB.Read.JoinPages`).
-#[allow(clippy::too_many_arguments)]
-async fn nearest_answer<S: SectionSource>(
-    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
-    max_page_bytes: Option<u64>,
-) -> Result<ReadResult> {
+/// The digest that a cursor of the nearest join `query` belongs to, over the request, its reader and the two projections it
+/// ranks by. Checks the join and the cursor it resumes from.
+fn nearest_binding<S: SectionSource>(
+    captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ReaderScope,
+    erasures: [u8; 32], incarnation: u64,
+) -> Result<Sha256> {
     let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &query.shape else { return Err(crate::query::other_shape()) };
-    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
-    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
     query.check_nearest(left_def, right_def).map_err(invalid_predicate)?;
     let selection = |def: &TableDef, name: &str| {
         section_key(def, name, captured.generation(&def.table.table_ref()))
@@ -1413,78 +1445,118 @@ async fn nearest_answer<S: SectionSource>(
         (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
     ));
     let binding = binding.finish_digest();
-    let generation = |left: &Option<crate::query::RankedCursor>| -> [u8; 32] {
-        let mut writer = crate::Sha256Writer::new(binding.clone());
-        writer.value(left);
-        writer.finalize()
-    };
-    if let Some(cursor) = after {
-        cursor.check(cut.basis, generation(&cursor.left))?;
-    }
-    let mut parts = Vec::new();
+    if let Some(cursor) = after { cursor.check(cut.basis, nearest_generation(&binding, &cursor.left))?; }
+    Ok(binding)
+}
+
+/// The generation of a nearest join's cursor whose left ranking resumes at `left`.
+fn nearest_generation(binding: &Sha256, left: &Option<crate::query::RankedCursor>) -> [u8; 32] {
+    let mut writer = crate::Sha256Writer::new(binding.clone());
+    writer.value(left);
+    writer.finalize()
+}
+
+/// The cursor of a nearest join whose left ranking resumes at `left`. Its right pages resume nothing.
+fn nearest_resume(binding: &Sha256, cut: Cut, left: Option<crate::query::RankedCursor>) -> Option<JoinCursor> {
+    left.map(|left| {
+        let generation = nearest_generation(binding, &Some(left.clone()));
+        JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }
+    })
+}
+
+/// One side read of a join, whose work joins `parts`. A refused one tells the work of the whole join.
+#[allow(clippy::too_many_arguments)]
+async fn join_side<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>, parts: &mut Vec<QueryWork>,
+) -> Result<Option<TypedAnswer>> {
     let sub_report = ReadReport::from(clock.is_some());
     let read = match Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.nearest_left().map_err(invalid_predicate)?), cut, scope, erasures, incarnation, clock,
+        captured, admission, definitions, std::slice::from_ref(query), cut, scope, erasures, incarnation, clock,
         &sub_report, max_page_bytes,
     )).await {
         Ok(read) => read,
         Err(error) => {
-            record_refused(clock.is_some(), parts, &sub_report, report);
+            record_refused(clock.is_some(), std::mem::take(parts), &sub_report, report);
             return Err(error);
         }
     };
-    let mut answer = read.answers.into_iter().next().ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
     parts.extend(read.work);
-    let mut page = match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
-        Answer::Ranked(page) | Answer::Nearest { page, .. } => page,
-        _ => return Err(invalid_predicate("A correlated nearest read's left side answers a ranked page")),
-    };
-    let mut pages = Vec::with_capacity(page.rows.len());
-    for ((row, _), _) in &page.rows {
-        let probe = query.nearest_right(row.columns.get(origin)).map_err(invalid_predicate)?;
-        let right_page = match probe {
-            Some(probe) => {
-                let sub_report = ReadReport::from(clock.is_some());
-                let read = match Box::pin(evaluate_pages(
-                    captured, admission, definitions, std::slice::from_ref(&probe), cut, scope, erasures, incarnation, clock,
-                    &sub_report, max_page_bytes,
-                )).await {
-                    Ok(read) => read,
-                    Err(error) => {
-                        record_refused(clock.is_some(), parts, &sub_report, report);
-                        return Err(error);
-                    }
-                };
-                parts.extend(read.work);
-                match read.answers.into_iter().next().map(|answer| answer.answer) {
-                    Some(Answer::Ranked(page)) => {
-                        // The byte ceiling can end a list before `per` facts, and no page reads the rest of it.
-                        if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {
-                            return Err(crate::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)));
-                        }
-                        page
-                    }
-                    _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
-                }
-            }
-            None => RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None },
-        };
-        pages.push(right_page);
+    Ok(read.answers.into_iter().next())
+}
+
+/// The work of a whole join that answered `answer`, where its reads report any.
+fn join_work(clocked: bool, parts: Vec<QueryWork>, answer: &Answer<AdapterRow>) -> Vec<QueryWork> {
+    let mut work = if bound_step::reports_parts(clocked, parts.len()) { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
+    if let Some(telemetry) = work.first_mut() { telemetry.returned(answer); }
+    work
+}
+
+/// Takes the ranked page out of the left side's answer.
+fn nearest_left_page(answer: &mut TypedAnswer) -> Result<RankedPage<AdapterRow>> {
+    match std::mem::replace(&mut answer.answer, Answer::Count(0)) {
+        Answer::Ranked(page) | Answer::Nearest { page, .. } => Ok(page),
+        _ => Err(invalid_predicate("A correlated nearest read's left side answers a ranked page")),
     }
-    let resume = page.resume.take().map(|left| {
-        let generation = generation(&Some(left.clone()));
-        JoinCursor { cut: cut.basis, generation, left: Some(left), skip: 0, right: None }
-    });
-    // The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
-    let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
+}
+
+/// The left page reads every column, so each fact's origin is at hand; the caller's projection applies here.
+fn project_nearest_left(left: &Shape, page: &mut RankedPage<AdapterRow>) -> Result<()> {
+    let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left else {
         return Err(crate::query::other_shape());
     };
-    page.rows = page.rows.into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
+    page.rows = std::mem::take(&mut page.rows).into_iter().map(|((row, origin), score)| ((project.apply(row), origin), score)).collect();
+    Ok(())
+}
+
+/// One correlated nearest page: its left ranked page, then for each left fact, in rank order, the distance read of
+/// the right facts nearest its origin, at one cut. Every read is ordinary, with its own labels, staged overlay,
+/// footprint and work bound. Each right read lists its `per` nearest facts or all within the radius, so the page
+/// resumes its left ranking alone; a right page's cursor only says that more facts lie within the radius. A list that the
+/// byte ceiling would cut short refuses the page (Lean `RTDB.Read.JoinPages`).
+#[allow(clippy::too_many_arguments)]
+async fn nearest_answer<S: SectionSource>(
+    captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, query: &Query,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
+    max_page_bytes: Option<u64>,
+) -> Result<ReadResult> {
+    let Shape::NearestJoin { left, origin, right, per, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+    let left_def = &definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?.def;
+    let right_def = &definitions.get(&right.predicate.table).ok_or_else(|| unknown_table(&right.predicate.table))?.def;
+    let binding = nearest_binding(captured, query, (left_def, right_def), cut, scope, erasures, incarnation)?;
+    let mut parts = Vec::new();
+    let mut answer = join_side(
+        captured, admission, definitions, &query.nearest_left().map_err(invalid_predicate)?, cut, scope, erasures, incarnation, clock,
+        report, max_page_bytes, &mut parts,
+    ).await?.ok_or_else(|| invalid_predicate("A correlated nearest read's left side has no answer"))?;
+    let mut page = nearest_left_page(&mut answer)?;
+    let mut pages = Vec::with_capacity(page.rows.len());
+    for ((row, _), _) in &page.rows {
+        let Some(probe) = query.nearest_right(row.columns.get(origin)).map_err(invalid_predicate)? else {
+            pages.push(RankedPage { rows: Vec::new(), resume: None, footprint: (&right.predicate).into(), meta: None });
+            continue;
+        };
+        let side = join_side(
+            captured, admission, definitions, &probe, cut, scope, erasures, incarnation, clock, report, max_page_bytes, &mut parts,
+        ).await?;
+        match side.map(|answer| answer.answer) {
+            Some(Answer::Ranked(page)) => {
+                // The byte ceiling can end a list before `per` facts, and no page reads the rest of it.
+                if !crate::request_limit::is_whole_list(page.rows.len(), page.resume.is_some(), *per as usize) {
+                    return Err(crate::errors::read_page_bytes_exceeded(read_w32_step::told_ceiling(max_page_bytes)));
+                }
+                pages.push(page);
+            }
+            _ => return Err(invalid_predicate("A correlated nearest read's right side answers a ranked page")),
+        }
+    }
+    let resume = nearest_resume(&binding, cut, page.resume.take());
+    project_nearest_left(left, &mut page)?;
     answer.answer = Answer::Joined { left: page, right: pages, right_def: Box::new(right_def.clone()), resume };
     answer.section_footprint = None;
     answer.row_erasure = None;
-    let mut work = if bound_step::reports_parts(clock.is_some(), parts.len()) { vec![QueryWork::joined(parts.into_iter())] } else { Vec::new() };
-    if let Some(telemetry) = work.first_mut() { telemetry.returned(&answer.answer); }
+    let work = join_work(clock.is_some(), parts, &answer.answer);
     Ok(ReadResult { answers: vec![answer], fuse_inputs: BTreeMap::new(), work })
 }
 

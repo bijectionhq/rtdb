@@ -9,13 +9,16 @@ use rtdb_effects::journal::{
     Write,
 };
 
-use super::invalid;
+use super::{decisions_w32_step, invalid};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod attachment_step;
 
 const MAGIC: &[u8] = b"rtdb/attachment/v1\0";
 const HEADER: usize = MAGIC.len() + 16;
 
 fn root(generation: u64, through: u64, image: &[u8]) -> io::Result<Vec<u8>> {
-    let len = HEADER.checked_add(image.len()).ok_or_else(|| invalid("attachment size overflow"))?;
+    let len = attachment_step::root_bytes(HEADER, image.len()).ok_or_else(|| invalid("attachment size overflow"))?;
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len).map_err(io::Error::other)?;
     bytes.extend_from_slice(MAGIC);
@@ -65,9 +68,10 @@ impl AttachmentJournal {
             .ok_or_else(|| invalid("missing attachment root"))?;
         let generation = u64::from_le_bytes(*generation);
         let (expected, _) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("short attachment root"))?;
-        require!(generation > 0 && through == u64::from_le_bytes(*expected) && through <= storage.end(),
+        let end = storage.end();
+        require!(attachment_step::admits_root(generation, through, u64::from_le_bytes(*expected), end),
             "attachment root at a different position");
-        let lease = if through < storage.end() {
+        let lease = if attachment_step::owes_replay(through, end) {
             Lease::Recovering { _guard: guard }
         } else {
             Lease::Live { _guard: guard }
@@ -94,7 +98,7 @@ impl AttachmentJournal {
     }
     pub fn generation(&self) -> u64 { self.generation }
     pub fn through(&self) -> u64 { self.storage.root().0 }
-    pub fn records(&self) -> u64 { self.storage.end() - self.through() }
+    pub fn records(&self) -> u64 { attachment_step::suffix(self.through(), self.storage.end()) }
 
     /// Apply to a detached candidate. Preserve the host error verbatim.
     pub fn replay<E: From<io::Error>>(&mut self, mut apply: impl FnMut(&[u8]) -> Result<(), E>) -> Result<(), E> {
@@ -103,7 +107,7 @@ impl AttachmentJournal {
         let mut at = self.through();
         let mut refused = None;
         let result = self.storage.replay(&mut |ordinal, bytes| {
-            require!(at.checked_add(1) == Some(ordinal), "attachment decision gap");
+            require!(decisions_w32_step::continues(at, ordinal), "attachment decision gap");
             if let Err(error) = apply(bytes) {
                 refused = Some(error);
                 return Err(invalid("attachment refused"));
@@ -113,7 +117,7 @@ impl AttachmentJournal {
         });
         if let Some(error) = refused { return Err(error); }
         result?;
-        require!(at == self.storage.end(), "incomplete attachment history");
+        require!(attachment_step::is_whole(at, self.storage.end()), "incomplete attachment history");
         self.resume()?;
         Ok(())
     }
@@ -143,7 +147,7 @@ impl AttachmentJournal {
         let limit = self.storage.object_limit();
         #[cfg(feature = "test-support")]
         let limit = limit.min(self.test_limit);
-        if body_len > limit || HEADER.checked_add(checkpoint_bytes).is_none_or(|len| len > limit) {
+        if !attachment_step::fits(body_len, attachment_step::root_bytes(HEADER, checkpoint_bytes), limit) {
             return Err(CommitError::Refused(io::ErrorKind::FileTooLarge.into()));
         }
         Ok(())
@@ -151,7 +155,7 @@ impl AttachmentJournal {
 
     pub fn append(&mut self, body: &[u8], checkpoint_bytes: usize) -> Result<Expectation, CommitError> {
         self.check_append(body.len(), checkpoint_bytes)?;
-        let end = self.storage.end().checked_add(1)
+        let end = decisions_w32_step::next_position(self.storage.end())
             .ok_or_else(|| CommitError::Refused(invalid("attachment sequence exhausted")))?;
         self.publish(Write { position: Position::Decision(end), bytes: body })
     }
@@ -159,7 +163,7 @@ impl AttachmentJournal {
     /// On successful return the keeper has retired the covered objects.
     pub fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
         self.check_append(0, image.len())?;
-        let next = self.generation.checked_add(1)
+        let next = decisions_w32_step::next_position(self.generation)
             .ok_or_else(|| CommitError::Refused(invalid("attachment generation exhausted")))?;
         let at = self.storage.end();
         let bytes = root(next, at, image).map_err(CommitError::Refused)?;
@@ -175,11 +179,11 @@ impl AttachmentJournal {
         if self.lose_reply == Some(receipt.position) {
             return Err(CommitError::Unknown(receipt, io::ErrorKind::Interrupted.into()));
         }
-        let selected = match write.position {
-            Position::Decision(at) => self.storage.end() == at,
-            Position::Checkpoint(at) => self.storage.end() == at && self.storage.root() == (at, write.bytes),
+        let (at, image_held) = match write.position {
+            Position::Decision(at) => (at, true),
+            Position::Checkpoint(at) => (at, self.storage.root() == (at, write.bytes)),
         };
-        if !selected || receipt.position != write.position {
+        if !attachment_step::is_published(at, self.storage.end(), image_held, receipt.position == write.position) {
             return Err(CommitError::Unknown(receipt, invalid("wrong attachment publication")));
         }
         self.resume().map_err(|error| CommitError::Unknown(receipt, error))?;

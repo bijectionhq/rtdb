@@ -3,6 +3,8 @@
 //! A reset destroys the entire old suffix, including payloads before an erase.
 
 pub mod population;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod replication_step;
 
 use rtdb_history::archive::{Digest, Refusal as ArchiveRefusal, SourceTip};
 use serde::{Deserialize, Serialize};
@@ -145,6 +147,8 @@ impl Frontier {
     }
 }
 
+use replication_step::Place;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -184,9 +188,9 @@ impl<S: Eq, C: Eq> Cursor<S, C> {
         match (head, prior) {
             (None, None) => Ok(()),
             (Some(head), Some(prior)) => {
-                if head.scope != prior.scope || head.scope != next.scope { return Err(Refusal::Scope); }
+                if !replication_step::keeps_scope(head.scope == prior.scope, head.scope == next.scope) { return Err(Refusal::Scope); }
                 if head != prior { return Err(Refusal::DifferentCut); }
-                if head.sequence >= next.sequence || !monotone(&head.cut, &next.cut) {
+                if !replication_step::advances(head.sequence, next.sequence) || !monotone(&head.cut, &next.cut) {
                     return Err(Refusal::Regression);
                 }
                 Ok(())
@@ -234,7 +238,7 @@ impl<'de, S: Deserialize<'de>, C: Deserialize<'de>, T: Deserialize<'de>> Deseria
             tail: VecDeque<Step<C, T>>,
         }
         let Image { baseline, loss, limit, tail } = Image::<S, C, T>::deserialize(input)?;
-        if tail.len() > limit.get() || baseline.sequence.checked_add(tail.len() as u64).is_none() {
+        if !replication_step::is_lawful_span(baseline.sequence, tail.len(), limit.get()) {
             return Err(serde::de::Error::custom("invalid retained release span"));
         }
         Ok(Self { baseline, loss, limit, tail })
@@ -271,15 +275,15 @@ impl<S: Eq + Clone, C: Eq + Clone, T> History<S, C, T> {
     pub fn head(&self) -> Cursor<S, C> {
         Cursor {
             scope: self.baseline.scope.clone(),
-            sequence: self.baseline.sequence + self.tail.len() as u64,
+            sequence: replication_step::head_sequence(self.baseline.sequence, self.tail.len()),
             cut: self.tail.back().map_or(&self.baseline.cut, |step| &step.cut).clone(),
         }
     }
 
     pub fn append(&mut self, cut: C, effect: Arc<T>) -> Result<(), Refusal> {
-        self.head().sequence.checked_add(1).ok_or(Refusal::Exhausted)?;
-        if self.tail.len() == self.limit.get() && let Some(step) = self.tail.pop_front() {
-            self.baseline.sequence += 1;
+        replication_step::next_sequence(self.head().sequence).ok_or(Refusal::Exhausted)?;
+        if replication_step::is_full(self.tail.len(), self.limit.get()) && let Some(step) = self.tail.pop_front() {
+            self.baseline.sequence = replication_step::head_sequence(self.baseline.sequence, 1);
             self.baseline.cut = step.cut;
             self.loss = Loss::Collected;
         }
@@ -288,7 +292,7 @@ impl<S: Eq + Clone, C: Eq + Clone, T> History<S, C, T> {
     }
 
     pub fn reset(&mut self, cut: C, loss: Loss) -> Result<(), Refusal> {
-        let sequence = self.head().sequence.checked_add(1).ok_or(Refusal::Exhausted)?;
+        let sequence = replication_step::next_sequence(self.head().sequence).ok_or(Refusal::Exhausted)?;
         self.tail.clear();
         self.baseline.sequence = sequence;
         self.baseline.cut = cut;
@@ -300,17 +304,16 @@ impl<S: Eq + Clone, C: Eq + Clone, T> History<S, C, T> {
     /// align by timestamp alone or fill a gap with an incomplete suffix.
     pub fn resume(&self, after: &Cursor<S, C>) -> Result<Resume<'_, C, T>, Refusal> {
         if after.scope != self.baseline.scope { return Err(Refusal::Scope); }
-        let Some(distance) = after.sequence.checked_sub(self.baseline.sequence) else {
-            return Ok(Resume::Baseline(self.loss));
+        let (cut, release) = match replication_step::place(self.baseline.sequence, self.tail.len(), after.sequence) {
+            Place::Below => return Ok(Resume::Baseline(self.loss)),
+            Place::Baseline => (&self.baseline.cut, None),
+            Place::Release(at) => (&self.tail.get(at).ok_or(Refusal::Ahead)?.cut, Some(at)),
+            Place::Above => return Err(Refusal::Ahead),
         };
-        let index = usize::try_from(distance).map_err(|_| Refusal::Ahead)?;
-        let at = match index.checked_sub(1) {
-            None => &self.baseline.cut,
-            Some(i) => &self.tail.get(i).ok_or(Refusal::Ahead)?.cut,
-        };
-        if &after.cut != at { return Err(Refusal::DifferentCut); }
-        if index == self.tail.len() { return Ok(Resume::Current); }
-        Ok(Resume::Delta(self.tail.iter().skip(index).collect()))
+        if &after.cut != cut { return Err(Refusal::DifferentCut); }
+        let seen = replication_step::seen_releases(release);
+        if replication_step::is_current(seen, self.tail.len()) { return Ok(Resume::Current); }
+        Ok(Resume::Delta(self.tail.iter().skip(seen).collect()))
     }
 }
 

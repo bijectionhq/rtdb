@@ -9,6 +9,9 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod keeper_releases_step;
 use keeper_releases_step as step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keeper_releases_w32_step;
+use keeper_releases_w32_step as bounds;
 
 use std::sync::Arc;
 
@@ -24,7 +27,7 @@ use rtdb_reclaim_ledger::collection::{
         KeeperIndex, LocalReconciliation, PoolDeparture, keeper_release_passes,
     },
 };
-use rtdb_store::register::{Cell, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
@@ -76,7 +79,7 @@ impl Traversal {
     fn advance(&mut self, next: Option<ListContinuation>) -> bool {
         self.failures = 0;
         let accepted = self.walk.take(next).is_ok();
-        if !accepted || self.walk.asks().is_none() {
+        if bounds::starts_over(accepted, self.walk.asks().is_none()) {
             self.walk = ListingWalk::begin();
         }
         accepted
@@ -86,8 +89,8 @@ impl Traversal {
     /// to recover from when the very first page is unavailable.
     fn failed(&mut self) -> bool {
         if self.after().is_none() { return false; }
-        self.failures = self.failures.saturating_add(1);
-        if self.failures < CONTINUATION_FAILURE_LIMIT { return false; }
+        self.failures = bounds::counted(self.failures);
+        if !bounds::is_abandoned(self.failures, CONTINUATION_FAILURE_LIMIT) { return false; }
         *self = Self::begin();
         true
     }
@@ -95,7 +98,7 @@ impl Traversal {
 
 fn issued_through(effects: &Effects) -> u64 {
     let now = rtdb_cell_records::timing::wall_millis(effects.wall().as_ref());
-    now.saturating_sub(KEEPER_RELEASE_RETRY.as_millis() as i64).max(0) as u64
+    bounds::issued_cutoff(now, KEEPER_RELEASE_RETRY.as_millis() as u64)
 }
 
 /// Served and probe logs have neither routes nor pool holds. Give each of this
@@ -141,27 +144,10 @@ impl Job for CancellationRounds<'_> {
     }
 
     async fn pass(&mut self) {
+        let free = bounds::free_slots(KEEPER_RELEASES_PER_PASS / DEPARTURE_BATCH, self.active.len());
+        if free > 0 { self.list_parked(free).await; }
         let releases = self.releases;
         let pool = &releases.pool;
-        let free = KEEPER_RELEASES_PER_PASS / DEPARTURE_BATCH - self.active.len();
-        if free > 0 {
-            match releases.records.pool_reference_page(&releases.cell, pool, self.routes.after(), free).await {
-                Ok((databases, next)) => {
-                    if !self.routes.advance(next) {
-                        tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic parked database listing");
-                    }
-                    for db in databases {
-                        if !self.active.iter().any(|(id, _)| *id == db.0) {
-                            self.active.push((db.0, LocalReconciliation::new(releases.log.database(db.0))));
-                        }
-                    }
-                }
-                Err(error) => {
-                    let restarted = self.routes.failed();
-                    tracing::warn!(%pool, restarted, code = %error.code, "Could not list database cleanup candidates");
-                }
-            }
-        }
         let ledger = CollectionRecords::new(releases.store.as_ref());
         let cutoff = issued_through(self.effects);
         for (database, mut progress) in std::mem::take(&mut self.active) {
@@ -170,6 +156,30 @@ impl Job for CancellationRounds<'_> {
                 Ok(false) => {}
                 Err(error) => tracing::warn!(%database, %pool, code = %error.code,
                     "Retrying installation cleanup on the next route traversal"),
+            }
+        }
+    }
+}
+
+impl CancellationRounds<'_> {
+    /// Takes at most `free` databases of the next page of routes that are not under way.
+    async fn list_parked(&mut self, free: usize) {
+        let releases = self.releases;
+        let pool = &releases.pool;
+        match releases.records.pool_reference_page(&releases.cell, pool, self.routes.after(), free).await {
+            Ok((databases, next)) => {
+                if !self.routes.advance(next) {
+                    tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic parked database listing");
+                }
+                for db in databases {
+                    if !self.active.iter().any(|(id, _)| *id == db.0) {
+                        self.active.push((db.0, LocalReconciliation::new(releases.log.database(db.0))));
+                    }
+                }
+            }
+            Err(error) => {
+                let restarted = self.routes.failed();
+                tracing::warn!(%pool, restarted, code = %error.code, "Could not list database cleanup candidates");
             }
         }
     }
@@ -193,24 +203,7 @@ impl Job for ReleaseRounds<'_> {
 
     async fn pass(&mut self) {
         let releases = self.releases;
-        let ledger = CollectionRecords::new(releases.store.as_ref());
-        let after = self.traversal.after();
-        let result = match self.task {
-            Task::Release => releases.pass(after).await.map(|page| {
-                let left = step::outstanding(page.visited, page.settled).unwrap_or(0);
-                self.unsettled = step::cycle_total(self.unsettled, left);
-                if page.after.is_none() {
-                    let unsettled = std::mem::take(&mut self.unsettled);
-                    if unsettled > 0 {
-                        tracing::info!(pool = %releases.pool, unsettled, full_pages = keeper_release_passes(unsettled),
-                            "Keeper releases left unsettled during this traversal");
-                    }
-                }
-                page.after
-            }),
-            Task::Journals => ledger.sweep_late_keeper_journals(after).await,
-            Task::Index(index) => ledger.sweep_keeper_indexes(index, after).await,
-        };
+        let result = self.visit().await;
         match result {
             Ok(next) => {
                 if !self.traversal.advance(next) {
@@ -226,6 +219,36 @@ impl Job for ReleaseRounds<'_> {
             }
             Err(error) => tracing::warn!(pool = %releases.pool, task = ?self.task, code = %error.code, "Keeper maintenance pass failed"),
         }
+    }
+}
+
+impl ReleaseRounds<'_> {
+    /// One page of the task, and where its listing goes on.
+    async fn visit(&mut self) -> Result<Option<ListContinuation>> {
+        let releases = self.releases;
+        let ledger = CollectionRecords::new(releases.store.as_ref());
+        let after = self.traversal.after();
+        match self.task {
+            Task::Release => {
+                let page = releases.pass(after).await?;
+                Ok(self.count_page(page))
+            }
+            Task::Journals => ledger.sweep_late_keeper_journals(after).await,
+            Task::Index(index) => ledger.sweep_keeper_indexes(index, after).await,
+        }
+    }
+
+    /// Adds what a page left unsettled to its traversal, and tells the total behind the last page.
+    fn count_page(&mut self, page: ReleasePass) -> Option<ListContinuation> {
+        let left = step::outstanding(page.visited, page.settled).unwrap_or(0);
+        let unsettled = step::cycle_total(self.unsettled, left);
+        let last = page.after.is_none();
+        self.unsettled = bounds::carried_total(last, unsettled);
+        if bounds::is_reported(last, unsettled) {
+            tracing::info!(pool = %self.releases.pool, unsettled, full_pages = keeper_release_passes(unsettled),
+                "Keeper releases left unsettled during this traversal");
+        }
+        page.after
     }
 }
 
@@ -323,29 +346,31 @@ impl HoldSweep<'_> {
         if !accepted {
             tracing::error!(target: "rtdb::incident", %pool, "Restarting a cyclic pool hold listing");
         }
-        for hold in held {
-            if self.active.iter().any(|(active, _)| active.database() == hold.database()) { continue; }
-            let departure = PoolDeparture::new(releases.log.database(hold.database().0));
-            self.active.push((hold, departure));
-        }
+        self.admit(held);
         Ok(())
     }
 
+    /// Begins a departure for each hold that has none under way.
+    fn admit(&mut self, held: Vec<HeldPoolSegments>) {
+        for hold in held {
+            if self.active.iter().any(|(active, _)| active.database() == hold.database()) { continue; }
+            let departure = PoolDeparture::new(self.releases.log.database(hold.database().0));
+            self.active.push((hold, departure));
+        }
+    }
+
+    /// One pass over the holds of this pool. A failed listing is the answer only after every departure had its turn.
+    pub async fn pass(&mut self) -> Result<()> { self.advance_departures().await }
+
     /// Advance each retained database even on a failed listing. Only a
     /// complete traversal may delete against the originally observed tag.
-    pub async fn pass(&mut self) -> Result<()> {
+    async fn advance_departures(&mut self) -> Result<()> {
         let discovered = self.discover().await;
         let releases = self.releases;
         let ledger = CollectionRecords::new(releases.store.as_ref());
         for (held, mut departure) in std::mem::take(&mut self.active) {
             let database = held.database();
-            let live = match releases.log.database(database.0).keeps_segments_in_this_pool().await {
-                Ok(live) => Some(live),
-                Err(refusal) => {
-                    tracing::warn!(%database, %refusal, "Could not read the public chain of a departing database");
-                    None
-                }
-            };
+            let live = releases.keeps_segments(database).await;
             if !step::inspect_ledger(live) { continue; }
             match departure.advance(&ledger).await {
                 Ok(DepartureProgress::More) => {
@@ -421,6 +446,17 @@ impl KeeperReleases {
             .buffer_unordered(KEEPER_RELEASES_AT_ONCE)
             .fold(0, |settled, one| async move { step::accumulate(settled, one) }).await;
         Ok(ReleasePass { settled, visited, after })
+    }
+
+    /// Whether the public chain of a departing database still needs this pool. `None` where nobody could read it.
+    async fn keeps_segments(&self, database: Db) -> Option<bool> {
+        match self.log.database(database.0).keeps_segments_in_this_pool().await {
+            Ok(live) => Some(live),
+            Err(refusal) => {
+                tracing::warn!(%database, %refusal, "Could not read the public chain of a departing database");
+                None
+            }
+        }
     }
 
     async fn settle(&self, database: Uuid, key: &ObjectKey) -> Result<bool> {

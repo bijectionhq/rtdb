@@ -3,7 +3,6 @@
 use std::{
     convert::Infallible,
     iter::once,
-    num::NonZeroUsize,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicI64, Ordering},
@@ -44,6 +43,8 @@ mod settle_claims;
 mod settlement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod turn;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seat_w32_step;
 
 use owed::{OwedRows, Reply};
 use settle_claims::{Disagrees, Settled};
@@ -283,7 +284,7 @@ impl Stand {
     /// Retain the original packet even when another unresolved claim starts earlier.
     pub fn mark_unknown_claim(&self, claim: AppendExpectation) {
         let mut retained = lock(&self.retained_claims);
-        if claim.segment() == self.segment.id && !claim.is_empty() {
+        if seat_w32_step::retains_claim(claim.segment() == self.segment.id, claim.is_empty()) {
             RetainedClaim::Uncertain(claim).retain(&mut retained);
         }
         // An observer taking this lock must see the latch with the retained packet.
@@ -464,7 +465,7 @@ impl Seat {
     /// behind the keepers' to propose any: a write asks them for its time first.
     pub fn propose_witness_ceiling(&self, local_wall_us: i64) -> Option<i64> {
         let offset = self.clock_offset_us.load(Ordering::Relaxed);
-        (offset != OUT_OF_LIMIT).then(|| local_wall_us.saturating_add(offset).saturating_add(DEFAULT_WITNESS_MARGIN_US as i64))
+        seat_w32_step::witness_ceiling(local_wall_us, offset, DEFAULT_WITNESS_MARGIN_US as i64, OUT_OF_LIMIT)
     }
 
     /// Whether [`Self::propose_witness_ceiling`] proposes nothing.
@@ -1039,11 +1040,9 @@ impl Seat {
             Standing::Fenced => return Err(Refusal::Fenced.into()),
             Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append)),
         }
-        let submits = match kind {
-            AppendKind::Submits => NonZeroUsize::new(records.len()).map(NonZeroUsize::get),
-            AppendKind::Other => None,
-        };
-        let bytes = records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add).max(1);
+        let submits = seat_w32_step::counted_submits(matches!(kind, AppendKind::Submits), records.len());
+        let bytes = seat_w32_step::claimed_bytes(
+            records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add));
         let round = self.append_capacity.as_ref().map(|capacity| {
             capacity.claim(&self.pipeline_occupancy, bytes)
                 .map(|round| (Arc::clone(capacity), round))
@@ -1304,7 +1303,7 @@ impl Seat {
         }
         let claims = stand.retained_claims();
         let origin = self.settlement_origin.get();
-        if origin.is_none() && !claims.is_empty() {
+        if seat_w32_step::leaves_claims_unsettled(origin.is_some(), claims.len()) {
             return Err(Refusal::Busy.into());
         }
         self.store_votes(&stand).await;
@@ -1324,7 +1323,7 @@ impl Seat {
                 self.observed(Err(failed.error))
             }
         };
-        if held.is_some() || stand.fence_seen() {
+        if seat_w32_step::roll_concluded(held.is_some(), stand.fence_seen()) {
             guard.0 = None;
         }
         result
@@ -1434,7 +1433,8 @@ impl Seat {
         &self, log: &DatabaseLog, stand: &Stand, first_roll: bool, error: WriteError,
         backoff: &mut crate::retry::Backoff,
     ) -> WriteResult<()> {
-        let unsettled = first_roll && matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }));
+        let unsettled = seat_w32_step::seal_unsettled(
+            first_roll, matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers })));
         let judged = matches!(&error, WriteError::Definite(Refusal::JudgeRefused { .. }));
         match turn::after_seal(answer_of(&error), judged, unsettled) {
             Onward::Again => if backoff.pause(log.monotonic.as_ref()).await { Ok(()) } else { self.observed(Err(error)) },
@@ -1626,9 +1626,11 @@ impl Seat {
         let direct = matches!(&segment.genesis.predecessor,
             logkeeper_contract::Predecessor::Segment { id, .. } if *id == stand.segment.id);
         let same_writer = intervening.iter().chain(once(segment)).all(|step| {
-            step.genesis.db == stand.segment.genesis.db
-                && step.genesis.writer == stand.segment.genesis.writer
-                && step.genesis.writer_node == stand.segment.genesis.writer_node
+            seat_w32_step::same_opener(
+                step.genesis.db == stand.segment.genesis.db,
+                step.genesis.writer == stand.segment.genesis.writer,
+                step.genesis.writer_node == stand.segment.genesis.writer_node,
+            )
         });
         turn::installs(has_origin, intervening.len(), direct, segment.consistent(), same_writer)
     }
@@ -2125,6 +2127,7 @@ pub mod test_support {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroUsize;
     use std::sync::Arc;
 
     use logkeeper_contract::{

@@ -9,6 +9,8 @@ mod adapter_read_w29_step;
 mod adapter_read_w30_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod adapter_read_w31_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod adapter_read_w32_step;
 pub use strict_scan::ScanPage;
 pub(crate) use strict_scan::read_strict_scan_at;
 
@@ -4016,7 +4018,9 @@ async fn eval_index_only_rows(
 
     let mut bounds = Vec::new();
     for bound in query.predicate.places.iter().flat_map(|place| page_plan.ranges(place)) {
-        budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<rtdb_typed::seek::OrderedRun<'_>>()) as u64)?;
+        budget.charge(adapter_read_w32_step::range_bytes(
+            bound.range.0.capacity(), bound.range.1.capacity(), std::mem::size_of::<rtdb_typed::seek::OrderedRun<'_>>(),
+        ) as u64)?;
         bounds.push(bound);
     }
 
@@ -4099,7 +4103,8 @@ async fn eval_index_only_rows(
 
     // One buffer serves every candidate.
     let mut decoded_rows: Vec<(VersionId, Row)> = Vec::new();
-    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices, limit.saturating_add(1));
+    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices,
+        adapter_read_w32_step::with_lookahead(limit));
     while !steps.is_done() {
         let fronts = source.fronts(&planned.section_key, &steps.ranges(), steps.reading(), budget).await?;
         let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
@@ -4185,7 +4190,7 @@ async fn eval_index_only_rows(
         let owned = |(suffix, place): (&[u8], &[u8])| (suffix.to_vec(), place.to_vec());
         if last_here.is_some() { last_suffix_place = last_here.map(owned); }
         hit_lookahead = lookahead_here.map(owned);
-        if hit_lookahead.is_some() || hit_work_cap { break; }
+        if adapter_read_w32_step::ends_page(hit_lookahead.is_some(), hit_work_cap) { break; }
     }
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);
@@ -4306,7 +4311,9 @@ async fn eval_late_materialize_rows(
 
     let mut bounds = Vec::new();
     for bound in query.predicate.places.iter().flat_map(|place| page_plan.ranges(place)) {
-        budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<seek::OrderedRun<'_>>()) as u64)?;
+        budget.charge(adapter_read_w32_step::range_bytes(
+            bound.range.0.capacity(), bound.range.1.capacity(), std::mem::size_of::<seek::OrderedRun<'_>>(),
+        ) as u64)?;
         bounds.push(bound);
     }
 
@@ -4427,7 +4434,8 @@ async fn eval_late_materialize_rows(
     let put_columns = late_materialize_put_columns(defined, visibility, &needed_cols);
     let mut min_batch = 1usize;
 
-    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices, limit.saturating_add(1));
+    let mut steps = Steps::new(&bounds, page_plan.reverse, planned.descriptor.carries_valid_slices,
+        adapter_read_w32_step::with_lookahead(limit));
     while !steps.is_done() {
         let fronts = source.fronts(&planned.section_key, &steps.ranges(), steps.reading(), budget).await?;
         let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
@@ -4629,7 +4637,7 @@ async fn eval_late_materialize_rows(
         let owned = |(suffix, place): (&[u8], &[u8])| (suffix.to_vec(), place.to_vec());
         if last_here.is_some() { last_suffix_place = last_here.map(owned); }
         hit_lookahead = lookahead_here.map(owned);
-        if hit_lookahead.is_some() || hit_work_cap { break; }
+        if adapter_read_w32_step::ends_page(hit_lookahead.is_some(), hit_work_cap) { break; }
     }
 
     source.record_index_scan(total_considered, total_pruned, entries_scanned);

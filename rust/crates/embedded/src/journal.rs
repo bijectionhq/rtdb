@@ -10,18 +10,22 @@ use sha2::{Digest, Sha256};
 use rtdb_effects::journal::{Journal, JournalDirectory, Kind, Replay};
 
 use crate::Directory;
+use self::journal_step::{Registration, Standing};
 
-enum Registration { Local(Kind), Simulation }
+mod journal_step;
+
+/// How the local log registers a journal of `kind`.
+fn registered(kind: Kind) -> Registration {
+    match kind {
+        Kind::Family => Registration::Family,
+        Kind::Installation => Registration::Installation,
+        Kind::Attachment => Registration::Attachment,
+    }
+}
 
 fn installation(registration: Registration, id: [u8; 16]) -> [u8; 16] {
-    let domain = match registration {
-        Registration::Local(Kind::Family) => 2u8,
-        Registration::Local(Kind::Installation) => 3,
-        Registration::Local(Kind::Attachment) => 4,
-        Registration::Simulation => 5,
-    };
     let digest = Sha256::new().chain_update(b"rtdb/local/installation/v1")
-        .chain_update([domain]).chain_update(id).finalize();
+        .chain_update([journal_step::domain(registration)]).chain_update(id).finalize();
     let mut installation = [0; 16];
     installation.copy_from_slice(digest.split_at(16).0);
     installation
@@ -37,7 +41,7 @@ struct BoundJournal {
 
 impl JournalDirectory for Directory {
     fn create(self, kind: Kind, id: [u8; 16], key: [u8; 32], image: &[u8]) -> io::Result<Box<dyn Journal>> {
-        if image.len() > logkeeper_local::MAX_LOCAL_BYTES {
+        if !journal_step::image_fits(image.len(), logkeeper_local::MAX_LOCAL_BYTES) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let path = self.path();
@@ -51,13 +55,14 @@ impl JournalDirectory for Directory {
         }
         builder.create(path)?;
         let path = path.canonicalize()?;
-        let cache = if matches!(kind, Kind::Installation | Kind::Attachment) {
+        let registration = registered(kind);
+        let cache = if journal_step::excludes_caches(registration) {
             let file = options.read(true).write(true).create_new(true).open(path.join("cache.lock"))?;
             file.try_lock().map_err(io::Error::from)?;
             Some(file)
         } else { None };
         logkeeper_durable::sync_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?, logkeeper_durable::SyncPolicy::Full)?;
-        let installation = installation(Registration::Local(kind), id);
+        let installation = installation(registration, id);
         let mut log = LocalLog::create(path.join("keeper"), installation, id, key)?;
         log.checkpoint(0, image).map_err(io::Error::other)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
@@ -66,12 +71,13 @@ impl JournalDirectory for Directory {
     fn open(self, kind: Kind, id: [u8; 16], key: [u8; 32]) -> io::Result<Box<dyn Journal>> {
         let path = self.path();
         let path = path.canonicalize()?;
-        let cache = if matches!(kind, Kind::Installation | Kind::Attachment) {
+        let registration = registered(kind);
+        let cache = if journal_step::excludes_caches(registration) {
             let file = OpenOptions::new().read(true).write(true).open(path.join("cache.lock"))?;
             file.try_lock().map_err(io::Error::from)?;
             Some(file)
         } else { None };
-        let installation = installation(Registration::Local(kind), id);
+        let installation = installation(registration, id);
         let log = LocalLog::open(path.join("keeper"), installation, id, key)?;
         Ok(Box::new(BoundJournal { log: Backend::Local(Box::new(log)), installation, _cache: cache }))
     }
@@ -117,6 +123,20 @@ fn operation(expected: Expectation, ordinal: u64) -> [u8; 32] {
         .chain_update(ordinal.to_be_bytes()).chain_update(expected.digest).finalize().into()
 }
 
+impl BoundJournal {
+    fn decision_standing(&self, expected: Expectation, at: u64) -> io::Result<Standing> {
+        if journal_step::is_covered(at, self.root().0) { return Ok(Standing::Retired); }
+        let identity = operation(expected, at);
+        Ok(journal_step::decision_standing(journal!(&self.log, receipt(at))? == Some((identity, expected.digest))))
+    }
+
+    fn checkpoint_standing(&self, expected: Expectation, at: u64) -> Standing {
+        let (through, image) = self.root();
+        let same_image = journal_step::compares_image(at, through) && <[u8; 32]>::from(Sha256::digest(image)) == expected.digest;
+        journal_step::checkpoint_standing(at, through, same_image)
+    }
+}
+
 impl Journal for BoundJournal {
     fn incarnation(&self) -> [u8; 16] { journal!(&self.log, incarnation()) }
     fn answer_guard(&self) -> io::Result<AnswerGuard> {
@@ -153,33 +173,26 @@ impl Journal for BoundJournal {
     }
 
     fn settle(&self, expected: Expectation) -> io::Result<Settlement> {
-        if expected.installation != self.installation || expected.incarnation != journal!(&self.log, incarnation()) {
+        let same_incarnation = expected.incarnation == journal!(&self.log, incarnation());
+        if !journal_step::names_store(expected.installation == self.installation, same_incarnation) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let _guard = self.answer_guard()?;
-        let (through, image) = self.root();
-        let held = match expected.position {
-            Position::Decision(at) => {
-                if at <= through { return Ok(Settlement::Retired); }
-                let identity = operation(expected, at);
-                journal!(&self.log, receipt(at))? == Some((identity, expected.digest))
-            }
-            Position::Checkpoint(at) => {
-                if at < through { return Ok(Settlement::Retired); }
-                if at == through && <[u8; 32]>::from(Sha256::digest(image)) != expected.digest {
-                    // Another checkpoint may have covered the same prefix.
-                    return Ok(Settlement::Retired);
-                }
-                at == through
-            }
+        let standing = match expected.position {
+            Position::Decision(at) => self.decision_standing(expected, at)?,
+            Position::Checkpoint(at) => self.checkpoint_standing(expected, at),
         };
-        Ok(if held { Settlement::Held(Held(expected)) } else { Settlement::Excluded })
+        Ok(match standing {
+            Standing::Retired => Settlement::Retired,
+            Standing::Held => Settlement::Held(Held(expected)),
+            Standing::Excluded => Settlement::Excluded,
+        })
     }
 
     fn replay(&self, apply: &mut Replay<'_>) -> io::Result<()> {
         let mut previous = self.root().0;
         journal!(&self.log, replay(|ordinal, bytes: &[u8]| {
-            if previous.checked_add(1) != Some(ordinal) { return Err(io::ErrorKind::InvalidData.into()); }
+            if !journal_step::follows(previous, ordinal) { return Err(io::ErrorKind::InvalidData.into()); }
             apply(ordinal, bytes)?;
             previous = ordinal;
             Ok(())

@@ -1,0 +1,208 @@
+{
+  "summary": "Pure decisions for the segments, appends and barriers of the embedded log, and for the births, routes and copies of a family image.",
+  "caller_sources": [
+    "rust/crates/embedded/src/log.rs",
+    "rust/crates/typed-memory/src/memory/family/image.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::log_step::position_before": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::position_after": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::tail_sequence": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::first_uncovered": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::stands_at": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::reach": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::below": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::silence_ms": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::unsent": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::failure": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::buffered": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::admission": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::barrier": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::grown": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::delivery": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::still_writes": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::past_root": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::log_step::compacts": "rust/crates/embedded/src/log/log_step.rs",
+    "proof::image_w32_step::root_follows": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::inherits": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::is_journaled": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::is_new": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::edge_holds": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::successor_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::target_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::copy_stands": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::image_w32_step::copy_timed": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+    "proof::laws::an_opening_alone_moves_no_tip": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::one_more_record_is_one_more_decision": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_segment_reaches_the_next_one": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_segment_opens_once": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::nothing_is_delivered_at_the_end": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_handover_of_a_part_is_no_root": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_stopped_sum_passes_no_limit": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::more_bytes_fit_no_better": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_kept_root_names_one_position": "verification/verus/w32_c02_steps/laws.rs",
+    "proof::laws::a_history_that_is_gone_refuses_nothing": "verification/verus/w32_c02_steps/laws.rs"
+  },
+  "controls": {
+    "w32_c02_image_root_follows": {
+      "defect": "Lets a child begin at a version that its source never had.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "    root <= head && !excluded\n",
+          "replace": "    root <= head\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "root_follows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_inherits": {
+      "defect": "Takes a child whose reported marker is another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "        Some(same) => same && reported,\n",
+          "replace": "        Some(same) => same,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "inherits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_is_journaled": {
+      "defect": "Writes the entry at the floor as a deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "    at >= floor\n",
+          "replace": "    at > floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "is_journaled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_is_new": {
+      "defect": "Leaves an entry out that was never written.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "        Some(same) => !same,\n        None => true,\n",
+          "replace": "        Some(same) => !same,\n        None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "is_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_edge_holds": {
+      "defect": "Takes a retired birth under another parent than the ledger names.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "    active || same_parent\n",
+          "replace": "    active || !same_parent\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "edge_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_successor_stands": {
+      "defect": "Takes a filtered fork for the successor of a whole database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "    forked && published && !filtered && at_cut\n",
+          "replace": "    forked && published && at_cut\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "successor_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_target_stands": {
+      "defect": "Takes a live child of a split with another filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "(!live || same_source && same_filter)\n",
+          "replace": "(!live || same_source)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "target_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_copy_stands": {
+      "defect": "Takes a filtered copy that kept the restores of its source.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "    same_edge && filtered == bare && at_root\n",
+          "replace": "    same_edge && at_root\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "copy_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c02_image_copy_timed": {
+      "defect": "Takes a copy whose source has another time at the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "find": "        (Some(false), _) | (_, Some(false)) => false,\n",
+          "replace": "        (Some(false), _) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_w32_step.rs",
+          "function": "copy_timed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

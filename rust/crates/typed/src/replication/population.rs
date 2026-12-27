@@ -5,6 +5,10 @@
 use std::collections::BTreeMap;
 use serde::{Serialize, Deserialize};
 use super::{Cursor, Refusal};
+use self::population_step::Corrected;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod population_step;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -48,7 +52,7 @@ impl<S: Eq, C: Eq, K: Clone + Ord> Population<S, C, K> {
         weights: BTreeMap<K, i64>, monotone: impl FnOnce(&C, &C) -> bool,
     ) -> Result<Self, Error> {
         Cursor::validate_population(installed.map(Self::cursor), prior, &next, monotone).map_err(Error::Cursor)?;
-        if weights.values().any(|&v| v <= 0) { return Err(Error::InvalidWeight); }
+        if weights.values().any(|&weight| !population_step::is_weight(weight)) { return Err(Error::InvalidWeight); }
         Ok(Self { cursor: next, weights })
     }
 
@@ -57,11 +61,11 @@ impl<S: Eq, C: Eq, K: Clone + Ord> Population<S, C, K> {
         let Some(prior) = prior else { return self.weights.clone() };
         let mut delta = BTreeMap::new();
         for (k, &count) in &self.weights {
-            let change = count - prior.weights.get(k).copied().unwrap_or(0);
-            if change != 0 { delta.insert(k.clone(), change); }
+            let before = population_step::weight_of(prior.weights.get(k).copied());
+            if let Some(change) = population_step::change_of(count, before) { delta.insert(k.clone(), change); }
         }
         for (k, &count) in &prior.weights {
-            if !self.weights.contains_key(k) { delta.insert(k.clone(), -count); }
+            if !self.weights.contains_key(k) { delta.insert(k.clone(), population_step::withdrawal_of(count)); }
         }
         delta
     }
@@ -72,14 +76,13 @@ impl<S: Eq, C: Eq, K: Clone + Ord> Population<S, C, K> {
         monotone: impl FnOnce(&C, &C) -> bool,
     ) -> Result<Self, Error> {
         Cursor::validate_population(Some(self.cursor()), Some(prior), &next, monotone).map_err(Error::Cursor)?;
-        if prior.sequence.checked_add(1) != Some(next.sequence) { return Err(Error::Gap); }
+        if !population_step::is_next_release(prior.sequence, next.sequence) { return Err(Error::Gap); }
         let mut weights = self.weights.clone();
         for (key, &change) in delta {
-            let count = weights.get(key).copied().unwrap_or(0).checked_add(change).ok_or(Error::InvalidWeight)?;
-            match count.cmp(&0) {
-                std::cmp::Ordering::Less => return Err(Error::InvalidWeight),
-                std::cmp::Ordering::Equal => { weights.remove(key); }
-                std::cmp::Ordering::Greater => { weights.insert(key.clone(), count); }
+            match population_step::corrected(population_step::weight_of(weights.get(key).copied()), change) {
+                Corrected::Refused => return Err(Error::InvalidWeight),
+                Corrected::Emptied => { weights.remove(key); }
+                Corrected::Weighs(count) => { weights.insert(key.clone(), count); }
             }
         }
         Ok(Self { cursor: next, weights })

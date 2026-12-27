@@ -27,7 +27,10 @@ use crate::memory::{
 mod family_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family_w29_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod family_w32_step;
 use family_step::{FamilyTurn, Moment, Roster};
+use family_w32_step::Discarding;
 
 const DOMAIN: &[u8] = format_tag::named(b"rtdb/typed-memory/durable-family/v17\0");
 type Id = [u8; 16];
@@ -60,9 +63,7 @@ impl ManagedCheckpoint {
     /// Full segment-start encoding of the staged or reopened image, including
     /// its commitment. Before the first image there are no bytes to store.
     pub fn checkpoint_len(&self) -> usize {
-        self.0.as_ref().map_or(0, |state| {
-            state.image.digest().len() + state.image.checkpoint_len()
-        })
+        family_w32_step::checkpoint_bytes(size_of::<Digest>(), self.0.as_ref().map(|state| state.image.checkpoint_len()))
     }
 
     /// Stage against the last committed checkpoint. Install the returned
@@ -271,13 +272,18 @@ impl FamilyState<Standalone> {
 
     pub fn discard_fork(&mut self, id: Id) -> io::Result<Discard> {
         if let Some(closed) = self.fork_closure(id) { return Ok(Discard::Closed(closed)); }
-        let reservation = match self.members.get_mut(&id) {
-            Some(child) if self.families.route(id) == Some(MemberRoute::Reserved) => ForkReservation::Born(child),
-            Some(_) if self.families.route(id) == Some(MemberRoute::Attached) => return Ok(Discard::AttachSelected),
-            Some(_) | None => ForkReservation::Unborn,
+        let route = self.families.route(id);
+        let child = self.members.get_mut(&id);
+        let found = family_w32_step::discarding(
+            child.is_some(), route == Some(MemberRoute::Reserved), route == Some(MemberRoute::Attached),
+        );
+        let reservation = match (found, child) {
+            (Discarding::Attached, _) => return Ok(Discard::AttachSelected),
+            (Discarding::Born, Some(child)) => ForkReservation::Born(child),
+            (Discarding::Born | Discarding::Unborn, _) => ForkReservation::Unborn,
         };
         let result = self.families.discard_fork(id, None, reservation).map_err(io::Error::other)?;
-        if let Discard::Closed(closed) = result && closed.birth.is_some() { self.members.remove(&id); }
+        if family_w32_step::drops_copy(born(&result)) { self.members.remove(&id); }
         Ok(result)
     }
 
@@ -308,7 +314,7 @@ impl FamilyState<Standalone> {
                 .transpose()?;
             let child = self.members.get_mut(&id).ok_or_else(|| invalid("missing reserved child"))?;
             let result = self.families.expire_fork(id, claim, ForkReservation::Born(child), lower).map_err(io::Error::other)?;
-            require!(matches!(result, Discard::Closed(closed) if closed.birth.is_some()), "reservation changed during maintenance");
+            require!(family_w32_step::drops_copy(born(&result)), "reservation changed during maintenance");
             self.members.remove(&id);
             retired.push(id);
         }
@@ -331,6 +337,14 @@ impl FamilyState<Standalone> {
             timeline: self.timeline.clone(),
             identity: Arc::new(()),
         })
+    }
+}
+
+/// Whether the fork of a closed reservation had a copy. An open one says nothing.
+fn born(result: &Discard) -> Option<bool> {
+    match result {
+        Discard::Closed(closed) => Some(closed.birth.is_some()),
+        Discard::AttachSelected | Discard::Occupied | Discard::Spent => None,
     }
 }
 
@@ -637,8 +651,10 @@ impl<A: FamilyWriters> FamilyJournal<A> {
         let key = wrapping_key(scope, storage_key)?;
         let members = named(members)?;
         let roster = Published::capture(families, &members)?;
-        require!(families.publication.matches(None) && metadata.predecessor.matches(None) && members.iter().all(|db| db.publication.matches(None)),
-            "family is already bound to a directory");
+        require!(family_w32_step::is_unbound(
+            families.publication.matches(None), metadata.predecessor.matches(None),
+            members.iter().all(|db| db.publication.matches(None)),
+        ), "family is already bound to a directory");
         let image = Image::capture(families, &members, metadata, None)?;
         let sequence = family_step::next_sequence(family_step::first_sequence()).ok_or_else(|| invalid("missing initial sequence"))?;
         let journal = journal::Journal::create(path, scope, key, sequence, image)?;
@@ -787,7 +803,9 @@ impl<A: FamilyWriters> FamilyJournal<A> {
             require!(db.publication.matches(prior), "stale family member");
         }
         let roster = Published::capture(families, &members)?;
-        let replace = roster.follows(&self.roster)? || members.iter().any(|db| !db.ready_for_publication().is_empty());
+        let replace = family_w32_step::writes_base(
+            roster.follows(&self.roster)?, members.iter().any(|db| !db.ready_for_publication().is_empty()),
+        );
         let image = Image::capture(families, &members, metadata, Some(self.journal.image())).map_err(admission_error)?;
         let commit = self.journal.publish(sequence, image, replace)?;
         for db in &members { db.journal_baseline(Default::default()); }
