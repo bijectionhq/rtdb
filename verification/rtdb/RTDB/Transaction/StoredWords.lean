@@ -92,4 +92,27 @@ theorem versionFields_injective {s t : Int} {p q i j : Nat} {time : Option Int} 
   unfold versionFields at a b
   simpa using a.symm.trans b
 
+def minimumTerms (atMicros offset : Int) (absolute relative : Option Int) : Prop :=
+  (absolute, relative) = (some atMicros, some offset)
+
+theorem minimumTerms_injective {a b x y : Int} {absolute relative : Option Int}
+    (h : minimumTerms a x absolute relative) (k : minimumTerms b y absolute relative) :
+    a = b ∧ x = y := by
+  unfold minimumTerms at h k
+  simpa using h.symm.trans k
+
+def deadlineOrdinal (ordinal : Nat) (recorded : Option Nat) : Prop :=
+  recorded = some ordinal
+
+theorem deadlineOrdinal_unique {i j : Nat} {recorded : Option Nat}
+    (h : deadlineOrdinal i recorded) (k : deadlineOrdinal j recorded) : i = j :=
+  Option.some.inj (h.symm.trans k)
+
+def selectedSchedule (selected armed : Bool) : Prop :=
+  selected = true → armed = true
+
+theorem unarmed_iff_no_selection (selected : Bool) :
+    selectedSchedule selected false ↔ selected = false := by
+  cases selected <;> simp [selectedSchedule]
+
 end RTDB.Transaction.StoredWords

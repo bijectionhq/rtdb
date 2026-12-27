@@ -13,10 +13,10 @@ use rtdb_history::row_deadline::{Armed, Edit};
 use rtdb_typed::submit::{CancelledDeadline, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited};
 use rtdb_value::{id::TableRef, record_field::fixed};
 use uuid::Uuid;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, stored_words_model))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, stored_words_model))]
 use super::words::minimum_arm_says;
 use super::words::{minimum_arm, minimum_arm_said, table_ref};
 use crate::family::proto::{self, deadline_edit::{Kind, Move, MoveAtCommit, SetMinimum}};
@@ -55,8 +55,23 @@ const CANCELLED: Names = Names {
     event: "A tx outcome record leaves out a cancelled deadline's event id",
 };
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, stored_words_model))]
 verus! {
+
+// lean-link: stored_words = RTDB.Transaction.StoredWords.minimumTerms
+pub open spec fn minimum_terms(at: i64, offset: i64, absolute: Option<i64>, relative: Option<i64>) -> bool {
+    absolute == Some(at) && relative == Some(offset)
+}
+
+// lean-link: stored_words = RTDB.Transaction.StoredWords.deadlineOrdinal
+pub open spec fn deadline_ordinal(ordinal: u32, recorded: Option<u32>) -> bool {
+    recorded == Some(ordinal)
+}
+
+// lean-link: stored_words = RTDB.Transaction.StoredWords.selectedSchedule
+pub open spec fn selected_schedule(selected: bool, armed: bool) -> bool {
+    !selected || armed
+}
 
 pub open spec fn address_says(message: proto::RowDeadlineAddress, address: RowDeadlineAddress) -> bool {
     &&& message.table matches Some(table)
@@ -84,7 +99,7 @@ pub open spec fn edit_says(kind: Kind, edit: Edit<i64>) -> bool {
         (Kind::MoveAtCommit(moved), Edit::MoveAtCommit { event_id, plus_micros }) =>
             event_says(moved.event_id, event_id) && moved.commit_time_plus_micros == Some(plus_micros),
         (Kind::SetMinimum(terms), Edit::SetMinimum { at_micros, plus_micros }) =>
-            terms.at_micros == Some(at_micros) && terms.commit_time_plus_micros == Some(plus_micros),
+            minimum_terms(at_micros, plus_micros, terms.at_micros, terms.commit_time_plus_micros),
         _ => false,
     }
 }
@@ -99,7 +114,7 @@ pub open spec fn asks(message: proto::RowDeadlineEdit, edit: RowDeadlineEdit) ->
 
 /// An outcome names the arm of a minimum only beside the deadline that it armed.
 pub open spec fn tells(message: proto::RowDeadlineEdited, edited: RowDeadlineEdited) -> bool {
-    &&& message.mutation_ordinal == Some(edited.mutation_ordinal)
+    &&& deadline_ordinal(edited.mutation_ordinal, message.mutation_ordinal)
     &&& message.address matches Some(address)
     &&& address_says(address, edited.address)
     &&& match message.armed { Some(armed) => edited.armed matches Some(held) && armed_says(armed, held), None => edited.armed is None }
@@ -107,10 +122,12 @@ pub open spec fn tells(message: proto::RowDeadlineEdited, edited: RowDeadlineEdi
 }
 
 /// Whether an outcome that was decided may stand: a minimum was selected only for a deadline that is armed.
-pub open spec fn stands(edited: RowDeadlineEdited) -> bool { edited.minimum_arm is Some ==> edited.armed is Some }
+pub open spec fn stands(edited: RowDeadlineEdited) -> bool {
+    selected_schedule(edited.minimum_arm is Some, edited.armed is Some)
+}
 
 pub open spec fn tells_cancelled(message: proto::RowDeadlineCancelled, cancelled: RowDeadlineCancelled) -> bool {
-    &&& message.mutation_ordinal == Some(cancelled.mutation_ordinal)
+    &&& deadline_ordinal(cancelled.mutation_ordinal, message.mutation_ordinal)
     &&& message.address matches Some(address)
     &&& address_says(address, cancelled.address)
     &&& message.armed matches Some(armed)
@@ -126,28 +143,28 @@ pub open spec fn ends(message: proto::CancelledDeadline, cancelled: CancelledDea
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures address_says(out, *held)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures address_says(out, *held)))]
 pub(super) fn row_deadline_address(held: &RowDeadlineAddress) -> proto::RowDeadlineAddress {
     proto::RowDeadlineAddress {
         table: Some(table_ref(&held.key.table)), key: Some(held.key.bytes.to_vec()), role: Some(held.role.clone()),
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures event_says(Some(out), *event)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures event_says(Some(out), *event)))]
 fn event_bytes(event: &Uuid) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(16);
     out.extend_from_slice(event.as_bytes());
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, stored_words_model))]
     proof! { assert(out@ =~= event.text()); }
     out
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures armed_says(out, held)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures armed_says(out, held)))]
 fn armed(held: Armed) -> proto::ArmedDeadline {
     proto::ArmedDeadline { at_micros: Some(held.at_micros), event_id: Some(event_bytes(&held.event_id)) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures asks(out, *asked)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures asks(out, *asked)))]
 pub(super) fn row_deadline_edit(asked: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
     let kind = match &asked.edit {
         Edit::Set { at_micros } => Kind::SetAtMicros(*at_micros),
@@ -166,7 +183,7 @@ pub(super) fn row_deadline_edit(asked: &RowDeadlineEdit) -> proto::RowDeadlineEd
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures tells(out, *edited)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures tells(out, *edited)))]
 pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdited {
     proto::RowDeadlineEdited {
         mutation_ordinal: Some(edited.mutation_ordinal),
@@ -176,7 +193,7 @@ pub(crate) fn row_deadline(edited: &RowDeadlineEdited) -> proto::RowDeadlineEdit
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures tells_cancelled(out, *cancelled)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures tells_cancelled(out, *cancelled)))]
 pub(crate) fn row_deadline_cancelled(cancelled: &RowDeadlineCancelled) -> proto::RowDeadlineCancelled {
     proto::RowDeadlineCancelled {
         mutation_ordinal: Some(cancelled.mutation_ordinal),
@@ -185,7 +202,7 @@ pub(crate) fn row_deadline_cancelled(cancelled: &RowDeadlineCancelled) -> proto:
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures ends(out, *cancelled)))]
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures ends(out, *cancelled)))]
 pub(crate) fn cancelled_deadline(cancelled: &CancelledDeadline) -> proto::CancelledDeadline {
     proto::CancelledDeadline {
         address: Some(row_deadline_address(&cancelled.address)), armed: Some(armed(cancelled.armed)),
@@ -193,7 +210,7 @@ pub(crate) fn cancelled_deadline(cancelled: &CancelledDeadline) -> proto::Cancel
 }
 
 /// The address that a stored one says. The text says what a refused one lacks, here and below.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(address) ==> message is Some && address_says(message->0, address),
     out is Err && message is Some ==> forall|address: RowDeadlineAddress| !#[trigger] address_says(message->0, address),
 ))]
@@ -208,7 +225,7 @@ pub(super) fn address_said(message: Option<proto::RowDeadlineAddress>) -> Result
 }
 
 /// The event that 16 bytes name.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Some(event) ==> event_says(Some(message), event),
     out is None ==> forall|event: Uuid| !#[trigger] event_says(Some(message), event),
 ))]
@@ -216,7 +233,7 @@ fn event_said(message: Vec<u8>) -> Option<Uuid> {
     match fixed::<16>(message.as_slice()) {
         Some(bytes) => Some(Uuid::from_bytes(bytes)),
         None => {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, stored_words_model))]
             proof! {
                 assert forall|event: Uuid| !#[trigger] event_says(Some(message), event) by {
                     broadcast use vstd::array::array_len_matches_n;
@@ -229,7 +246,7 @@ fn event_said(message: Vec<u8>) -> Option<Uuid> {
 }
 
 /// The schedule that a stored one says. It lacks its instant first, then its event.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(armed) ==> armed_says(message, armed),
     out is Err ==> forall|armed: Armed| !#[trigger] armed_says(message, armed),
 ))]
@@ -240,7 +257,7 @@ fn armed_said(message: proto::ArmedDeadline, names: Names) -> Result<Armed, &'st
 }
 
 /// The schedule of a cancelled deadline.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(armed) ==> message is Some && armed_says(message->0, armed),
     out is Err && message is Some ==> forall|armed: Armed| !#[trigger] armed_says(message->0, armed),
 ))]
@@ -248,7 +265,7 @@ pub(super) fn cancelled_schedule_said(message: Option<proto::ArmedDeadline>) -> 
     match message { Some(message) => armed_said(message, CANCELLED), None => Err(NO_CANCELLED_SCHEDULE) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(edit) ==> edit_says(kind, edit),
     out is Err ==> forall|edit: Edit<i64>| !#[trigger] edit_says(kind, edit),
 ))]
@@ -280,7 +297,7 @@ fn edit_said(kind: Kind) -> Result<Edit<i64>, &'static str> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(edit) ==> asks(message, edit),
     out is Err ==> forall|edit: RowDeadlineEdit| !#[trigger] asks(message, edit),
 ))]
@@ -291,7 +308,8 @@ pub(super) fn row_deadline_edit_said(message: proto::RowDeadlineEdit) -> Result<
     match edit_said(kind) { Ok(edit) => Ok(RowDeadlineEdit { address, edit }), Err(lack) => Err(lack) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
+    out is Ok ==> selected_schedule(message.minimum_arm is Some, message.armed is Some),
     out matches Ok(edited) ==> tells(message, edited) && stands(edited),
     out is Err ==> forall|edited: RowDeadlineEdited| stands(edited) ==> !#[trigger] tells(message, edited),
 ))]
@@ -310,7 +328,7 @@ pub(super) fn row_deadline_said(message: proto::RowDeadlineEdited) -> Result<Row
     Ok(RowDeadlineEdited { mutation_ordinal, address, armed, minimum_arm })
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, stored_words_model), verus_spec(out => ensures
     out matches Ok(cancelled) ==> tells_cancelled(message, cancelled),
     out is Err ==> forall|cancelled: RowDeadlineCancelled| !#[trigger] tells_cancelled(message, cancelled),
 ))]

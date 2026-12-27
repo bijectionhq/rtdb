@@ -37,6 +37,21 @@ theorem link_version_fields (stamp : Int) (position ordinal : Nat) (time : Optio
     version_fields stamp position ordinal time written index ↔ StoredWords.versionFields stamp position ordinal time written index := by
   simp [version_fields, StoredWords.versionFields, and_assoc]
 
+theorem link_minimum_terms (atMicros offset : Int) (absolute relative : Option Int) :
+    minimum_terms atMicros offset absolute relative ↔ StoredWords.minimumTerms atMicros offset absolute relative := by
+  simp [minimum_terms, StoredWords.minimumTerms]
+
+theorem link_deadline_ordinal (ordinal : Nat) (recorded : Option Nat) :
+    deadline_ordinal ordinal recorded ↔ StoredWords.deadlineOrdinal ordinal recorded := by
+  rfl
+
+theorem link_selected_schedule (selected armed : Bool) :
+    selected_schedule selected armed ↔ StoredWords.selectedSchedule selected armed := by
+  cases selected <;> cases armed <;> simp [selected_schedule, StoredWords.selectedSchedule]
+
+#print axioms link_minimum_terms
+#print axioms link_deadline_ordinal
+#print axioms link_selected_schedule
 #print axioms link_compare_tag
 #print axioms link_side_tag
 #print axioms link_overflow_tag
