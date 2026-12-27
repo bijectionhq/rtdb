@@ -1519,11 +1519,19 @@ impl DataService {
             // keeper round, but cannot arm a closure in that case.
             match opening_ceiling(opening, announced.ceiling_us()) {
                 Ceiling::Skip => {}
-                Ceiling::Announced(hi) => page.witnessed_hi_micros = Some(hi),
-                Ceiling::Sample => page.witnessed_hi_micros = run_until(
-                    &admitted, self.0.monotonic.as_ref(), deadline,
-                    database.serving().keeper_round(), RefusalEffect::NotApplied,
-                ).await?.ok().map(|(_, ceiling)| ceiling),
+                Ceiling::Announced(hi) => {
+                    page.witnessed_hi_micros = Some(hi);
+                    page.witnessed_lo_micros = page.witnessed_lo_micros.max(announced.floor_us());
+                }
+                Ceiling::Sample => {
+                    let round = run_until(
+                        &admitted, self.0.monotonic.as_ref(), deadline,
+                        database.serving().keeper_round(), RefusalEffect::NotApplied,
+                    ).await?.ok();
+                    page.witnessed_hi_micros = round.map(|(_, ceiling)| ceiling);
+                    // What the head folded can be old on an idle database.
+                    page.witnessed_lo_micros = page.witnessed_lo_micros.max(round.map(|(floor, _)| floor));
+                }
             }
         }
         let service = self.clone();
@@ -3569,6 +3577,7 @@ mod tests {
         let observed = first_page(client.read(read(None, expect(None, &[(alice, None)]))).await.unwrap()).await;
         assert_eq!(learned.cut, observed.cut);
         assert!(observed.witnessed_hi_micros.is_some_and(|hi| hi >= 100));
+        assert!(observed.witnessed_lo_micros.is_some() && observed.witnessed_lo_micros <= observed.witnessed_hi_micros);
         assert_eq!(observed.epochs.unwrap().domains[0].epoch, None);
         let undeclared = client.read(read(None, expect(None, &[(alice, Some(0))]))).await.err().unwrap();
         assert_eq!(undeclared.code(), tonic::Code::Unimplemented);

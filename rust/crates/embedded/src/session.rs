@@ -17,7 +17,7 @@ use rtdb_typed::{
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, IncorrectKind, Kind, UnavailableKind}, hash::Digest,
-    scope::ScopeFilter,
+    scope::ScopeFilter, timestamp::Timestamp,
 };
 use tokio::sync::watch;
 
@@ -283,5 +283,12 @@ impl Database for Session {
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?
+    }
+
+    /// The time that the log goes by. It goes on from the last signed time where the host's clock jumped.
+    async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
+        let mut database = self.shared.core.database.lock();
+        database.resume().map_err(storage)?;
+        Ok(database.clock().map_err(storage)?.now)
     }
 }

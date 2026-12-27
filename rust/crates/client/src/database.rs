@@ -346,6 +346,24 @@ impl Database for HostedDatabase {
             }
         })).await
     }
+
+    /// Opens the head without a query. The server joins a keeper round for that, or gives the one that routed the call.
+    async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
+        let message = proto::ReadRequest {
+            identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
+            database: self.config.name.clone(), ..Default::default()
+        };
+        self.repeated(|| self.in_time(async {
+            let request = self.admitted(message.clone()).await?;
+            let mut replies = self.connections.call(self.connections.turn()).read(request).await.map_err(answers::failed)?.into_inner();
+            let reply = only(&mut replies).await?;
+            answers::from_database(self.config.id, &reply.database_id)?;
+            match reply.outcome.ok_or_else(malformed)? {
+                proto::read_reply::Outcome::Page(page) => answers::witnessed(&page),
+                proto::read_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+            }
+        })).await
+    }
 }
 
 impl HostedDatabase {

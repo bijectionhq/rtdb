@@ -69,6 +69,12 @@ pub trait Database: Send + Sync {
     /// Gives up the history below `floor`, as far as no pin or hold keeps it. The answer names what stopped it.
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly>;
 
+    /// A time that has passed for certain, as the keepers of the database's log witnessed it during this call.
+    ///
+    /// Judge the end of a lease or of a grant by it, as the later of this and what an earlier call told. It is a lower bound,
+    /// so it can show that something ended and never that something still stands. No clock of the caller has a part in it.
+    async fn witnessed_time(&self) -> Result<Timestamp, Anomaly>;
+
     /// Finds out what became of a request whose answer was lost, and closes its key if nothing did.
     ///
     /// The closing request has the key of `request` and a window that ended long ago, so whichever of the two is ordered first

@@ -25,6 +25,11 @@ impl Announced {
     pub(super) fn ceiling_us(&self) -> Option<i64> {
         self.witness.as_ref().map(|witness| witness.ceiling_us)
     }
+
+    /// The lower bound of the same round.
+    pub(super) fn floor_us(&self) -> Option<i64> {
+        self.witness.as_ref().map(|witness| witness.floor_us)
+    }
 }
 
 /// `cutoff`, no later than each window that `authority` leaves.

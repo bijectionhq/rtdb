@@ -21,6 +21,7 @@ A handle is bound to one database and one authority when it is made, so no call 
 | `pin`, `unpin` | Hold the history after a version, until a time, under a name of the caller's choice. |
 | `raise_floor` | Gives up the history below a version, as far as nothing keeps it, and names what kept it. |
 | `retire_scope` | Closes the erasure units that a set of rows was written under. No later read returns such a row, and no later write uses such a unit. |
+| `witnessed_time` | A time that has passed for certain, by the keepers of the log and by no clock of the caller. |
 
 `settle` and `retire_scope` are written once, over `submit`, so they cannot differ between the two.
 

@@ -525,6 +525,8 @@ message ReadPage {
   // The serving head's keeper-witnessed lower bound on now (`DbHead::witnessed_lo`, already widened
   // once under X-7): true time had reached it before this page was answered, whatever the page's cut.
   // Logkeeper's witnessed-time rule judges `passed` at this floor. Absent before any witness folded.
+  // On a committed head opening (no queries) it is at least the lower end of the round that witnessed_hi_micros is from,
+  // so an idle database answers with the time of the call.
   // The cut's time_micros is no such floor: a commit's time is at or after its round's upper bound.
   optional sint64 witnessed_lo_micros = 20;
   // Only for a committed head opening (no queries). A fresh keeper round

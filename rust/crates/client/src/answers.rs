@@ -59,6 +59,13 @@ pub(crate) fn unanswered() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The server did not answer in time").with_prior_use_unknown()
 }
 
+/// The keepers' time on the page of an opened head. A page of an exact cut has an old one, so only an opening is asked for it.
+pub(crate) fn witnessed(page: &proto::ReadPage) -> Result<Timestamp, Anomaly> {
+    page.witnessed_lo_micros.map(Timestamp).ok_or_else(|| {
+        Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "No keeper round witnessed the time of the call")
+    })
+}
+
 pub(crate) fn from_database(id: DatabaseId, told: &Bytes) -> Result<(), Anomaly> {
     if told.as_ref() == id.0.as_slice() { Ok(()) } else { Err(malformed()) }
 }

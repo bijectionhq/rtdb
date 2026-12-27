@@ -66,6 +66,20 @@ fn the_last_session_gives_the_directory_back() {
 }
 
 #[test]
+fn the_witnessed_time_is_that_of_the_log() {
+    let parent = tempfile::tempdir().unwrap();
+    let dial = Dial::at(START);
+    let database = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    let session = Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let first = wait(session.witnessed_time()).unwrap();
+    assert!(first >= Timestamp(START));
+    dial.set(START - HOUR);
+    assert!(wait(session.witnessed_time()).unwrap() >= first, "a clock that was set back takes nothing back");
+    dial.set(START + HOUR);
+    assert!(wait(session.witnessed_time()).unwrap() >= Timestamp(START + HOUR));
+}
+
+#[test]
 fn a_session_is_shared_between_threads_as_any_database() {
     let (_parent, session) = open();
     let session: Arc<dyn Database> = Arc::new(session);
