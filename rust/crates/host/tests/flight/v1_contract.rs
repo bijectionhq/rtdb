@@ -186,7 +186,7 @@ async fn forwarded_handshakes_refuse_unverified_placements_and_native_refuses_th
     running.detach("application").await;
     let detached = native.tx_status(v1::TxStatusRequest { retry_key: v1_retry_key(7), ..Default::default() }).await.unwrap_err();
     assert_eq!(detached.code(), tonic::Code::PermissionDenied);
-    error(detached, rtdb_auth::errors::DATABASE_NOT_GRANTED.kind);
+    error(detached, rtdb_principal::errors::DATABASE_NOT_GRANTED.kind);
     let reopened = raw.handshake(handshake("application")).await.err().expect("a detached placement cannot verify the forwarder");
     assert_eq!(reopened.code(), tonic::Code::Unauthenticated);
     running.stop().await;
@@ -462,7 +462,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     ).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::PermissionDenied);
     let anomaly = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
-    assert_eq!(anomaly.kind, rtdb_auth::errors::DATABASE_NOT_GRANTED.kind);
+    assert_eq!(anomaly.kind, rtdb_principal::errors::DATABASE_NOT_GRANTED.kind);
 
     let mut db_writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(

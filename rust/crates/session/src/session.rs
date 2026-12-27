@@ -57,7 +57,7 @@ impl Session {
     pub fn state_mut(&mut self) -> &mut SessionState { &mut self.state }
 
     /// The release of one answer page of this session's database, under its principal's current Read admission.
-    pub async fn answer_release(&self, cancellation: &CancellationToken) -> Result<rtdb_auth::AnswerRelease> {
+    pub async fn answer_release(&self, cancellation: &CancellationToken) -> Result<rtdb_trust::release::AnswerRelease> {
         self.state.service.answer_release(cancellation).await
     }
 

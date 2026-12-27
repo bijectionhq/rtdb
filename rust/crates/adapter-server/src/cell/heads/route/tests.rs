@@ -153,7 +153,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
     ] {
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
-            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
+            Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }));
         assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::scope::ScopeFilter::Unrestricted);
     }
 }
@@ -3925,8 +3925,8 @@ async fn a_bound_principal_reports_the_fence_actor_its_lineages_are_keyed_by() {
     let realm = rtdb_domain::names::CellName::try_from(fixture.heads.access.cell().to_owned()).unwrap();
     let actor = bound.fence_actor().unwrap();
     let own = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "reader".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
-    assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(Some(own.clone())).unwrap());
-    assert_eq!(actor.digest(), rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(&realm, &own)).unwrap(),
+    assert_eq!(actor.digest(), rtdb_principal::fence_actor_digest(Some(own.clone())).unwrap());
+    assert_eq!(actor.digest(), rtdb_principal::fence_actor_digest(rtdb_principal::named_stable_actor(&realm, &own)).unwrap(),
         "the operator read of the same identity resolves the same digest");
     let lineage = rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap();
     assert_eq!(bound.fence_namespace(&lineage).unwrap(), rtdb_typed::fence::FenceNamespace::of_lineage(actor, &lineage));

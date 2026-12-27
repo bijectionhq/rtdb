@@ -27,6 +27,7 @@ parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-auth.workspace = true
+rtdb-principal.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
 rtdb-cell-due.workspace = true

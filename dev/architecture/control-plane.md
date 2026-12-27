@@ -2115,7 +2115,7 @@ While a node cannot read the record or reach keeper time for 15 seconds, it stop
 ## Tenure fences
 
 A fence lineage is identified by the cell, the authenticated actor and a stable lineage name the caller chooses (1 to 64 bytes of `[0-9A-Za-z._-]`, compared as exact bytes).
-The actor is the authenticated stable actor, not the receipt principal: `rtdb_auth::Principal::fence_actor` is the `rtdb.fence/actor/v1` purpose of `rtdb_trust::actor::digest` over `Principal::stable_actor`, the one proved-`TenantSelector` derivation that `Principal::capability_actor` (permit provenance) also uses.
+The actor is the authenticated stable actor, not the receipt principal: `rtdb_principal::Principal::fence_actor` is the `rtdb.fence/actor/v1` purpose of `rtdb_trust::actor::digest` over `Principal::stable_actor`, the one proved-`TenantSelector` derivation that `Principal::capability_actor` (permit provenance) also uses.
 A key-only capability chain names `CapabilityKey { cell, first-delegated key }`, the selector its tenant member and permit provenance use, so one service's ledger and data grants, and a rotated process key under the same first-delegated key, share one fence actor.
 A proved local or OIDC account names its issuer-qualified identity, and a named but unproved account, a pool-signed ticket or a chain of another cell has no fence actor and is refused.
 `NodeHeads::fence_actor` qualifies the derivation with the node's cell, and lineage swaps, enrollment listings and the submit session all take their actor from it.
@@ -2134,11 +2134,11 @@ The cell lineage register admits swaps by compare-and-set over the observed edit
 `Data.SwapFenceLineage` binds ordinary requests to the authenticated actor's named lineage and the proposed ledger's write authority.
 The operator mTLS listener admits a forced sibling switch for an explicit fence actor digest and lineage name, and the switch touches only that lineage.
 The reply carries the lineage namespace that fence ids and `Data.ReadFences` use, and `fence_actor`, the 32-byte digest that owns the lineage.
-`rtdb_auth::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
+`rtdb_principal::fence_actor_digest` is the one fence actor derivation; `Principal::fence_actor` passes its own `stable_actor`, and a lint forbids the fence digest purpose anywhere else.
 Clients learn the digest without re-deriving it: `Data.ListFenceEnrollments` and the swap reply carry it, and `Data.ReadFenceActor` (an empty request) returns the caller's own digest from `BoundHeads::fence_actor`, or `rtdb.auth/no-stable-actor`.
 That code is its own kind, `ForbiddenKind::NoStableActor` (`ERROR_KIND_FORBIDDEN_NO_STABLE_ACTOR`, Data `Refusal.no_stable_actor`), so it crosses every process boundary and decodes to the same native code; a fence-writing Submit from a principal without a stable actor is refused with it before ordering.
 A read call of the operator service holds `OperatorReads` and never the control plane, so it can give no order.
-On the operator mTLS listener, `Operator.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_auth::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
+On the operator mTLS listener, `Operator.ResolveFenceActor` takes one `IdentitySelector` and returns its digest in the control plane's own cell through `rtdb_principal::named_stable_actor` (the selector's member in that cell, exactly as a principal proving it would derive) and the same `fence_actor_digest`.
 These reads grant nothing; only the forced swap and `Operator.RebuildFenceRegisters` accept a named digest, on the operator listener.
 The installation record outside the lineage key distinguishes a new namespace from one whose lineage register has disappeared.
 The reply gives the winning store edition and sealed sets to stamp before a sweep continues.

@@ -208,8 +208,8 @@ fn pending_capture_refusal(
 }
 
 pub(super) fn admit_deadline_disclosure(capability: &AdmittedCapability) -> Reply<()> {
-    rtdb_auth::require_unrestricted_read(&capability.reader_scope())
-        .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }))
+    rtdb_principal::require_unrestricted_read(&capability.reader_scope())
+        .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }))
 }
 
 /// Lists a due only where the capability reads the feed of its database, which covers every table and purpose there.

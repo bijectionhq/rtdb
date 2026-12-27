@@ -36,7 +36,7 @@ pub fn require_feed_visibility(scope: &rtdb_value::scope::ScopeFilter) -> Outcom
         ScopeFilter::Scoped { .. } => Audience::Scoped,
     };
     if !change_feed_step::raw_feed(audience) {
-        return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
+        return Err(proto::refusal::Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_principal::ROW_VISIBILITY.into() }));
     }
     Ok(())
 }

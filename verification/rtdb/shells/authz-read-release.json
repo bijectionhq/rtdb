@@ -1,43 +1,57 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/database/src/delivery/cleared.rs"],
+      "paths": [
+        "rust/crates/database/src/delivery/cleared.rs"
+      ],
       "require": {
         "a successful cleared result keeps the grants of both answers and their earliest deadline": "(?s)pub fn and\\(self, other: Self\\) -> Self \\{\\s*Self \\{ value: \\(\\), grants: cleared_step::joined\\(self\\.grants, other\\.grants\\) \\}\\s*\\}.*?pub fn transport_deadline\\(&self\\) -> Option<super::DeliveryCutoff> \\{\\s*self\\.grants\\.iter\\(\\)\\.fold\\(None, \\|held, grant\\| \\{\\s*match cleared_step::deadline\\(held, grant\\.transport_deadline\\(\\)\\) \\{\\s*cleared_step::Deadline::Ready\\(deadline\\) => deadline,\\s*cleared_step::Deadline::Compare\\(a, b\\) => Some\\(a\\.earlier\\(&b\\)\\),\\s*\\}\\s*\\}\\)\\s*\\}.*?let \\(value, grants\\) = cleared_step::transpose\\(self\\.value, self\\.grants\\)\\?;\\s*Ok\\(Cleared \\{ value, grants \\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/database/src/delivery/egress.rs"],
+      "paths": [
+        "rust/crates/database/src/delivery/egress.rs"
+      ],
       "require": {
         "a poisoned stream lock closes both frame and cutoff admission": "(?s)self\\.state\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| \\{\\s*let mut state = poisoned\\.into_inner\\(\\);\\s*state\\.closed = true;\\s*state\\s*\\}\\).*?gate::admits_egress\\(self\\.closed, cutoff_live, grants_live\\).*?if !gate::admits_cutoff\\(self\\.closed, cutoff\\.is_live\\(\\), prior_live\\) \\{\\s*return Err\\(expired\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
       "require": {
         "the sealed reader reopens the same database, pool and scope": "async fn confirm_reader\\(\\s*&self, id: uuid::Uuid, admitted: AdmittedDatabase, pool: &str, scope: &ScopeFilter,\\s*\\) -> Reply<\\(\\)> \\{\\s*let \\(current, current_pool, current_scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if !page_step::same_reader\\(current == admitted, in_pool\\(&current_pool, pool\\), &current_scope == scope\\) \\{\\s*return Err\\(Reason::Unavailable\\(Empty \\{\\}\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/database_end.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/database_end.rs"
+      ],
       "require": {
         "only a stated end is signed and released under its covered birth": "(?s)access\\.stated_end\\(db, self\\.principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), &birth_key\\).*?EndAnswer::Unknown => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),.*?EndAnswer::NotEnded \\{ pool \\} => \\(pool, None\\),\\s*EndAnswer::Ended\\(stated\\) => \\{.*?pool: watch\\.serving_pool\\(\\)\\.to_owned\\(\\), database: db,\\s*birth_key_digest: birth_key_digest\\(db, &birth_key\\),.*?recorded_at: recorded_at_millis\\.map\\(\\|millis\\| Timestamp\\(end_micros\\(millis\\)\\)\\),\\s*challenge, observed_at: Timestamp\\(now\\.as_micros\\(\\)\\),\\s*\\};\\s*\\(pool, Some\\(sign_database_end\\(stated, &signer\\).*?let release = watch\\.release_directory\\(&self\\.heads, self\\.renewed\\(\\)\\.await\\?, DirectoryRead::Route \\{ pool: &pool, id: database\\.0, birth_key: &birth_key \\}\\)\\?;\\s*Ok\\(\\(statement, release\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/fork_attachable.rs"
+      ],
       "require": {
         "the covered fork key releases its own attach state and no unknown state": "(?s)access\\.fork_attachable\\(db, self\\.principal\\.tenant_member\\(\\), covers\\(capability, db, now\\), &birth_key\\).*?let \\(pool, birth_key, state\\) = match answer \\{\\s*ForkAttachable::Unknown => return Err\\(Reason::Unauthorized\\(Default::default\\(\\)\\)\\),\\s*ForkAttachable::NotReserved \\{ pool, birth_key \\} => \\(pool, birth_key, ForkAttachState::NotReserved\\),\\s*ForkAttachable::Told \\{ pool, birth_key, told \\} => \\(pool, birth_key, match told \\{\\s*AttachTold::Attachable => ForkAttachState::Attachable,\\s*AttachTold::Attaching => ForkAttachState::Attaching,\\s*AttachTold::Discarding => ForkAttachState::Discarding,\\s*AttachTold::Attached => ForkAttachState::Attached,\\s*AttachTold::Ended => ForkAttachState::Ended,\\s*AttachTold::Expired => ForkAttachState::Expired,\\s*AttachTold::Discarded => ForkAttachState::Discarded,\\s*AttachTold::Unknown => return Err\\(Reason::Unavailable\\(Empty \\{\\}\\)\\),.*?let release = watch\\.release_directory\\(&self\\.heads, self\\.renewed\\(\\)\\.await\\?, DirectoryRead::Route \\{ pool: &pool, id: database\\.0, birth_key: &birth_key \\}\\)\\?;\\s*Ok\\(\\(state, release\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
       "require": {
         "the configured head checks the authorized name against the recorded birth": "principal\\.authorize_whole\\(name, Right::Read\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*self\\.access\\.binding\\(db, principal\\.tenant_member\\(\\), \\|birth_name\\| Ok\\(configured_birth\\(birth_name\\.map\\(\\|birth\\| birth == name\\)\\)\\)\\)\\s*\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\.map_err\\(super::unbound\\)\\?"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/renewed.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/renewed.rs"
+      ],
       "require": {
         "a renewal samples the capability and account again before releasing a page": "principal\\.revalidate\\(Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s*Ok\\(Self \\{ principal \\}\\)[\\s\\S]*?loop \\{\\s*if let Some\\(capability\\) = principal\\.capability\\(\\) \\{\\s*capability\\.check\\(wall\\.now\\(\\)\\)\\?;\\s*\\}\\s*let asked = Self::once\\(principal, wall\\.now\\(\\)\\)\\.await\\.map\\(drop\\);",
         "a renewal retries only the unjudged account until its original deadline": "let patience_us = retry_micros\\(patience\\.as_micros\\(\\)\\);\\s*let started = monotonic\\.now\\(\\);\\s*loop \\{[\\s\\S]*?let unjudged = asked\\.as_ref\\(\\)\\.is_err_and\\(\\|error\\| error\\.category\\(\\)\\.leaves_unjudged\\(\\)\\);\\s*let waited = monotonic\\.now\\(\\)\\.saturating_duration_since\\(started\\);\\s*match after_asking\\(asked, unjudged, retry_micros\\(waited\\.as_micros\\(\\)\\), patience_us\\) \\{\\s*AfterAsking::Release => return Ok\\(Self \\{ principal \\}\\),\\s*AfterAsking::AskAgain => monotonic\\.sleep\\(ASKING_PERIOD\\)\\.await,\\s*AfterAsking::End\\(error\\) => return Err\\(error\\),\\s*\\}"
@@ -315,7 +329,7 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/lib.rs"
+        "rust/crates/principal/src/lib.rs"
       ],
       "require": {
         "a configured footprint release consumes a current whole footprint grant": "impl ConfiguredFootprint \\{\\s*pub fn into_answer_release\\(self\\) -> AnswerRelease \\{\\s*AnswerRelease::for_configured_read\\(\\)[\\s\\S]*?pub fn configured_footprint\\(&self, database: &str\\) -> Result<ConfiguredFootprint> \\{\\s*self\\.authorize_whole\\(database, Right::ReadFootprint\\)\\?;\\s*Ok\\(ConfiguredFootprint \\{ _private: \\(\\) \\}\\)"
@@ -564,7 +578,7 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/lib.rs"
+        "rust/crates/principal/src/lib.rs"
       ],
       "require": {
         "only the authenticated actor admits its own enrollment page": "if\\s+self\\.fence_actor\\(realm\\)\\?\\s+!=\\s+actor\\s+\\{\\s+return\\s+Err\\(authentication_required\\(\\)\\);\\s+\\}\\s+Ok\\(FenceEnrollmentRead\\s+\\{\\s+capability:\\s+self\\.capability\\(\\)\\.cloned\\(\\)\\s+\\}\\)"
@@ -572,7 +586,7 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/lib.rs"
+        "rust/crates/principal/src/lib.rs"
       ],
       "require": {
         "only a configured fence actor can release without a chain window": "impl\\s+FenceEnrollmentRead\\s+\\{\\s+pub\\s+fn\\s+into_answer_release\\(self,\\s+sampled:\\s+bijection_effects::Tick,\\s+wall:\\s+WallTime\\)\\s+\\->\\s+Result<AnswerRelease>\\s+\\{\\s+match\\s+self\\.capability\\s+\\{\\s+Some\\(chain\\)\\s+=>\\s+AnswerRelease::for_fence_enrollments\\(chain\\.observed_roots\\(wall\\)\\?,\\s+sampled,\\s+wall\\),\\s+None\\s+=>\\s+Ok\\(AnswerRelease::for_configured_read\\(\\)\\),"

@@ -7,7 +7,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_auth::{Authorized, DatabaseTarget};
+use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::scope::ScopeFilter;
 
 pub(crate) enum DatabaseAdmission {

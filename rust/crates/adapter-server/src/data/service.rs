@@ -580,7 +580,7 @@ fn authorize(admitted: &Admitted, name: &str, needed: Right, whole: bool, pool: 
     let every_row = principal.reader_scope(name) == ScopeFilter::Unrestricted;
     match enter(holds, whole, every_row, pool.map(|_| !name.is_empty()), of_pool) {
         Entry::Admitted => Ok(()),
-        Entry::HidesRows => Err(pre(rtdb_auth::hides_rows())),
+        Entry::HidesRows => Err(pre(rtdb_principal::hides_rows())),
         denied => Err(authorize_entry_refusal(denied, needed)),
     }
 }
@@ -602,7 +602,7 @@ fn authorize_entry_refusal(entry: Entry, needed: Right) -> Status {
         Entry::LacksRight => forbidden_status(lacks_right_message(needed)),
         Entry::NeedsName => invalid_request_status("A pool data request requires its database field"),
         Entry::AnotherPool => forbidden_status("The capability names another pool"),
-        Entry::HidesRows => pre(rtdb_auth::hides_rows()),
+        Entry::HidesRows => pre(rtdb_principal::hides_rows()),
         Entry::Admitted => forbidden_status("The capability does not grant access"),
     }
 }
@@ -1389,7 +1389,7 @@ impl DataService {
         let controls = self.admit_controls(&admitted, request.metadata(), true)?;
         let deadline = controls.deadline;
         if admitted.principal().reader_scope(&request.get_ref().database) != ScopeFilter::Unrestricted {
-            return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
+            return Err(unsupported_status(rtdb_principal::ROW_VISIBILITY, "Typed reads require unrestricted row visibility"));
         }
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let (request_metadata, _, mut body) = request.into_parts();
@@ -2379,7 +2379,7 @@ fn placed_to_read_placed(placed: Placed<ReadCall>) -> ReadPlaced {
 
 fn require_unrestricted_plan_visibility(principal: &rtdb_auth::Principal, database: &str) -> Result<(), Status> {
     if !service_step::read_visibility_unrestricted(principal.reader_scope(database) == ScopeFilter::Unrestricted) {
-        return Err(unsupported_status(rtdb_auth::ROW_VISIBILITY, "Typed join planning requires unrestricted row visibility"));
+        return Err(unsupported_status(rtdb_principal::ROW_VISIBILITY, "Typed join planning requires unrestricted row visibility"));
     }
     Ok(())
 }
@@ -4787,7 +4787,7 @@ mod tests {
         let restricted_refusal = rtdb_adapter_api::status::decode_refusal(&restricted_err).unwrap().unwrap();
         assert!(matches!(
             restricted_refusal.reason,
-            Some(Reason::Unsupported(ref u)) if u.feature == rtdb_auth::ROW_VISIBILITY
+            Some(Reason::Unsupported(ref u)) if u.feature == rtdb_principal::ROW_VISIBILITY
         ));
 
         // 6. Unknown enum and oversized 64 KiB receive frame are refused cleanly.

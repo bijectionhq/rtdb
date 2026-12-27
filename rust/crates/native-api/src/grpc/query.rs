@@ -480,7 +480,7 @@ impl NativeService {
         if !disclose_progress && (request.track || request.page.is_some() || request.observe_applied_position
             || !matches!(selection, None | Some(Selection::Latest(_))))
         {
-            return Err(status::unsupported(rtdb_auth::ROW_VISIBILITY));
+            return Err(status::unsupported(rtdb_principal::ROW_VISIBILITY));
         }
         let lacks_input = query_step::lacks_clear_input(
             checks.clear_input, request.track, matches!(selection, Some(Selection::Exactly(_))), admitted.scope().is_some(),

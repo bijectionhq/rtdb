@@ -107,7 +107,7 @@ fn an_ephemeral_database_takes_sql_writes_and_reads_them_back_until_its_region_c
         )
     };
     let refusal = diagnostic(refused, error);
-    assert_eq!(refusal.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(refusal.code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
     assert_eq!(refusal.message.as_deref(), Some("The database is not available to this reader"));
 
     let empty_app = unsafe {

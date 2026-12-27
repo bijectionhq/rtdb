@@ -1,6 +1,6 @@
 # Trust subsystem
 
-Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` · Crates: `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls`.
+Spec: [trust.allium](../../spec/trust.allium) · Lean namespace: `RTDB.Trust` · Crates: `rtdb-crypto`, `rtdb-trust`, `rtdb-principal`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-tls`.
 
 ## Scope and invariants
 
@@ -57,7 +57,10 @@ A passive Control read runs as a readiness input to the writer, which uses the n
 The authenticated TxBatch either carries an application decision with its trust rows or carries trust rows alone.
 The database checkpoint preserves each row and its first local position across compaction, and rewind preserves the pre-rewind fold.
 Holder work uses that ordered fold and can continue while discovery is pending.
-`rtdb-auth` owns `Principal`, native credentials, OIDC authentication and rights-based capability admission against `rtdb-trust`.
+`rtdb-principal` owns `Principal`: the account or admitted capability that acts, its configured policy, its rights and its stable actor.
+It opens no connection, so an embedded database links it without `rtdb-auth`.
+`rtdb-auth` owns native credentials, login rules, OIDC authentication and capability admission against `rtdb-trust`, and forms the principal of the account it proved.
+A provider proof is renewed through the `CredentialRefresh` port of `rtdb-principal`, which `rtdb-auth` implements.
 User-list and OIDC account logins require an explicit matching authentication rule.
 OIDC startup requires a configured audience, a finite maximum proof age, a byte-exact issuer identifier and a pinned introspection endpoint.
 Login and renewal submit the exact exchanged token to authenticated introspection, which must confirm active status, issuer, client, audience and subject.
@@ -86,7 +89,7 @@ A held leaf then lasts at most five minutes.
 The holder of a delegated key signs new leaves until the earliest delegation of the chain ends, and RTDB sets no upper limit for a delegation.
 [Chains that need their account](account-bound-chains-proposal.md) is a proposal to close this, and nothing in it is built.
 A receipt namespace is an opaque `rtdb_trust::receipt_namespace::OwnerId`, and neither Trust nor the ledger knows which account, subject or key it stands for.
-Authentication (`rtdb_auth::receipt_owner`) encodes the configured identity or the verified capability into that id and keeps it stable for retained receipts.
+`rtdb_principal::receipt_owner` encodes the configured identity or the verified capability into that id and keeps it stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_owner::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
 `TenantSelector::Local`, `TenantMember::Local` and `PermitOrigin::Development` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
 Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
@@ -150,7 +153,7 @@ Two values of the caller cross that boundary, and Trust carries both without rea
 
 | Value | Made by | What Trust does with it |
 |---|---|---|
-| `receipt_namespace::OwnerId` | `rtdb_auth::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
+| `receipt_namespace::OwnerId` | `rtdb_principal::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
 | `consumer`, `attempt` and `effect` of `authorization::RecordedUse` | The caller that acts on a committed write | Each must have a nonzero byte. The writer's firing gate passes the enrollment, the firing and the selected effect of a reaction. |
 
 `authorize_recorded_write` answers one question: whether the authority that admitted a committed write still holds under one observation.
@@ -286,7 +289,7 @@ The Verus area `capability_narrowing` states that a leaf admits nothing that a l
 `capability/chain_step.rs` decides the whole of a link: its cell, root, version and parent digest, its pools and labels, and what `narrowing.rs` decides.
 It also walks the links in order and compares each with the one directly above; the signatures are checked before, in `Delegations::signed`.
 The Verus area `capability_chain` states that a chain gives no more than its narrowest link.
-`policy_step.rs` in `rtdb-auth` decides which configured entry holds for a database and who is the root account, and the area `configured_grant` states that nothing is granted without an entry that holds the right.
+`policy_step.rs` in `rtdb-principal` decides which configured entry holds for a database and who is the root account, and the area `configured_grant` states that nothing is granted without an entry that holds the right.
 A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.
 The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique pool name set as `[1, [name, ...]]`.
 A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.
@@ -395,7 +398,7 @@ It records one digest for good, and each check compares its own kind of digest:
 
 | Digest | Made by | What is refused |
 |---|---|---|
-| Submit principal ID | `rtdb_auth::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
+| Submit principal ID | `rtdb_principal::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
 | Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the reactions to events that it wrote |
 | Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the reactions to events written under it |
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |

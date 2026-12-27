@@ -24,7 +24,7 @@ mod ledger;
 #[path = "../../../rust/crates/value/src/retry_identity/receipt.rs"]
 mod receipt;
 
-#[path = "../../../rust/crates/auth/src/receipt_owner/layout.rs"]
+#[path = "../../../rust/crates/principal/src/receipt_owner/layout.rs"]
 mod owner;
 
 #[path = "../../../rust/crates/history/src/frame_header/plain_commitment.rs"]

@@ -50,14 +50,14 @@
   },
   {
     "name": "issuer_unframed",
-    "file": "rust/crates/auth/src/receipt_owner/layout.rs",
+    "file": "rust/crates/principal/src/receipt_owner/layout.rs",
     "find": "framed_layout(issuer) + framed_layout(subject)",
     "replace": "issuer + framed_layout(subject)",
     "theorem": "link_oidc_layout"
   },
   {
     "name": "operator_tagged_as_pool",
-    "file": "rust/crates/auth/src/receipt_owner/layout.rs",
+    "file": "rust/crates/principal/src/receipt_owner/layout.rs",
     "find": "tagged_layout(1u8, framed_layout(root) + key)",
     "replace": "tagged_layout(0u8, framed_layout(root) + key)",
     "theorem": "link_operator_layout"

@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs"],
+      "paths": [
+        "rust/crates/cell-records/src/records/authority_cut/cut_rule_step.rs"
+      ],
       "require": {
         "activation requires both exact inventories and every disposition and predecessor": "fn closure_stands\\(same_inventory: bool, disposed: bool, same_owners: bool, installed: bool\\) -> bool \\{\\s*same_inventory && same_owners && disposed && installed\\s*\\}",
         "bootstrap requires zero legacy items and the sole fresh grant root": "fn can_bootstrap\\(legacy_count: usize, sole_grant_root: bool, empty_scans: bool\\) -> bool \\{\\s*legacy_count == 0 && sole_grant_root && empty_scans\\s*\\}"
@@ -122,7 +124,7 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/lib.rs"
+        "rust/crates/principal/src/lib.rs"
       ],
       "require": {
         "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?if let Authority::Configured \\{ policy, cell, \\.\\. \\} = &self\\.authority \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}.*?Authority::Configured \\{ account, refresh, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}",

@@ -278,7 +278,7 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
         }
         self.routing.admit_family_member(self.member, account, capability.coverage()).await?;
         if self.routing.family_member_pool(self.member).await? != *capability.pool() {
-            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The member's logical pool changed"));
+            return Err(Anomaly::from_code(rtdb_principal::errors::CAPABILITY_TARGET, "The member's logical pool changed"));
         }
         let now = self.wall.now();
         if let MemberAuthority::Delegated { delegation, .. } = &self.authority {

@@ -1605,8 +1605,8 @@ This section records how release is gated, the endgame in which every release sp
   2. `Authorized<MemberPageTarget>::into_answer_release`, for a family member page, whose permit `AdmittedCapability::authorize_member_page` admits at the current root observation once the member's owner grant holds; it is bounded the same way.
   3. `Authorized<FootprintTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_footprint` issues for ReadFootprint on the whole database birth in its own pool at the current root observation.
      Root freshness and chain expiry bound the release.
-  4. `rtdb_auth::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
-  5. `rtdb_auth::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
+  4. `rtdb_principal::ConfiguredRead::into_answer_release` consumes a configured read admitted by `Principal::configured_read`.
+  5. `rtdb_principal::ConfiguredFootprint::into_answer_release` consumes a whole-database ReadFootprint grant admitted by `Principal::configured_footprint`.
      Both configured consumers call `AnswerRelease::for_configured_read` because configured grants carry no window of their own.
   6. `AnswerRelease::relayed` consumes one `RelayPeer` from the authenticated connection, the origin's keeper witness the answer carries (`rtdb_value::relay::RelayWitness`, Logkeeper's `law::RelayWitness`) and the hop's `bijection_effects::RelayAnchor`, sampled before it sent the request.
      It takes the earliest of the witness's allowance, the peer certificate's credential allowance and 30 seconds from the local clock sample.
@@ -1617,7 +1617,7 @@ This section records how release is gated, the endgame in which every release sp
   7. `Authorized<DirectoryPageTarget>::into_answer_release` consumes the permit that `AdmittedCapability::authorize_directory_page` issues for one selection at the current root observation.
      Root freshness and chain expiry bound the release.
      `DirectoryRead` distinguishes covered feed intervals in the serving pool, deadline discovery with unrestricted Read and every disclosed birth covered, a route with its destination pool and database birth covered, and a cell-wide journal read.
-  8. `rtdb_auth::FenceEnrollmentRead::into_answer_release` consumes the authenticated actor's permit for its own enrollment page.
+  8. `rtdb_principal::FenceEnrollmentRead::into_answer_release` consumes the authenticated actor's permit for its own enrollment page.
      A capability actor spends the current root observation under both deadlines through `AnswerRelease::for_fence_enrollments`.
      A proved configured actor uses `AnswerRelease::for_configured_read`.
 - The complete list of consumers, the only functions that accept an answer page for a client transport:
@@ -1698,7 +1698,7 @@ This section records how release is gated, the endgame in which every release sp
   The ledger name used to route a swap stays internal.
 - Flight SQL action replies carry no database answer: their grant held no protected read and bounded nothing, so they take no release and pass no answer egress.
 - The C interface's retained-delivery claim admits the statement's release and drops it: in-process delivery is not a client transport.
-- A configured account's read decision stays in `rtdb-auth`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
+- A configured account's read decision stays in `rtdb-principal`, which owns configured accounts; moving `AccessPolicy` into `rtdb-trust` would place node configuration below database serving.
   Trust still owns every bounded mint, and the checker confines the one unbounded mint to the configured account and enrollment consumers.
 
 The cell owns a separate authority for storage reads during peer lifecycle work.

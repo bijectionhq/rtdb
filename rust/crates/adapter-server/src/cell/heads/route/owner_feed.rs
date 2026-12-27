@@ -585,7 +585,7 @@ mod tests {
         ).await.unwrap();
         let principal = auth.verify_password("reader", "secret").await.unwrap();
         assert!(matches!(home().admit_reader(&principal, "home", WallTime::from_micros(1)),
-            Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
+            Err(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_principal::ROW_VISIBILITY));
     }
 
     #[tokio::test(start_paused = true)]

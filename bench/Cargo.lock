@@ -3316,6 +3316,7 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-pool-feed",
+ "rtdb-principal",
  "rtdb-trust",
  "rtdb-tx",
  "rtdb-typed",
@@ -3350,6 +3351,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-outbound",
+ "rtdb-principal",
  "rtdb-trust",
  "rtdb-value",
  "serde",
@@ -4519,6 +4521,7 @@ dependencies = [
  "rtdb-grpc",
  "rtdb-history",
  "rtdb-keys",
+ "rtdb-principal",
  "rtdb-session",
  "rtdb-tx",
  "rtdb-value",
@@ -4672,6 +4675,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-principal"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "rtdb-budget",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-trust",
+ "rtdb-value",
+ "serde",
 ]
 
 [[package]]
@@ -4958,7 +4975,6 @@ dependencies = [
  "ciborium",
  "futures",
  "parking_lot",
- "rtdb-auth",
  "rtdb-budget",
  "rtdb-columnar",
  "rtdb-database",
@@ -4970,11 +4986,13 @@ dependencies = [
  "rtdb-lang",
  "rtdb-observe",
  "rtdb-plan",
+ "rtdb-principal",
  "rtdb-query",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-seal",
  "rtdb-sql",
+ "rtdb-trust",
  "rtdb-tx",
  "rtdb-value",
  "rtdb-wire",

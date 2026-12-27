@@ -356,7 +356,7 @@ fn capability_permit(
 ) -> rtdb_value::error::Result<Option<Authorized<DatabaseTarget>>> {
     let Some(capability) = principal.capability() else { return Ok(None) };
     let (pool, birth_key) = attachment.capability_scope().ok_or_else(|| {
-        Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
+        Anomaly::from_code(rtdb_principal::errors::CAPABILITY_TARGET, "The database birth and pool are unavailable")
     })?;
     capability.authorize_database(pool, attachment.database_id(), birth_key, attachment.explicit_ceilings(), rights, now).map(Some)
 }
@@ -1125,7 +1125,7 @@ impl ReadCall {
         let scope = self.reader_scope();
         if scope != ScopeFilter::Unrestricted {
             return Err(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: rtdb_auth::ROW_VISIBILITY.into(),
+                feature: rtdb_principal::ROW_VISIBILITY.into(),
             }));
         }
         let planned = match self.execute_join_order_plan(request, &scope, report).await {

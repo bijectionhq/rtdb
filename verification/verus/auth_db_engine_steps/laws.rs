@@ -5,6 +5,7 @@
 use crate::adapter_read_step::*;
 use crate::auth_step::*;
 use crate::keyrings_step::*;
+use crate::principal_step::*;
 use crate::witness_step::*;
 use vstd::prelude::*;
 

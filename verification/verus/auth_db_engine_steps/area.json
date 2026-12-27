@@ -1,7 +1,8 @@
 {
-  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, keys/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
+  "summary": "Pure Verus-verified state machines carved from auth/src/lib.rs, principal/src/lib.rs, keys/src/family_head/recovery/{witness,family_state}.rs, keys/src/keyrings.rs, and database/src/feeds/adapter_read.rs: CIDR prefix parsing, configured account policy and password routing, principal allocation accounting, witness park/barrier/loss/exposure/family-state transitions, key-home error/refusal/swap/lease routing, and typed-read cache/retention/zone-map/HLL/columnar-window decisions.",
   "caller_sources": [
     "rust/crates/auth/src/lib.rs",
+    "rust/crates/principal/src/lib.rs",
     "rust/crates/keys/src/family_head/recovery/witness.rs",
     "rust/crates/keys/src/family_head/recovery/family_state.rs",
     "rust/crates/keys/src/keyrings.rs",
@@ -22,12 +23,12 @@
     "proof::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::principal_allocation_bytes": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::configured_heap_bytes": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::capability_heap_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::principal_step::principal_allocation_bytes": "rust/crates/principal/src/principal_step.rs",
+    "proof::principal_step::configured_heap_bytes": "rust/crates/principal/src/principal_step.rs",
+    "proof::principal_step::capability_heap_bytes": "rust/crates/principal/src/principal_step.rs",
     "proof::auth_step::policy_digest_route": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::key_range_memory_bytes": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::label_entry_memory_bytes": "rust/crates/auth/src/auth_step.rs",
+    "proof::principal_step::key_range_memory_bytes": "rust/crates/principal/src/principal_step.rs",
+    "proof::principal_step::label_entry_memory_bytes": "rust/crates/principal/src/principal_step.rs",
     "proof::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
     "proof::witness_step::record_size_admitted": "rust/crates/keys/src/family_head/recovery/witness_step.rs",
@@ -246,14 +247,14 @@
       "defect": "Principal allocation drops size_of::<Self>().",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "find": "Some(heap + self_size)",
           "replace": "Some(heap)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "function": "principal_allocation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +264,14 @@
       "defect": "Configured heap charge ignores entry_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "find": "if ab <= usize::MAX - entry_bytes {\n        ab + entry_bytes\n    } else {\n        usize::MAX\n    }",
           "replace": "ab"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "function": "configured_heap_bytes",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +281,14 @@
       "defect": "Capability heap charge drops fixed 256 overhead.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "find": "if s2 <= usize::MAX - 256 {\n        s2 + 256\n    } else {\n        usize::MAX\n    }",
           "replace": "s2"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "function": "capability_heap_bytes",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +315,14 @@
       "defect": "Key range memory charge drops 48-byte overhead.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "find": "if s <= usize::MAX - 48 {\n        s + 48\n    } else {\n        usize::MAX\n    }",
           "replace": "s"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "function": "key_range_memory_bytes",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +332,14 @@
       "defect": "Label entry memory charge drops 32-byte overhead.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "find": "if capacity <= usize::MAX - 32 {\n        capacity + 32\n    } else {\n        usize::MAX\n    }",
           "replace": "capacity"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/auth_step.rs",
+          "file": "rust/crates/principal/src/principal_step.rs",
           "function": "label_entry_memory_bytes",
           "category": "postcondition not satisfied"
         }

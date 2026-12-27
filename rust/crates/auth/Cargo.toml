@@ -11,8 +11,8 @@ verify = true
 
 [features]
 # The cell-less authenticator, which only tests open: every serving node is placed in a cell.
-test-support = []
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-value/verus"]
+test-support = ["rtdb-principal/test-support"]
+verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-principal/verus", "rtdb-trust/verus", "rtdb-value/verus"]
 
 [dependencies]
 bijection-effects.workspace = true
@@ -24,6 +24,7 @@ rtdb-outbound.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
+rtdb-principal.workspace = true
 rtdb-trust.workspace = true
 rtdb-value.workspace = true
 argon2 = "=0.5.3"

@@ -2653,12 +2653,8 @@ rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator,
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	subscription	shell	revalidates the admitted principal and hands its account on as the bearer of the further chain
-rust/crates/auth/src/lib.rs	account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	account_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	account_member	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	account_policy	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	address_of	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	admit	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	admit_capability_chain	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	admit_capability_chain_with_lookup	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	admit_configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
@@ -2666,14 +2662,7 @@ rust/crates/auth/src/lib.rs	admit_login	shell	thin auth orchestration shell dele
 rust/crates/auth/src/lib.rs	admits_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	auth_mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	authenticate_default_trust	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	authentication_required	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	authority_heap_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	authorize_control	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	authorize_scoped	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	authorize_whole	shell	authorize_scoped and require_unrestricted_read decide; open callees: require_unrestricted_read (this file), authorize_scoped (this file)
 rust/crates/auth/src/lib.rs	build_capability_principal	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	capability_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	chain_requires_key	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	chosen	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	client_credentials	shell	require_secret_transport and resolve_client_credentials decide; open callees: require_secret_transport (this file), resolve_client_credentials (this file)
@@ -2681,52 +2670,29 @@ rust/crates/auth/src/lib.rs	client_failed	shell	thin auth orchestration shell de
 rust/crates/auth/src/lib.rs	collect_oidc_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	collect_user_list_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_footprint	shell	authorize_whole decides
 rust/crates/auth/src/lib.rs	configured_named	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured_proved	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_provenance	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	configured_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured_trusted	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured_user_names	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	configured_with_proof	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	contains	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	coverage_memory_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	covers_write	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	decision_visibility	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	decode_chain	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	fence_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	fence_actor_digest	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	fence_enrollment_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	for_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	from_tls	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	grant_id_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	grant_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	grants_some_footprint	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	has_one_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	hash_policy_ids	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	hides_rows	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	identity	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	into_answer_release	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	invalid_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	is_capability	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	is_keyed_only	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	is_superuser	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	keyed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	known_users	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	labels_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	let_account_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	let_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	lets_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	local_incarnation	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	local_incarnation_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	login_rules	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	may_handoff_writer	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	memory_bytes	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	method_for	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	mode_kind	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	name_trusted	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	named_stable_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	new	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	open	shell	passes the call to open_with without a cell; open callees: open_with (this file)
 rust/crates/auth/src/lib.rs	open_in_cell	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
@@ -2735,39 +2701,22 @@ rust/crates/auth/src/lib.rs	parse	shell	thin auth orchestration shell delegating
 rust/crates/auth/src/lib.rs	password_failed	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	password_login	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	policy_digest	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	position	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	prove_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	prove_user_list_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	proved_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	reader_scope	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	reads_some_footprint	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	receipt_namespace	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	require_chain_key	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	require_erasure	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	require_secret_transport	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	require_unrestricted_read	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	resolve_account_policy	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	resolve_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	resolve_password	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	revalidate	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	rights_on	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	root	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	seen_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	select	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	shown	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	stable_actor	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	start_device_auth	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	subject	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	superuser	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	tenant_member	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	trust_outcome	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	try_from	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	unrecorded_write_admission	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
-rust/crates/auth/src/lib.rs	user_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	verified	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	verify_client_credentials	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	verify_password	shell	prove_password decides; the account is then configured; open callees: prove_password (this file)
-rust/crates/auth/src/lib.rs	with_control	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/oidc.rs	admit	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	audience_matches	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
 rust/crates/auth/src/oidc.rs	authenticate_client_credentials	shell	HTTP/TLS OIDC transport and discovery shell delegating status, bounds, memory, and device transitions to oidc_step and proof_step
@@ -2837,7 +2786,6 @@ rust/crates/auth/src/password.rs	simulation_salt	shell	fills a salt from the sou
 rust/crates/auth/src/password.rs	verification_bytes	shell	reads the parameters of an Argon2id hash; password_step::memory_bytes counts the memory
 rust/crates/auth/src/password.rs	verify	shell	the hash libraries judge the password, and password_step::accepts reads the answer of bcrypt
 rust/crates/auth/src/password.rs	with_cache	shell	password_step::turns_of, costlier and room_for decide the memory that logins share
-rust/crates/auth/src/receipt_owner.rs	owner_id	shell	projects Owner variants and delegates to verified layout::digest
 rust/crates/blob/src/contract.rs	abort_seen	shell	names the variant of an abort answer; contract_step says which answers hold
 rust/crates/blob/src/contract.rs	aborts_for_good	shell	contract suite: stages and aborts an upload; contract_step judges both abort answers
 rust/crates/blob/src/contract.rs	completes_once	shell	contract suite: asserts that one completed upload publishes and its later abort tells of it
@@ -26161,6 +26109,60 @@ rust/crates/pool-feed/src/lib.rs	validate_more_range	shell	checks continuing Mor
 rust/crates/pool-feed/src/lib.rs	validate_successors	shell	validates terminal Successors metadata via verified feed_step::successors_header_valid and successor_entry_valid
 rust/crates/pool-feed/src/lib.rs	verify_genesis	shell	checks kept writer binding and predecessor evidence via verified feed_step::segment_predecessor_continues
 rust/crates/pool-feed/src/lib.rs	verify_head	shell	validates head binding and hot genesis via verified feed_step::head_binding_matches and hot_genesis_matches
+rust/crates/principal/src/lib.rs	account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	account_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	account_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	admit	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	authentication_required	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	authority_heap_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	authorize_control	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	authorize_scoped	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	authorize_whole	shell	authorize_scoped and require_unrestricted_read decide; open callees: require_unrestricted_read (this file), authorize_scoped (this file)
+rust/crates/principal/src/lib.rs	capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	capability_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	configured	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	configured_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	configured_footprint	shell	authorize_whole decides
+rust/crates/principal/src/lib.rs	configured_provenance	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	configured_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	coverage_memory_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	decision_visibility	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	fence_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	fence_actor_digest	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	fence_enrollment_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	for_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	grant_id_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	grant_ids	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	grants_some_footprint	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	hides_rows	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	identity	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	into_answer_release	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	is_capability	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	is_keyed_only	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	keyed	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	labels_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	may_handoff_writer	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	memory_bytes	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	named_stable_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	new	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	position	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	proved_account	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	reader_scope	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	reads_some_footprint	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	receipt_namespace	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	require_erasure	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	require_unrestricted_read	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	revalidate	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	rights_on	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	root	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	stable_actor	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	subject	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	superuser	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	tenant_member	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	unrecorded_write_admission	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	user_id	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/lib.rs	with_control	shell	thin principal orchestration shell delegating decisions to verified principal_step and policy_step
+rust/crates/principal/src/receipt_owner.rs	owner_id	shell	projects Owner variants and delegates to verified layout::digest
 rust/crates/query-operators/src/aggregate.rs	account_pages	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	accumulators	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step
 rust/crates/query-operators/src/aggregate.rs	admit	shell	Coordinates aggregate inputs, group admission, rank selection and charged output around aggregate_step

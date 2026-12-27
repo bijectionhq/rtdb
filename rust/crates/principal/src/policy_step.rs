@@ -34,7 +34,7 @@ pub(crate) fn deciding<'a, 'n, G>(
 
 /// Whether `user` is the root account `root` of a configuration that has this account alone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (root_alone && user@ == root@)))]
-pub(crate) fn is_root(root_alone: bool, user: &str, root: &str) -> bool {
+pub fn is_root(root_alone: bool, user: &str, root: &str) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
         texts_compare_by_their_bytes();

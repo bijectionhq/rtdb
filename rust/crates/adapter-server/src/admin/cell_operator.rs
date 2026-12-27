@@ -232,14 +232,14 @@ mod tests {
             }),
         };
         let resolved = resolve_fence_actor(&cell, named("cell", vec![7; 32])).unwrap();
-        let derived = rtdb_auth::fence_actor_digest(Some(TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] }))
+        let derived = rtdb_principal::fence_actor_digest(Some(TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [7; 32] }))
             .unwrap();
         assert_eq!(resolved.fence_actor.as_slice(), &derived);
         assert_ne!(resolve_fence_actor(&cell, named("cell", vec![8; 32])).unwrap().fence_actor, resolved.fence_actor);
 
         let elsewhere = resolve_fence_actor(&cell, named("other", vec![7; 32])).unwrap_err();
         assert_eq!(elsewhere.code(), tonic::Code::PermissionDenied, "another cell's key has no stable actor here");
-        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&elsewhere).unwrap().kind, rtdb_auth::errors::NO_STABLE_ACTOR.kind);
+        assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&elsewhere).unwrap().kind, rtdb_principal::errors::NO_STABLE_ACTOR.kind);
         assert!(resolve_fence_actor(&cell, named("cell", vec![7; 31])).is_err(), "a key digest is 32 bytes");
         assert_eq!(resolve_fence_actor(&cell, proto::ResolveFenceActorRequest::default()).unwrap_err().code(),
             tonic::Code::InvalidArgument);
@@ -260,7 +260,7 @@ fn resolve_fence_actor(
 ) -> Result<proto::ResolveFenceActorReply, Status> {
     let identity = body.identity.ok_or_else(|| invalid_request_status("A fence actor read names one identity"))?;
     let selector = crate::protocol::decode::cell::identity_selector(identity).map_err(not_applied)?;
-    let actor = rtdb_auth::fence_actor_digest(rtdb_auth::named_stable_actor(realm, &selector)).map_err(not_applied)?;
+    let actor = rtdb_principal::fence_actor_digest(rtdb_principal::named_stable_actor(realm, &selector)).map_err(not_applied)?;
     Ok(proto::ResolveFenceActorReply {
         fence_actor: crate::protocol::fences::actor_to_wire(rtdb_typed::fence::FenceActor::new(actor)).to_vec(),
     })

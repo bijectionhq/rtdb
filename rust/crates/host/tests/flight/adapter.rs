@@ -277,7 +277,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
             Err(error) => {
                 assert!(!told, "{error}");
                 assert!(matches!(decode_status_refusal(&error).and_then(|refusal| refusal.reason),
-                    Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
+                    Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_principal::ROW_VISIBILITY));
             }
         }
     }
@@ -325,7 +325,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let mut replies = tokio::time::timeout(Duration::from_secs(5), client.changes(request)).await.unwrap().unwrap().into_inner();
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
         if refused.handle == 1 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
-            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY)));
+            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_principal::ROW_VISIBILITY)));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRegistered(registered)
         if registered.handle == 2 && registered.lapses_at_micros == Some(expires_at.0)));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
@@ -353,7 +353,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(read))) }));
     assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
         if refused.handle == 2 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()),
-            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_auth::ROW_VISIBILITY)));
+            Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_principal::ROW_VISIBILITY)));
     let second = submit(3, vec![put(2)]).await;
     let Outcome::Page(page) = next(&mut replies).await else { panic!("the write after renewal produces a page") };
     assert_eq!(page.after, first);
@@ -565,7 +565,7 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
     let mut public = Data::connect(&running.server, Some("public:secret")).await;
     let error = public.client.read_recovery_certificate(public.request(request)).await.unwrap_err();
     assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Unsupported(feature))
-        if feature.feature == rtdb_auth::ROW_VISIBILITY));
+        if feature.feature == rtdb_principal::ROW_VISIBILITY));
     running.stop().await;
 }
 

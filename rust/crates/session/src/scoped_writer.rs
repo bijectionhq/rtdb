@@ -33,7 +33,7 @@ impl NativeWrite {
     /// is refused before ordering.
     pub(crate) fn admitted_by(self, provenance: Option<rtdb_domain::admission::PermitProvenance>) -> Result<Self> {
         let provenance = admission_step::admitted(provenance, self.0.carries_client_tag())
-            .map_err(|()| rtdb_auth::unrecorded_write_admission())?;
+            .map_err(|()| rtdb_principal::unrecorded_write_admission())?;
         Ok(Self(self.0.with_permit_provenance(provenance)?))
     }
 }

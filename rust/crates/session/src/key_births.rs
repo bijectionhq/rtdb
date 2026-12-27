@@ -9,7 +9,7 @@
 
 use std::future::Future;
 
-use rtdb_auth::Principal;
+use rtdb_principal::Principal;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::request::Anchor;
 use rtdb_value::{coord::DatabaseId as Db, error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnavailableKind, WriteEnd}, retry_identity::RetryIdentity};

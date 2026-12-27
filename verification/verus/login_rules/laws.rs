@@ -2,7 +2,8 @@
 
 use vstd::prelude::*;
 
-use crate::login_step::{Admitted, Place, Rule, Shown, admitted, covers_write, decides, gives, in_block, is_for, lets_in, over_whole_database, passes};
+use crate::login_step::{Admitted, Place, Rule, Shown, admitted, covers_write, decides, gives, in_block, is_for, lets_in, passes};
+use crate::principal_step::over_whole_database;
 
 verus! {
 

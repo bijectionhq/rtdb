@@ -738,7 +738,7 @@ mod tenant_admission_tests {
         assert_eq!(admitted.scope, ScopeFilter::Unrestricted);
         let scoped = proto::InterestAuthority { capability_chain: scoped.into(), writer_epoch: None };
         assert!(matches!(opened.admit_authority(&scoped).await, Err(Reason::Unsupported(unsupported))
-            if unsupported.feature == rtdb_auth::ROW_VISIBILITY));
+            if unsupported.feature == rtdb_principal::ROW_VISIBILITY));
         for access in [
             AttachmentAccess::default(),
             AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),

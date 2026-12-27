@@ -9397,21 +9397,13 @@
       }
     },
     "rust/crates/auth": {
-      "areas_only": [
-        "rust/crates/auth/src/receipt_owner/layout.rs"
-      ],
       "required": {
         "rtdb_auth::auth_step::account_policy_kind": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::address_block_family_match": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::capability_heap_bytes": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::configured_heap_bytes": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::key_range_memory_bytes": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::label_entry_memory_bytes": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::policy_digest_route": "rust/crates/auth/src/auth_step.rs",
-        "rtdb_auth::auth_step::principal_allocation_bytes": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::remote_place_kind": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
         "rtdb_auth::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
@@ -9423,7 +9415,6 @@
         "rtdb_auth::login_step::is_given": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::login_step::is_name": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::login_step::lets_in": "rust/crates/auth/src/login_step.rs",
-        "rtdb_auth::login_step::over_whole_database": "rust/crates/auth/src/login_step.rs",
         "rtdb_auth::oidc::jwt::jwt_step::agrees": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
         "rtdb_auth::oidc::jwt::jwt_step::extended": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
         "rtdb_auth::oidc::jwt::jwt_step::header_admitted": "rust/crates/auth/src/oidc/jwt/jwt_step.rs",
@@ -9464,9 +9455,7 @@
         "rtdb_auth::password::password_step::memory_bytes": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::room_for": "rust/crates/auth/src/password/password_step.rs",
         "rtdb_auth::password::password_step::turns_of": "rust/crates/auth/src/password/password_step.rs",
-        "rtdb_auth::password::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs",
-        "rtdb_auth::policy_step::deciding": "rust/crates/auth/src/policy_step.rs",
-        "rtdb_auth::policy_step::is_root": "rust/crates/auth/src/policy_step.rs"
+        "rtdb_auth::password::password_step::work_factor": "rust/crates/auth/src/password/password_step.rs"
       },
       "controls": {
         "auth_step_account_policy_skips_realm": {
@@ -9480,12 +9469,6 @@
           "file": "rust/crates/auth/src/auth_step.rs",
           "find": "{\n    if is_ipv4 { 32 } else { 128 }\n}",
           "replace": "{\n    if is_ipv4 { 128 } else { 128 }\n}"
-        },
-        "auth_step_principal_alloc_drops_self": {
-          "function": "rtdb_auth::auth_step::principal_allocation_bytes",
-          "file": "rust/crates/auth/src/auth_step.rs",
-          "find": "Some(heap + self_size)",
-          "replace": "Some(heap)"
         },
         "auth_step_remote_place_unknown_inside": {
           "function": "rtdb_auth::auth_step::remote_place_kind",
@@ -9504,12 +9487,6 @@
           "file": "rust/crates/auth/src/login_step.rs",
           "find": "    writes && (all_labels || each_label_named)\n}",
           "replace": "    all_labels || each_label_named\n}"
-        },
-        "policy_step_root_allows_non_root": {
-          "function": "rtdb_auth::policy_step::is_root",
-          "file": "rust/crates/auth/src/policy_step.rs",
-          "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
-          "replace": "root_alone"
         },
         "w12_oidc_step_cached_failure_blocks_ignores_window": {
           "function": "rtdb_auth::oidc::oidc_step::cached_failure_blocks",
@@ -85466,6 +85443,35 @@
           "find": "    from - 1\n",
           "replace": "    from\n",
           "defect": "Reads the start of the last window again."
+        }
+      }
+    },
+    "rust/crates/principal": {
+      "areas_only": [
+        "rust/crates/principal/src/receipt_owner/layout.rs"
+      ],
+      "required": {
+        "rtdb_principal::policy_step::deciding": "rust/crates/principal/src/policy_step.rs",
+        "rtdb_principal::policy_step::is_root": "rust/crates/principal/src/policy_step.rs",
+        "rtdb_principal::principal_step::capability_heap_bytes": "rust/crates/principal/src/principal_step.rs",
+        "rtdb_principal::principal_step::configured_heap_bytes": "rust/crates/principal/src/principal_step.rs",
+        "rtdb_principal::principal_step::key_range_memory_bytes": "rust/crates/principal/src/principal_step.rs",
+        "rtdb_principal::principal_step::label_entry_memory_bytes": "rust/crates/principal/src/principal_step.rs",
+        "rtdb_principal::principal_step::over_whole_database": "rust/crates/principal/src/principal_step.rs",
+        "rtdb_principal::principal_step::principal_allocation_bytes": "rust/crates/principal/src/principal_step.rs"
+      },
+      "controls": {
+        "auth_step_principal_alloc_drops_self": {
+          "function": "rtdb_principal::principal_step::principal_allocation_bytes",
+          "file": "rust/crates/principal/src/principal_step.rs",
+          "find": "Some(heap + self_size)",
+          "replace": "Some(heap)"
+        },
+        "policy_step_root_allows_non_root": {
+          "function": "rtdb_principal::policy_step::is_root",
+          "file": "rust/crates/principal/src/policy_step.rs",
+          "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
+          "replace": "root_alone"
         }
       }
     },

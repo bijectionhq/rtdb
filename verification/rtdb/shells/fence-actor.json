@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/auth/src/lib.rs"
+        "rust/crates/principal/src/lib.rs"
       ],
       "require": {
         "the fence actor is the fence-purpose digest of the proved stable selector in the realm": "pub fn fence_actor_digest\\(actor: Option<rtdb_domain::tenant::TenantSelector>\\) -> Result<rtdb_value::hash::Digest> \\{\\s*let actor = actor\\s*\\.ok_or_else\\([^;]*NO_STABLE_ACTOR[^;]*;\\s*Ok\\(rtdb_trust::actor::digest\\(rtdb_trust::actor::Purpose::FenceActor, &actor\\)\\)",

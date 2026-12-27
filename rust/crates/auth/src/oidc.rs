@@ -8,6 +8,7 @@ use rtdb_outbound::{Destination, EgressPolicy, HttpAuth, HttpExchange, HttpMetho
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
+use rtdb_principal::CredentialRefresh;
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -217,10 +218,11 @@ struct FailedRenewal {
 /// How long an issuer that gave no answer is not asked again for the same proof.
 const UNANSWERED_PAUSE: Duration = Duration::from_secs(1);
 
-impl Credentials {
+#[async_trait::async_trait]
+impl CredentialRefresh for Credentials {
     /// Renews the proof once it has ended. Many callers of one login make one request, and a request that failed answers
     /// each of them that waited for it.
-    pub async fn revalidate(&self, subject: &str) -> Result<()> {
+    async fn revalidate(&self, subject: &str) -> Result<()> {
         let seen = self.failures.load(Ordering::Acquire);
         let mut proof = self.proof.lock().await;
         let clock = self.provider.monotonic.as_ref();
@@ -246,7 +248,9 @@ impl Credentials {
         self.failures.fetch_add(1, Ordering::Release);
         Err(error)
     }
+}
 
+impl Credentials {
     async fn renew(&self, token: &mut Token, subject: &str) -> Result<()> {
         let fields = match &self.grant {
             RefreshGrant::Password => fields([

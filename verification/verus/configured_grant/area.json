@@ -1,14 +1,14 @@
 {
   "summary": "What a configured account may do in a database. The entry of the database decides alone, and any other database falls to the default. With a default that holds no right the answer is a refusal, and a grant is whole only for a request that names a right and whose rights the deciding entry all holds. Only the exact name of the root account is a superuser, and only where the configuration has that account alone. The shell keeps how the entries of an account are read, that an unknown account gets a default without rights, and that a capability has no configured right.",
   "caller_sources": [
-    "rust/crates/auth/src/lib.rs"
+    "rust/crates/principal/src/lib.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::policy_step::deciding": "rust/crates/auth/src/policy_step.rs",
-    "proof::policy_step::is_root": "rust/crates/auth/src/policy_step.rs",
+    "proof::policy_step::deciding": "rust/crates/principal/src/policy_step.rs",
+    "proof::policy_step::is_root": "rust/crates/principal/src/policy_step.rs",
     "proof::set::RightSet::grant": "rust/crates/trust/src/rights/set.rs",
     "proof::grant_step::grant": "rust/crates/trust/src/rights/grant_step.rs",
     "proof::text_lookup::under": "rust/crates/scalar/src/text_lookup.rs",
@@ -20,14 +20,14 @@
       "defect": "The entry of the database is found and then passed over, so a narrow entry leaves the wider default in force.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "find": "Some(grant) => (database, grant),",
           "replace": "Some(_) => (\"*\", default),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "function": "deciding",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "Where the root account is alone, every user name is taken as root.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "find": "root_alone && matches!(str::cmp(user, root), Ordering::Equal)",
           "replace": "root_alone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "function": "is_root",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "The name alone makes a superuser, also where the configuration lists its accounts.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "find": "root_alone && matches!",
           "replace": "matches!"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/policy_step.rs",
+          "file": "rust/crates/principal/src/policy_step.rs",
           "function": "is_root",
           "category": "postcondition not satisfied"
         }

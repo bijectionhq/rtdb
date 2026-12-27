@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/auth/src/auth_step.rs"]
 pub mod auth_step;
 
+#[path = "../../../rust/crates/principal/src/principal_step.rs"]
+pub mod principal_step;
+
 #[path = "../../../rust/crates/keys/src/family_head/recovery/witness_step.rs"]
 pub mod witness_step;
 

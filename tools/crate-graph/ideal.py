@@ -23,7 +23,7 @@ BANDS = {
                     'query-operators query-scan resolve sql sql-indexes xtql',
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
-    'Data plane': 'auth session',
+    'Data plane': 'auth principal session',
     'Protocols': 'adapter-api adapter-server analytical-client client flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
 }
@@ -97,8 +97,9 @@ USES = {
     'cell-membership': 'cell-records',
     'cell-due': 'cell-records cell-membership database',  # Reaction conversion reads the attached database head.
     'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
-    'auth': 'net outbound trust',
-    'session': 'auth database keys log tx',
+    'auth': 'net outbound principal trust',
+    'principal': 'trust',
+    'session': 'database keys log principal trust tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
     'adapter-server': 'cell cell-records cell-membership cell-due grpc head-look identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api trust',  # Trust names the header that carries a capability chain.
@@ -166,6 +167,7 @@ FORBIDDEN = {
     ('rtdb-pgwire', 'rtdb-writer'): "The session provides the protocol translator's write ports.",
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
+    ('rtdb-session', 'rtdb-auth'): 'A session runs for a principal that somebody else proved.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-cell-records'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-cell-membership'): 'Session uses the database attachment contract.',
@@ -244,7 +246,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'session':
         return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS | {'resolve'}
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'session'} or target == 'Foundation'
+        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'database', 'principal', 'session'} or target == 'Foundation'
     return target in LOWER_LAYERS[source]
 
 

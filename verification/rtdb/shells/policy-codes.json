@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/errors.rs"
+        "rust/crates/principal/src/errors.rs"
       ],
       "require": {
         "the stable-actor refusal is its own forbidden leaf": "\\\"rtdb\\.auth/no-stable-actor\\\",\\s*Kind::Forbidden\\(ForbiddenKind::NoStableActor\\),"

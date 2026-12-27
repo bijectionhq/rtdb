@@ -107,7 +107,7 @@ async fn held_statement_reads_follow_their_admitted_database() {
     assert!(node.wire_query_at_read(OTHER, &caller.principal, read.clone(), node.query_instant(), &cancellation).await.is_ok());
     let refused = node.wire_query_at_read(MAIN, &caller.principal, read, node.query_instant(), &cancellation)
         .await.err().unwrap();
-    assert_eq!(refused.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(refused.code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
     drop(admitted);
     drop(database);
     drop(service);
@@ -205,7 +205,7 @@ async fn database_read_permit_checks_full_capability_target() {
                 let Err(error) = admission.admit_exact_replica(&caller.principal, &target, &cancel) else {
                     panic!("a replica outside the caller's grant is refused");
                 };
-                assert_eq!(error.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+                assert_eq!(error.code, rtdb_principal::errors::DATABASE_NOT_GRANTED);
             }
         }
     }
@@ -402,7 +402,7 @@ async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {
     let native = native.changes(request).await.unwrap_err();
     let error = rtdb_wire::grpc::decode_status_anomaly(&native).unwrap();
     assert_eq!(native.code(), tonic::Code::Unimplemented);
-    assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_auth::ROW_VISIBILITY));
+    assert_eq!(error.context.get("feature").and_then(serde_json::Value::as_str), Some(rtdb_principal::ROW_VISIBILITY));
 
     let mut data = DataClient::new(world.grpc.clone());
     let open = data::ChangesCommand {

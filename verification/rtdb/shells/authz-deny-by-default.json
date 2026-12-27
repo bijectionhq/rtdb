@@ -40,8 +40,16 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "the embedding's fixed owner cannot produce a proved account": "(?s)pub fn authenticate_default_trust\\(.*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::root\\(\\)\\?, AccountProof::EmbeddedOwner, None,.*?pub fn proved_account\\(.*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}.*?=> None",
+        "the embedding's fixed owner is admitted as itself": "pub fn authenticate_default_trust\\([\\s\\S]*?Authentication::InsecureLocalRoot => self\\.configured_with_proof\\(\\s*AccountIdentity::root\\(\\)\\?, AccountProof::EmbeddedOwner, None,",
         "whoever is let in passes the login rules under the name that was proved, by every method": "if self\\.lets_in\\(&entry, name\\(&who\\), from\\.as_deref\\(\\)\\) \\{[\\s\\S]+?let rules: Vec<_> = self\\.login_rules\\(from\\)\\.into_iter\\(\\)[\\s\\S]+?\\.map\\(\\|\\(method, rule\\)\\| login_step::Rule \\{ gives: method == entry\\.by, \\.\\.rule \\}\\)[\\s\\S]+?login_step::lets_in\\(&rules, typed\\.map\\(str::as_bytes\\), who\\.as_bytes\\(\\)\\)[\\s\\S]+?ChainBearer::Account\\(self\\.let_account_in\\(login\\)\\?\\),[\\s\\S]+?self\\.configured_proved\\(self\\.let_account_in\\(login\\)\\?\\),[\\s\\S]+?let \\(name, entry\\) = self\\.let_in\\(login, UserName::as_str\\)\\?;[\\s\\S]+?let \\(account, entry\\) = self\\.let_in\\(login, ProvedAccount::subject\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/principal/src/lib.rs"
+      ],
+      "require": {
+        "the embedding's fixed owner cannot produce a proved account": "pub fn embedded_owner\\([\\s\\S]*?proof: AccountProof::EmbeddedOwner,\\s*refresh: None, cell: None, entry: None,[\\s\\S]*?pub fn proved_account\\([\\s\\S]*?AccountProof::Named \\| AccountProof::EmbeddedOwner, \\.\\. \\}[\\s\\S]*?=> None"
       }
     },
     {
@@ -75,8 +83,15 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
+        "passwordless root matches only a known loopback transport peer": "Authentication::InsecureLocalRoot => \\{[\\s\\S]+?let near = address_of\\(remote_address\\)\\.is_some_and\\(\\|address\\| address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\);[\\s\\S]+?every\\(Method::Trust, if near \\{ Place::Inside \\} else \\{ Place::Outside \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/principal/src/lib.rs"
+      ],
+      "require": {
         "missing account grants confer no database right and a named grant wins": "let\\s+mut\\s+overrides\\s+=\\s+grants\\.cloned\\(\\)\\.unwrap_or_default\\(\\);[\\s\\S]*?let\\s+default\\s+=\\s+overrides\\.remove\\(\"\\*\"\\)\\.unwrap_or_else\\(\\|\\|\\s+PolicyGrant::scoped\\(RightSet::NONE,\\s+ScopeGrant::default\\(\\)\\)\\);[\\s\\S]*?pub\\s+fn\\s+grant_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+\\&PolicyGrant\\s+\\{\\s+self\\.deciding\\(database\\)\\.1\\s+\\}[\\s\\S]*?policy_step::deciding\\(\\&self\\.overrides,\\s+\\&self\\.default,\\s+database\\)\\s+\\}\\s+pub\\s+fn\\s+rights_on\\(\\&self,\\s+database:\\s+\\&str\\)\\s+\\->\\s+RightSet\\s+\\{\\s+self\\.grant_on\\(database\\)\\.rights\\s+\\}",
-        "passwordless root matches only a known loopback transport peer": "Authentication::InsecureLocalRoot => \\{[\\s\\S]+?let near = address_of\\(remote_address\\)\\.is_some_and\\(\\|address\\| address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\);[\\s\\S]+?every\\(Method::Trust, if near \\{ Place::Inside \\} else \\{ Place::Outside \\}\\)",
         "a whole operation checks rights before requiring unrestricted scope": "pub\\s+fn\\s+authorize_whole\\(\\&self,\\s+database:\\s+\\&str,\\s+right:\\s+Right\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+require_unrestricted_read\\(\\&self\\.authorize_scoped\\(database,\\s+right\\)\\?\\)\\s+\\}",
         "only unrestricted scope bypasses the typed row visibility refusal": "if\\s+\\*scope\\s+==\\s+ScopeFilter::Unrestricted\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(hides_rows\\(\\)\\)\\s+\\}\\s+///[^\\n]*\\s+pub\\s+fn\\s+hides_rows\\(\\)\\s+->\\s+Anomaly\\s+\\{\\s+Anomaly::from_code\\(errors::RESTRICTED_READ_PROJECTION,\\s+\"This\\s+operation\\s+requires\\s+unrestricted\\s+row\\s+visibility\"\\)\\s+\\.with_context\\(\"feature\",\\s+ROW_VISIBILITY\\.into\\(\\)\\)",
         "scoped authority returns visibility after checking the required right": "let\\s+grant\\s+=\\s+policy\\.grant_on\\(database\\);\\s+let\\s+user\\s+=\\s+account\\.subject\\(\\);\\s+match\\s+grant\\.rights\\.grant\\(needed\\)\\s+\\{\\s+Grant::Whole\\s+=>\\s+Ok\\(grant\\.labels\\.reader_scope\\(grant\\.rights\\)\\),"
@@ -84,10 +99,10 @@
     },
     {
       "paths": [
-        "rust/crates/auth/src/errors.rs"
+        "rust/crates/principal/src/errors.rs"
       ],
       "require": {
-        "row visibility is an Unsupported anomaly": "pub\\(crate\\)\\s+const\\s+RESTRICTED_READ_PROJECTION:\\s+Code\\s+=\\s+Code::new\\(\\s+\"rtdb\\.auth/restricted\\-read\\-projection\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\),\\s+\\);"
+        "row visibility is an Unsupported anomaly": "pub\\s+const\\s+RESTRICTED_READ_PROJECTION:\\s+Code\\s+=\\s+Code::new\\(\\s+\"rtdb\\.auth/restricted\\-read\\-projection\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\),\\s+\\);"
       }
     },
     {
@@ -295,8 +310,15 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
+        "only the root account of a configuration without others is a superuser": "let root_alone = matches!\\(self\\.authentication, Authentication::SingleRootUser \\{ \\.\\. \\} \\| Authentication::InsecureLocalRoot\\);\\s*policy_step::is_root\\(root_alone, user, ROOT_USERNAME\\)[\\s\\S]*?if self\\.is_superuser\\(user\\.as_str\\(\\)\\) => AccessPolicy::superuser\\(\\)\\?,[\\s\\S]*?_ => AccessPolicy::for_account\\(None\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/principal/src/lib.rs"
+      ],
+      "require": {
         "a capability has no configured right on a database": "pub fn rights_on\\(&self, database: &str\\) -> RightSet \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ policy, \\.\\. \\} => policy\\.rights_on\\(database\\),\\s*Authority::Capability \\{ \\.\\. \\} => RightSet::NONE,",
-        "only the root account of a configuration without others is a superuser": "let root_alone = matches!\\(self\\.authentication, Authentication::SingleRootUser \\{ \\.\\. \\} \\| Authentication::InsecureLocalRoot\\);\\s*policy_step::is_root\\(root_alone, user, ROOT_USERNAME\\)[\\s\\S]*?if self\\.is_superuser\\(user\\.as_str\\(\\)\\) => AccessPolicy::superuser\\(\\)\\?,[\\s\\S]*?_ => AccessPolicy::for_account\\(None\\),",
         "key-only tenant identity comes from the admitted capability": "Authority::Capability \\{ bearer: ChainBearer::KeyOnly, capability \\} =>\\s*capability\\.tenant_member_key\\(\\)\\.map\\(\\|key_digest\\| TenantMember::CapabilityKey \\{\\s*cell: capability\\.cell\\(\\),\\s*key_digest,\\s*\\}"
       }
     },

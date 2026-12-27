@@ -47,6 +47,7 @@ protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-auth = { workspace = true, features = ["test-support"] }
+rtdb-principal.workspace = true
 # A whole cell on virtual time.
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-host = { workspace = true, features = ["sim"] }
