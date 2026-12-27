@@ -2759,6 +2759,16 @@
           "file": "rust/crates/index/src/kept_total/coverage.rs",
           "function": "name",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/index/src/kept_total/coverage.rs",
+          "function": "covers_projection",
+          "category": "postcondition not satisfied"
         }
       ]
     }
