@@ -10,8 +10,9 @@ use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode
 
 use rtdb_value::error::Result;
 
+use rtdb_ipc::invalid;
+
 use super::{
-    invalid,
     projection::{self, ConfiguredField, Descriptors, Preparation},
     projection_step::{Step, asked, child_step, event_field, event_step, kept, source_positions},
 };
@@ -163,7 +164,8 @@ mod tests {
     use arrow_buffer::Buffer;
     use rtdb_value::{time::{EventPosition, Interval}, id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, position::TxId, value::Value};
 
-    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, inspect_file}};
+    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
+    use rtdb_ipc::inspect_file;
 
     #[test]
     fn search_arrow_projection_decodes_only_selected_children_and_borrows_the_ipc_body() {
@@ -191,8 +193,8 @@ mod tests {
         let encoded = buffer.slice_with_length(range.start as usize, (range.end - range.start) as usize);
         let (header, body) = super::super::block_message(block, &encoded).unwrap();
         let message = rtdb_arrow_ipc::root_as_message(&encoded[header]).unwrap();
-        let projection = super::EventProjection::new(&file.pages.decoded_schema, &["body".into()], None).unwrap();
-        let page = projection.decode(&file.pages.decoded_schema, message, &encoded.slice(body), true)
+        let projection = super::EventProjection::new(file.pages.decoded_schema(), &["body".into()], None).unwrap();
+        let page = projection.decode(file.pages.decoded_schema(), message, &encoded.slice(body), true)
             .expect("projection must decode before falling back to full-page reads")
             .expect("a plain event layout is projected rather than declined");
         assert_eq!(page.schema(), file.schema());

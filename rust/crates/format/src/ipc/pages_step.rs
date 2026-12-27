@@ -46,15 +46,6 @@ pub proof fn a_part_is_no_more(counts: Seq<usize>, at: int)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> least_file() <= length))]
 pub(crate) fn holds_frame(length: u64) -> bool { length >= 2 * 8 + 10 }
 
-/// Where the last `tail` bytes of a file begin.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    Some(at) => at + tail == length,
-    None => length < tail,
-}))]
-pub(crate) fn tail_start(length: u64, tail: u64) -> Option<u64> {
-    if length < tail { None } else { Some(length - tail) }
-}
-
 /// Whether a page still needs a chunk. A page without bytes has one of no length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> chunks == 0))]
 pub(crate) fn lacks_chunk(chunks: usize) -> bool { chunks == 0 }

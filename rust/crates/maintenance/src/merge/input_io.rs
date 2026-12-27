@@ -5,15 +5,18 @@ use rtdb_blob::{key::ObjectKey, read_reservation::{ReadReservation, RetainedByte
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{ForkCap, io::open_event_input};
 use rtdb_format::{
-    DataFormat, EventFile, detect_format,
+    DataFormat,
+    EventFile,
+    detect_format,
     event::EventPositionLayout,
-    ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
+    ipc::{ArrowFile, PageDecoder},
     metadata::{MetadataFile, OpenedPointDirectory, require_leaf_per_page},
     page_directory::PageDirectory,
     parquet::ParquetEventFile,
     run_index::RunIndexRef,
     table_keys::TrieKey,
 };
+use rtdb_ipc::inspect_file_reserved;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
@@ -119,7 +122,7 @@ pub(crate) async fn open_metadata(
 enum RetainedMetadata {
     Opened(InputMetadata),
     /// It did not fit in memory beside its bytes. It is no run metadata, and its layout is known where memory let it be read.
-    Spilled(SpilledFile, Option<rtdb_format::ipc::FileLayout>),
+    Spilled(SpilledFile, Option<rtdb_ipc::FileLayout>),
 }
 
 fn open_retained_metadata(
@@ -148,7 +151,7 @@ fn open_retained_metadata(
 
 /// Opens a metadata object from its spill. `inspected` is its layout where that is known already.
 fn open_spilled_metadata(
-    file: SpilledFile, inspected: Option<rtdb_format::ipc::FileLayout>, key: &ObjectKey, memory: &Arc<MemoryBudget>,
+    file: SpilledFile, inspected: Option<rtdb_ipc::FileLayout>, key: &ObjectKey, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken, publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -256,7 +259,7 @@ impl RangedInput {
     }
 
     #[allow(unsafe_code)]
-    fn open(self, layout: rtdb_format::ipc::FileLayout) -> Result<ArrowFile> {
+    fn open(self, layout: rtdb_ipc::FileLayout) -> Result<ArrowFile> {
         if !input_step::lends_windows(layout.uncompressed, self.retention.limit_bytes()) {
             return ArrowFile::from_inspected_reader(self, None, layout);
         }

@@ -218,7 +218,7 @@ fn schema_declaration(message: &[u8], memory: &Arc<MemoryBudget>) -> Result<Decl
     let size = step::schema_bytes(message.len())
         .ok_or_else(|| status::incorrect("Arrow schema exceeds addressable memory"))?;
     let _charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
-    let schema = rtdb_format::ipc::read_schema_message(message).map_err(rtdb_wire::grpc::anomaly)?;
+    let schema = rtdb_ipc::read_schema_message(message).map_err(rtdb_wire::grpc::anomaly)?;
     let columns = schema
         .fields()
         .iter()
@@ -428,7 +428,7 @@ fn cell(cell: proto::Cell, memory: &Arc<MemoryBudget>) -> Result<Cell, Status> {
 fn read_ipc_cell<T>(
     bytes: &[u8], memory: &Arc<MemoryBudget>, read: impl FnOnce(ArrowCell<'_>) -> Result<T, Status>,
 ) -> Result<T, Status> {
-    let stream = rtdb_format::ipc::OwnedStream::read(bytes, memory).map_err(rtdb_wire::grpc::anomaly)?;
+    let stream = rtdb_ipc::OwnedStream::read(bytes, memory).map_err(rtdb_wire::grpc::anomaly)?;
     let [batch] = stream.pages() else {
         return Err(status::incorrect("A scalar cell needs one Arrow batch"));
     };
@@ -562,7 +562,7 @@ mod tests {
         let batch = RecordBatch::try_from_iter([("value", column)]).unwrap();
         proto::Cell {
             value: Some(proto::cell::Value::ArrowIpc(
-                rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+                rtdb_ipc::write_stream(batch.schema_ref(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
             )),
         }
     }
@@ -631,7 +631,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let declared = |name: &str| {
             let schema = Schema::new(vec![Field::new(name, DataType::Int64, true)]);
-            let arrow_schema_ipc = rtdb_format::ipc::write_schema_message(&schema).unwrap();
+            let arrow_schema_ipc = rtdb_ipc::write_schema_message(&schema).unwrap();
             declaration(&TableRef::new("public", "docs"),
                 Some(proto::declare::Change::Schema(proto::Schema { arrow_schema_ipc })), &memory, &|_, _, _, _, _, _| Ok(Vec::new())).map(drop)
         };

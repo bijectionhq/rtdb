@@ -47,6 +47,7 @@
         "rtdb_identity_aws": [],
         "rtdb_index": [],
         "rtdb_index_witness": [],
+        "rtdb_ipc": [],
         "rtdb_keys": [],
         "rtdb_lang": [],
         "rtdb_layout": [],

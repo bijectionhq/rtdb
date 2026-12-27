@@ -27,7 +27,7 @@ use crate::status::invalid;
 use crate::status::arrow;
 use rtdb_wire::grpc::anomaly as status;
 
-use rtdb_format::ipc::flight::{FlightDecodeError, FlightDecoder};
+use crate::flight::{FlightDecodeError, FlightDecoder};
 pub mod frames;
 
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
@@ -68,18 +68,18 @@ impl OwnedSchema {
 
 pub fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(retain(rtdb_format::ipc::write_schema_message_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge))
+    Ok(retain(rtdb_ipc::write_schema_message_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge))
 }
 pub fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<FlightData, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
-    Ok(FlightData { data_header: retain(rtdb_format::ipc::write_schema_header_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
+    Ok(FlightData { data_header: retain(rtdb_ipc::write_schema_header_with_options(schema, &rtdb_arrow_ipc::writer::IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
 }
 /// Converts the funded Arrow IPC messages to the Flight protobuf envelope.
-pub struct Encoder(rtdb_format::ipc::funded::Encoder);
+pub struct Encoder(rtdb_ipc::funded::Encoder);
 
 impl Encoder {
     pub fn new(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
-        rtdb_format::ipc::funded::Encoder::new(schema, memory).map(Self).map_err(status)
+        rtdb_ipc::funded::Encoder::new(schema, memory).map(Self).map_err(status)
     }
 
     pub fn batch(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Vec<FlightData>, Status> {
@@ -120,13 +120,13 @@ pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<
     let expanded = allocation(arrow_step::array_space(batch.get_array_memory_size()))?;
     let bound = allocation(arrow_step::stream_space(expanded, schema_bound(batch.schema().as_ref())?))?;
     let charge = memory.reserve(bound).map_err(status)?;
-    let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
+    let output = rtdb_ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), rtdb_arrow_ipc::writer::IpcWriteOptions::default(), memory).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {
     let backing = memory.reserve(bytes.len()).map_err(status)?;
     let input = Buffer::from(retain(bytes.clone(), backing));
-    let stream = rtdb_format::ipc::OwnedStream::read_buffer(input, memory).map_err(status)?;
+    let stream = rtdb_ipc::OwnedStream::read_buffer(input, memory).map_err(status)?;
     let schema = Arc::clone(stream.schema());
     if let Some(page) = stream.into_pages().into_iter().next() {
         return Ok(page);
@@ -144,7 +144,7 @@ pub struct BoundParameters {
 impl BoundParameters {
     pub fn new(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>, Status> {
         let schema = memory.reserve(schema_bound(batch.as_record_batch().schema_ref())?).map_err(status)?;
-        let adapted = rtdb_format::ipc::adapt_stream_batch(batch.as_record_batch()).map_err(status)?;
+        let adapted = rtdb_ipc::adapt_stream_batch(batch.as_record_batch()).map_err(status)?;
         let separate = arrow_step::needs_schema_owner(adapted.is_some(), batch.owns_schema());
         let (batch, schema) = match adapted {
             Some(adapted) => {
@@ -910,7 +910,7 @@ mod tests {
             assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY))));
             assert!(field.custom_metadata().is_none_or(|entries| entries.iter().all(|entry| entry.key() != Some(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY))));
             let bytes = schema_message(&schema, &memory).unwrap();
-            assert_eq!(from_field(rtdb_format::ipc::read_schema_message(&bytes).unwrap().field(0)).unwrap(), ty);
+            assert_eq!(from_field(rtdb_ipc::read_schema_message(&bytes).unwrap().field(0)).unwrap(), ty);
             drop(bytes);
             let mut decoder = Decoder::new(memory.clone()); decoder.decode(header).unwrap();
             let encoded = Encoder::new(&schema, &memory).unwrap().batch(&batch, &memory).unwrap();

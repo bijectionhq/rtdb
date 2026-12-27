@@ -11,7 +11,7 @@ mod readings_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/asked_dues_step.rs"]
 mod asked_dues_step;
 
-#[path = "../../../rust/crates/format/src/ipc_decimal_step.rs"]
+#[path = "../../../rust/crates/ipc/src/decimal_step.rs"]
 mod ipc_decimal_step;
 
 mod laws;

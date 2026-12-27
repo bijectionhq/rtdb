@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/arrow_tail.rs"]
+#[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
 mod arrow_tail;
 
 mod laws;

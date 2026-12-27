@@ -25,7 +25,7 @@ pub use crate::batch::event_columns::{
 pub(crate) use crate::batch::event_columns::COMMIT_POSITION_FIELD;
 
 /// The columns that an erase empties in the rows that it leaves. A page keeps room for the nulls that they gain.
-pub const EVIDENCE_FIELDS: [&str; 2] = [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD];
+pub const EVIDENCE_FIELDS: [&str; 2] = rtdb_ipc::canonical::PATCHED_COLUMNS;
 
 pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
@@ -733,6 +733,12 @@ pub(crate) fn event_size() -> Anomaly { invalid("Event batch allocation exceeds 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_keeps_room_in_the_columns_that_an_erase_empties() {
+        use crate::batch::event_columns::{DELETE_UNITS_FIELD, WRITE_ADMISSION_FIELD};
+        assert_eq!(EVIDENCE_FIELDS, [WRITE_ADMISSION_FIELD, DELETE_UNITS_FIELD]);
+    }
 
     #[test]
     fn a_schema_event_goes_before_each_row_event_of_its_commit() {

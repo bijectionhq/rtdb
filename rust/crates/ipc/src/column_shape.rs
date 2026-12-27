@@ -14,7 +14,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ColumnShape {
+pub enum ColumnShape {
     Null,
     RunEnds,
     SparseUnion,
@@ -37,7 +37,7 @@ pub(super) enum ColumnShape {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum SpanWalk {
+pub enum SpanWalk {
     Direct,
     Bitmap,
     Fields,
@@ -59,7 +59,7 @@ pub(super) enum SpanWalk {
         | ColumnKind::Binary | ColumnKind::LargeBinary => SpanWalk::Direct,
     _ => if primitive { SpanWalk::Direct } else { SpanWalk::Unsupported },
 }))]
-pub(super) fn span_walk(kind: ColumnKind, primitive: bool) -> SpanWalk {
+pub fn span_walk(kind: ColumnKind, primitive: bool) -> SpanWalk {
     match kind {
         ColumnKind::Null | ColumnKind::FixedSizeBinary(_) | ColumnKind::Utf8 | ColumnKind::LargeUtf8
             | ColumnKind::Binary | ColumnKind::LargeBinary => SpanWalk::Direct,
@@ -84,7 +84,7 @@ pub(super) fn span_walk(kind: ColumnKind, primitive: bool) -> SpanWalk {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> !(walk is Unsupported || walk is Map32),
 ))]
-pub(super) fn concatenable(walk: SpanWalk) -> bool {
+pub fn concatenable(walk: SpanWalk) -> bool {
     match walk {
         SpanWalk::Direct | SpanWalk::Bitmap | SpanWalk::Fields | SpanWalk::List32
             | SpanWalk::List64 | SpanWalk::Fixed(_) => true,
@@ -95,11 +95,11 @@ pub(super) fn concatenable(walk: SpanWalk) -> bool {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) enum Role { Validity, Types, Offsets, Sizes, Views, Data }
+pub enum Role { Validity, Types, Offsets, Sizes, Views, Data }
 
 /// The buffers of a column in their order, without the further ones of [`ColumnShape::Views`]. A message before the
 /// fifth version of the metadata has a validity bitmap for a union as well.
-pub(super) open spec fn roles(shape: ColumnShape, legacy: bool) -> Seq<Role> {
+pub open spec fn roles(shape: ColumnShape, legacy: bool) -> Seq<Role> {
     match shape {
         ColumnShape::Null | ColumnShape::RunEnds => Seq::empty(),
         ColumnShape::SparseUnion => if legacy { seq![Role::Validity, Role::Types] } else { seq![Role::Types] },
@@ -115,7 +115,7 @@ pub(super) open spec fn roles(shape: ColumnShape, legacy: bool) -> Seq<Role> {
 }
 
 /// Whether each row states where its texts or values begin, in the Arrow columnar format.
-pub(super) open spec fn has_offsets(kind: ColumnKind) -> bool {
+pub open spec fn has_offsets(kind: ColumnKind) -> bool {
     match kind {
         ColumnKind::Binary | ColumnKind::LargeBinary | ColumnKind::Utf8 | ColumnKind::LargeUtf8 | ColumnKind::List
             | ColumnKind::LargeList | ColumnKind::ListView | ColumnKind::LargeListView | ColumnKind::Map { .. } => true,
@@ -124,13 +124,13 @@ pub(super) open spec fn has_offsets(kind: ColumnKind) -> bool {
     }
 }
 
-pub(super) open spec fn has_sizes(kind: ColumnKind) -> bool { kind is ListView || kind is LargeListView }
+pub open spec fn has_sizes(kind: ColumnKind) -> bool { kind is ListView || kind is LargeListView }
 
-pub(super) open spec fn has_views(kind: ColumnKind) -> bool { kind is BinaryView || kind is Utf8View }
+pub open spec fn has_views(kind: ColumnKind) -> bool { kind is BinaryView || kind is Utf8View }
 
 /// Whether the values lie in a buffer of the column, and not in its children, its views or nowhere. A dictionary has its
 /// keys there.
-pub(super) open spec fn has_data(kind: ColumnKind) -> bool {
+pub open spec fn has_data(kind: ColumnKind) -> bool {
     match kind {
         ColumnKind::Null | ColumnKind::BinaryView | ColumnKind::Utf8View | ColumnKind::List | ColumnKind::ListView
             | ColumnKind::FixedSizeList(_) | ColumnKind::LargeList | ColumnKind::LargeListView | ColumnKind::Struct
@@ -140,7 +140,7 @@ pub(super) open spec fn has_data(kind: ColumnKind) -> bool {
 }
 
 /// The buffers that Arrow gives a column of this type, in a message of the fifth version.
-pub(super) open spec fn buffers_of(kind: ColumnKind) -> Seq<Role> {
+pub open spec fn buffers_of(kind: ColumnKind) -> Seq<Role> {
     let unmarked = kind is Null || kind is Union || kind is RunEnds;
     let validity = if unmarked { Seq::empty() } else { seq![Role::Validity] };
     let types = if kind is Union { validity.push(Role::Types) } else { validity };
@@ -151,7 +151,7 @@ pub(super) open spec fn buffers_of(kind: ColumnKind) -> Seq<Role> {
 }
 
 /// Whether a column of the fifth version begins with a validity bitmap.
-pub(super) open spec fn has_bitmap(shape: ColumnShape) -> bool {
+pub open spec fn has_bitmap(shape: ColumnShape) -> bool {
     roles(shape, false).len() > 0 && roles(shape, false)[0] == Role::Validity
 }
 
@@ -164,7 +164,7 @@ impl ColumnShape {
         roles(out, false) =~= buffers_of(kind), out is Null <==> kind is Null, out is Views <==> has_views(kind),
         out is DenseUnion <==> kind == (ColumnKind::Union { dense: true }),
     ))]
-    pub(super) fn of_kind(kind: ColumnKind) -> Self {
+    pub fn of_kind(kind: ColumnKind) -> Self {
         match kind {
             ColumnKind::Null => Self::Null,
             ColumnKind::RunEnds(_) => Self::RunEnds,
@@ -191,7 +191,7 @@ impl ColumnShape {
             match out { Some(held) => held == count, None => count > usize::MAX }
         }),
     ))]
-    pub(super) fn buffers(self, legacy: bool, further: usize) -> Option<usize> {
+    pub fn buffers(self, legacy: bool, further: usize) -> Option<usize> {
         match self {
             Self::Null | Self::RunEnds => Some(0),
             Self::SparseUnion => Some(if legacy { 2 } else { 1 }),
@@ -208,7 +208,7 @@ impl ColumnShape {
         out is None <==> has_bitmap(self),
         out matches Some(nulls) ==> nulls == (if self is Null { rows } else { 0 }),
     ))]
-    pub(super) fn nulls_without_bitmap(self, rows: usize) -> Option<usize> {
+    pub fn nulls_without_bitmap(self, rows: usize) -> Option<usize> {
         match self {
             Self::Null => Some(rows),
             Self::RunEnds | Self::SparseUnion | Self::DenseUnion => Some(0),
@@ -221,7 +221,7 @@ impl ColumnShape {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl ColumnShape {
     /// The shape of a column of Arrow's type.
-    pub(super) fn of(data_type: &arrow_schema::DataType) -> rtdb_value::error::Result<Self> {
+    pub fn of(data_type: &arrow_schema::DataType) -> rtdb_value::error::Result<Self> {
         ColumnKind::of(data_type).map(Self::of_kind).ok_or_else(|| super::invalid(format!("No Arrow column has the type {data_type}")))
     }
 }

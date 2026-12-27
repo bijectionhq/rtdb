@@ -128,7 +128,7 @@ async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<
         iid: Iid([0; 16]), system_from: Timestamp(time), valid_time: Interval::ALL, recency: None, operation,
     });
     let batch = build_event_batch(&rows, None, None)?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task {
             path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }],
@@ -245,7 +245,7 @@ async fn merged_recording(
         rtdb_effects::system::monotonic(),
     )?;
     let batch = stored_page(rows, None)?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
@@ -347,7 +347,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
         receipt(2, PerpetualIdentity::new([0x22; 16])?.into_bytes()),
     ];
     let batch = stored_page(&rows, None)?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
@@ -454,7 +454,7 @@ async fn a_closed_unit_reads_as_erased_before_and_after_compaction() -> Result<(
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
     let input_page = EventBatch::new(batch.clone())?;
     let original = (0..input_page.len()).map(|row| input_page.read_event(row)).collect::<Result<Vec<_>>>()?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
@@ -541,7 +541,7 @@ async fn a_merge_sketches_no_value_of_a_row_whose_unit_is_closed() -> Result<()>
     };
     let rows = [row(1, b"gone", "erased"), row(2, b"kept", "left")];
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
@@ -605,7 +605,7 @@ async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set(
     };
     let rows = [row(1, -100, "lowest"), row(2, 5, "kept"), row(3, 7, "kept"), row(4, 100, "highest")];
     let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
     let plan = MergePlan {
         tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0, times: Default::default() }] }],
         source_precedence: vec![0],
@@ -836,7 +836,7 @@ async fn compaction_primary_inputs_spill_at_the_shared_cap_and_release_bytes_bef
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(17))])),
     };
     let page = build_event_batch(&[event], Some(fields.clone()), None)?;
-    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
+    let bytes = Bytes::from(rtdb_ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
     let size = bytes.len();
     let (store, key, object) = published_input(bytes).await?;
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
@@ -874,7 +874,7 @@ async fn primary_input_replays_its_consumer_from_spill_after_memory_pressure() -
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None)?;
-    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
+    let bytes = Bytes::from(rtdb_ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
     let size = bytes.len();
     let (store, key, object) = published_input(bytes).await?;
     let spill = spill_region(SpillRegion::sealed_size_for(size as u64).unwrap());
@@ -912,7 +912,7 @@ async fn an_input_that_is_downloaded_is_held_to_its_published_digest() -> Result
         position: None, origin: None, commit_position: 0, iid: Iid([1; 16]), entity_key: None,
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::DELETE,
     }], None, None)?;
-    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
+    let bytes = Bytes::from(rtdb_ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
     let size = bytes.len() as u64;
     let (store, key, object) = published_input(bytes).await?;
     let another = rtdb_store::ExpectedObject { sha256: [7; 32], ..object };
@@ -1039,7 +1039,7 @@ async fn an_input_too_large_to_retain_is_read_through_a_store_that_keeps_its_sca
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::Utf8("x".repeat(3 << 20)))])),
     };
     let page = build_event_batch(&[event], Some(fields), None)?;
-    let bytes = Bytes::from(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
+    let bytes = Bytes::from(rtdb_ipc::write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?);
     let key = ObjectKey::new("~objects/merge/data.arrow")?;
     let directory = tempfile::tempdir().unwrap();
     let cache = rtdb_read_tiers::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), rtdb_effects::system::monotonic()).unwrap();
@@ -1130,7 +1130,7 @@ async fn compaction_keeps_small_compressed_primary_and_metadata_inputs_without_a
             let mut writer = FileWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).map_err(crate::invalid)?;
             writer.write(batch).map_err(crate::invalid)?;
             let bytes = Bytes::from(writer.into_inner().map_err(crate::invalid)?);
-            assert!(!rtdb_format::ipc::inspect_file(&mut Cursor::new(bytes.as_ref()))?.uncompressed);
+            assert!(!rtdb_ipc::inspect_file(&mut Cursor::new(bytes.as_ref()))?.uncompressed);
             Ok(bytes)
         };
         let data = compress(&page)?;
@@ -1733,7 +1733,7 @@ fn the_events_of_a_large_page_hold_the_page_and_no_copy_of_it() {
         iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 8 << 20]))])),
     }], Some(fields), None).unwrap();
-    let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
+    let bytes: Arc<[u8]> = rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
     let memory = MemoryBudget::new(20 << 20);
     let mut file = EventFile::Arrow(ArrowFile::open(bytes, None).unwrap());
     let page = read_event_page(&mut file, 0, &memory).unwrap();
@@ -2212,7 +2212,7 @@ async fn compaction_merges_mixed_arrow_and_parquet_inputs_and_seals_cold_parquet
     let arrow_batch = build_event_batch(&arrow_rows, Some(put_fields.clone()), Some(RunEndWidth::I32))?;
 
     let parquet_bytes: Arc<[u8]> = write_parquet_file(parquet_batch.schema_ref(), std::slice::from_ref(&parquet_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
-    let arrow_bytes: Arc<[u8]> = rtdb_format::ipc::write_file(arrow_batch.schema_ref(), std::slice::from_ref(&arrow_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
+    let arrow_bytes: Arc<[u8]> = rtdb_ipc::write_file(arrow_batch.schema_ref(), std::slice::from_ref(&arrow_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into();
 
     let compactor = SegmentCompactor::new(
         OWNER,
@@ -2467,7 +2467,7 @@ async fn a_port_without_an_executor_runs_the_merge_on_its_caller_so_paused_timer
     let (_, live) = frozen.tables().next().unwrap();
     let events: Vec<_> = live.ordered_events()?.iter().map(|e| e.source.event()).collect::<Result<_>>()?;
     let batch = build_event_batch(&events, Some(live.column_types().clone()), None)?;
-    let data_bytes = rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
+    let data_bytes = rtdb_ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
     let mut meta_builder = rtdb_format::metadata::MetadataBuilder::new(false, false, state.snapshot().stats_seed());
     meta_builder.write_leaf(&batch)?;
     let (meta_file, stats) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
@@ -2606,7 +2606,7 @@ async fn stored_batches(
     use rtdb_value::object::{PhysicalObjectName, published_object_key};
 
     let dated = key.recency().is_some();
-    let data = rtdb_format::ipc::write_file(batches[0].schema_ref(), batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
+    let data = rtdb_ipc::write_file(batches[0].schema_ref(), batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
     let directory = PageDirectory::capture(&mut Cursor::new(&data), memory)?;
     let mut builder = MetadataBuilder::new(dated, true, rtdb_keys::memory::stats_seed());
     let mut children = [None; 4];

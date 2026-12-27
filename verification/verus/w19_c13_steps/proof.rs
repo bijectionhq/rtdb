@@ -16,7 +16,7 @@ mod roster_step;
 mod member_end_step;
 mod control_members_step;
 
-#[path = "../../../rust/crates/format/src/ipc/record_spans_step.rs"]
+#[path = "../../../rust/crates/ipc/src/record_spans_step.rs"]
 mod record_spans_step;
 #[path = "../../../rust/crates/sql/src/syntax_walk_step.rs"]
 mod syntax_walk_step;

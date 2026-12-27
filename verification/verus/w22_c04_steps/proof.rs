@@ -25,6 +25,8 @@ mod charge;
 mod local_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/schema_step.rs"]
 mod schema_step;
+#[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
+mod arrow_tail;
 #[path = "../../../rust/crates/format/src/ipc/pages_step.rs"]
 mod pages_step;
 #[path = "../../../rust/crates/writer/src/pipeline/backup_step.rs"]

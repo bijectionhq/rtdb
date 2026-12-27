@@ -14,6 +14,7 @@ pub mod client;
 pub mod deadline;
 pub mod egress;
 mod errors;
+pub mod flight;
 pub mod login;
 pub mod origin;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

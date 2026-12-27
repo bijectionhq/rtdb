@@ -2383,13 +2383,14 @@ mod batch_tests {
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{
             batch::build_event_batch,
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
             zone_map::{ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
+        use rtdb_ipc::write_file;
         use rtdb_value::zone_label::label_bit;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
@@ -2495,13 +2496,14 @@ mod batch_tests {
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{
             batch::build_event_batch,
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
             zone_map::{ValidTimeRange, ZoneMapQuery},
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
             id::{EntityId, StatsSeed, TypedRange},
@@ -2743,13 +2745,14 @@ mod batch_tests {
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{
             batch::build_event_batch,
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
             zone_map::{ValidTimeRange, ZoneMapQuery},
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_value::{
             id::{EntityId, StatsSeed, TypedRange},
@@ -2999,12 +3002,13 @@ mod batch_tests {
         use rtdb_catalog::{TableCatalog, TrieCatalog, proto::publication, sealed_under};
         use rtdb_format::{
             batch::build_event_batch,
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
             id::{EntityId, StatsSeed, TypedRange},

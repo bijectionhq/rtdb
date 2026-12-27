@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -10,6 +10,10 @@ mod binary;
 mod bind;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec_step;
+pub mod copy_input;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod copy_input_step;
+pub mod copy_stream;
 pub mod errors;
 mod float_array;
 mod numeric;

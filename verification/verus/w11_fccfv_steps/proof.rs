@@ -14,7 +14,7 @@ mod root_step;
 mod pages_step;
 #[path = "../../../rust/crates/value/src/ordered_step.rs"]
 mod ordered_step;
-#[path = "../../../rust/crates/format/src/ipc/canonical_step.rs"]
+#[path = "../../../rust/crates/ipc/src/canonical_step.rs"]
 mod canonical_step;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs"]

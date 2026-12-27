@@ -12,7 +12,7 @@ pub mod word_bits;
 #[path = "../../../rust/crates/scalar/src/packed_bits.rs"]
 pub mod packed_bits;
 
-#[path = "../../../rust/crates/format/src/ipc/slice_rules.rs"]
+#[path = "../../../rust/crates/ipc/src/slice_rules.rs"]
 mod slice_rules;
 
 mod laws;

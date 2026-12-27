@@ -12,7 +12,7 @@ mod tests;
 
 /// Normalizes unknown (`-1`) field null counts in `metadata` without modifying `body`.
 #[allow(deprecated)]
-pub(super) fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Result<()> {
+pub fn normalize(metadata: &mut [u8], body: &[u8], schema: &Schema) -> Result<()> {
     let patches = {
         let message = rtdb_arrow_ipc::root_as_message(metadata).map_err(invalid)?;
         let batch = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|dictionary| dictionary.data()));

@@ -17,8 +17,8 @@
     "rust/crates/format/src/timeseries/retraction_frame.rs",
     "rust/crates/format/src/zone_map.rs",
     "rust/crates/cow-tree/src/cow_page.rs",
-    "rust/crates/format/src/ipc/buffer_layout.rs",
-    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/ipc/src/buffer_layout.rs",
+    "rust/crates/ipc/src/nulls.rs",
     "rust/crates/format/src/parquet/schema.rs",
     "rust/crates/format/src/page_directory/sections.rs"
   ],

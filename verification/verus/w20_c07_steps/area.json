@@ -4,8 +4,8 @@
     "rust/crates/writer/src/pipeline/lineage_masks.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs",
     "rust/crates/adapter-api/src/evidence/database_end.rs",
-    "rust/crates/format/src/ipc/flight.rs",
-    "rust/crates/format/src/ipc/flight/dictionary.rs",
+    "rust/crates/grpc/src/flight.rs",
+    "rust/crates/grpc/src/flight/dictionary.rs",
     "rust/crates/query-scan/src/point_settling.rs"
   ],
   "flags": [
@@ -51,21 +51,21 @@
     "proof::database_end_step::order_item": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
     "proof::pool_step::in_scope": "rust/crates/adapter-api/src/evidence/pool_step.rs",
     "proof::database_end_step::names_birth": "rust/crates/adapter-api/src/evidence/database_end_step.rs",
-    "proof::flight_step::header_charge": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::body_charge": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::buffer_charge": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::column_charge": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::node_charge": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::whole_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::names_dictionary": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::header_charge": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::body_charge": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::buffer_charge": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::column_charge": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::node_charge": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::whole_dictionary": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::names_dictionary": "rust/crates/grpc/src/flight_step.rs",
     "proof::laws::dictionary_column_count": "verification/verus/w20_c07_steps/laws.rs",
-    "proof::flight_step::flat_columns": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::bitmap_bytes": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::has_validity": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::least_offsets": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::whole_offsets": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::holds_layout": "rust/crates/format/src/ipc/flight_step.rs",
-    "proof::flight_step::is_uncounted": "rust/crates/format/src/ipc/flight_step.rs",
+    "proof::flight_step::flat_columns": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::bitmap_bytes": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::has_validity": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::least_offsets": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::whole_offsets": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::holds_layout": "rust/crates/grpc/src/flight_step.rs",
+    "proof::flight_step::is_uncounted": "rust/crates/grpc/src/flight_step.rs",
     "proof::point_settling_step::take_pending": "rust/crates/query-scan/src/point_settling_step.rs",
     "proof::point_settling_step::is_inverted": "rust/crates/query-scan/src/point_settling_step.rs",
     "proof::point_settling_step::before_end": "rust/crates/query-scan/src/point_settling_step.rs",
@@ -455,26 +455,26 @@
     },
     "w20_c07_flight_delta_as_whole": {
       "defect": "A delta qualifies for a whole dictionary's one-column bound.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/flight_step.rs","find":"    v5 && !delta\n}","replace":"    v5\n}"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/flight_step.rs","function":"whole_dictionary","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/grpc/src/flight_step.rs","find":"    v5 && !delta\n}","replace":"    v5\n}"}],
+      "expect": [{"file":"rust/crates/grpc/src/flight_step.rs","function":"whole_dictionary","category":"postcondition not satisfied"}]
     },
     "w20_c07_flight_dictionary_alias": {
       "defect": "A field without an ID shadows dictionary zero.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/flight_step.rs","find":"Some(id) => id == requested,\n        None => false,","replace":"Some(id) => id == requested,\n        None => requested == 0,"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/flight_step.rs","function":"names_dictionary","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/grpc/src/flight_step.rs","find":"Some(id) => id == requested,\n        None => false,","replace":"Some(id) => id == requested,\n        None => requested == 0,"}],
+      "expect": [{"file":"rust/crates/grpc/src/flight_step.rs","function":"names_dictionary","category":"postcondition not satisfied"}]
     },
     "w20_c07_flight_header_charge": {
       "defect": "Leaves out the room of the message itself.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    scaled.checked_add(8192)\n",
           "replace": "    Some(scaled)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "header_charge",
           "category": "postcondition not satisfied"
         }
@@ -484,14 +484,14 @@
       "defect": "Charges a copied body without its rounding.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    body.checked_add(63)\n",
           "replace": "    Some(body)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "body_charge",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Leaves out what the allocations of a buffer round up.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    scaled.checked_add(512)\n",
           "replace": "    Some(scaled)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "buffer_charge",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Leaves out the arrays that own a column.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    scaled.checked_add(4096)\n",
           "replace": "    Some(scaled)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "column_charge",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Charges a node for its entries at a byte each.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    entries.checked_mul(4096)\n",
           "replace": "    Some(entries)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "node_charge",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Takes a flat dictionary for a column with children.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "None => if dictionary { Some(1) } else { None },",
           "replace": "None => if dictionary { None } else { None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "flat_columns",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Leaves the last rows without a byte.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "else { whole + 1 }",
           "replace": "else { whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "bitmap_bytes",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Asks a Null column for a validity buffer.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "        FlatLayout::Null => false,",
           "replace": "        FlatLayout::Null => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "has_validity",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "Asks a column without rows for no offsets, and every other one too.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    entries.checked_mul(width)\n",
           "replace": "    { let _ = entries; Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "least_offsets",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "Takes a buffer that ends within an offset.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    width != 0 && bytes % width == 0\n",
           "replace": "    width != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "whole_offsets",
           "category": "postcondition not satisfied"
         }
@@ -637,14 +637,14 @@
       "defect": "Takes a buffer that is shorter than its layout.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    length >= least\n",
           "replace": "    length <= least\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "holds_layout",
           "category": "postcondition not satisfied"
         }
@@ -654,14 +654,14 @@
       "defect": "Leaves the header of a node without a null count as it is.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "find": "    nulls < 0\n}",
           "replace": "    nulls > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/flight_step.rs",
+          "file": "rust/crates/grpc/src/flight_step.rs",
           "function": "is_uncounted",
           "category": "postcondition not satisfied"
         }

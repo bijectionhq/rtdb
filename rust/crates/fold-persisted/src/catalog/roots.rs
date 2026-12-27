@@ -1018,7 +1018,7 @@ mod tests {
             ])),
         });
         let events = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(batches_columns()), None, false).unwrap();
-        let data = rtdb_format::ipc::write_file(events.schema_ref(), std::slice::from_ref(&events), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let data = rtdb_ipc::write_file(events.schema_ref(), std::slice::from_ref(&events), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut metadata = MetadataBuilder::new(false, false, catalogs.lineage_keys.stats_seed());
         metadata.write_leaf(&events).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();

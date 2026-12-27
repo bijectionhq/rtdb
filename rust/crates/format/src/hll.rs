@@ -4,7 +4,8 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_columnar::{ColumnPresence, StoredCell};
-use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
+use crate::catalog::entry::combine_hll_registers;
+use rtdb_ipc::funded::sole_grant;
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -20,7 +20,7 @@ pub mod extension { pub use crate::extension_type::ExtensionType; }
 #[path = "../../../rust/crates/value/src/decimal_storage.rs"]
 pub mod decimal_storage;
 
-#[path = "../../../rust/crates/format/src/ipc_decimal/patch.rs"]
+#[path = "../../../rust/crates/ipc/src/decimal/patch.rs"]
 mod decimal_patch;
 
 #[path = "../../../rust/crates/format/src/ordered_index_key/family.rs"]

@@ -12,7 +12,6 @@ use arrow_schema::{ArrowError, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use rtdb_columnar::ipc::{message_frame::{MessageFrame, placed_buffer}, message_place::{metadata_place, put_message, stated_metadata}, schema_translation_bound};
-use rtdb_layout::Paging;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -37,43 +36,12 @@ pub fn write_file_pages<'a>(
     write_file_pages_to(schema, pages, Vec::new(), memory)
 }
 
-pub(crate) fn write_file_pages_to<'a, W: Write>(
+pub fn write_file_pages_to<'a, W: Write>(
     schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W, memory: &Arc<MemoryBudget>,
 ) -> Result<W> {
     let mut writer = CanonicalFile::new(sink, schema)?;
     for page in pages { writer.write(page, memory)?; }
     writer.finish()
-}
-
-/// `page` encoded as one record-batch block of exactly the given metadata and body lengths, padded with zeros, so that
-/// it stands in for a block of those lengths in a file whose footer stays as written; refused where it outgrows either.
-pub fn encode_padded_page(
-    schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64, memory: &Arc<MemoryBudget>,
-) -> Result<Vec<u8>> {
-    canonical::encode_padded_record_batch(schema, page, metadata_length, body_length, memory)
-}
-
-/// An Arrow file of `schema` whose record-batch blocks are `blocks`, each an encoded block with its metadata and body
-/// lengths, in order, with the page of the file's [`crate::ipc::pages::ARROW_FILE`] layout each block is.
-pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> Result<(Vec<u8>, Vec<u32>)> {
-    let mut writer = canonical::FileWriter::new(Vec::new(), schema)?;
-    let mut offsets = Vec::with_capacity(blocks.len());
-    for (block, metadata_length, body_length) in blocks {
-        offsets.push(writer.position());
-        writer.write_prepared(schema, block, *metadata_length, *body_length)?;
-    }
-    let bytes = writer.finish()?;
-    let layout = super::pages::ARROW_FILE.layout_bytes(&bytes)?;
-    let mut starts = Vec::with_capacity(layout.page_count());
-    let mut at = 0u64;
-    for page in layout.pages() {
-        starts.push(at);
-        at += page.iter().map(|chunk| u64::from(chunk.length)).sum::<u64>();
-    }
-    let pages = offsets.iter().map(|offset| starts.iter().position(|start| start == offset)
-        .and_then(|page| u32::try_from(page).ok())
-        .ok_or_else(|| invalid("A prepared block starts no page of its file"))).collect::<Result<Vec<_>>>()?;
-    Ok((bytes, pages))
 }
 
 /// Incremental canonical RTDB IPC encoder. The sink owns its byte admission, while
@@ -345,7 +313,7 @@ pub fn write_stream(schema: &Schema, pages: &[RecordBatch], memory: &Arc<MemoryB
 }
 
 /// Encodes a batch independently, with dictionary IDs assigned by its stream schema.
-pub(super) fn encode_stream_batch(
+pub fn encode_stream_batch(
     batch: &RecordBatch,
     dictionary_count: usize,
     options: &IpcWriteOptions,
@@ -359,7 +327,7 @@ pub(super) fn encode_stream_batch(
     encode_tracked_stream_batch(batch, &mut tracker, options, compression, memory, invalid)
 }
 
-pub(super) fn encode_tracked_stream_batch(
+pub fn encode_tracked_stream_batch(
     batch: &RecordBatch,
     tracker: &mut DictionaryTracker,
     options: &IpcWriteOptions,
@@ -403,7 +371,7 @@ pub fn write_arrow_stream(
 pub fn write_prefixed_arrow_stream(
     schema: &Schema, pages: &[RecordBatch], options: IpcWriteOptions, prefix: &[u8], memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<u8>> {
-    let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
+    let decimal_schema = crate::decimal::DecimalSchema::new(schema)?;
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
     for page in pages {
@@ -521,7 +489,7 @@ pub fn write_stream_to<'a, W: Write>(
     if matches!(write_step::stream_writer_mode(canonical::supports(schema)), write_step::StreamWriterMode::Canonical) {
         return canonical::write_stream(schema, pages, memory, sink);
     }
-    let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
+    let decimal_schema = Arc::new(crate::decimal::DecimalSchema::new(schema)?);
     let output = FirstSchemaWriter {
         inner: sink,
         schema: Arc::clone(&decimal_schema),
@@ -565,18 +533,18 @@ pub fn write_schema_header_with_options(schema: &Schema, options: &IpcWriteOptio
 /// Encodes an unframed schema with signed decimal parameters and assigns IDs in the stream's dictionary tracker.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn encode_schema_message(schema: &Schema, tracker: &mut DictionaryTracker, options: &IpcWriteOptions) -> Result<EncodedData> {
-    let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
+    let decimal_schema = crate::decimal::DecimalSchema::new(schema)?;
     let mut encoded = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&decimal_schema.wire, tracker, options);
     decimal_schema.patch_message(&mut encoded.ipc_message)?;
     Ok(encoded)
 }
 
-fn patch_schema_frame(bytes: &mut [u8], schema: &crate::ipc_decimal::DecimalSchema) -> Result<()> {
+fn patch_schema_frame(bytes: &mut [u8], schema: &crate::decimal::DecimalSchema) -> Result<()> {
     let truncated = "Arrow schema frame is truncated";
     let place = metadata_place(bytes, 0).map_err(|fault| message_fault(fault, truncated))?;
     schema.patch_message(bytes.get_mut(place).ok_or_else(|| invalid(truncated))?)
 }
-struct FirstSchemaWriter<W> { inner: W, schema: Arc<crate::ipc_decimal::DecimalSchema>, pending: Vec<u8>, expected: Option<usize>, complete: bool }
+struct FirstSchemaWriter<W> { inner: W, schema: Arc<crate::decimal::DecimalSchema>, pending: Vec<u8>, expected: Option<usize>, complete: bool }
 impl<W: Write> FirstSchemaWriter<W> {
     fn flush_if_ready(&mut self) -> std::io::Result<()> {
         if self.expected == Some(self.pending.len()) {

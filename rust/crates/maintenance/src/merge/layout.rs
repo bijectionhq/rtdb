@@ -10,12 +10,12 @@ use rtdb_format::{
     DataFormat,
     batch::EventBatch,
     event::PageEvent,
-    ipc::ArrowFileWriter,
     metadata::MetadataBuilder,
     page_limit,
     parquet::ParquetEventWriter,
     trie::{Cut, PageLimit, cut_pages},
 };
+use rtdb_ipc::ArrowFileWriter;
 use rtdb_catalog::SegmentUnits;
 use rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

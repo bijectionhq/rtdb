@@ -4,7 +4,7 @@
 mod table_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/history_step.rs"]
 mod history_step;
-#[path = "../../../rust/crates/format/src/ipc/write_step.rs"]
+#[path = "../../../rust/crates/ipc/src/write_step.rs"]
 mod write_step;
 #[path = "../../../rust/crates/format/src/timeseries/series_step.rs"]
 mod series_step;

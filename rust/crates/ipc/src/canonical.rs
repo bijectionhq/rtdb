@@ -28,12 +28,15 @@ use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 use super::{buffer_of, canonical_step, child_of, column_shape::ColumnShape, invalid, patch_room::stores_bitmap, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
 const VERSION: i16 = rtdb_arrow_ipc::MetadataVersion::V5.0;
-pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
-pub(super) use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
+/// The columns that a stored page can lose values of after it was written. Their validity bitmaps are written even where no
+/// value is null, so that a patched page keeps the layout of the one that it replaces.
+pub const PATCHED_COLUMNS: [&str; 2] = ["_write_admission", "_delete_units"];
+pub const FILE_MAGIC: &[u8; 6] = b"ARROW1";
+pub use rtdb_columnar::ipc::framing::END_OF_STREAM as EOS_MARKER;
 use rtdb_columnar::ipc::{framing::MessagePrefix, message_frame::placed_buffer, message_place::refilled_metadata};
 
 /// Whether every field of `schema` is encoded directly by the canonical RTDB IPC encoder.
-pub(super) fn supports(schema: &Schema) -> bool {
+pub fn supports(schema: &Schema) -> bool {
     schema.fields().iter().all(|field| supports_data_type(field.data_type()))
 }
 
@@ -76,7 +79,7 @@ fn supports_run_end_type(ends: &Field, values: &Field) -> bool {
 
 /// Writes the schema, each page, and the Arrow V5 end-of-stream marker to `sink`.
 /// A page whose schema differs from `schema` is rejected before any of its bytes are written.
-pub(super) fn write_stream<'a, W: Write>(
+pub fn write_stream<'a, W: Write>(
     schema: &Schema,
     pages: impl IntoIterator<Item = &'a RecordBatch>,
     memory: &Arc<MemoryBudget>,
@@ -85,7 +88,7 @@ pub(super) fn write_stream<'a, W: Write>(
     write_pages(schema, pages.into_iter().map(Ok), memory, sink)
 }
 
-pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
+pub fn write_pages<W: Write, P: Borrow<RecordBatch>>(
     schema: &Schema,
     pages: impl IntoIterator<Item = Result<P>>,
     memory: &Arc<MemoryBudget>,
@@ -113,7 +116,7 @@ pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
 
 /// Incremental canonical Arrow V5 file writer: magic padded to eight bytes, schema and batch
 /// frames, end-of-stream marker, footer, footer length, and trailing magic.
-pub(super) struct FileWriter<W> {
+pub struct FileWriter<W> {
     sink: W,
     schema: Schema,
     position: u64,
@@ -122,7 +125,7 @@ pub(super) struct FileWriter<W> {
 }
 
 impl<W: Write> FileWriter<W> {
-    pub(super) fn new(mut sink: W, schema: &Schema) -> Result<Self> {
+    pub fn new(mut sink: W, schema: &Schema) -> Result<Self> {
         let metadata = schema_message(schema)?;
         sink.write_all(FILE_MAGIC).map_err(invalid)?;
         sink.write_all(&[0; 2]).map_err(invalid)?;
@@ -138,7 +141,7 @@ impl<W: Write> FileWriter<W> {
         })
     }
 
-    pub(super) fn validate_batch(&self, page: &RecordBatch) -> Result<()> {
+    pub fn validate_batch(&self, page: &RecordBatch) -> Result<()> {
         if page.schema_ref().as_ref() != &self.schema {
             return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
@@ -146,13 +149,13 @@ impl<W: Write> FileWriter<W> {
     }
 
     /// Writes one page whose schema matches this file's schema.
-    pub(super) fn write_batch(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub fn write_batch(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (metadata_length, body_length) =
             write_record_batch(&self.schema, &mut self.body, page, memory, &mut self.sink)?;
         self.record_block(metadata_length, body_length)
     }
 
-    pub(super) fn write_prepared(
+    pub fn write_prepared(
         &mut self,
         schema: &Schema,
         frame: &[u8],
@@ -176,15 +179,15 @@ impl<W: Write> FileWriter<W> {
         Ok(())
     }
 
-    pub(super) fn position(&self) -> u64 {
+    pub fn position(&self) -> u64 {
         self.position
     }
 
-    pub(super) fn sink(&mut self) -> &mut W {
+    pub fn sink(&mut self) -> &mut W {
         &mut self.sink
     }
 
-    pub(super) fn finish(mut self) -> Result<W> {
+    pub fn finish(mut self) -> Result<W> {
         self.sink.write_all(&EOS_MARKER).map_err(invalid)?;
         let footer = file_footer(&self.schema, &self.blocks)?;
         self.sink.write_all(&footer).map_err(invalid)?;
@@ -197,7 +200,7 @@ impl<W: Write> FileWriter<W> {
     }
 }
 
-pub(super) fn encode_record_batch(
+pub fn encode_record_batch(
     schema: &Schema,
     page: &RecordBatch,
     memory: &Arc<MemoryBudget>,
@@ -209,7 +212,7 @@ pub(super) fn encode_record_batch(
 /// `page` as one block of exactly `metadata_length` framed metadata bytes and `body_length` body
 /// bytes, each padded with zeros and the message declaring the padded body, so it stands in for a
 /// block of those lengths.
-pub(super) fn encode_padded_record_batch(
+pub fn encode_padded_record_batch(
     schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64, memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<u8>> {
     let mut body = Body::default();
@@ -253,7 +256,7 @@ fn io_error(error: io::Error) -> Anomaly {
 
 /// Frames a FlatBuffer IPC message so the prefix and metadata end on an 8-byte boundary.
 /// Returns the total number of framed bytes written.
-pub(super) fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -> io::Result<usize> {
+pub fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -> io::Result<usize> {
     let (prefix, padding) = MessagePrefix::padded(metadata.len(), continuation, 8)?;
     out.write_all(prefix.bytes())?;
     out.write_all(metadata)?;
@@ -262,7 +265,7 @@ pub(super) fn frame(out: &mut impl Write, metadata: &[u8], continuation: bool) -
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Arrow frame length overflow"))
 }
 
-pub(super) fn message(
+pub fn message(
     mut builder: FlatBufferBuilder<'_>,
     version: i16,
     header_type: MessageHeader,
@@ -286,7 +289,7 @@ fn write_with_last_byte(out: &mut impl Write, bitmap: &[u8], last: u8) -> io::Re
 }
 
 /// Canonical schema message for `schema`, decimal parameters at their full signed width.
-pub(super) fn schema_message(schema: &Schema) -> Result<Vec<u8>> {
+pub fn schema_message(schema: &Schema) -> Result<Vec<u8>> {
     validate_schema(schema)?;
     let mut builder = FlatBufferBuilder::new();
     let header = encode_schema(&mut builder, schema)?;
@@ -716,7 +719,7 @@ impl Body {
         let nulls = i64::try_from(unmarked.unwrap_or(null_count)).map_err(invalid)?;
         self.nodes.push(rtdb_arrow_ipc::FieldNode::new(length, nulls));
         if unmarked.is_none() {
-            let gains_nulls = crate::event::EVIDENCE_FIELDS.contains(&field.name().as_str());
+            let gains_nulls = PATCHED_COLUMNS.contains(&field.name().as_str());
             let part = match data.nulls() {
                 _ if !stores_bitmap(null_count, gains_nulls) => Part::Empty,
                 Some(validity) => Part::bitmap(validity.inner().sliced(), rows),
@@ -945,7 +948,7 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema};
 
     use super::*;
-    use crate::ipc::{ArrowFile, ArrowStream, write_file, write_stream_to};
+    use crate::{ArrowStream, FileReader, arrow_tail::footer_in, write_file, write_stream_to};
 
     #[test]
     fn canonical_file_and_stream_round_trip_scalars_lists_and_run_ends() {
@@ -973,7 +976,11 @@ mod tests {
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![ints, texts, lists, runs]).unwrap();
 
         let file_bytes = write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-        let file = ArrowFile::open(file_bytes.into(), None).unwrap();
+        let place = footer_in(&file_bytes).unwrap();
+        let footer = rtdb_arrow_ipc::root_as_footer(&file_bytes[place.clone()]).unwrap();
+        let file = FileReader::from_footer(
+            io::Cursor::new(file_bytes.clone()), footer, place.start as u64, None::<fn(std::ops::Range<u64>) -> Option<bytes::Bytes>>,
+        ).unwrap();
         let decoded: Vec<_> = file.collect::<Result<_>>().unwrap();
         assert_eq!(decoded, vec![batch.clone()]);
 

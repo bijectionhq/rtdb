@@ -16,7 +16,7 @@ use {
 verus! {
 
 /// The first `count` bits.
-pub(super) open spec fn flags(bitmap: Seq<u8>, count: int) -> Seq<bool> {
+pub open spec fn flags(bitmap: Seq<u8>, count: int) -> Seq<bool> {
     Seq::new(count as nat, |at: int| bit(bitmap, at))
 }
 
@@ -97,7 +97,7 @@ proof fn one_byte_more(bitmap: Seq<u8>, byte: int, count: int)
     out == Some(true) <==> count >= -1 && (unknown || count == -1),
     out == Some(false) <==> count >= 0 && !unknown,
 ))]
-pub(super) fn observe(unknown: bool, count: i64) -> Option<bool> {
+pub fn observe(unknown: bool, count: i64) -> Option<bool> {
     if count < -1 { None } else { Some(unknown || count == -1) }
 }
 
@@ -106,7 +106,7 @@ pub(super) fn observe(unknown: bool, count: i64) -> Option<bool> {
     out is Some <==> base <= node && node - base + 8 <= usize::MAX,
     out matches Some(at) ==> at + base == node + 8,
 ))]
-pub(super) fn patch_offset(node: usize, base: usize) -> Option<usize> {
+pub fn patch_offset(node: usize, base: usize) -> Option<usize> {
     let relative = node.checked_sub(base)?;
     relative.checked_add(8)
 }
@@ -115,7 +115,7 @@ pub(super) fn patch_offset(node: usize, base: usize) -> Option<usize> {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum PatchError { Overflow, Outside }
+pub enum PatchError { Overflow, Outside }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> offset + 8 <= size,
@@ -123,7 +123,7 @@ pub(super) enum PatchError { Overflow, Outside }
     out == Err::<usize, PatchError>(PatchError::Overflow) <==> offset + 8 > usize::MAX,
     out == Err::<usize, PatchError>(PatchError::Outside) <==> size < offset + 8 <= usize::MAX,
 ))]
-pub(super) fn patch_end(offset: usize, size: usize) -> Result<usize, PatchError> {
+pub fn patch_end(offset: usize, size: usize) -> Result<usize, PatchError> {
     match offset.checked_add(8) {
         None => Err(PatchError::Overflow),
         Some(end) => if end <= size { Ok(end) } else { Err(PatchError::Outside) },
@@ -133,36 +133,36 @@ pub(super) fn patch_end(offset: usize, size: usize) -> Result<usize, PatchError>
 /// Check each node, variadic count or validity buffer before asking FlatBuffers for its entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (index < entries)))]
 // lean-link: arrow_validity = RTDB.Read.ValueColumns.entryPresent
-pub(super) fn in_inventory(index: usize, entries: usize) -> bool { index < entries }
+pub fn in_inventory(index: usize, entries: usize) -> bool { index < entries }
 
 /// The schema walk must consume the entire node, buffer and variadic count inventories.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> used == stated))]
-pub(super) fn exhausted(used: (usize, usize, usize), stated: (usize, usize, usize)) -> bool {
+pub fn exhausted(used: (usize, usize, usize), stated: (usize, usize, usize)) -> bool {
     used.0 == stated.0 && used.1 == stated.1 && used.2 == stated.2
 }
 
 /// A zero-length validity buffer denotes an omitted bitmap, including for a compressed batch.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expected == 0)))]
 // lean-link: arrow_validity = RTDB.Read.ValueColumns.noSelection
-pub(super) fn omitted(expected: usize) -> bool { expected == 0 }
+pub fn omitted(expected: usize) -> bool { expected == 0 }
 
 /// An LZ4 reader must be able to observe the first excess byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> expected < u64::MAX,
     out matches Some(limit) ==> limit == expected + 1,
 ))]
-pub(super) fn probe_limit(expected: u64) -> Option<u64> { expected.checked_add(1) }
+pub fn probe_limit(expected: u64) -> Option<u64> { expected.checked_add(1) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expected == decoded)))]
 // lean-link: arrow_validity = RTDB.Read.ValueColumns.sameExtent
-pub(super) fn decoded_exact(expected: usize, decoded: usize) -> bool { decoded == expected }
+pub fn decoded_exact(expected: usize, decoded: usize) -> bool { decoded == expected }
 
 /// How many of the first `rows` bits are clear. `None` where the bitmap holds fewer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> rows <= 8 * bitmap@.len(),
     out matches Some(nulls) ==> nulls == cleared(flags(bitmap@, rows as int)) && nulls <= rows,
 ))]
-pub(super) fn null_rows(bitmap: &[u8], rows: usize) -> Option<usize> {
+pub fn null_rows(bitmap: &[u8], rows: usize) -> Option<usize> {
     let whole = rows / 8;
     let rest = rows % 8;
     if bitmap.len() < whole || (rest != 0 && bitmap.len() == whole) { return None; }

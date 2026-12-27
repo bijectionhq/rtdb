@@ -3,7 +3,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_format::ipc::{ArrowFileWriter, inspect_file_reserved, write_file, write_stream, write_stream_to};
+use rtdb_ipc::{ArrowFileWriter, inspect_file_reserved, write_file, write_stream, write_stream_to};
 use rtdb_value::error::Anomaly;
 
 fn page() -> RecordBatch {
@@ -13,7 +13,7 @@ fn page() -> RecordBatch {
 #[test]
 fn uncompressed_ipc_refuses_span_lengths_that_differ_from_the_descriptor() {
     use arrow_schema::ArrowError;
-    use rtdb_format::ipc::{UncompressedBuffer::{Slice, Spans}, write_uncompressed_stream_from_buffers};
+    use rtdb_ipc::{UncompressedBuffer::{Slice, Spans}, write_uncompressed_stream_from_buffers};
 
     let schema = Schema::new(vec![Field::new("n", DataType::Int64, false)]);
     let values = [7u8; 8];
@@ -37,7 +37,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
     use arrow_array::Decimal128Array;
     use rtdb_arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
+    use rtdb_ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
     use rtdb_value::logical::{LogicalType, ScalarType};
 
     let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 });
@@ -66,7 +66,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
 fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
     use arrow_buffer::Buffer;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::ipc::{OwnedStream, funded::RetainedBytes};
+    use rtdb_ipc::{OwnedStream, funded::RetainedBytes};
 
     let batch = page();
     let memory = MemoryBudget::new(1 << 20);
@@ -94,7 +94,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
     use rtdb_arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use bytes::Bytes;
     use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-    use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
+    use rtdb_ipc::{OwnedStream, write_arrow_stream};
 
     struct ChargedFrame {
         bytes: Buffer,
@@ -159,7 +159,7 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
     use arrow_array::ArrayRef;
     use rtdb_arrow_ipc::{CompressionType, writer::IpcWriteOptions};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::ipc::{OwnedStream, write_arrow_stream};
+    use rtdb_ipc::{OwnedStream, write_arrow_stream};
 
     let batch = RecordBatch::try_from_iter([
         ("left", Arc::new(Int64Array::from(vec![1; 16_384])) as ArrayRef),
@@ -193,7 +193,7 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
 fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
     use arrow_array::ArrayRef;
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_format::ipc::OwnedStream;
+    use rtdb_ipc::OwnedStream;
 
     let fields = (0..1000).map(|index| Field::new(format!("v{index}"), DataType::Int64, true)).collect::<Vec<_>>();
     let columns = (0..1000).map(|index| Arc::new(Int64Array::from_iter((0..100).map(|row| (row == index / 10).then_some(i64::from(index))))) as ArrayRef).collect();
@@ -214,7 +214,8 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
 #[test]
 fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use std::collections::BTreeMap;
-    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, ArrowStream}};
+    use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::ArrowFile};
+    use rtdb_ipc::ArrowStream;
     use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
@@ -253,7 +254,8 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
     use arrow_array::{Array, MapArray, NullArray, StringArray, StructArray, UnionArray};
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};
     use arrow_schema::{Fields, UnionFields};
-    use rtdb_format::ipc::{ArrowFile, ArrowStream};
+    use rtdb_format::ipc::ArrowFile;
+    use rtdb_ipc::ArrowStream;
     use rtdb_value::value::Value;
 
     let legs = UnionFields::try_new([1, 4, 7], [Field::new("null", DataType::Null, true), Field::new("i64", DataType::Int64, false), Field::new("utf8", DataType::Utf8, false)]).unwrap();
@@ -293,7 +295,7 @@ fn incremental_sinks_match_buffered_canonical_end_markers() {
         [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
         "the stream ends with the canonical Arrow V5 end-of-stream marker"
     );
-    let mut decoded = rtdb_format::ipc::ArrowStream::open(streamed.into(), None).unwrap();
+    let mut decoded = rtdb_ipc::ArrowStream::open(streamed.into(), None).unwrap();
     assert_eq!(decoded.next().unwrap().unwrap(), batch);
     assert!(decoded.next().is_none());
 }
@@ -404,11 +406,11 @@ fn allocation_inspection_rejects_truncated_file_blocks_and_stream_messages() {
     let batch = page();
     let file = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let stream = write_stream(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-    assert!(rtdb_format::ipc::file_allocation_bound(&file).unwrap() > file.len());
-    assert!(rtdb_format::ipc::stream_allocation_bound(&stream).unwrap() > stream.len());
-    for length in [0, 1, 3, 9, file.len() - 1] { assert!(rtdb_format::ipc::file_allocation_bound(&file[..length]).is_err()); }
-    assert!(rtdb_format::ipc::stream_allocation_bound(&[0xff, 0xff, 0xff, 0xff]).is_err());
-    assert!(rtdb_format::ipc::stream_allocation_bound(&[0xff, 0xff, 0xff, 0x7f]).is_err());
+    assert!(rtdb_ipc::file_allocation_bound(&file).unwrap() > file.len());
+    assert!(rtdb_ipc::stream_allocation_bound(&stream).unwrap() > stream.len());
+    for length in [0, 1, 3, 9, file.len() - 1] { assert!(rtdb_ipc::file_allocation_bound(&file[..length]).is_err()); }
+    assert!(rtdb_ipc::stream_allocation_bound(&[0xff, 0xff, 0xff, 0xff]).is_err());
+    assert!(rtdb_ipc::stream_allocation_bound(&[0xff, 0xff, 0xff, 0x7f]).is_err());
 }
 
 #[test]
@@ -420,7 +422,7 @@ fn compressed_buffer_declared_size_is_budgeted_before_decoding() {
     writer.write(&batch).unwrap();
     writer.finish().unwrap();
     let mut bytes = writer.into_inner().unwrap();
-    assert!(rtdb_format::ipc::file_allocation_bound(&bytes).unwrap() > bytes.len());
+    assert!(rtdb_ipc::file_allocation_bound(&bytes).unwrap() > bytes.len());
     let layout = inspect_file_reserved(&mut std::io::Cursor::new(&bytes), |_| Ok(())).unwrap();
     assert!(layout.page_decoding_bounds[0] >= 1 << 20);
     let prefix = {
@@ -435,7 +437,7 @@ fn compressed_buffer_declared_size_is_budgeted_before_decoding() {
         body_start + buffer.offset() as usize
     };
     bytes[prefix..prefix + 8].copy_from_slice(&i64::MAX.to_le_bytes());
-    assert!(rtdb_format::ipc::file_allocation_bound(&bytes).is_err());
+    assert!(rtdb_ipc::file_allocation_bound(&bytes).is_err());
     assert!(inspect_file_reserved(&mut std::io::Cursor::new(bytes), |_| Ok(())).is_err());
 }
 
@@ -444,7 +446,7 @@ fn file_bounds_include_padding_between_the_message_header_and_body() {
     let batch = page();
     let mut bytes = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let original = inspect_file_reserved(&mut std::io::Cursor::new(&bytes), |_| Ok(())).unwrap();
-    let original_total = rtdb_format::ipc::file_allocation_bound(&bytes).unwrap();
+    let original_total = rtdb_ipc::file_allocation_bound(&bytes).unwrap();
     let padding = 1 << 20;
     let (body_start, block_position, mut block) = {
         let footer_length = rtdb_arrow_ipc::reader::read_footer_length(bytes[bytes.len() - 10..].try_into().unwrap()).unwrap();
@@ -457,7 +459,7 @@ fn file_bounds_include_padding_between_the_message_header_and_body() {
     bytes[block_position + padding..block_position + padding + block.0.len()].copy_from_slice(&block.0);
     let padded = inspect_file_reserved(&mut std::io::Cursor::new(&bytes), |_| Ok(())).unwrap();
     assert_eq!(padded.page_decoding_bounds[0] - original.page_decoding_bounds[0], padding * 16);
-    assert_eq!(rtdb_format::ipc::file_allocation_bound(&bytes).unwrap() - original_total, padding * 16);
+    assert_eq!(rtdb_ipc::file_allocation_bound(&bytes).unwrap() - original_total, padding * 16);
     let mut reader = rtdb_format::ipc::ArrowFile::open(bytes.into(), None).unwrap();
     assert_eq!(reader.read_page(0).unwrap(), batch);
 }
@@ -522,7 +524,7 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
     let schema = Arc::new(Schema::new(vec![Field::new("op", DataType::Union(fields, arrow_schema::UnionMode::Dense), false)]));
     let batch = RecordBatch::new_empty(Arc::clone(&schema));
     let bytes = write_stream(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-    let mut reader = rtdb_format::ipc::ArrowStream::open(Arc::from(bytes), None).unwrap();
+    let mut reader = rtdb_ipc::ArrowStream::open(Arc::from(bytes), None).unwrap();
     let batch = reader.next().unwrap().unwrap();
     assert_eq!(batch.num_rows(), 0);
     assert_eq!(batch.schema(), schema);

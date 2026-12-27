@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::{batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
+use rtdb_format::{batch::build_event_batch, metadata::MetadataBuilder};
+use rtdb_ipc::write_file;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};

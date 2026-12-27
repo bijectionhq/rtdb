@@ -1,27 +1,16 @@
-//! Pure verified decision steps carved from `format/src/ipc/read.rs`.
+//! Pure verified decision steps of the readers of Arrow files and streams.
 //!
-//! Covers sparse-file range bounds, retained block-slice acceptance, published directory
-//! footer agreement, identity projection checks, native metadata version matching,
-//! file-page and normalized-header decode routing, stream body alignment and copy policy,
+//! Covers retained block-slice acceptance, identity projection checks, native metadata version matching,
+//! normalized-header decode routing, stream body alignment and copy policy,
 //! ZSTD compression expansion checks, EOS marker validation, schema-less frame filtering,
 //! and post-normalization layout preservation.
 //!
-//! `verification/verus/format_col_engine_steps` mounts this file and `rust/crates/format` verifies it in place.
+//! `verification/verus/format_col_engine_steps` mounts this file and `rust/crates/ipc` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Routing choice for decoding one Arrow file page when an event projection may be active.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum FilePageRoute {
-    FullPage,
-    SelectDecoded,
-    DirectProjected,
-}
 
 /// Routing choice for decoding a block whose metadata header may have been normalized.
 #[derive(Clone, Copy)]
@@ -53,24 +42,6 @@ pub enum StreamSourceKind {
     Buffer,
 }
 
-/// Whether `SparseFile::read` has work to do at `position` within a file of `length` bytes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> !buffer_empty && position < length,
-))]
-pub fn sparse_read_in_bounds(buffer_empty: bool, position: u64, length: u64) -> bool {
-    !buffer_empty && position < length
-}
-
-/// Whether a sparse-file range `[start, start + range_len)` covers `position` without overflow.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (position >= start && (position - start) < range_len),
-))]
-pub fn sparse_range_covers(start: u64, range_len: u64, position: u64) -> bool {
-    position >= start && position - start < range_len
-}
-
 /// Whether `RangeReader::block_slice` may return the retained bytes directly without copying.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -86,28 +57,6 @@ pub fn block_slice_accepted(
     record && !range_empty && got_len == expected_len && align_offset == 0
 }
 
-/// Whether an open `ArrowFile` matches the published `PageDirectory` footer inventory.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (
-            same_schema
-            && same_version
-            && same_blocks
-            && same_dicts
-            && block_count == digest_count
-        ),
-))]
-pub fn directory_matches_footer(
-    same_schema: bool,
-    same_version: bool,
-    same_blocks: bool,
-    same_dicts: bool,
-    block_count: usize,
-    digest_count: usize,
-) -> bool {
-    same_schema && same_version && same_blocks && same_dicts && block_count == digest_count
-}
-
 /// Whether a column projection leaves every schema column in original order with no repeats.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
@@ -115,15 +64,6 @@ pub fn directory_matches_footer(
 ))]
 pub fn projection_is_identity(has_output_columns: bool, input_matches_range: bool) -> bool {
     !has_output_columns && input_matches_range
-}
-
-/// Whether an IPC schema contains both event marker columns (`_iid` and `op`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (has_iid && has_op),
-))]
-pub fn has_event_markers(has_iid: bool, has_op: bool) -> bool {
-    has_iid && has_op
 }
 
 /// Whether a block message version is native to the file footer (exact match or V1 footer).
@@ -135,40 +75,7 @@ pub fn version_is_native(message_matches_footer: bool, footer_is_v1: bool) -> bo
     message_matches_footer || footer_is_v1
 }
 
-/// Selects the decode path for `PageDecoder::decode_file_page`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is FullPage <==> !has_event_projection,
-        out is SelectDecoded <==> (has_event_projection && non_identity_projection),
-        out is DirectProjected <==> (has_event_projection && !non_identity_projection),
-))]
-pub fn file_page_decode_route(
-    has_event_projection: bool,
-    non_identity_projection: bool,
-) -> FilePageRoute {
-    if !has_event_projection {
-        FilePageRoute::FullPage
-    } else if non_identity_projection {
-        FilePageRoute::SelectDecoded
-    } else {
-        FilePageRoute::DirectProjected
-    }
-}
-
-/// Whether a union leg qualifies for narrowing the `put` struct projection.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (is_put_leg && is_struct && has_omitted_field),
-))]
-pub fn narrow_put_matches(
-    is_put_leg: bool,
-    is_struct: bool,
-    has_omitted_field: bool,
-) -> bool {
-    is_put_leg && is_struct && has_omitted_field
-}
-
-/// Selects how `PageDecoder::decode_prepared_header` applies an optional normalized header.
+/// Selects how `FilePages::decode_prepared_header` applies an optional normalized header.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is UseOriginal <==> !has_normalized,

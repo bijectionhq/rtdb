@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/format/src/ipc/record_spans_step.rs"]
+#[path = "../../../rust/crates/ipc/src/record_spans_step.rs"]
 mod record_spans_step;
 #[path = "../../../rust/crates/unit-store/src/passthrough_step.rs"]
 mod passthrough_step;

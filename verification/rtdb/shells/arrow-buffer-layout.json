@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/ipc_decimal.rs"
+        "rust/crates/ipc/src/decimal.rs"
       ],
       "require": {
         "the wire schema removes both annotations only after recording each decimal": "if let Some\\(parameters\\) = decimal_field_parameters\\(&field\\)\\? \\{ decimals\\.push\\(parameters\\); \\}\\s*let mut metadata = field\\.metadata\\(\\)\\.clone\\(\\);\\s*metadata\\.remove\\(INTERNAL_DECIMAL_SCALE_KEY\\);\\s*metadata\\.remove\\(INTERNAL_DECIMAL_PRECISION_KEY\\);\\s*field\\.set_metadata\\(metadata\\);",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/admission.rs"
+        "rust/crates/ipc/src/admission.rs"
       ],
       "require": {
         "a buffer is cut from its body only at the judged place, and decodes to the judged length": "let span = placed\\(buffer\\.offset\\(\\), buffer\\.length\\(\\), body_length\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*let length = span\\.len\\(\\);\\s*if !prefixed\\(length, compressed\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\? \\{ return Ok\\(\\(span, length, false\\)\\); \\}\\s*let stated = compressed_length\\(span\\.start\\)\\.map_err\\(BufferLayoutError::Read\\)\\?;\\s*let \\(decoded, decompresses\\) = content\\(length, stated\\)\\.map_err\\(BufferLayoutError::Unfit\\)\\?;\\s*Ok\\(\\(span, decoded, decompresses\\)\\)",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/flight.rs"
+        "rust/crates/grpc/src/flight.rs"
       ],
       "require": {
         "a Flight message is admitted only after each buffer that a codec makes was read to its stated length": "let \\(span, expected, decompresses\\) = buffer_layout\\(body, buffer, true\\)\\?;\\s*if !decompresses \\{ continue; \\}\\s*let frame = body\\.get\\(span\\.start \\+ 8\\.\\.span\\.end\\)[^;]*;\\s*check_lz4_frame\\(frame, expected\\)\\.map_err\\("
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/copy_input.rs"
+        "rust/crates/pg-codec/src/copy_input.rs"
       ],
       "require": {
         "a COPY file is charged for the judged layout of each buffer, read from its own place": "let \\(_, decoded, _\\) = checked_buffer_layout\\(buffer, body_bytes, compressed, \\|start\\| \\{\\s*reader\\.seek\\(SeekFrom::Start\\(body \\+ start as u64\\)\\)\\?;[\\s\\S]*?let bytes = decoded_buffer_bound\\(decoded\\)\\.ok_or\\(CopyInputError::Framing\\(\"Arrow decompression allocation overflow\"\\)\\)\\?;\\s*bound = add\\(bound, bytes\\)\\?;"
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/ipc/allocation.rs"
+        "rust/crates/ipc/src/allocation.rs"
       ],
       "require": {
         "COPY includes four copies of each decoded buffer and its overhead": "fn decoded_buffer_bound\\(length: usize\\) -> Option<usize> \\{ addressed\\(4 \\* length as u128 \\+ 512\\) \\}"

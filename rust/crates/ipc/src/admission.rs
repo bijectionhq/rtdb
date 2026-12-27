@@ -20,9 +20,11 @@ use super::{
         BlockCopies, FrameCost, StreamCost, arrow_descriptors, decoded_buffer_bound, full_bound, message_base, metadata_bound,
         opening_bound, row_descriptors,
     },
-    buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed}, decoded_schema, funded::sole_grant, invalid, nulls, read_error, within,
+    buffer_layout::{LayoutFault, content, decoded_after, placed, prefixed}, decoded_schema,
+    file::{block_header, file_block, read_footer_place},
+    funded::sole_grant, invalid, nulls, read_error, within,
     read::{
-        OwnedStream, StreamSource, block_header, decode_schema_message, file_block, read_footer_place, revalidate_normalized_message,
+        OwnedStream, StreamSource, decode_schema_message, revalidate_normalized_message,
         message_fault, stream_batch_header, stream_batch_needs_normalization, validate_decimal_metadata,
     },
 };
@@ -81,22 +83,22 @@ pub fn inspect_file_reserved<R: Read + Seek + ?Sized, G>(reader: &mut R, mut res
     Ok(layout)
 }
 
-pub(super) fn footer_blocks<'a>(footer: &rtdb_arrow_ipc::Footer<'a>) -> impl Iterator<Item = (&'a rtdb_arrow_ipc::Block, bool)> {
+pub fn footer_blocks<'a>(footer: &rtdb_arrow_ipc::Footer<'a>) -> impl Iterator<Item = (&'a rtdb_arrow_ipc::Block, bool)> {
     footer.dictionaries().into_iter().flatten().map(|block| (block, true))
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, false)))
 }
 
-pub(super) fn data_block(block: &rtdb_arrow_ipc::Block, footer_start: u64) -> Result<FileBlock> {
+pub fn data_block(block: &rtdb_arrow_ipc::Block, footer_start: u64) -> Result<FileBlock> {
     file_block(block, 0..footer_start).map_err(invalid)
 }
 
 impl FileLayout {
-    pub(super) fn empty(footer_length: usize) -> Self {
+    pub fn empty(footer_length: usize) -> Self {
         Self { footer_encoded_bytes: admission_step::footer_encoded_bytes(footer_length), dictionary_encoded_bytes: 0, page_encoded_bytes: Vec::new(),
             dictionary_decoding_bound: 0, page_decoding_bounds: Vec::new(), uncompressed: true }
     }
 
-    pub(super) fn add_block(
+    pub fn add_block(
         &mut self, reader: &mut (impl Read + Seek + ?Sized), extent: FileBlock, header_end: usize,
         dictionary: bool, message: &rtdb_arrow_ipc::Message<'_>,
     ) -> Result<()> {
@@ -131,18 +133,18 @@ struct AdmittedFrame<'a> {
     storage: usize,
 }
 
-pub(super) struct StreamAdmission<'a> {
+pub struct StreamAdmission<'a> {
     frames: Result<PaidVec<AdmittedFrame<'a>>>,
     cost: StreamCost,
     bufferless_fields: Option<usize>,
 }
 
 impl<'a> StreamAdmission<'a> {
-    pub(super) fn new(memory: &Arc<MemoryBudget>) -> Self {
+    pub fn new(memory: &Arc<MemoryBudget>) -> Self {
         Self { frames: Ok(PaidVec::new(memory)), cost: StreamCost::none(), bufferless_fields: None }
     }
 
-    pub(super) fn new_with_schema(memory: &Arc<MemoryBudget>, schema: &Schema) -> Self {
+    pub fn new_with_schema(memory: &Arc<MemoryBudget>, schema: &Schema) -> Self {
         let bufferless_fields = schema.fields().iter()
             .all(|field| matches!(field.data_type(), DataType::Null))
             .then_some(schema.fields().len());
@@ -184,7 +186,7 @@ impl<'a> StreamAdmission<'a> {
         Ok(cost)
     }
 
-    pub(super) fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
+    pub fn push(&mut self, source: StreamSource<'a>, frame: StreamFrame<'a>) -> Result<()> {
         let body = within(source.bytes(), frame.body.clone())?;
         let message = &frame.message;
         let header_work = addressable(metadata_bound(frame.header.len()))?;
@@ -208,7 +210,7 @@ impl<'a> StreamAdmission<'a> {
         Ok(())
     }
 
-    pub(super) fn decode(self, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
+    pub fn decode(self, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let mut frames = self.frames?.into_iter();
         let first = frames.next().ok_or_else(|| invalid("Arrow stream has no schema"))?;
         if !first.frame.body.is_empty() { return Err(invalid("Arrow schema has a body")); }
@@ -230,7 +232,7 @@ impl<'a> StreamAdmission<'a> {
         Ok(OwnedStream { schema, pages, _schema_reservation: schema_charge })
     }
 
-    pub(super) fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
+    pub fn decode_with_schema(self, schema: SchemaRef, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let frames = self.frames?;
         let schema_charge = memory.reserve(retained_stream_schema_bound(&schema)?)?;
         let bound = addressable(self.cost.reserved(0))?;
@@ -356,7 +358,7 @@ fn stream_metadata_bound<'a>(entries: impl Iterator<Item = rtdb_arrow_ipc::KeyVa
     })
 }
 
-pub(super) fn retained_stream_schema_bound(schema: &Schema) -> Result<usize> {
+pub fn retained_stream_schema_bound(schema: &Schema) -> Result<usize> {
     let metadata = schema.metadata();
     let slots = allocation_mul(metadata.capacity(), 64)?;
     let bytes = metadata.iter().try_fold(allocation_add(256, slots)?, |bytes, (key, value)| {
@@ -365,7 +367,7 @@ pub(super) fn retained_stream_schema_bound(schema: &Schema) -> Result<usize> {
     schema.fields().iter().try_fold(bytes, |bytes, field| allocation_add(bytes, allocation_add(64, field.size())?))
 }
 
-pub(super) fn contains_dense_union(ty: &DataType) -> bool {
+pub fn contains_dense_union(ty: &DataType) -> bool {
     match ty {
         DataType::Union(_, UnionMode::Dense) => true,
         DataType::Union(legs, UnionMode::Sparse) => legs.iter().any(|(_, field)| contains_dense_union(field.data_type())),
@@ -390,7 +392,7 @@ fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: 
 /// The decoder slices the buffers of an uncompressed block out of its bytes. It copies the block at most once, to where its
 /// body is aligned, and then only the buffers whose own offset is not. A block it does not copy lies as it was lent, so
 /// there each buffer may need a copy. The metadata is counted sixteen times, which covers its place in each copy.
-pub(super) fn block_message_bound(
+pub fn block_message_bound(
     message: &rtdb_arrow_ipc::Message<'_>, metadata_length: usize, body_length: usize, compressed_length: impl FnMut(usize) -> Result<i64>,
 ) -> Result<usize> {
     let Some(batch) = stream_batch_header(message).filter(|batch| batch.compression().is_none()) else {
@@ -435,7 +437,7 @@ fn record_field_bound(mut bound: usize, batch: rtdb_arrow_ipc::RecordBatch<'_>, 
 
 /// Bounds field descriptors and validity bitmap scratch for record decoding.
 /// The caller also reserves IPC buffer storage and any compression workspace.
-pub(super) fn record_batch_descriptor_bound(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+pub fn record_batch_descriptor_bound(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
     record_field_bound(0, batch, arrow_descriptors)
 }
 
@@ -452,7 +454,7 @@ fn visit_decoded_buffer_lengths(batch: rtdb_arrow_ipc::RecordBatch<'_>, body_len
     Ok(())
 }
 
-pub(super) fn codec_workspace(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
+pub fn codec_workspace(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<usize> {
     match batch.compression() {
         None => Ok(0),
         Some(compression) => codec_workspace_bytes(compression.codec())
@@ -460,7 +462,7 @@ pub(super) fn codec_workspace(batch: rtdb_arrow_ipc::RecordBatch<'_>) -> Result<
     }
 }
 
-pub(super) fn codec_workspace_bytes(codec: rtdb_arrow_ipc::CompressionType) -> Option<usize> {
+pub fn codec_workspace_bytes(codec: rtdb_arrow_ipc::CompressionType) -> Option<usize> {
     let tag = match codec {
         rtdb_arrow_ipc::CompressionType::LZ4_FRAME => 0,
         rtdb_arrow_ipc::CompressionType::ZSTD => 1,
@@ -469,7 +471,7 @@ pub(super) fn codec_workspace_bytes(codec: rtdb_arrow_ipc::CompressionType) -> O
     admission_step::codec_workspace_for_kind(tag)
 }
 
-pub(super) fn compressed_buffer_length(body: &[u8], start: usize) -> Result<i64> {
+pub fn compressed_buffer_length(body: &[u8], start: usize) -> Result<i64> {
     let prefix: [u8; 8] = body.get(start..allocation_add(start, 8)?).ok_or_else(|| invalid("Compressed Arrow buffer has no length"))?.try_into().map_err(invalid)?;
     Ok(i64::from_le_bytes(prefix))
 }
@@ -479,7 +481,7 @@ fn decoded_buffer_length(buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, co
     Ok((decoded, decompresses))
 }
 
-pub(super) fn decoded_buffer_span(
+pub fn decoded_buffer_span(
     buffer: &rtdb_arrow_ipc::Buffer, body_length: usize, compressed: bool,
     compressed_length: impl FnOnce(usize) -> Result<i64>,
 ) -> Result<(Range<usize>, usize, bool)> {
@@ -492,16 +494,16 @@ pub(super) fn decoded_buffer_span(
     })
 }
 
-pub(super) const NOT_A_COUNT: &str = "An Arrow buffer states a negative offset or length, or one too large to address";
+pub const NOT_A_COUNT: &str = "An Arrow buffer states a negative offset or length, or one too large to address";
 
-pub(super) enum BufferLayoutError<E> {
+pub enum BufferLayoutError<E> {
     Unfit(LayoutFault),
     Read(E),
 }
 
 /// Where `buffer` lies in its body, how many bytes it decodes to, and whether a codec makes them. `compressed_length` reads
 /// the length that stands at the start of a compressed buffer.
-pub(super) fn checked_buffer_layout<E>(
+pub fn checked_buffer_layout<E>(
     buffer: &rtdb_arrow_ipc::Buffer,
     body_length: usize,
     compressed: bool,
@@ -515,12 +517,12 @@ pub(super) fn checked_buffer_layout<E>(
     Ok((span, decoded, decompresses))
 }
 
-pub(super) fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
+pub fn validate_lz4_lengths(message: &rtdb_arrow_ipc::Message<'_>, body: &[u8]) -> Result<()> {
     let Some(batch) = message.header_as_record_batch().or_else(|| message.header_as_dictionary_batch().and_then(|batch| batch.data())) else { return Ok(()); };
     validate_lz4_batch(batch, body)
 }
 
-pub(super) fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
+pub fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &[u8]) -> Result<()> {
     if !batch.compression().is_some_and(|compression| compression.codec() == rtdb_arrow_ipc::CompressionType::LZ4_FRAME) { return Ok(()); }
     if let Some(buffers) = batch.buffers() {
         for buffer in buffers {
@@ -533,7 +535,7 @@ pub(super) fn validate_lz4_batch(batch: rtdb_arrow_ipc::RecordBatch<'_>, body: &
     Ok(())
 }
 
-pub(super) fn validate_lz4_frame(bytes: &[u8], expected: usize) -> Result<()> {
+pub fn validate_lz4_frame(bytes: &[u8], expected: usize) -> Result<()> {
     check_lz4_frame(bytes, expected).map_err(|error| match error {
         Lz4FrameError::Read(error) => invalid(error),
         Lz4FrameError::Oversize => invalid("LZ4 data exceeds its declared Arrow buffer length"),
@@ -541,13 +543,13 @@ pub(super) fn validate_lz4_frame(bytes: &[u8], expected: usize) -> Result<()> {
     })
 }
 
-pub(super) enum Lz4FrameError {
+pub enum Lz4FrameError {
     Read(std::io::Error),
     Oversize,
     Short,
 }
 
-pub(super) fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(), Lz4FrameError> {
+pub fn check_lz4_frame(bytes: &[u8], expected: usize) -> std::result::Result<(), Lz4FrameError> {
     let mut blocks = Lz4Blocks::new(bytes);
     let mut decoded = 0usize;
     loop {
@@ -577,7 +579,7 @@ fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Option
     Ok(bound)
 }
 
-pub(super) fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut visit: impl FnMut(StreamFrame<'a>) -> Result<()>) -> Result<()> {
+pub fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut visit: impl FnMut(StreamFrame<'a>) -> Result<()>) -> Result<()> {
     let mut position = 0;
     while position < bytes.len() {
         let Some(frame) = stream_message(bytes, &mut position)? else {
@@ -591,13 +593,13 @@ pub(super) fn visit_stream_frames<'a>(bytes: &'a [u8], terminated: bool, mut vis
     if admission_step::stream_eof_valid(terminated) { Ok(()) } else { Err(invalid("IPC stream has no end marker")) }
 }
 
-pub(super) struct StreamFrame<'a> {
-    pub(super) header: &'a [u8],
-    pub(super) message: rtdb_arrow_ipc::Message<'a>,
-    pub(super) body: Range<usize>,
+pub struct StreamFrame<'a> {
+    pub header: &'a [u8],
+    pub message: rtdb_arrow_ipc::Message<'a>,
+    pub body: Range<usize>,
 }
 
-pub(super) fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<StreamFrame<'a>>> {
+pub fn stream_message<'a>(bytes: &'a [u8], position: &mut usize) -> Result<Option<StreamFrame<'a>>> {
     let place = metadata_place(bytes, *position).map_err(|fault| message_fault(fault, "Arrow stream metadata is truncated"))?;
     if place.is_empty() {
         *position = place.end;
@@ -631,8 +633,8 @@ pub fn file_allocation_bound(bytes: &[u8]) -> Result<usize> {
 }
 
 /// A bound that some `usize` holds.
-pub(super) fn addressable<T>(bound: Option<T>) -> Result<T> { bound.ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
-pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_add(left, right)) }
-pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_mul(left, right)) }
+pub fn addressable<T>(bound: Option<T>) -> Result<T> { bound.ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
+pub fn allocation_add(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_add(left, right)) }
+pub fn allocation_mul(left: usize, right: usize) -> Result<usize> { addressable(admission_step::checked_allocation_mul(left, right)) }
 
-pub(super) fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }
+pub fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }

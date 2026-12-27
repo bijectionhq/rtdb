@@ -3,12 +3,8 @@ use std::sync::Arc;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
-use rtdb_format::{
-    DataFormat, EventFile,
-    event_file::sniff_reader_format,
-    ipc::{ArrowFile, inspect_file_reserved},
-    parquet::ParquetEventFile,
-};
+use rtdb_format::{DataFormat, EventFile, event_file::sniff_reader_format, ipc::ArrowFile, parquet::ParquetEventFile};
+use rtdb_ipc::inspect_file_reserved;
 use rtdb_value::error::Result;
 
 pub fn open_input(
@@ -75,9 +71,9 @@ mod tests {
     use rtdb_format::{
         batch::{EventBatch, build_event_batch},
         event::{StoredEvent, StoredOperation},
-        ipc::write_file,
         parquet::write_parquet_file,
     };
+    use rtdb_ipc::write_file;
     use rtdb_value::{
         id::Iid,
         logical::{LogicalType, ScalarType},

@@ -1,6 +1,6 @@
 use std::{io::Cursor, sync::Arc};
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_format::ipc;
+use rtdb_format::ipc::ArrowFile;
 
 fn schema() -> Schema {
     Schema::new(vec![Field::new("items",DataType::List(Arc::new(Field::new("item",DataType::Struct(vec![Field::new("value",DataType::Decimal256(2,1),true)].into()),true))),true)])
@@ -30,34 +30,34 @@ fn file_positions(bytes: &[u8]) -> [usize;3] {
 #[test]
 fn nested_invalid_decimal_width_is_rejected_before_native_unchecked_narrowing() {
     for (field,value) in [(2,0i32),(2,512)] {
-        let mut stream = ipc::write_stream(&schema(),&[], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let mut stream = rtdb_ipc::write_stream(&schema(),&[], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let position = stream_positions(&stream)[field];
         stream[position..position+4].copy_from_slice(&value.to_le_bytes());
-        assert_eq!(ipc::read_schema_message(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::stream_allocation_bound(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::ArrowStream::open(stream.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(rtdb_ipc::read_schema_message(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(rtdb_ipc::stream_allocation_bound(&stream).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(rtdb_ipc::ArrowStream::open(stream.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
 
-        let mut file = ipc::write_file(&schema(),&[], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let mut file = rtdb_ipc::write_file(&schema(),&[], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let position = file_positions(&file)[field];
         file[position..position+4].copy_from_slice(&value.to_le_bytes());
-        assert_eq!(ipc::file_allocation_bound(&file).unwrap_err().code.name,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::inspect_file(&mut Cursor::new(&file)).unwrap_err().code.name,"rtdb.format/decimal-metadata");
-        assert_eq!(ipc::ArrowFile::open(file.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(rtdb_ipc::file_allocation_bound(&file).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(rtdb_ipc::inspect_file(&mut Cursor::new(&file)).unwrap_err().code.name,"rtdb.format/decimal-metadata");
+        assert_eq!(ArrowFile::open(file.into(),None).err().unwrap().code.name,"rtdb.format/decimal-metadata");
     }
 }
 
 #[test]
 fn nested_external_decimal_scales_are_derived_from_real_wire_metadata() {
     for scale in [i32::MIN, -129, 128, i32::MAX] {
-        let mut message = ipc::write_schema_message(&schema()).unwrap();
+        let mut message = rtdb_ipc::write_schema_message(&schema()).unwrap();
         let position = stream_positions(&message)[1];
         message[position..position+4].copy_from_slice(&scale.to_le_bytes());
-        let decoded = ipc::read_schema_message(&message).unwrap();
+        let decoded = rtdb_ipc::read_schema_message(&message).unwrap();
         let DataType::List(item) = decoded.field(0).data_type() else { panic!("Expected list") };
         let DataType::Struct(children) = item.data_type() else { panic!("Expected struct") };
         assert_eq!(rtdb_value::decimal_arrow::decimal_scale(&children[0]).unwrap(), Some(scale));
         assert_eq!(children[0].data_type(), &DataType::Decimal256(2, 1));
-        assert_eq!(ipc::write_schema_message(&decoded).unwrap(), message);
+        assert_eq!(rtdb_ipc::write_schema_message(&decoded).unwrap(), message);
     }
 }
 
@@ -70,11 +70,11 @@ fn reserved_scale_metadata_cannot_override_external_decimal_metadata() {
         let schema = if schema_level { Schema::new_with_metadata(vec![field], metadata) } else { Schema::new(vec![field.with_metadata(metadata)]) };
         let writer = rtdb_arrow_ipc::writer::StreamWriter::try_new(Vec::new(), &schema).unwrap();
         let bytes = writer.into_inner().unwrap();
-        assert!(ipc::read_schema_message(&bytes).is_err());
-        assert!(ipc::stream_allocation_bound(&bytes).is_err());
+        assert!(rtdb_ipc::read_schema_message(&bytes).is_err());
+        assert!(rtdb_ipc::stream_allocation_bound(&bytes).is_err());
         let mut writer = rtdb_arrow_ipc::writer::FileWriter::try_new(Vec::new(), &schema).unwrap();
         writer.finish().unwrap();
-        assert!(ipc::ArrowFile::open(writer.into_inner().unwrap().into(), None).is_err());
+        assert!(ArrowFile::open(writer.into_inner().unwrap().into(), None).is_err());
     }
     }
 }
@@ -82,26 +82,26 @@ fn reserved_scale_metadata_cannot_override_external_decimal_metadata() {
 #[test]
 fn nested_external_signed_precision_is_derived_from_real_wire_metadata() {
     for precision in [i32::MIN, -1, 0, 77, 255, 256, i32::MAX] {
-        let mut message = ipc::write_schema_message(&schema()).unwrap();
+        let mut message = rtdb_ipc::write_schema_message(&schema()).unwrap();
         let position = stream_positions(&message)[0];
         message[position..position+4].copy_from_slice(&precision.to_le_bytes());
-        let decoded = ipc::read_schema_message(&message).unwrap();
+        let decoded = rtdb_ipc::read_schema_message(&message).unwrap();
         let DataType::List(item) = decoded.field(0).data_type() else { panic!("Expected list") };
         let DataType::Struct(children) = item.data_type() else { panic!("Expected struct") };
         assert_eq!(rtdb_value::decimal_arrow::decimal_field_parameters(&children[0]).unwrap().unwrap().precision, precision);
         assert_eq!(children[0].data_type(), &DataType::Decimal256(rtdb_value::decimal_arrow::decimal_storage_precision(precision), 1));
-        if precision != 0 { assert_eq!(ipc::write_schema_message(&decoded).unwrap(), message); }
+        if precision != 0 { assert_eq!(rtdb_ipc::write_schema_message(&decoded).unwrap(), message); }
     }
 }
 
 #[test]
 fn zero_precision_and_scale_larger_than_precision_survive_metadata_preflight() {
     for (precision,scale) in [(0,-128),(0,127),(1,3)] {
-        let mut message = ipc::write_schema_message(&schema()).unwrap();
+        let mut message = rtdb_ipc::write_schema_message(&schema()).unwrap();
         let [precision_position,scale_position,_] = stream_positions(&message);
         message[precision_position..precision_position+4].copy_from_slice(&i32::to_le_bytes(precision));
         message[scale_position..scale_position+4].copy_from_slice(&i32::to_le_bytes(scale));
-        let decoded = ipc::read_schema_message(&message).unwrap();
+        let decoded = rtdb_ipc::read_schema_message(&message).unwrap();
         let DataType::List(item) = decoded.field(0).data_type() else { panic!("Expected list") };
         let DataType::Struct(children) = item.data_type() else { panic!("Expected struct") };
         assert_eq!(children[0].data_type(),&DataType::Decimal256(precision as u8,scale as i8));

@@ -470,7 +470,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale: 200, bit_width: 128 });
         let encoded = encode_table_schema([("amount", &decimal)], &memory).unwrap();
-        let decoded = rtdb_format::ipc::read_schema_message(&encoded).unwrap();
+        let decoded = rtdb_ipc::read_schema_message(&encoded).unwrap();
         assert_eq!(rtdb_columnar::from_field(decoded.field(0)).unwrap(), decimal);
         let length = i32::from_le_bytes(encoded[4..8].try_into().unwrap()) as usize;
         let message = rtdb_arrow_ipc::root_as_message(&encoded[8..8 + length]).unwrap();

@@ -3,19 +3,19 @@
   "caller_sources": [
     "rust/crates/format/src/batch/columns.rs",
     "rust/crates/format/src/batch_ipc/slice.rs",
-    "rust/crates/format/src/ipc/canonical.rs",
-    "rust/crates/format/src/ipc/decoded_schema.rs",
-    "rust/crates/format/src/ipc/record_spans.rs"
+    "rust/crates/ipc/src/canonical.rs",
+    "rust/crates/ipc/src/decoded_schema.rs",
+    "rust/crates/ipc/src/record_spans.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
-    "proof::slice_rules::leg_spans": "rust/crates/format/src/ipc/slice_rules.rs",
-    "proof::slice_rules::cleaned_last_byte": "rust/crates/format/src/ipc/slice_rules.rs",
-    "proof::slice_rules::partial_bitmap_span": "rust/crates/format/src/ipc/slice_rules.rs",
-    "proof::slice_rules::span_bitmap_matches": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::slice_rules::moved_offset": "rust/crates/ipc/src/slice_rules.rs",
+    "proof::slice_rules::leg_spans": "rust/crates/ipc/src/slice_rules.rs",
+    "proof::slice_rules::cleaned_last_byte": "rust/crates/ipc/src/slice_rules.rs",
+    "proof::slice_rules::partial_bitmap_span": "rust/crates/ipc/src/slice_rules.rs",
+    "proof::slice_rules::span_bitmap_matches": "rust/crates/ipc/src/slice_rules.rs",
     "proof::laws::a_list_keeps_its_length": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::a_row_finds_its_value": "verification/verus/arrow_slice_rules/laws.rs",
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
@@ -23,26 +23,26 @@
   "controls": {
     "partial_bitmap_span": {
       "defect": "The last byte is taken from the start of the buffer instead of the slice.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "find": "Some((first, first + rows / 8))", "replace": "Some((first, rows / 8))"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "function": "partial_bitmap_span", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/slice_rules.rs", "find": "Some((first, first + rows / 8))", "replace": "Some((first, rows / 8))"}],
+      "expect": [{"file": "rust/crates/ipc/src/slice_rules.rs", "function": "partial_bitmap_span", "category": "postcondition not satisfied"}]
     },
     "span_bitmap_matches": {
       "defect": "Exact spans accept a missing final bitmap byte.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "find": "if last >= buffer.len() { return false; }", "replace": "if last >= buffer.len() { return true; }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/slice_rules.rs", "function": "span_bitmap_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/slice_rules.rs", "find": "if last >= buffer.len() { return false; }", "replace": "if last >= buffer.len() { return true; }"}],
+      "expect": [{"file": "rust/crates/ipc/src/slice_rules.rs", "function": "span_bitmap_matches", "category": "postcondition not satisfied"}]
     },
     "an_offset_keeps_its_old_start": {
       "defect": "The offset is not counted from the first one.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "before.checked_add(offset - first)",
           "replace": "before.checked_add(offset)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "moved_offset",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "The offset that begins the slice is refused.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "if offset < first { return None; }",
           "replace": "if offset <= first { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "moved_offset",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "The bits behind the last row are written as they lie.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "if clean == last { None } else { Some(clean) }",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "cleaned_last_byte",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "A byte that is clean is reported as another one.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "if clean == last { None } else { Some(clean) }",
           "replace": "Some(clean)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "cleaned_last_byte",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "A row that lies behind a gap in its leg is taken.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "else if ends[leg] != place { return None; }",
           "replace": "else if ends[leg] > place { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "leg_spans",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -154,14 +154,14 @@
       "defect": "The end of a leg is the place of its last row, which is left out.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "find": "ends[leg] = place + 1;",
           "replace": "ends[leg] = place;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "file": "rust/crates/ipc/src/slice_rules.rs",
           "function": "leg_spans",
           "category": "invariant not satisfied at end of loop body"
         }

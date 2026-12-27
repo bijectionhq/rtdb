@@ -26,7 +26,8 @@ use uuid::Uuid;
 
 use rtdb_value::object::PhysicalObjectName;
 
-use rtdb_format::{arrow_tail::footer_in, ipc::{block_header, file_block}, probe::prefetch_read_l1};
+use rtdb_format::probe::prefetch_read_l1;
+use rtdb_ipc::{arrow_tail::footer_in, block_header, file_block};
 use rtdb_value::field;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]

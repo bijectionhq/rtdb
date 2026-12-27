@@ -1,8 +1,9 @@
 //! End-to-end laws over the pure decision modules carved out of `columnar/src/batch.rs`,
-//! `format/src/ipc/read.rs`, `format/src/metadata.rs`, and `format/src/batch.rs`.
+//! `ipc/src/read.rs`, `format/src/ipc/file.rs`, `format/src/metadata.rs`, and `format/src/batch.rs`.
 
 use crate::col_batch_step::*;
 use crate::fmt_batch_step::*;
+use crate::ipc_file_step::*;
 use crate::ipc_read_step::*;
 use crate::metadata_step::*;
 use vstd::prelude::*;

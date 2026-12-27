@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/typed/src/submit/decision_step.rs"]
 mod decision_step;
-#[path = "../../../rust/crates/format/src/errors_step.rs"]
+#[path = "../../../rust/crates/ipc/src/errors_step.rs"]
 mod errors_step;
 #[path = "../../../rust/crates/effects/src/plaintext_hold_step.rs"]
 mod plaintext_hold_step;

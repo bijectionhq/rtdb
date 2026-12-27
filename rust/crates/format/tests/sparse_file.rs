@@ -3,7 +3,8 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
-use rtdb_format::ipc::{ArrowFile, PageDecoder, SparseFile, inspect_file_reserved, write_file};
+use rtdb_format::ipc::{ArrowFile, PageDecoder, SparseFile};
+use rtdb_ipc::{inspect_file_reserved, write_file};
 
 #[test]
 fn a_file_opened_from_its_footer_reads_a_page_from_that_page_s_bytes_alone() {

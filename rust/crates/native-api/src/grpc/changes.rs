@@ -271,7 +271,7 @@ fn write_values<'a>(
     let schema = wire::schema_bound(batch.schema().as_ref()).map_err(status::map_status)?;
     let size = image_allocation(step::stream_charge(arrays, schema))?;
     let charge = memory.reserve(size).map_err(rtdb_wire::grpc::anomaly)?;
-    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), memory)
+    let bytes = rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), memory)
         .map_err(rtdb_wire::grpc::anomaly)?;
     Ok(wire::retain(bytes, charge))
 }

@@ -4,9 +4,9 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/decimal_storage.rs"]
 pub mod decimal_storage;
-#[path = "../../../rust/crates/format/src/ipc_decimal/patch.rs"]
+#[path = "../../../rust/crates/ipc/src/decimal/patch.rs"]
 mod decimal_patch;
-#[path = "../../../rust/crates/format/src/ipc_decimal_step.rs"]
+#[path = "../../../rust/crates/ipc/src/decimal_step.rs"]
 mod ipc_decimal_step;
 #[path = "../../../rust/crates/lang/src/regex_step.rs"]
 mod regex_step;

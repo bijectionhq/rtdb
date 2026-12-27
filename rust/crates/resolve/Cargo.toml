@@ -62,6 +62,7 @@ rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-tx = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
 rtdb-xtql.workspace = true
+rtdb-ipc.workspace = true
 
 [lints]
 workspace = true

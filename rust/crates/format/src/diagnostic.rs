@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
-use crate::ipc::funded::RetainedBytes;
+use rtdb_ipc::funded::RetainedBytes;
 use rtdb_value::error::{Anomaly, Result};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

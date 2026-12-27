@@ -1,7 +1,7 @@
 use rtdb_value::{time::{EventHeader, Interval}, logical::{ListKind, LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use rtdb_format::event::{EncodedEvent, PageEvent, PutColumn, StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, build_event_batch_with_recency, copy_encoded_batch_with_recency, copy_event_batch_with_recency, copy_compaction_batch};
-use rtdb_format::ipc::write_file;
+use rtdb_ipc::write_file;
 
 #[test]
 fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
@@ -256,7 +256,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
     let reference = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let file = tempfile::NamedTempFile::new().unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 19);
-    let mut writer = rtdb_format::ipc::ArrowFileWriter::new_reserved(file.reopen().unwrap(), batch.schema_ref(), &memory).unwrap();
+    let mut writer = rtdb_ipc::ArrowFileWriter::new_reserved(file.reopen().unwrap(), batch.schema_ref(), &memory).unwrap();
     let body = rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref()).unwrap()
         + 4 * batch.columns().iter().map(|column| column.get_array_memory_size()).sum::<usize>();
     let fill = memory.reserve(memory.limit_bytes() - memory.used_bytes() - body + 1).unwrap();

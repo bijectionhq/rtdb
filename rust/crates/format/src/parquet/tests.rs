@@ -21,11 +21,12 @@ use rtdb_value::{
 use sha2::{Digest, Sha256};
 
 use crate::{
-    DataFormat, EventFile,
+    DataFormat,
+    EventFile,
     batch::{EventBatch, build_event_batch, copy_event_batch},
     event::{DeleteUnits, EventAdmission, PutText, StoredEvent, StoredOperation},
-    ipc::write_file,
 };
+use rtdb_ipc::write_file;
 
 use super::{
     ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, PARQUET_FILE, ParquetEventFile,
@@ -857,7 +858,7 @@ fn a_page_that_could_not_be_read_is_no_damaged_page() {
         let file = LostPages { file: std::io::Cursor::new(bytes.clone()), pages: page.clone(), error };
         ParquetEventFile::from_reader(file).unwrap().read_page(0).unwrap_err().code
     };
-    assert_eq!(read(std::io::ErrorKind::TimedOut), crate::errors::READ_FAILED);
+    assert_eq!(read(std::io::ErrorKind::TimedOut), rtdb_ipc::errors::READ_FAILED);
     assert_eq!(read(std::io::ErrorKind::UnexpectedEof), crate::errors::CORRUPT_PARQUET.code());
 
     let mut damaged = bytes.clone();

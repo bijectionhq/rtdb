@@ -7,7 +7,7 @@
       "exclude": [
         "rust/crates/acceptance/src/pgwire.rs",
         "rust/crates/columnar/src/batch_contract.rs",
-        "rust/crates/format/src/ipc/read.rs",
+        "rust/crates/format/src/ipc/file.rs",
         "rust/crates/format/src/run_index.rs",
         "rust/crates/format/src/segment_bitmap/wire.rs",
         "rust/crates/format/src/timeseries/block_frame.rs",

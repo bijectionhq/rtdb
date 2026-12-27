@@ -11,7 +11,7 @@
     "rust/crates/columnar/src/layout.rs",
     "rust/crates/columnar/src/read_allocation.rs",
     "rust/crates/columnar/src/schema.rs",
-    "rust/crates/format/src/ipc_decimal.rs",
+    "rust/crates/ipc/src/decimal.rs",
     "rust/crates/format/src/ordered_index_key.rs",
     "rust/crates/value/src/scalar_list.rs"
   ],
@@ -27,10 +27,10 @@
     "proof::family::Family::of_code": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::family::reads_back": "rust/crates/format/src/ordered_index_key/family.rs",
     "proof::laws::opening_a_scalar_preserves_its_claim": "verification/verus/scalar_table/laws.rs",
-    "proof::decimal_patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::end": "rust/crates/format/src/ipc_decimal/patch.rs",
+    "proof::decimal_patch::native": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::wire": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::position": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::end": "rust/crates/ipc/src/decimal/patch.rs",
     "proof::laws::decimal_parameters_round_trip": "verification/verus/scalar_table/laws.rs",
     "proof::scalar_table::column_unit": "rust/crates/value/src/scalar_table.rs",
     "proof::scalar_table::scalar_unit": "rust/crates/value/src/scalar_table.rs",
@@ -85,23 +85,23 @@
     },
     "discard_wide_scale": {
       "defect": "A full-width scale never receives a native carrier.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
     },
     "accept_wrong_width": {
       "defect": "The writer patches a carrier for another physical width.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
     },
     "overwrite_table_header": {
       "defect": "An absent FlatBuffer slot points at the table header.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
     },
     "truncate_parameter": {
       "defect": "The span reserves three bytes for an i32 parameter.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
     },
     "swap_restored_parameters": {
       "defect": "The writer puts scale in the precision field.",

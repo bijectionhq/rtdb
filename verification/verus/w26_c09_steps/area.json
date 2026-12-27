@@ -19,9 +19,9 @@
     "proof::plaintext_hold_step::counted_after": "rust/crates/effects/src/plaintext_hold_step.rs",
     "proof::plaintext_hold_step::redates": "rust/crates/effects/src/plaintext_hold_step.rs",
     "proof::plaintext_hold_step::looks_at_end": "rust/crates/effects/src/plaintext_hold_step.rs",
-    "proof::errors_step::blames_caller": "rust/crates/format/src/errors_step.rs",
-    "proof::errors_step::failed_read": "rust/crates/format/src/errors_step.rs",
-    "proof::errors_step::read_failure": "rust/crates/format/src/errors_step.rs",
+    "proof::errors_step::blames_caller": "rust/crates/ipc/src/errors_step.rs",
+    "proof::errors_step::failed_read": "rust/crates/ipc/src/errors_step.rs",
+    "proof::errors_step::read_failure": "rust/crates/ipc/src/errors_step.rs",
     "proof::laws::typed_failure_precedes_eof": "verification/verus/w26_c09_steps/laws.rs",
     "proof::sealed_step::one": "rust/crates/log/src/segment_log/sealed_step.rs",
     "proof::sealed_step::push": "rust/crates/log/src/segment_log/sealed_step.rs",
@@ -50,8 +50,8 @@
   "controls": {
     "w26_c09_errors_read_failure": {
       "defect": "The unwrapped error's I/O kind is reversed before classification.",
-      "mutate": [{"file":"rust/crates/format/src/errors_step.rs","find":"Err((failed_read(ended_early), error))","replace":"Err((failed_read(!ended_early), error))"}],
-      "expect": [{"file":"rust/crates/format/src/errors_step.rs","function":"read_failure","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/errors_step.rs","find":"Err((failed_read(ended_early), error))","replace":"Err((failed_read(!ended_early), error))"}],
+      "expect": [{"file":"rust/crates/ipc/src/errors_step.rs","function":"read_failure","category":"postcondition not satisfied"}]
     },
     "replace_embedded_anomaly_with_eof": {
       "defect": "An embedded refusal is discarded before reading the outer kind.",
@@ -152,14 +152,14 @@
       "defect": "Leaves the blame of an unreadable Arrow file on a reader that gave no bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/errors_step.rs",
+          "file": "rust/crates/ipc/src/errors_step.rs",
           "find": "event || arrow || rtdb_arrow",
           "replace": "event || arrow"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/errors_step.rs",
+          "file": "rust/crates/ipc/src/errors_step.rs",
           "function": "blames_caller",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Says that a file is damaged when the disk failed.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/errors_step.rs",
+          "file": "rust/crates/ipc/src/errors_step.rs",
           "find": "if ended_early { FailedRead::Short } else { FailedRead::Unseen }",
           "replace": "FailedRead::Short"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/errors_step.rs",
+          "file": "rust/crates/ipc/src/errors_step.rs",
           "function": "failed_read",
           "category": "postcondition not satisfied"
         }

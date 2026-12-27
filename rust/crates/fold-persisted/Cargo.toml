@@ -12,7 +12,7 @@ verify = true
 
 [features]
 test-support = ["rtdb-catalog/test-support", "rtdb-reclaim-ledger/test-support"]
-verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-schema-vocab/verus", "rtdb-typed/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-geometry/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-schema-vocab/verus", "rtdb-typed/verus", "rtdb-value/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -47,6 +47,7 @@ rtdb-store.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
 rtdb-format.workspace = true
+rtdb-ipc.workspace = true
 rtdb-history.workspace = true
 rtdb-columnar.workspace = true
 parking_lot.workspace = true

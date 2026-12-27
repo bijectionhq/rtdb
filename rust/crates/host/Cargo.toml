@@ -245,6 +245,7 @@ rtdb-effects = { workspace = true, features = ["deterministic"] }
 tonic = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
 rtdb-xtql.workspace = true
+rtdb-ipc.workspace = true
 
 [lints]
 workspace = true

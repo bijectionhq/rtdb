@@ -6,7 +6,7 @@ mod cold_manifest_step;
 mod table_keys_step;
 #[path = "../../../rust/crates/format/src/zone_map/zone_map_step.rs"]
 mod zone_map_step;
-#[path = "../../../rust/crates/format/src/ipc/admission_step.rs"]
+#[path = "../../../rust/crates/ipc/src/admission_step.rs"]
 mod admission_step;
 #[path = "../../../rust/crates/columnar/src/documents/batch_step.rs"]
 mod batch_step;

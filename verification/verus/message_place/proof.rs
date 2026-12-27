@@ -11,7 +11,7 @@ mod message_frame;
 #[path = "../../../rust/crates/columnar/src/ipc/message_place.rs"]
 mod message_place;
 
-#[path = "../../../rust/crates/format/src/ipc/buffer_layout.rs"]
+#[path = "../../../rust/crates/ipc/src/buffer_layout.rs"]
 mod buffer_layout;
 
 mod laws;

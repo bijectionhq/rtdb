@@ -4,8 +4,8 @@
     "rust/crates/columnar/src/conform/physical.rs",
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/format/src/batch_ipc/slice.rs",
-    "rust/crates/format/src/ipc/canonical.rs",
-    "rust/crates/format/src/ipc/decoded_schema.rs"
+    "rust/crates/ipc/src/canonical.rs",
+    "rust/crates/ipc/src/decoded_schema.rs"
   ],
   "flags": [
     "--no-external-by-default"

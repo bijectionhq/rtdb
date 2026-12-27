@@ -12,7 +12,7 @@ use rtdb_arrow_ipc::{
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
 use rtdb_columnar::{FundedAllocation, FundedBatch};
 use rtdb_budget::{credit::{Credit, FundedVec, try_reserve}, memory::{MemoryBudget, MemoryReservation}};
-use rtdb_format::ipc::RecordSpans;
+use rtdb_ipc::RecordSpans;
 use rtdb_scratch::{ScratchFile, ScratchReader, ScratchRegion, ScratchWriter};
 use rtdb_value::{logical::LogicalType, error::Result};
 #[cfg(test)]

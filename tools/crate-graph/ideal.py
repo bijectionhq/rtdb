@@ -17,7 +17,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format geometry history index index-witness ipc layout observe read-token scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound principal recovery-proof telemetry trust',
     'Storage and log': 'blob blob-http cow-tree delivery dr-recovery keys lineage local-log log log-release read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',

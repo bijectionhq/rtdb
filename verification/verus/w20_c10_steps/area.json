@@ -1,7 +1,7 @@
 {
   "summary": "Pure steps for IPC spans, plaintext retries, decimal storage, rank fusion, geometry measurements and control operands.",
   "caller_sources": [
-    "rust/crates/format/src/ipc/record_spans.rs",
+    "rust/crates/ipc/src/record_spans.rs",
     "rust/crates/unit-store/src/passthrough.rs",
     "rust/crates/format/src/parquet/decimals.rs",
     "rust/crates/typed/src/query/fuse.rs",
@@ -17,27 +17,27 @@
     "silent"
   ],
   "required_functions": {
-    "proof::record_spans_step::valid_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::width": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::descriptor_columns": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::page_descriptors": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::column_allocation": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::offset_storage": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::fixed_span": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::valid_alignment": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::width": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::descriptor_columns": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::page_descriptors": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::column_allocation": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::offset_storage": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::fixed_span": "rust/crates/ipc/src/record_spans_step.rs",
     "proof::laws::offsets_leave_one_terminal_word": "verification/verus/w20_c10_steps/laws.rs",
     "proof::laws::packed_column_keeps_both_bitmaps": "verification/verus/w20_c10_steps/laws.rs",
-    "proof::record_spans_step::bitmap_bytes": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::value_scratch": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::needs_validity": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::share_offsets": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::padding": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::padded": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::stream_alignment": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::inspect_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::tail_index": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::bitmap_bytes": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::value_scratch": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::needs_validity": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::share_offsets": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::padding": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::padded": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::stream_alignment": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::inspect_tail": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::tail_index": "rust/crates/ipc/src/record_spans_step.rs",
     "proof::laws::a_missing_row_prevents_tail_reuse": "verification/verus/w20_c10_steps/laws.rs",
-    "proof::record_spans_step::exact_tail": "rust/crates/format/src/ipc/record_spans_step.rs",
-    "proof::record_spans_step::all_valid": "rust/crates/format/src/ipc/record_spans_step.rs",
+    "proof::record_spans_step::exact_tail": "rust/crates/ipc/src/record_spans_step.rs",
+    "proof::record_spans_step::all_valid": "rust/crates/ipc/src/record_spans_step.rs",
     "proof::passthrough_step::valid_segment": "rust/crates/unit-store/src/passthrough_step.rs",
     "proof::passthrough_step::next_ceiling": "rust/crates/unit-store/src/passthrough_step.rs",
     "proof::passthrough_step::needs_delay": "rust/crates/unit-store/src/passthrough_step.rs",
@@ -98,8 +98,8 @@
   "controls": {
     "w20_c10_tail_set_count_as_extent": {
       "defect": "A mismatched tail compares its set-bit count with itself.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"Some(ones) => all_valid(ones, rows),","replace":"Some(ones) => all_valid(ones, ones),"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"exact_tail","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"Some(ones) => all_valid(ones, rows),","replace":"Some(ones) => all_valid(ones, ones),"}],
+      "expect": [{"file":"rust/crates/ipc/src/record_spans_step.rs","function":"exact_tail","category":"postcondition not satisfied"}]
     },
     "w20_c10_missing_row_forgiven": {
       "defect": "The caller treats a mismatched tail as already exact.",
@@ -108,36 +108,36 @@
     },
     "w20_c10_empty_page_without_descriptors": {
       "defect": "A page with no columns receives no descriptor slot.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"block.checked_mul(descriptor_columns(columns))","replace":"block.checked_mul(columns)"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"page_descriptors","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"block.checked_mul(descriptor_columns(columns))","replace":"block.checked_mul(columns)"}],
+      "expect": [{"file":"rust/crates/ipc/src/record_spans_step.rs","function":"page_descriptors","category":"postcondition not satisfied"}]
     },
     "w20_c10_column_loses_marks": {
       "defect": "The column charge omits the validity bitmap.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"descriptors.checked_add(marks)?.checked_add(payload)","replace":"descriptors.checked_add(payload)"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"column_allocation","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"descriptors.checked_add(marks)?.checked_add(payload)","replace":"descriptors.checked_add(payload)"}],
+      "expect": [{"file":"rust/crates/ipc/src/record_spans_step.rs","function":"column_allocation","category":"postcondition not satisfied"}]
     },
     "w20_c10_terminal_offset_omitted": {
       "defect": "The offset vector has no room for its terminal word.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"let count = rows.checked_add(1)?;","replace":"let count = rows;"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"offset_storage","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"let count = rows.checked_add(1)?;","replace":"let count = rows;"}],
+      "expect": [{"file":"rust/crates/ipc/src/record_spans_step.rs","function":"offset_storage","category":"postcondition not satisfied"}]
     },
     "w20_c10_fixed_slice_restarts": {
       "defect": "A sliced fixed-width column exposes the first rows of its backing array.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","find":"let start = offset.checked_mul(width)?;","replace":"let start = 0usize;"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/record_spans_step.rs","function":"fixed_span","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/record_spans_step.rs","find":"let start = offset.checked_mul(width)?;","replace":"let start = 0usize;"}],
+      "expect": [{"file":"rust/crates/ipc/src/record_spans_step.rs","function":"fixed_span","category":"postcondition not satisfied"}]
     },
     "w20_c10_ipc_padding_omitted": {
       "defect": "Charges an unaligned span as if the writer emitted no zero bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
           "find": "bytes.checked_add(padding(bytes, alignment))",
           "replace": "Some(bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/record_spans_step.rs",
+          "file": "rust/crates/ipc/src/record_spans_step.rs",
           "function": "padded",
           "category": "postcondition not satisfied"
         }

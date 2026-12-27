@@ -133,7 +133,7 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
     assert_eq!(put.as_record_batch(), expected.arrow());
-    let encode = |batch: &RecordBatch| rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap();
+    let encode = |batch: &RecordBatch| rtdb_ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap();
     assert_eq!(encode(put.as_record_batch()).as_slice(), encode(copied.as_record_batch()).as_slice());
     let content = put.as_record_batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
     assert_eq!(content.column(0).as_primitive::<Int64Type>().values().as_ptr(), ids.values().as_ptr());
@@ -406,7 +406,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
         stage_put_with_iids(&mut tx.writes.buffer, &table, &page, &memory)?;
         let writes = tx.writes.buffer.stage()?;
         let batch = writes.tables()[&table].batch().expect("the page stages puts").arrow();
-        Ok(rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
+        Ok(rtdb_ipc::funded::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
     };
     let ample = staged(1 << 24)?;
     let mut refused = false;
@@ -478,7 +478,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     assert_eq!(old.column_types(), combined.column_types());
     let encode = |write: &rtdb_fold_persisted::live::TableWrite| {
         let batch = write.batch().unwrap().arrow();
-        rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap()
+        rtdb_ipc::funded::encode(batch.schema_ref(), [batch], &memory).unwrap()
     };
     assert_eq!(encode(old).as_slice(), encode(combined).as_slice());
 }
@@ -613,7 +613,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
     for (target, ordinals) in [(&table, &[0, 1, 2, 5, 6, 7][..]), (&other, &[3, 4, 8, 9][..])] {
         let actual = batches.tables()[target].batch().unwrap();
         let expected = rows.tables()[target].batch().unwrap();
-        let bytes = |page: &RecordBatch| rtdb_format::ipc::funded::encode(page.schema_ref(), [page], &memory);
+        let bytes = |page: &RecordBatch| rtdb_ipc::funded::encode(page.schema_ref(), [page], &memory);
         assert_eq!(bytes(actual.arrow())?.as_slice(), bytes(expected.arrow())?.as_slice());
         let positions = (0..actual.len()).map(|row| actual.header(row).unwrap().position.unwrap().ordinal).collect::<Vec<_>>();
         assert_eq!(positions.as_slice(), ordinals);
@@ -857,7 +857,7 @@ async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> 
     let batch = writes.tables()[&copies].batch().expect("the insert stages puts").arrow();
     assert_eq!(batch.num_rows(), 2);
     let holds = |bytes: &[u8]| bytes.windows(8).any(|window| window == SECRET.to_le_bytes());
-    assert!(!holds(rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory)?.as_slice()));
-    assert!(!holds(&rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?));
+    assert!(!holds(rtdb_ipc::funded::encode(batch.schema_ref(), [batch], &memory)?.as_slice()));
+    assert!(!holds(&rtdb_ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?));
     Ok(())
 }

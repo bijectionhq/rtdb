@@ -1555,11 +1555,12 @@ mod tests {
         use rtdb_format::{
             batch::{EventBatch, build_event_batch},
             event::{EventPositionLayout, StoredEvent, StoredOperation},
-            ipc::{ArrowFile, pages::ARROW_FILE, write_file},
+            ipc::{ArrowFile, pages::ARROW_FILE},
             metadata::{MetadataBuilder, MetadataFile},
             page_directory::PageDirectory,
             table_keys::TrieKey,
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_value::{
             coord::{Lsn, SpaceId, Version}, id::Iid,
@@ -1709,8 +1710,15 @@ mod tests {
         use rtdb_blob::key::ObjectKey;
         use rtdb_fold_persisted::PartitionState;
         use rtdb_catalog::{CatalogEvent, SegmentUnits, TableCatalog, publish::Publication, put_unit_set};
-        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::{pages::ARROW_FILE, write_file},
-            metadata::MetadataBuilder, page_directory::PageDirectory, table_keys::TrieKey};
+        use rtdb_format::{
+            batch::build_event_batch,
+            event::{StoredEvent, StoredOperation},
+            ipc::pages::ARROW_FILE,
+            metadata::MetadataBuilder,
+            page_directory::PageDirectory,
+            table_keys::TrieKey,
+        };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_value::{coord::{Lsn, SpaceId, Version}, id::Iid, object::{ObjectName, PhysicalObjectName, published_object_key},
             ordered::StructFields, time::Interval, key_id::{UNITS, KeyId}, value::Value};
@@ -1915,11 +1923,12 @@ mod tests {
             DataFormat,
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
         };
+        use rtdb_ipc::write_file;
         use rtdb_store::ObjectRead;
         use rtdb_unit_store::{StoredUnit, unit_name::UnitName};
         use rtdb_value::{

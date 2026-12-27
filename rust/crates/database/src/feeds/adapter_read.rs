@@ -4764,7 +4764,8 @@ mod columnar_read_tests {
 
     #[test]
     fn authorized_page_shares_passing_buffers_and_matches_row_ipc() {
-        use rtdb_format::ipc::{ArrowFile, write_file, write_stream};
+        use rtdb_format::ipc::ArrowFile;
+        use rtdb_ipc::{write_file, write_stream};
         let defined = test_def();
         let db = [7; 16];
         let rows: Vec<_> = (0..3u8).map(|i| (Row {
@@ -4984,12 +4985,13 @@ mod columnar_read_tests {
             persisted::ObjectKey,
         };
         use rtdb_format::{
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             trie::TrieConfig,
         };
+        use rtdb_ipc::write_file;
         use rtdb_typed::{
             filter::{Predicate, ValidSelect},
             model::{ColumnDef, ColumnType, Defined, TableDef, TableName, ValidTime},
@@ -5413,12 +5415,13 @@ mod covering_scan_tests {
     };
     use rtdb_format::{
         batch::build_event_batch,
-        ipc::{pages::ARROW_FILE, write_file},
+        ipc::pages::ARROW_FILE,
         metadata::MetadataBuilder,
         page_directory::PageDirectory,
         table_keys::TrieKey,
         trie::TrieConfig,
     };
+    use rtdb_ipc::write_file;
     use rtdb_index::{
         coverage::IndexCoveragePlan,
         derive::{IndexTarget, signed},
@@ -5914,7 +5917,7 @@ mod covering_scan_tests {
         let expected = build_wire_batch_from_rows(&def, rows, None).unwrap();
         let actual = &direct.columnar_answers[&0].batch;
         assert_eq!(actual, &expected);
-        let ipc = |b: &arrow_array::RecordBatch| rtdb_format::ipc::write_stream(&b.schema(), std::slice::from_ref(b), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let ipc = |b: &arrow_array::RecordBatch| rtdb_ipc::write_stream(&b.schema(), std::slice::from_ref(b), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(ipc(actual), ipc(&expected));
     }
 

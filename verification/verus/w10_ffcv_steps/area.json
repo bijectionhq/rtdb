@@ -4,8 +4,8 @@
     "rust/crates/catalog/src/cold_manifest.rs",
     "rust/crates/format/src/table_keys.rs",
     "rust/crates/format/src/zone_map.rs",
-    "rust/crates/format/src/ipc/admission.rs",
-    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/ipc/src/admission.rs",
+    "rust/crates/ipc/src/nulls.rs",
     "rust/crates/columnar/src/documents/batch.rs",
     "rust/crates/value/src/order.rs",
     "rust/crates/fold-persisted/src/meta/fold_meta.rs",
@@ -23,21 +23,21 @@
     "proof::laws::interleaved_groups_keep_their_maximum": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::laws::a_staged_row_respects_every_cap": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::laws::a_mask_column_stays_with_its_projection": "verification/verus/w10_ffcv_steps/laws.rs",
-    "proof::admission_step::block_body_length_matches": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::block_header_fits": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::block_kind_matches": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::checked_allocation_add": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::checked_allocation_mul": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::codec_workspace_for_kind": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::file_footer_bound": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::footer_encoded_bytes": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::footer_reserve_bound": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::message_body_fits": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::null_batch_fast_path": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::schema_field_base_bytes": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::stream_end_marker_valid": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::stream_eof_valid": "rust/crates/format/src/ipc/admission_step.rs",
-    "proof::admission_step::stream_metadata_entry_bytes": "rust/crates/format/src/ipc/admission_step.rs",
+    "proof::admission_step::block_body_length_matches": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::block_header_fits": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::block_kind_matches": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::checked_allocation_add": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::checked_allocation_mul": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::codec_workspace_for_kind": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::file_footer_bound": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::footer_encoded_bytes": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::footer_reserve_bound": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::message_body_fits": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::null_batch_fast_path": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::schema_field_base_bytes": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::stream_end_marker_valid": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::stream_eof_valid": "rust/crates/ipc/src/admission_step.rs",
+    "proof::admission_step::stream_metadata_entry_bytes": "rust/crates/ipc/src/admission_step.rs",
     "proof::batch_step::all_null_column": "rust/crates/columnar/src/documents/batch_step.rs",
     "proof::batch_step::builder_cell_kept": "rust/crates/columnar/src/documents/batch_step.rs",
     "proof::batch_step::copy_column_base_bound": "rust/crates/columnar/src/documents/batch_step.rs",
@@ -159,14 +159,14 @@
       "defect": "Subtracts instead of adding allocation bounds.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    left.checked_add(right)\n}",
           "replace": "    left.checked_sub(right)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "checked_allocation_add",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "Adds instead of multiplying allocation bounds.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    left.checked_mul(right)\n}",
           "replace": "    left.checked_add(right)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "checked_allocation_mul",
           "category": "postcondition not satisfied"
         }
@@ -193,14 +193,14 @@
       "defect": "Accepts mismatched block and message body lengths.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    message_body_len == extent_body_len\n}",
           "replace": "    message_body_len <= extent_body_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "block_body_length_matches",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "Rejects block header filling exact metadata length.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    header_end <= metadata_length\n}",
           "replace": "    header_end < metadata_length\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "block_header_fits",
           "category": "postcondition not satisfied"
         }
@@ -227,14 +227,14 @@
       "defect": "Inverts footer inventory vs message header kind check.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    expected_dict == actual_dict\n}",
           "replace": "    expected_dict != actual_dict\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "block_kind_matches",
           "category": "postcondition not satisfied"
         }
@@ -244,14 +244,14 @@
       "defect": "Under-budgets LZ4_FRAME workspace to 1 MiB.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    if codec_tag == 0 {\n        Some(67_108_864)\n    } else if codec_tag == 1 {\n        Some(1_048_576)",
           "replace": "    if codec_tag == 0 {\n        Some(1_048_576)\n    } else if codec_tag == 1 {\n        Some(67_108_864)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "codec_workspace_for_kind",
           "category": "postcondition not satisfied"
         }
@@ -261,14 +261,14 @@
       "defect": "Omits 2048-byte field base reservation.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    body.checked_add(2048)\n}",
           "replace": "    Some(body)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "schema_field_base_bytes",
           "category": "postcondition not satisfied"
         }
@@ -278,14 +278,14 @@
       "defect": "Omits 64 KiB base from file allocation footer bound.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    scaled.checked_add(65_536)\n}",
           "replace": "    Some(scaled)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "file_footer_bound",
           "category": "postcondition not satisfied"
         }
@@ -295,14 +295,14 @@
       "defect": "Omits 10-byte Arrow tail from encoded footer size.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    if footer_length <= usize::MAX - 10 {\n        footer_length + 10",
           "replace": "    if footer_length <= usize::MAX - 10 {\n        footer_length"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "footer_encoded_bytes",
           "category": "postcondition not satisfied"
         }
@@ -312,14 +312,14 @@
       "defect": "Omits 64 KiB scratch headroom from footer reservation.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    doubled.checked_add(65_536)\n}",
           "replace": "    Some(doubled)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "footer_reserve_bound",
           "category": "postcondition not satisfied"
         }
@@ -329,14 +329,14 @@
       "defect": "Omits 512-byte overhead per stream metadata entry.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    scaled.checked_add(512)\n}",
           "replace": "    Some(scaled)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "stream_metadata_entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -346,14 +346,14 @@
       "defect": "Rejects message body filling exact body slice.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    declared_body_len <= body_length\n}",
           "replace": "    declared_body_len < body_length\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "message_body_fits",
           "category": "postcondition not satisfied"
         }
@@ -363,14 +363,14 @@
       "defect": "Uses bufferless null fast path on compressed or non-empty body.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    is_record_batch && body_empty && uncompressed && buffers_empty && nodes_match_fields\n}",
           "replace": "    is_record_batch && body_empty && uncompressed && buffers_empty || nodes_match_fields\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "null_batch_fast_path",
           "category": "postcondition not satisfied"
         }
@@ -380,14 +380,14 @@
       "defect": "Rejects valid terminated stream ending at exact length.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    !terminated || position == bytes_len\n}",
           "replace": "    !terminated && position == bytes_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "stream_end_marker_valid",
           "category": "postcondition not satisfied"
         }
@@ -397,14 +397,14 @@
       "defect": "Accepts missing end marker on a terminated stream.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "find": "    !terminated\n}",
           "replace": "    terminated\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/admission_step.rs",
+          "file": "rust/crates/ipc/src/admission_step.rs",
           "function": "stream_eof_valid",
           "category": "postcondition not satisfied"
         }

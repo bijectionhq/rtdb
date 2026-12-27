@@ -198,7 +198,7 @@ impl World {
             Field::new("divisor", DataType::Int64, true),
             Field::new("hidden_only", DataType::Utf8, true),
         ]);
-        let arrow_schema_ipc = rtdb_format::ipc::write_schema_message(&schema).unwrap();
+        let arrow_schema_ipc = rtdb_ipc::write_schema_message(&schema).unwrap();
         let mut rows = vec![protected_row(1, b"private-a", "one report", 1, None)];
         if hidden {
             rows.push(protected_row(2, b"private-b", "report report report", 0, Some("hidden_only")));
@@ -466,7 +466,7 @@ fn protected_row(id: i64, label: &'static [u8], body: &str, divisor: i64, extra:
 
 fn scalar(value: ArrayRef) -> native::Cell {
     let batch = RecordBatch::try_from_iter([("value", value)]).unwrap();
-    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+    let bytes = rtdb_ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     native::Cell { value: Some(native::cell::Value::ArrowIpc(bytes)) }
 }
 

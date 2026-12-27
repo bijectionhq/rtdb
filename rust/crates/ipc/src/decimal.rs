@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Result};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[path = "ipc_decimal_step.rs"]
+#[path = "decimal_step.rs"]
 mod step;
 
 pub(crate) struct DecimalSchema { native: SchemaRef, pub wire: SchemaRef, decimals: Vec<DecimalParameters> }

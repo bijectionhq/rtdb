@@ -1,12 +1,12 @@
 {
-  "summary": "Pure Verus-verified decision steps carved out of columnar/src/batch.rs, format/src/ipc/read.rs, format/src/metadata.rs, and format/src/batch.rs: filter-slice budgets and relayout/conform/take/join eligibility, sparse-file and IPC frame/header/alignment routing and layout preservation, metadata post-order/recency/prefix/assembly/reservation gates, and event-batch put/tombstone/position/evidence/spill admission and accounting.",
+  "summary": "Pure Verus-verified decision steps carved out of columnar/src/batch.rs, ipc/src/read.rs, format/src/ipc/file.rs, format/src/metadata.rs, and format/src/batch.rs: filter-slice budgets and relayout/conform/take/join eligibility, sparse-file and IPC frame/header/alignment routing and layout preservation, metadata post-order/recency/prefix/assembly/reservation gates, and event-batch put/tombstone/position/evidence/spill admission and accounting.",
   "caller_sources": [
     "rust/crates/columnar/src/arguments.rs",
     "rust/crates/columnar/src/batch.rs",
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/columnar/src/lib.rs",
-    "rust/crates/format/src/ipc/flight.rs",
-    "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/grpc/src/flight.rs",
+    "rust/crates/ipc/src/read.rs",
     "rust/crates/format/src/metadata.rs",
     "rust/crates/format/src/batch.rs",
     "rust/crates/format/src/batch/columns.rs"
@@ -49,28 +49,28 @@
     "proof::col_batch_step::decimal128_precision_valid": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::readable_list_kind_allowed": "rust/crates/columnar/src/batch_step.rs",
     "proof::col_batch_step::joined_nullable_child_compatible": "rust/crates/columnar/src/batch_step.rs",
-    "proof::ipc_read_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::sparse_range_covers": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::block_slice_accepted": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::directory_matches_footer": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::projection_is_identity": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::has_event_markers": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::flat_field_matches": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::flat_nulls_match": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::flat_shape_matches": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::flat_validity_fits": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::version_is_native": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::file_page_decode_route": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::narrow_put_matches": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::normalized_header_route": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::block_message_matches": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::stream_body_copy_action": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::stream_source_needs_copy": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::stream_alignment_for": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::zstd_buffer_valid": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::is_stream_end_marker": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::schemaless_frame_allowed": "rust/crates/format/src/ipc/read_step.rs",
-    "proof::ipc_read_step::normalized_layout_preserved": "rust/crates/format/src/ipc/read_step.rs",
+    "proof::ipc_file_step::sparse_read_in_bounds": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::sparse_range_covers": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_read_step::block_slice_accepted": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_file_step::directory_matches_footer": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_read_step::projection_is_identity": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_file_step::has_event_markers": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_read_step::flat_field_matches": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::flat_nulls_match": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::flat_shape_matches": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::flat_validity_fits": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::version_is_native": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_file_step::file_page_decode_route": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_file_step::narrow_put_matches": "rust/crates/format/src/ipc/file_step.rs",
+    "proof::ipc_read_step::normalized_header_route": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::block_message_matches": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::stream_body_copy_action": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::stream_source_needs_copy": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::stream_alignment_for": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::zstd_buffer_valid": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::is_stream_end_marker": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::schemaless_frame_allowed": "rust/crates/ipc/src/read_step.rs",
+    "proof::ipc_read_step::normalized_layout_preserved": "rust/crates/ipc/src/read_step.rs",
     "proof::metadata_step::child_precedes_parent": "rust/crates/format/src/metadata/metadata_step.rs",
     "proof::metadata_step::iid_bucket_count_valid": "rust/crates/format/src/metadata/metadata_step.rs",
     "proof::metadata_step::recency_ceiling_nondecreasing": "rust/crates/format/src/metadata/metadata_step.rs",
@@ -287,113 +287,113 @@
     },
     "ipc_sparse_read_in_bounds_allows_eof": {
       "defect": "Continues reading sparse file at or past EOF.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    !buffer_empty && position < length\n}", "replace": "    !buffer_empty && position <= length\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "sparse_read_in_bounds", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    !buffer_empty && position < length\n}", "replace": "    !buffer_empty && position <= length\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "sparse_read_in_bounds", "category": "postcondition not satisfied"}]
     },
     "ipc_sparse_range_covers_allows_end": {
       "defect": "Treats exclusive range end as covered.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    position >= start && position - start < range_len\n}", "replace": "    position >= start && position - start <= range_len\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "sparse_range_covers", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    position >= start && position - start < range_len\n}", "replace": "    position >= start && position - start <= range_len\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "sparse_range_covers", "category": "postcondition not satisfied"}]
     },
     "ipc_block_slice_accepted_ignores_alignment": {
       "defect": "Accepts unaligned retained block slice.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    record && !range_empty && got_len == expected_len && align_offset == 0\n}", "replace": "    record && !range_empty && got_len == expected_len\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "block_slice_accepted", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    record && !range_empty && got_len == expected_len && align_offset == 0\n}", "replace": "    record && !range_empty && got_len == expected_len\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "block_slice_accepted", "category": "postcondition not satisfied"}]
     },
     "ipc_directory_matches_footer_ignores_dicts": {
       "defect": "Accepts page directory with mismatched dictionary inventory.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    same_schema && same_version && same_blocks && same_dicts && block_count == digest_count\n}", "replace": "    same_schema && same_version && same_blocks && block_count == digest_count\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "directory_matches_footer", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    same_schema && same_version && same_blocks && same_dicts && block_count == digest_count\n}", "replace": "    same_schema && same_version && same_blocks && block_count == digest_count\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "directory_matches_footer", "category": "postcondition not satisfied"}]
     },
     "ipc_projection_is_identity_ignores_repeats": {
       "defect": "Treats repeated-column projection as identity.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    !has_output_columns && input_matches_range\n}", "replace": "    input_matches_range\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "projection_is_identity", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    !has_output_columns && input_matches_range\n}", "replace": "    input_matches_range\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "projection_is_identity", "category": "postcondition not satisfied"}]
     },
     "ipc_has_event_markers_uses_or": {
       "defect": "Treats any schema with only _iid as an event schema.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    has_iid && has_op\n}", "replace": "    has_iid || has_op\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "has_event_markers", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    has_iid && has_op\n}", "replace": "    has_iid || has_op\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "has_event_markers", "category": "postcondition not satisfied"}]
     },
     "ipc_flat_field_matches": {
       "defect": "A fully null field is rejected.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "nulls as u64 <= rows as u64", "replace": "(nulls as u64) < (rows as u64)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_field_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "nulls as u64 <= rows as u64", "replace": "(nulls as u64) < (rows as u64)"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "flat_field_matches", "category": "postcondition not satisfied"}]
     },
     "ipc_flat_nulls_match": {
       "defect": "An unknown count is refused on a Null field.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    nulls == -1 || nulls == length\n}", "replace": "    nulls == length\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_nulls_match", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    nulls == -1 || nulls == length\n}", "replace": "    nulls == length\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "flat_nulls_match", "category": "postcondition not satisfied"}]
     },
     "ipc_flat_shape_matches": {
       "defect": "A flat batch admits variadic descriptors.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    nodes == columns && variadic == 0\n}", "replace": "    nodes == columns\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_shape_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    nodes == columns && variadic == 0\n}", "replace": "    nodes == columns\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "flat_shape_matches", "category": "postcondition not satisfied"}]
     },
     "ipc_flat_validity_fits": {
       "defect": "An unknown count admits a truncated nonempty bitmap.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "if nulls == -1 && bytes == 0 {", "replace": "if nulls == -1 {"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "flat_validity_fits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "if nulls == -1 && bytes == 0 {", "replace": "if nulls == -1 {"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "flat_validity_fits", "category": "postcondition not satisfied"}]
     },
     "ipc_version_is_native_drops_v1": {
       "defect": "Rejects V1 footer compatibility when checking message version.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    message_matches_footer || footer_is_v1\n}", "replace": "    message_matches_footer\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "version_is_native", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    message_matches_footer || footer_is_v1\n}", "replace": "    message_matches_footer\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "version_is_native", "category": "postcondition not satisfied"}]
     },
     "ipc_file_page_decode_route_skips_select_decoded": {
       "defect": "Takes DirectProjected even when a non-identity file projection is active.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    } else if non_identity_projection {\n        FilePageRoute::SelectDecoded", "replace": "    } else if non_identity_projection {\n        FilePageRoute::DirectProjected"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "file_page_decode_route", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    } else if non_identity_projection {\n        FilePageRoute::SelectDecoded", "replace": "    } else if non_identity_projection {\n        FilePageRoute::DirectProjected"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "file_page_decode_route", "category": "postcondition not satisfied"}]
     },
     "ipc_narrow_put_matches_ignores_omitted": {
       "defect": "Triggers narrow put projection even when no field is omitted.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    is_put_leg && is_struct && has_omitted_field\n}", "replace": "    is_put_leg && is_struct\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "narrow_put_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/format/src/ipc/file_step.rs", "find": "    is_put_leg && is_struct && has_omitted_field\n}", "replace": "    is_put_leg && is_struct\n}"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/file_step.rs", "function": "narrow_put_matches", "category": "postcondition not satisfied"}]
     },
     "ipc_normalized_header_route_ignores_dicts": {
       "defect": "Uses zero-copy direct decode even when dictionaries are present.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    } else if dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy", "replace": "    } else if true {\n        NormalizedHeaderRoute::DirectZeroCopy"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "normalized_header_route", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    } else if dictionaries_empty {\n        NormalizedHeaderRoute::DirectZeroCopy", "replace": "    } else if true {\n        NormalizedHeaderRoute::DirectZeroCopy"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "normalized_header_route", "category": "postcondition not satisfied"}]
     },
     "ipc_block_message_matches_ignores_header": {
       "defect": "Accepts block message with wrong header type.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    declared_body_len == actual_body_len && expected_header_present\n}", "replace": "    declared_body_len == actual_body_len\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "block_message_matches", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    declared_body_len == actual_body_len && expected_header_present\n}", "replace": "    declared_body_len == actual_body_len\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "block_message_matches", "category": "postcondition not satisfied"}]
     },
     "ipc_stream_body_copy_borrows_unaligned": {
       "defect": "Borrows an unaligned retained stream body slice.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    } else {\n        StreamBodyAction::CopyUnaligned\n    }", "replace": "    } else {\n        StreamBodyAction::BorrowAligned\n    }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "stream_body_copy_action", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    } else {\n        StreamBodyAction::CopyUnaligned\n    }", "replace": "    } else {\n        StreamBodyAction::BorrowAligned\n    }"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "stream_body_copy_action", "category": "postcondition not satisfied"}]
     },
     "ipc_stream_source_needs_copy_skips_borrowed": {
       "defect": "Fails to copy a non-empty Borrowed stream source.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    match source {\n        StreamSourceKind::Borrowed => true,", "replace": "    match source {\n        StreamSourceKind::Borrowed => false,"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "stream_source_needs_copy", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    match source {\n        StreamSourceKind::Borrowed => true,", "replace": "    match source {\n        StreamSourceKind::Borrowed => false,"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "stream_source_needs_copy", "category": "postcondition not satisfied"}]
     },
     "ipc_stream_alignment_drops_wide": {
       "defect": "Uses 8-byte alignment even when schema has wide fields.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    if has_wide_field { 16 } else { 8 }\n}", "replace": "    if has_wide_field { 8 } else { 8 }\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "stream_alignment_for", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    if has_wide_field { 16 } else { 8 }\n}", "replace": "    if has_wide_field { 8 } else { 8 }\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "stream_alignment_for", "category": "postcondition not satisfied"}]
     },
     "ipc_zstd_buffer_valid_allows_bomb": {
       "defect": "Admits ZSTD buffer stating more decoded bytes than permitted.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    !(is_zstd && decompresses && !may_decode)\n}", "replace": "    true\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "zstd_buffer_valid", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    !(is_zstd && decompresses && !may_decode)\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "zstd_buffer_valid", "category": "postcondition not satisfied"}]
     },
     "ipc_stream_end_marker_ignores_b7": {
       "defect": "Accepts 8-byte EOS marker with nonzero final byte.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "            && b4 == 0 && b5 == 0 && b6 == 0 && b7 == 0)\n}", "replace": "            && b4 == 0 && b5 == 0 && b6 == 0)\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "is_stream_end_marker", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "            && b4 == 0 && b5 == 0 && b6 == 0 && b7 == 0)\n}", "replace": "            && b4 == 0 && b5 == 0 && b6 == 0)\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "is_stream_end_marker", "category": "postcondition not satisfied"}]
     },
     "ipc_schemaless_frame_rejects_dictionary": {
       "defect": "Refuses DictionaryBatch frames in schema-less IPC streams.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "    is_record_batch || is_dictionary_batch\n}", "replace": "    is_record_batch\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "schemaless_frame_allowed", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "    is_record_batch || is_dictionary_batch\n}", "replace": "    is_record_batch\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "schemaless_frame_allowed", "category": "postcondition not satisfied"}]
     },
     "ipc_normalized_layout_ignores_variadic": {
       "defect": "Accepts normalized header with mutated variadic buffer counts.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/read_step.rs", "find": "        && same_node_lengths\n        && same_variadic_counts\n}", "replace": "        && same_node_lengths\n}"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/read_step.rs", "function": "normalized_layout_preserved", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/read_step.rs", "find": "        && same_node_lengths\n        && same_variadic_counts\n}", "replace": "        && same_node_lengths\n}"}],
+      "expect": [{"file": "rust/crates/ipc/src/read_step.rs", "function": "normalized_layout_preserved", "category": "postcondition not satisfied"}]
     },
     "meta_child_precedes_parent_allows_self": {
       "defect": "Allows a metadata node to reference itself as a child.",

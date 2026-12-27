@@ -83,7 +83,7 @@ pub fn check_declared_nulls(batch: &rtdb_columnar::DeclaredBatch) -> Result<()> 
 
 /// The grant of work that has not shared it yet. Bytes that are charged twice, or not at all, would break the budget, so a
 /// shared grant refuses the work.
-pub(crate) fn sole_grant(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
+pub fn sole_grant(grant: &mut Arc<MemoryReservation>) -> Result<&mut MemoryReservation> {
     Arc::get_mut(grant).ok_or_else(|| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "The grant of unfinished work is shared"))
 }
 

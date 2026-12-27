@@ -100,7 +100,8 @@ use std::ops::Range;
 use rtdb_eval::parameters::BoundParameters;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
-use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
+use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, metadata::MetadataBuilder};
+use rtdb_ipc::write_file;
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
@@ -1061,7 +1062,7 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
     let data = write_file(page.schema().as_ref(), &[page], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(1 << 20);
-    let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
+    let file = rtdb_ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
     assert!(file.page_encoded_bytes[0] + file.page_decoding_bounds[0] > memory.limit_bytes());
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(statistics);
@@ -1179,7 +1180,7 @@ async fn published_page_directory_opens_cold_point_and_dense_scans_directly() {
     let data = fixture_data_key(&state, &table);
     let bytes = inner.read_object(&data, ObjectRead::Whole).await.unwrap();
     let tail = bytes.len() - 10;
-    let footer = rtdb_format::arrow_tail::footer_in(&bytes).unwrap().start;
+    let footer = rtdb_ipc::arrow_tail::footer_in(&bytes).unwrap().start;
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let [sealed_footer] = sealed_reads(&inner, &data, [footer as u64..tail as u64]).await.try_into().unwrap();
 
@@ -1327,7 +1328,7 @@ async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() 
     assert!(snapshot.iter_segments(&table).any(|segment| segment.row_count() == 0));
     let bytes = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
     let tail = bytes.len() - 10;
-    let footer = rtdb_format::arrow_tail::footer_in(&bytes).unwrap().start;
+    let footer = rtdb_ipc::arrow_tail::footer_in(&bytes).unwrap().start;
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
     let first = decoder.page_range(0).unwrap();
     let second = decoder.page_range(1).unwrap();

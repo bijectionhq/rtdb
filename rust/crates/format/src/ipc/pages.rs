@@ -11,9 +11,9 @@ use arrow_schema::{DataType, Field};
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{column_shape::ColumnShape, page_cut, read::file_block};
-use crate::arrow_tail::{TAIL_BYTES, footer_place};
-use crate::file_block::FileBlock;
+use rtdb_ipc::{arrow_tail::{TAIL_BYTES, footer_place, tail_start}, column_shape::ColumnShape, file_block, file_block::FileBlock};
+
+use super::page_cut;
 
 #[path = "pages_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -83,7 +83,7 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
 fn footer_range(reader: &mut dyn ReadSeek, length: u64) -> Result<Range<u64>> {
     if !pages_step::holds_frame(length) { return Err(invalid("Arrow file shorter than its magic and footer length")); }
     if &read_at(reader, 0, 6)?[..] != ARROW_MAGIC { return Err(invalid("Arrow file has no leading magic")); }
-    let at = pages_step::tail_start(length, TAIL_BYTES as u64).ok_or_else(|| invalid("Arrow tail"))?;
+    let at = tail_start(length, TAIL_BYTES as u64).ok_or_else(|| invalid("Arrow tail"))?;
     let tail: [u8; TAIL_BYTES] = read_at(reader, at, TAIL_BYTES)?.try_into().map_err(|_| invalid("Arrow tail"))?;
     footer_place(length, tail).map_err(invalid)
 }

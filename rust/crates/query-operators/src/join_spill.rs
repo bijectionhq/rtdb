@@ -5,7 +5,7 @@ use std::{mem::size_of, sync::Arc};
 use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::RecordSpans;
+use rtdb_ipc::RecordSpans;
 use rtdb_plan::Schema;
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 

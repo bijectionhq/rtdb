@@ -1,8 +1,8 @@
 {
   "summary": "Arrow slice bounds, filter operands, request admission, ranked framing and parent root reads.",
   "caller_sources": [
-    "rust/crates/format/src/ipc/decoded_schema.rs",
-    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/ipc/src/decoded_schema.rs",
+    "rust/crates/ipc/src/nulls.rs",
     "rust/crates/typed/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
@@ -18,19 +18,19 @@
   "required_functions": {
     "proof::laws::signed_words_identify_the_statistic": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::one_item_consumes_one_ordinal": "verification/verus/w19_c12_steps/laws.rs",
-    "proof::decoded_schema_step::next_depth": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::union_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::list_may_be_empty": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::child_offset": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::list_window": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::whole_runs": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::strip_zone": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::same_arity": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::nullable": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::reuse_field": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::nullable_leg": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::map_key": "rust/crates/format/src/ipc/decoded_schema_step.rs",
-    "proof::decoded_schema_step::reuse_offsets": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+    "proof::decoded_schema_step::next_depth": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::union_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::list_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::child_offset": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::list_window": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::whole_runs": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::strip_zone": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::same_arity": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::nullable": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::reuse_field": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::nullable_leg": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
+    "proof::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::operand_step::id_prefix": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::unit_visible": "rust/crates/typed/src/filter/operand_step.rs",
     "proof::operand_step::field_holds_null": "rust/crates/typed/src/filter/operand_step.rs",
@@ -436,14 +436,14 @@
       "defect": "Rejects a field at the depth limit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    if depth > limit || depth == usize::MAX { None } else { Some(depth + 1) }\n",
           "replace": "    if depth >= limit || depth == usize::MAX { None } else { Some(depth + 1) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "next_depth",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +453,14 @@
       "defect": "Loses unused legs of a dense union.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    parent || dense\n",
           "replace": "    parent && dense\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "union_may_be_empty",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Misses zero-width children.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    parent || width == 0\n",
           "replace": "    parent || width != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "list_may_be_empty",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Keeps a sliced struct offset.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    if is_struct { 0 } else { offset }\n",
           "replace": "    offset\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "child_offset",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Retains the base of an empty list.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    if empty { (0, 0) } else { (first, last) }\n",
           "replace": "    (first, last)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "list_window",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Reuses an unclipped last run.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    start == 0 && count == total && last == end\n",
           "replace": "    start == 0 && count == total\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "whole_runs",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Drops nonempty time zones.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    enabled && bytes == 0\n",
           "replace": "    enabled\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "strip_zone",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Permits missing children.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    actual == target\n",
           "replace": "    actual <= target\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "same_arity",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +572,14 @@
       "defect": "Widens a top-level union.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    declared || (child && dense_null)\n",
           "replace": "    declared || dense_null\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "nullable",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +589,14 @@
       "defect": "Reuses a field with changed nullability.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    before == after && same_type\n",
           "replace": "    same_type\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "reuse_field",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +606,14 @@
       "defect": "Ignores a null-typed leg.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    nullable || null_type\n",
           "replace": "    nullable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "nullable_leg",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +623,14 @@
       "defect": "Treats map values as keys.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    entries && index == 0\n",
           "replace": "    entries\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "map_key",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +640,14 @@
       "defect": "Reuses unrebased offsets.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "find": "    base == 0\n",
           "replace": "    base != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/decoded_schema_step.rs",
+          "file": "rust/crates/ipc/src/decoded_schema_step.rs",
           "function": "reuse_offsets",
           "category": "postcondition not satisfied"
         }

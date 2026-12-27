@@ -21,9 +21,9 @@ pub use directory::{HistoryRange, HistoryRoot};
 use tiling::{Fault, Tiling};
 
 use crate::event::EncodedEvent;
-use crate::arrow_tail::footer_in;
+use rtdb_ipc::arrow_tail::footer_in;
 use crate::iid_block::{is_fenced, rows_of};
-use crate::ipc::read::file_block;
+use rtdb_ipc::file_block;
 use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 

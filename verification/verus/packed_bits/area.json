@@ -4,8 +4,8 @@
     "rust/crates/format/src/lib.rs",
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/format/src/trie/bloom.rs",
-    "rust/crates/format/src/ipc/canonical.rs",
-    "rust/crates/format/src/ipc/nulls.rs"
+    "rust/crates/ipc/src/canonical.rs",
+    "rust/crates/ipc/src/nulls.rs"
   ],
   "flags": [
     "--no-external-by-default"

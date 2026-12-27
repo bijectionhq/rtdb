@@ -5,9 +5,6 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod alp;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod arrow_tail;
 pub mod dod;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -33,7 +30,6 @@ pub mod held;
 pub mod kind_summary;
 pub mod hll;
 pub mod ipc;
-mod ipc_decimal;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 pub mod table_keys;
@@ -49,8 +45,6 @@ pub mod metadata;
 pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod file_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod list_ends;

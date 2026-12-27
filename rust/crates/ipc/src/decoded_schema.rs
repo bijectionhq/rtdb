@@ -1,6 +1,6 @@
 #[path = "decoded_schema_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(super) mod decoded_schema_step;
+pub mod decoded_schema_step;
 
 use std::{borrow::Cow, sync::Arc};
 
@@ -14,12 +14,12 @@ use rtdb_value::error::Result;
 
 use super::{buffer_of, child_of, invalid, slice_rules::moved_offset};
 
-pub(super) const MAX_DEPTH: usize = 128;
+pub const MAX_DEPTH: usize = 128;
 
 #[derive(Clone, Copy)]
 enum FieldPosition { TopLevel, Child, MapEntries, MapKey }
 
-pub(super) fn adapt(schema: &SchemaRef) -> Result<SchemaRef> {
+pub fn adapt(schema: &SchemaRef) -> Result<SchemaRef> {
     adapt_schema(schema, false)
 }
 
@@ -36,7 +36,7 @@ fn adapt_schema(schema: &SchemaRef, omit_empty_timezone: bool) -> Result<SchemaR
     Ok(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())))
 }
 
-pub(super) fn adapt_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
+pub fn adapt_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
     let schema = adapt(batch.schema_ref())?;
     if Arc::ptr_eq(&schema, batch.schema_ref()) { return Ok(None); }
     with_schema(batch, schema).map(Some)
@@ -44,7 +44,7 @@ pub(super) fn adapt_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
 
 /// The rebased offsets are new, unfunded buffers; the caller reaches this through the kernel boundary, which funds them.
 #[cfg(test)]
-pub(super) fn normalize_native_stream(batch: &RecordBatch) -> Result<RecordBatch> {
+pub fn normalize_native_stream(batch: &RecordBatch) -> Result<RecordBatch> {
     let schema = adapt_schema(batch.schema_ref(), true)?;
     let columns = batch.columns().iter().zip(schema.fields()).map(|(column, field)| {
         if native_leaf(column.data_type()) && column.data_type() == field.data_type() {
@@ -63,7 +63,7 @@ fn native_leaf(ty: &DataType) -> bool {
 }
 
 #[cfg(test)]
-pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
+pub fn native_stream_ready(batch: &RecordBatch) -> bool {
     batch.schema_ref().fields().iter().all(|field| {
         let ty = field.data_type();
         native_leaf(ty) && !matches!(ty, DataType::Timestamp(_, Some(zone)) if zone.is_empty())
@@ -72,7 +72,7 @@ pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
 
 /// The batch as a stream carries it: its slices stand alone, and nothing lies in them but their rows. The charges are those of
 /// the copies that clear it, and are held until the batch is encoded.
-pub(super) fn normalize_stream_slices<'a>(
+pub fn normalize_stream_slices<'a>(
     batch: &'a RecordBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<(Cow<'a, RecordBatch>, Vec<Arc<MemoryReservation>>)> {
     let (clear, charges) = rtdb_columnar::rows_only_paid(batch, memory)?;
@@ -233,7 +233,7 @@ fn stream_offsets<T: ArrowNativeType>(count: usize, offsets: impl Iterator<Item 
     Ok(Buffer::from_vec(values))
 }
 
-pub(super) fn with_schema(batch: &RecordBatch, schema: SchemaRef) -> Result<RecordBatch> {
+pub fn with_schema(batch: &RecordBatch, schema: SchemaRef) -> Result<RecordBatch> {
     let columns = schema.fields().iter().zip(batch.columns()).map(|(field, array)| {
         if array.data_type() == field.data_type() { return Ok(Arc::clone(array)); }
         retype(array.to_data(), field.data_type()).map(make_array)

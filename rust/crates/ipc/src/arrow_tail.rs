@@ -49,6 +49,15 @@ pub open spec fn place(length: int, tail: Seq<u8>) -> Option<(int, int)> {
 
 }
 
+/// Where the last `tail` bytes of a file begin.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some(at) => at + tail == length,
+    None => length < tail,
+}))]
+pub fn tail_start(length: u64, tail: u64) -> Option<u64> {
+    if length < tail { None } else { Some(length - tail) }
+}
+
 /// The footer of a file of `length` bytes that ends in `tail`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok <==> place(length as int, tail@) is Some,

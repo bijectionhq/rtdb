@@ -8,18 +8,18 @@ use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Anomaly;
 
-use super::{
+use rtdb_ipc::{
+    FileReader,
     admission::{BufferLayoutError, FileLayout, NOT_A_COUNT, checked_buffer_layout, data_block, footer_blocks, record_batch_descriptor_bound},
     admission_step::checked_allocation_add,
     allocation::{CopyCost, copy_body_end, copy_metadata, decoded_buffer_bound, row_descriptors},
+    arrow_tail::{TAIL_BYTES, footer_place, tail_start},
     buffer_layout::LayoutFault,
-    copy_input_step::{Overflow, by_columns, framed},
     funded::sole_grant,
-    pages::pages_step::tail_start,
-    read::{ArrowFile, MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
+    read::{MessagePrefix, read_message_prefix, stream_batch_header, validate_decimal_metadata},
 };
 
-use crate::arrow_tail::{TAIL_BYTES, footer_place};
+use crate::copy_input_step::{Overflow, by_columns, framed};
 
 const BASE: usize = 65_536;
 
@@ -50,7 +50,7 @@ fn summed<T>(sum: Option<T>) -> Result<T> { sum.ok_or(CopyInputError::Framing("C
 pub unsafe fn open_file<R, F>(
     mut file: R, length: u64, memory: &Arc<MemoryBudget>,
     retained_ranges: impl FnOnce(&R, &Arc<MemoryReservation>) -> Option<F>,
-) -> Result<(ArrowFile, Arc<MemoryReservation>)>
+) -> Result<(FileReader, Arc<MemoryReservation>)>
 where
     R: Read + Seek + Send + 'static,
     F: FnMut(Range<u64>) -> Option<Bytes> + Send + 'static,
@@ -87,9 +87,9 @@ where
         bound = summed(bound.with(bytes, !dictionary))?;
     }
     sole_grant(&mut decoder)?.cover(summed(bound.total())?)?;
-    let layout = layout?;
+    layout?;
     let ranges = retained_ranges(&file, &decoder);
-    let reader = ArrowFile::from_copy_file(file, footer, start, layout, ranges)?;
+    let reader = FileReader::from_footer(file, footer, start, ranges)?;
     Ok((reader, decoder))
 }
 

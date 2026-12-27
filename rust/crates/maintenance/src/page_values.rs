@@ -339,7 +339,7 @@ pub fn rewrite_parquet_metadata(
     // The writer builds every leaf again as a column: at most what they hold now, twice while a column grows.
     let _columns = memory.reserve(page_step::columns_charge(opened.file.stored_bytes(), rebuilt_leaves.held.bytes()))?;
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
-    let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
+    let mut sink = rtdb_ipc::ArrowFileBuffer::new(memory)?;
     let written = file.write_to(&mut sink, memory).map(drop);
     let (bytes, _) = sink.finish(written)?;
     Ok(PatchedMetadata { bytes, run_index: None })
@@ -354,7 +354,7 @@ pub fn patch_metadata(
 ) -> Result<PatchedMetadata> {
     let length = u64::try_from(bytes.len()).map_err(invalid)?;
     let opened = MetadataFile::read_reserved(Cursor::new(bytes.clone()), run_index.map(|index| (index, length)), memory)?;
-    let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
+    let mut sink = rtdb_ipc::ArrowFileBuffer::new(memory)?;
     let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));
     let directory = match &opened.point {
         Some(point) => point.directory.pages.patched(digests)?,
@@ -454,7 +454,7 @@ mod tests {
     }
 
     fn encoded(batch: &RecordBatch) -> Vec<u8> {
-        rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
+        rtdb_ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     }
 
     #[test]
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), 10, "alpha"));
         assert_eq!(events.read_event(1).unwrap(), StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete });
         assert!(slot(&slotted.batch).is_none());
-        let original = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [&batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let original = rtdb_ipc::write_file_pages(batch.schema().as_ref(), [&batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert!(encoded(&slotted.batch).len() <= original.len());
     }
 
@@ -567,7 +567,7 @@ mod tests {
             page("secret"),
             build_event_batch(&[put(Iid([9; 16]), 30, "omega"), put(Iid([9; 16]), 40, "omega again")], Some(fields()), None).unwrap(),
         ];
-        let file = rtdb_format::ipc::write_file_pages(pages[0].schema().as_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let file = rtdb_ipc::write_file_pages(pages[0].schema().as_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         (pages, file)
     }
 
@@ -689,7 +689,7 @@ mod tests {
 
     /// The page as one block of a file, and what its patch puts into that block.
     fn patched_in_place(batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>) -> Option<PatchedBlock> {
-        let file = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let file = rtdb_ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let decoder = decoder_of(&file);
         let memory = MemoryBudget::new(1 << 28);
         patch_block_slots(&decoder, 0, block(&decoder, &file, 0), slot, |_| (), false, rtdb_keys::memory::stats_seed(), &memory).unwrap()

@@ -13,7 +13,7 @@ use tonic::Status;
 
 /// Encapsulates a Flight message while retaining the output's allocation charge.
 pub fn encapsulate(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-    rtdb_format::ipc::encapsulate(&frame.data_header, &frame.data_body, memory)
+    rtdb_ipc::encapsulate(&frame.data_header, &frame.data_body, memory)
         .map_err(rtdb_wire::grpc::anomaly)
 }
 

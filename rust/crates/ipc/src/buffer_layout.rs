@@ -15,7 +15,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum LayoutFault {
+pub enum LayoutFault {
     /// A number is negative or no `usize`.
     NotACount,
     /// The end of the buffer is no `usize`.
@@ -38,7 +38,7 @@ fn count(stated: i64) -> Option<usize> {
     out is Ok <==> 0 <= offset && 0 <= length && offset + length <= body,
     out matches Ok(place) ==> place.start == offset && place.end == offset + length,
 ))]
-pub(super) fn placed(offset: i64, length: i64, body: usize) -> Result<Range<usize>, LayoutFault> {
+pub fn placed(offset: i64, length: i64, body: usize) -> Result<Range<usize>, LayoutFault> {
     match (count(offset), count(length)) {
         (Some(start), Some(length)) => match span(start, length, body) {
             Ok(place) => Ok(place),
@@ -54,7 +54,7 @@ pub(super) fn placed(offset: i64, length: i64, body: usize) -> Result<Range<usiz
     out is Ok <==> !compressed || length == 0 || length >= 8,
     out matches Ok(prefixed) ==> (prefixed <==> compressed && length != 0),
 ))]
-pub(super) fn prefixed(length: usize, compressed: bool) -> Result<bool, LayoutFault> {
+pub fn prefixed(length: usize, compressed: bool) -> Result<bool, LayoutFault> {
     if !compressed || length == 0 { return Ok(false); }
     if length < 8 { Err(LayoutFault::MissingPrefix) } else { Ok(true) }
 }
@@ -68,7 +68,7 @@ pub(super) fn prefixed(length: usize, compressed: bool) -> Result<bool, LayoutFa
         out matches Ok((bytes, decompresses)) ==> bytes == (if stated == -1 { length - 8 } else { stated as int })
             && (decompresses <==> stated > 0),
 ))]
-pub(super) fn content(length: usize, stated: i64) -> Result<(usize, bool), LayoutFault> {
+pub fn content(length: usize, stated: i64) -> Result<(usize, bool), LayoutFault> {
     if stated == -1 { return Ok((length - 8, false)); }
     match count(stated) { Some(bytes) => Ok((bytes, bytes > 0)), None => Err(LayoutFault::NotACount) }
 }
@@ -78,7 +78,7 @@ pub(super) fn content(length: usize, stated: i64) -> Result<(usize, bool), Layou
     out is Some <==> decoded + block <= expected,
     out matches Some(next) ==> next == decoded + block,
 ))]
-pub(super) fn decoded_after(decoded: usize, block: usize, expected: usize) -> Option<usize> {
+pub fn decoded_after(decoded: usize, block: usize, expected: usize) -> Option<usize> {
     match decoded.checked_add(block) {
         Some(next) => if next <= expected { Some(next) } else { None },
         None => None,

@@ -1019,7 +1019,7 @@ async fn unnamed_duplicate_parameter_fields_bind_by_position_in_the_first_batch(
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
     let prepared = client.prepare("SELECT ?::BIGINT AS first_arg, ?::BIGINT AS second_arg", None).await;
-    let schema = rtdb_format::ipc::read_schema_message(&prepared.parameter_schema).unwrap();
+    let schema = rtdb_ipc::read_schema_message(&prepared.parameter_schema).unwrap();
     assert_eq!(schema.fields().len(), 2);
     assert!(schema.fields().iter().all(|field| field.name().is_empty() && field.data_type() == &DataType::Null));
     let schema = Arc::new(Schema::new(vec![Field::new("", DataType::Int64, false); 2]));
@@ -1320,8 +1320,8 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
             assert_eq!(batch.column(3).as_string::<i32>().iter().collect::<Vec<_>>(), [Some("TABLE"), Some("TABLE")]);
             if include_schema {
                 let encoded = batch.column(4).as_binary::<i32>();
-                let first = rtdb_format::ipc::read_schema_message(encoded.value(0)).unwrap();
-                let second = rtdb_format::ipc::read_schema_message(encoded.value(1)).unwrap();
+                let first = rtdb_ipc::read_schema_message(encoded.value(0)).unwrap();
+                let second = rtdb_ipc::read_schema_message(encoded.value(1)).unwrap();
                 assert!(first.field_with_name("amount").is_ok());
                 assert!(first.field_with_name("label").is_err());
                 assert!(second.field_with_name("label").is_ok());

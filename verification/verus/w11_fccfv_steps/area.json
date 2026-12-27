@@ -10,7 +10,7 @@
     "rust/crates/fold-persisted/src/catalog/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog/pages.rs",
     "rust/crates/value/src/ordered.rs",
-    "rust/crates/format/src/ipc/canonical.rs"
+    "rust/crates/ipc/src/canonical.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -24,20 +24,20 @@
     "proof::erase_path::inherited_erase_path": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
     "proof::erase_path::same_place": "rust/crates/fold-persisted/src/history/text_epochs/erase_path.rs",
     "proof::laws::inherited_share": "verification/verus/w11_fccfv_steps/laws.rs",
-    "proof::canonical_step::align8_padding": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::child_count_matches": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::fixed_width_needs_slice": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::fixed_width_slice_bounds": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::framed_total_bytes": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::include_metadata_entry": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::initial_file_position": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::metadata_key_group": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::next_file_position": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::padded_block_capacity": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::padded_body_fits": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::rebase_zero_slice_bounds": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::run_end_is_unsliced": "rust/crates/format/src/ipc/canonical_step.rs",
-    "proof::canonical_step::time_bit_width": "rust/crates/format/src/ipc/canonical_step.rs",
+    "proof::canonical_step::align8_padding": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::child_count_matches": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::fixed_width_needs_slice": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::fixed_width_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::framed_total_bytes": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::include_metadata_entry": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::initial_file_position": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::metadata_key_group": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::next_file_position": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::padded_block_capacity": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::padded_body_fits": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::rebase_zero_slice_bounds": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::run_end_is_unsliced": "rust/crates/ipc/src/canonical_step.rs",
+    "proof::canonical_step::time_bit_width": "rust/crates/ipc/src/canonical_step.rs",
     "proof::index_step::active_segment_clears": "rust/crates/fold-persisted/src/live/state/index_step.rs",
     "proof::index_step::can_seal_active": "rust/crates/fold-persisted/src/live/state/index_step.rs",
     "proof::index_step::default_crossing_hint": "rust/crates/fold-persisted/src/live/state/index_step.rs",
@@ -175,14 +175,14 @@
       "defect": "Returns remainder instead of 8 - remainder for alignment padding.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    if rem == 0 {\n        0\n    } else {\n        8 - rem\n    }",
           "replace": "    if rem == 0 {\n        0\n    } else {\n        rem\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "align8_padding",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Subtracts body_end from metadata_end for block capacity.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    metadata_end.checked_add(body_end)\n}",
           "replace": "    metadata_end.checked_sub(body_end)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "padded_block_capacity",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Admits compound array with extra child buffers.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    fields_len == children_len\n}",
           "replace": "    fields_len <= children_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "child_count_matches",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Uses max instead of min of wanted and available buffer bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    let len = if wanted < avail { wanted } else { avail };",
           "replace": "    let len = if wanted > avail { wanted } else { avail };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "fixed_width_slice_bounds",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Skips slicing non-zero offset buffer when wanted >= buf_len.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    offset != 0 || wanted < buf_len\n}",
           "replace": "    offset != 0 && wanted < buf_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "fixed_width_needs_slice",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Omits alignment padding from framed total byte count.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    head.checked_add(padding)\n}",
           "replace": "    Some(head)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "framed_total_bytes",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Drops non-reserved field metadata entries.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    !(is_field && is_reserved)\n}",
           "replace": "    !(is_field || is_reserved)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "include_metadata_entry",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Omits 8-byte Arrow file magic header from initial position.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    8u64.checked_add(framed_len)\n}",
           "replace": "    Some(framed_len)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "initial_file_position",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Swaps extension name and extension metadata sort order.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    if is_ext_name {\n        0\n    } else if is_ext_meta {\n        1",
           "replace": "    if is_ext_name {\n        1\n    } else if is_ext_meta {\n        0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "metadata_key_group",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "Subtracts block bytes from file position.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    position.checked_add(block_bytes)\n}",
           "replace": "    position.checked_sub(block_bytes)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "next_file_position",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "Rejects patched batch body matching exact target body length.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    actual_body <= max_body\n}",
           "replace": "    actual_body < max_body\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "padded_body_fits",
           "category": "postcondition not satisfied"
         }
@@ -362,14 +362,14 @@
       "defect": "Omits trailing +1 offset entry from zero-based offset slice.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    let count = match rows.checked_add(1) {",
           "replace": "    let count = match rows.checked_add(0) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "rebase_zero_slice_bounds",
           "category": "postcondition not satisfied"
         }
@@ -379,14 +379,14 @@
       "defect": "Treats missing max run end as unsliced.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "        Some(m) => m == len,\n        None => false,",
           "replace": "        Some(m) => m == len,\n        None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "run_end_is_unsliced",
           "category": "postcondition not satisfied"
         }
@@ -396,14 +396,14 @@
       "defect": "Swaps 32-bit and 64-bit Arrow Time widths.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "find": "    if is_second_or_milli {\n        32\n    } else {\n        64\n    }",
           "replace": "    if is_second_or_milli {\n        64\n    } else {\n        32\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/canonical_step.rs",
+          "file": "rust/crates/ipc/src/canonical_step.rs",
           "function": "time_bit_width",
           "category": "postcondition not satisfied"
         }

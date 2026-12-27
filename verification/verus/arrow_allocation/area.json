@@ -2,60 +2,60 @@
   "summary": "What is reserved for an Arrow message is the sum of what its lengths can make the decoder allocate, or there is no bound where no address holds it. A copied block, a lent one and every message of a stream fit into what is reserved. The null rows of a bitmap are the clear bits of its rows.",
   "caller_sources": [
     "rust/crates/format/src/ipc.rs",
-    "rust/crates/format/src/ipc/admission.rs",
-    "rust/crates/format/src/ipc/copy_input.rs",
-    "rust/crates/format/src/ipc/copy_stream.rs",
-    "rust/crates/format/src/ipc/nulls.rs",
+    "rust/crates/ipc/src/admission.rs",
+    "rust/crates/pg-codec/src/copy_input.rs",
+    "rust/crates/pg-codec/src/copy_stream.rs",
+    "rust/crates/ipc/src/nulls.rs",
     "rust/crates/format/src/ipc/projection.rs",
-    "rust/crates/format/src/ipc/read.rs"
+    "rust/crates/ipc/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::allocation::addressed": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::buffer_allocation": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::copy_aligned": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::copy_descriptors": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::copy_retained": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::addressed": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::buffer_allocation": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::copy_aligned": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::copy_descriptors": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::copy_retained": "rust/crates/ipc/src/allocation.rs",
     "proof::laws::copy_page_retains_both_messages": "verification/verus/arrow_allocation/laws.rs",
-    "proof::allocation::copy_body_end": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::copy_metadata": "rust/crates/format/src/ipc/allocation.rs",
+    "proof::allocation::copy_body_end": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::copy_metadata": "rust/crates/ipc/src/allocation.rs",
     "proof::laws::footer_is_paid_once": "verification/verus/arrow_allocation/laws.rs",
-    "proof::allocation::decoded_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::kept_buffer_bound": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::arrow_descriptors": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::row_descriptors": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::metadata_bound": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::message_base": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::opening_bound": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::full_bound": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::BlockCopies::of": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::BlockCopies::with": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::BlockCopies::total": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::schema": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::message": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::batch": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::buffer": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::copied": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::FrameCost::storage": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::StreamCost::none": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::StreamCost::with": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::StreamCost::reserved": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::StreamCost::pages": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::CopyCost::of": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::CopyCost::with": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::CopyCost::total": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::allocation::pages_only_add": "rust/crates/format/src/ipc/allocation.rs",
-    "proof::validity::decoded_exact": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::exhausted": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::in_inventory": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::patch_end": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::null_rows": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::observe": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::omitted": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::patch_offset": "rust/crates/format/src/ipc/validity.rs",
-    "proof::validity::probe_limit": "rust/crates/format/src/ipc/validity.rs",
+    "proof::allocation::decoded_buffer_bound": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::kept_buffer_bound": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::arrow_descriptors": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::row_descriptors": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::metadata_bound": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::message_base": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::opening_bound": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::full_bound": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::BlockCopies::of": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::BlockCopies::with": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::BlockCopies::total": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::schema": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::message": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::batch": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::buffer": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::copied": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::FrameCost::storage": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::StreamCost::none": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::StreamCost::with": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::StreamCost::reserved": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::StreamCost::pages": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::CopyCost::of": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::CopyCost::with": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::CopyCost::total": "rust/crates/ipc/src/allocation.rs",
+    "proof::allocation::pages_only_add": "rust/crates/ipc/src/allocation.rs",
+    "proof::validity::decoded_exact": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::exhausted": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::in_inventory": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::patch_end": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::null_rows": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::observe": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::omitted": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::patch_offset": "rust/crates/ipc/src/validity.rs",
+    "proof::validity::probe_limit": "rust/crates/ipc/src/validity.rs",
     "proof::laws::count_order_does_not_hide_a_bad_node": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::a_node_holds_its_count": "verification/verus/arrow_allocation/laws.rs",
     "proof::laws::probing_preserves_exactness": "verification/verus/arrow_allocation/laws.rs",
@@ -67,81 +67,81 @@
   "controls": {
     "invalid_count_hidden_by_unknown": {
       "defect": "The first unknown count makes a later malformed node acceptable.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "if count < -1 { None }", "replace": "if !unknown && count < -1 { None }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "observe", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "if count < -1 { None }", "replace": "if !unknown && count < -1 { None }"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "observe", "category": "postcondition not satisfied"}]
     },
     "validity_patch_excludes_last_node": {
       "defect": "A complete final count word cannot be patched.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/validity.rs","find":"if end <= size { Ok(end) }","replace":"if end < size { Ok(end) }"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/validity.rs","function":"patch_end","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/validity.rs","find":"if end <= size { Ok(end) }","replace":"if end < size { Ok(end) }"}],
+      "expect": [{"file":"rust/crates/ipc/src/validity.rs","function":"patch_end","category":"postcondition not satisfied"}]
     },
     "validity_walks_past_inventory": {
       "defect": "A cursor at the first missing descriptor reaches the FlatBuffers accessor.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/validity.rs","find":"{ index < entries }","replace":"{ index <= entries }"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/validity.rs","function":"in_inventory","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/validity.rs","find":"{ index < entries }","replace":"{ index <= entries }"}],
+      "expect": [{"file":"rust/crates/ipc/src/validity.rs","function":"in_inventory","category":"postcondition not satisfied"}]
     },
     "patch_overwrites_row_count": {
       "defect": "The patch overwrites the length word in place of its null count.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "relative.checked_add(8)", "replace": "Some(relative)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "patch_offset", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "relative.checked_add(8)", "replace": "Some(relative)"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "patch_offset", "category": "postcondition not satisfied"}]
     },
     "trailing_counts_ignored": {
       "defect": "The walk leaves unused variadic counts.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "used.2 == stated.2", "replace": "used.2 <= stated.2"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "exhausted", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "used.2 == stated.2", "replace": "used.2 <= stated.2"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "exhausted", "category": "postcondition not satisfied"}]
     },
     "one_byte_means_omitted": {
       "defect": "A one-byte bitmap is treated as all valid.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "{ expected == 0 }", "replace": "{ expected <= 1 }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "omitted", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ expected == 0 }", "replace": "{ expected <= 1 }"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "omitted", "category": "postcondition not satisfied"}]
     },
     "excess_never_observed": {
       "defect": "The LZ4 reader stops before any excess can be observed.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "expected.checked_add(1)", "replace": "Some(expected)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "probe_limit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "expected.checked_add(1)", "replace": "Some(expected)"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "probe_limit", "category": "postcondition not satisfied"}]
     },
     "accepts_short_bitmap": {
       "defect": "Short decoded output can still reach row counting.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/validity.rs", "find": "{ decoded == expected }", "replace": "{ decoded <= expected }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/validity.rs", "function": "decoded_exact", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ decoded == expected }", "replace": "{ decoded <= expected }"}],
+      "expect": [{"file": "rust/crates/ipc/src/validity.rs", "function": "decoded_exact", "category": "postcondition not satisfied"}]
     },
     "copy_short_block": {
       "defect": "A half block can be emitted as an aligned COPY message.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"length % BLOCK_ALIGNMENT == 0","replace":"length % 32 == 0"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_aligned","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/allocation.rs","find":"length % BLOCK_ALIGNMENT == 0","replace":"length % 32 == 0"}],
+      "expect": [{"file":"rust/crates/ipc/src/allocation.rs","function":"copy_aligned","category":"postcondition not satisfied"}]
     },
     "copy_omits_grant": {
       "defect": "The grant backing a retained COPY page goes uncharged.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"messages as u128 + grant as u128 + 2","replace":"messages as u128 + 2"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_descriptors","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/allocation.rs","find":"messages as u128 + grant as u128 + 2","replace":"messages as u128 + 2"}],
+      "expect": [{"file":"rust/crates/ipc/src/allocation.rs","function":"copy_descriptors","category":"postcondition not satisfied"}]
     },
     "copy_replaces_dictionary": {
       "defect": "Settling the record drops every earlier dictionary from the retained charge.",
-      "mutate": [{"file":"rust/crates/format/src/ipc/allocation.rs","find":"addressed(retained as u128 + metadata as u128 + body as u128)","replace":"addressed(metadata as u128 + body as u128)"}],
-      "expect": [{"file":"rust/crates/format/src/ipc/allocation.rs","function":"copy_retained","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/allocation.rs","find":"addressed(retained as u128 + metadata as u128 + body as u128)","replace":"addressed(metadata as u128 + body as u128)"}],
+      "expect": [{"file":"rust/crates/ipc/src/allocation.rs","function":"copy_retained","category":"postcondition not satisfied"}]
     },
     "copy_loses_decoder_base": {
       "defect": "The metadata charge loses the temporary decoder base.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/allocation.rs", "find": "addressed(64 * length as u128 + base as u128)", "replace": "addressed(64 * length as u128)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/allocation.rs", "function": "copy_metadata", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "addressed(64 * length as u128 + base as u128)", "replace": "addressed(64 * length as u128)"}],
+      "expect": [{"file": "rust/crates/ipc/src/allocation.rs", "function": "copy_metadata", "category": "postcondition not satisfied"}]
     },
     "copy_refuses_exact_end": {
       "defect": "A message body ending at the last byte is refused.",
-      "mutate": [{"file": "rust/crates/format/src/ipc/allocation.rs", "find": "if next <= end { Some(next) }", "replace": "if next < end { Some(next) }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc/allocation.rs", "function": "copy_body_end", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/allocation.rs", "find": "if next <= end { Some(next) }", "replace": "if next < end { Some(next) }"}],
+      "expect": [{"file": "rust/crates/ipc/src/allocation.rs", "function": "copy_body_end", "category": "postcondition not satisfied"}]
     },
     "a_sum_past_the_address_space_is_refused_late": {
       "defect": "The largest bound that an address can hold is refused.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "if bytes <= usize::MAX as u128 {",
           "replace": "if bytes < usize::MAX as u128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "addressed",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "A buffer is counted to a multiple of eight.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "length.checked_next_multiple_of(BLOCK_ALIGNMENT)",
           "replace": "length.checked_next_multiple_of(8)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "buffer_allocation",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "The copies of a decoded buffer are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(4 * length as u128 + 512)",
           "replace": "addressed(length as u128 + 512)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "decoded_buffer_bound",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "A kept buffer that a codec writes is counted as one copy.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "    if decompresses { return decoded_buffer_bound(length); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "kept_buffer_bound",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "The rows behind the last whole byte have no bit in the bound.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "((rows as u128 + 7) / 8)",
           "replace": "(rows as u128 / 8)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "arrow_descriptors",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "A column without rows has no bound.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(4096 * (rows as u128 + 1))",
           "replace": "addressed(4096 * rows as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "row_descriptors",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "The metadata is counted once.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(8192 + 16 * metadata as u128)",
           "replace": "addressed(8192 + metadata as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "metadata_bound",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "The body of a message is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(8192 + 16 * metadata as u128 + 4 * body as u128)",
           "replace": "addressed(8192 + 16 * metadata as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "message_base",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "The dictionaries of a file are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(16 * footer as u128 + 65536 + dictionaries as u128)",
           "replace": "addressed(16 * footer as u128 + 65536)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "opening_bound",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "A page is counted without eight times its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "held as u128 + bounds[at] as u128 + 8 * encoded[at] as u128",
           "replace": "held as u128 + bounds[at] as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "full_bound",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -304,14 +304,14 @@
       "defect": "The bytes that align a copied block are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "rounded.checked_add(2 * BLOCK_ALIGNMENT)",
           "replace": "rounded.checked_add(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "A buffer that cannot be read in place is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "if start % WIDEST_VALUE == 0 {",
           "replace": "if start % 1 == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "The copies of the buffers of a lent block are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "if copied > self.lent as u128 { copied } else { self.lent as u128 }",
           "replace": "copied"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "total",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "A schema is counted among the scratch of the batches.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "Self { storage: bound, scratch: 0 }",
           "replace": "Self { storage: bound, scratch: bound }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "schema",
           "category": "postcondition not satisfied"
         }
@@ -372,14 +372,14 @@
       "defect": "The work on a message's metadata is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "Self { storage: 8192, scratch: metadata }",
           "replace": "Self { storage: 8192, scratch: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "message",
           "category": "postcondition not satisfied"
         }
@@ -389,14 +389,14 @@
       "defect": "The memory of the codec is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "self.scratch as u128 + storage as u128 + codec as u128",
           "replace": "self.scratch as u128 + storage as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "batch",
           "category": "postcondition not satisfied"
         }
@@ -406,14 +406,14 @@
       "defect": "The scratch of a decoded buffer is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(self.scratch as u128 + 3 * decoded as u128 + 256)",
           "replace": "addressed(self.scratch as u128)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "buffer",
           "category": "postcondition not satisfied"
         }
@@ -423,14 +423,14 @@
       "defect": "The copy of a body is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "addressed(self.storage as u128 + body as u128 + 256)",
           "replace": "addressed(self.storage as u128 + 256)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "copied",
           "category": "postcondition not satisfied"
         }
@@ -440,14 +440,14 @@
       "defect": "A message is paid with nothing.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "-> usize { self.storage }",
           "replace": "-> usize { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "storage",
           "category": "postcondition not satisfied"
         }
@@ -457,14 +457,14 @@
       "defect": "A stream begins with a page.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "Self { storage: 0, scratch: 0, pages: 0, dictionaries: 0 }",
           "replace": "Self { storage: 0, scratch: 0, pages: 1, dictionaries: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }
@@ -474,14 +474,14 @@
       "defect": "The scratch is that of the last message and not the largest.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "if self.scratch > frame.scratch { self.scratch } else { frame.scratch }",
           "replace": "frame.scratch"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "The scratch of a stream is not reserved.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "(self.storage - paid) as u128 + self.scratch as u128 + 256",
           "replace": "(self.storage - paid) as u128 + 256"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -508,14 +508,14 @@
       "defect": "The number of dictionaries is told for that of pages.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "-> usize { self.pages }",
           "replace": "-> usize { self.dictionaries }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "pages",
           "category": "postcondition not satisfied"
         }
@@ -525,14 +525,14 @@
       "defect": "The base of a COPY is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "Self { permanent: base, record: 0 }",
           "replace": "Self { permanent: 0, record: 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -542,14 +542,14 @@
       "defect": "The bound of a COPY holds its last record and not the largest.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "record: if self.record > bound { self.record } else { bound }",
           "replace": "record: bound"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -559,14 +559,14 @@
       "defect": "The record of a COPY is not reserved.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "find": "self.permanent.checked_add(self.record)",
           "replace": "self.permanent.checked_add(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/allocation.rs",
+          "file": "rust/crates/ipc/src/allocation.rs",
           "function": "total",
           "category": "postcondition not satisfied"
         }
@@ -576,14 +576,14 @@
       "defect": "A bitmap that ends before the last rows is counted.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/validity.rs",
+          "file": "rust/crates/ipc/src/validity.rs",
           "find": "if bitmap.len() < whole || (rest != 0 && bitmap.len() == whole) { return None; }",
           "replace": "if bitmap.len() <= whole { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/validity.rs",
+          "file": "rust/crates/ipc/src/validity.rs",
           "function": "null_rows",
           "category": "postcondition not satisfied"
         }

@@ -11,8 +11,12 @@ use arrow_schema::{ArrowError, Schema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{allocation::{BLOCK_ALIGNMENT, copy_aligned, copy_descriptors, copy_retained}, funded::sole_grant, zeros};
-use super::write::{encode_schema_message, encode_tracked_stream_batch};
+use rtdb_ipc::{
+    allocation::{BLOCK_ALIGNMENT, copy_aligned, copy_descriptors, copy_retained},
+    funded::sole_grant,
+    write::{encode_schema_message, encode_tracked_stream_batch},
+    zeros,
+};
 
 pub use rtdb_columnar::ipc::framing::END_OF_STREAM as COPY_STREAM_END;
 use rtdb_columnar::ipc::framing::MessagePrefix;

@@ -1,10 +1,10 @@
 {
   "summary": "An Arrow footer has a place only where the file ends in its magic and the footer it names ends right before those bytes inside the file.",
   "caller_sources": [
-    "rust/crates/format/src/ipc/admission.rs",
-    "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/ipc/src/admission.rs",
+    "rust/crates/ipc/src/read.rs",
     "rust/crates/format/src/ipc/pages.rs",
-    "rust/crates/format/src/ipc/copy_input.rs",
+    "rust/crates/pg-codec/src/copy_input.rs",
     "rust/crates/cow-tree/src/cow_page.rs",
     "rust/crates/format/src/entity_history.rs",
     "rust/crates/format/src/page_directory.rs",
@@ -15,8 +15,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::arrow_tail::footer_place": "rust/crates/format/src/arrow_tail.rs",
-    "proof::arrow_tail::footer_in": "rust/crates/format/src/arrow_tail.rs",
+    "proof::arrow_tail::footer_place": "rust/crates/ipc/src/arrow_tail.rs",
+    "proof::arrow_tail::footer_in": "rust/crates/ipc/src/arrow_tail.rs",
     "proof::laws::a_footer_is_cut_from_its_file": "verification/verus/arrow_tail/laws.rs"
   },
   "controls": {
@@ -24,14 +24,14 @@
       "defect": "The last byte of the closing magic is not read.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "find": " || tail[9] != 0x31",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "function": "footer_place",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A negative length is taken for a large one.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "find": "if size >= 0x8000_0000 {",
           "replace": "if size > 0x8000_0000 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "function": "footer_place",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "`footer_in` refuses a footer that lies in the bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "find": "Ok(footer) => Ok(footer.start as usize..end),",
           "replace": "Ok(_) => Err(TailFault::Short),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/arrow_tail.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "function": "footer_in",
           "category": "postcondition not satisfied"
         }

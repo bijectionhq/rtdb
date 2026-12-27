@@ -11,7 +11,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
-use crate::ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset, partial_bitmap_span};
+use rtdb_ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset, partial_bitmap_span};
 use rtdb_columnar::{nested_layout, run_ends_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)

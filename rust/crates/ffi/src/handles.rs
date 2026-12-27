@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 use parking_lot::Mutex;
 use prost::Message as _;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::funded::RetainedBytes;
+use rtdb_ipc::funded::RetainedBytes;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 use crate::{

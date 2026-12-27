@@ -157,6 +157,7 @@ rtdb-wire-build = { path = "rust/crates/wire-build" }
 rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }
 rtdb-format = { path = "rust/crates/format" }
+rtdb-ipc = { path = "rust/crates/ipc" }
 rtdb-geometry = { path = "rust/crates/geometry" }
 rtdb-history = { path = "rust/crates/history" }
 rtdb-layout = { path = "rust/crates/layout" }

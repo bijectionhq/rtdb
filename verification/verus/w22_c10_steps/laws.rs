@@ -1,8 +1,8 @@
 //! Composition laws for the decisions used by the five production callers.
 
 use crate::{
-    allocation, canonical_step as layout, copy_input_step as copy, coverage_step as cover,
-    frame_step, pages_step, placer_step as placer,
+    allocation, arrow_tail, canonical_step as layout, copy_input_step as copy, coverage_step as cover,
+    frame_step, placer_step as placer,
 };
 use vstd::prelude::*;
 
@@ -67,7 +67,7 @@ proof fn clean_parts_make_a_clean_whole(left: Seq<u8>, right: Seq<u8>)
 
 /// A body that ends by the footer leaves the entire closing tail untouched.
 fn body_before_footer(length: u64, tail: u64, footer: u64, body: u64, bytes: u64) {
-    if let Some(at) = pages_step::tail_start(length, tail) {
+    if let Some(at) = arrow_tail::tail_start(length, tail) {
         if footer <= at {
             let next = allocation::copy_body_end(body, bytes, footer);
             assert(next is Some <==> body + bytes <= footer);

@@ -236,7 +236,7 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Answer<()>) -> i32 {
 
 /// Gives a message as a byte value.
 fn message(value: &impl Message, memory: &Arc<MemoryBudget>, standing: &Arc<Standing>) -> Answer<u64> {
-    let value = rtdb_format::ipc::funded::RetainedBytes::new(value.encode_to_vec(), memory)?;
+    let value = rtdb_ipc::funded::RetainedBytes::new(value.encode_to_vec(), memory)?;
     let value = handles::NativeBytes { value, memory: Arc::clone(memory), standing: Arc::clone(standing) };
     Ok(handles::insert(Handle::Bytes(Arc::new(value)))?)
 }

@@ -1,6 +1,6 @@
 //! Parquet event file writer.
 //!
-//! [`ParquetEventWriter`] mirrors [`crate::ipc::ArrowFileWriter`] ergonomics while writing ZSTD-compressed
+//! [`ParquetEventWriter`] mirrors [`rtdb_ipc::ArrowFileWriter`] ergonomics while writing ZSTD-compressed
 //! Parquet files with per-column encodings (`RLE_DICTIONARY` for `_iid`/`_op`, `DELTA_BINARY_PACKED`
 //! for timestamps and integer governance columns, `DELTA_LENGTH_BYTE_ARRAY` for variable-length binary
 //! governance columns) and full `rtdb.logical_schema` metadata.
@@ -152,7 +152,7 @@ impl<W: Write> Write for LimitedSink<W> {
     }
 }
 
-/// Incremental Parquet event file writer matching [`crate::ipc::ArrowFileWriter`] ergonomics.
+/// Incremental Parquet event file writer matching [`rtdb_ipc::ArrowFileWriter`] ergonomics.
 pub struct ParquetEventWriter<W: Write + Send> {
     writer: ArrowWriter<LimitedSink<W>>,
     plan: EventParquetSchema,
@@ -284,7 +284,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     }
 
     /// Writes one compact event page as a single Parquet Row Group, charging encoding scratch
-    /// against `memory` for the duration of the write (matching [`crate::ipc::ArrowFileWriter::write_event_page`]).
+    /// against `memory` for the duration of the write (matching [`rtdb_ipc::ArrowFileWriter::write_event_page`]).
     ///
     /// Guarantees a 1-to-1 correspondence between `write_event_page` calls and Parquet Row Group
     /// ordinals so `PageDirectory` leaf indices map directly to Row Groups.

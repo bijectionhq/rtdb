@@ -324,9 +324,14 @@ pub(super) mod tests {
     use rtdb_catalog::{ForkCap, TableCatalog, TrieCatalog, proto::publication, sealed_under};
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures, VALID_TIME_GRAIN_MICROS};
     use rtdb_format::{
-        batch::build_event_batch_with_recency, ipc::{pages::ARROW_FILE, write_file}, metadata::MetadataBuilder,
-        page_directory::PageDirectory, table_keys::TrieKey, trie::TrieConfig,
+        batch::build_event_batch_with_recency,
+        ipc::pages::ARROW_FILE,
+        metadata::MetadataBuilder,
+        page_directory::PageDirectory,
+        table_keys::TrieKey,
+        trie::TrieConfig,
     };
+    use rtdb_ipc::write_file;
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_value::{calendar::CivilDate, id::StatsSeed, object::PhysicalObjectName, position::TxId, time::{EventPosition, Interval}};
 

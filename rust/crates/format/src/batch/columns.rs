@@ -12,7 +12,8 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, FundedColumn, copy_event_cells, copy_sel
     estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
 use rtdb_value::{logical::LogicalType, error::Result, uri::UriParts};
 
-use crate::{event::{EncodedEvent, PutColumn, event_size, invalid}, ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}}};
+use crate::event::{EncodedEvent, PutColumn, event_size, invalid};
+use rtdb_ipc::{funded::sole_grant, slice_rules::{LEG_TABLES, leg_spans}};
 use super::batch_step::{copy_schema_bytes, rows_of, spill_column_cell_bound};
 use super::cell_rules::{Whole, as_it_lies, walk_of, whole_cell};
 use super::damaged_cell::{Taken, taken_cell};

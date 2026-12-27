@@ -9,12 +9,12 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_value::error::Anomaly;
 
-use super::{
+use rtdb_ipc::{
     admission::{BufferLayoutError, Lz4FrameError, NOT_A_COUNT, check_lz4_frame, checked_buffer_layout, codec_workspace_bytes},
     admission_step::{checked_allocation_add, checked_allocation_mul},
     buffer_layout::LayoutFault,
     funded::sole_grant,
-    read::stream_batch_header,
+    read::{normalize_message_null_counts, stream_batch_header, validate_decimal_metadata},
     read_step::{flat_field_matches, flat_nulls_match, flat_shape_matches, flat_validity_fits},
 };
 
@@ -141,7 +141,7 @@ impl FlightDecoder {
         let uncounted = stream_batch_header(message).and_then(|batch| batch.nodes())
             .is_some_and(|nodes| nodes.iter().any(|node| step::is_uncounted(node.null_count())));
         if !uncounted { return Ok(None); }
-        super::read::normalize_message_null_counts(header, body, &upload.schema).map(Some).map_err(FlightDecodeError::Admission)
+        normalize_message_null_counts(header, body, &upload.schema).map(Some).map_err(FlightDecodeError::Admission)
     }
 
     fn open(&mut self, header: &[u8], charge: &mut Arc<MemoryReservation>) -> Result<(), FlightDecodeError> {
@@ -229,7 +229,7 @@ impl<'m, I: Iterator<Item = &'m rtdb_arrow_ipc::Buffer>> Iterator for BufferLeng
 fn message_bound(
     message: &rtdb_arrow_ipc::Message<'_>, header_len: usize, body: &[u8], schema: Option<&Schema>,
 ) -> Result<(usize, Option<rtdb_arrow_ipc::CompressionType>), FlightDecodeError> {
-    if let Some(schema) = message.header_as_schema() { super::validate_decimal_metadata(schema).map_err(FlightDecodeError::Admission)?; }
+    if let Some(schema) = message.header_as_schema() { validate_decimal_metadata(schema).map_err(FlightDecodeError::Admission)?; }
     let declared_body = body.get(..usize::try_from(message.bodyLength()).map_err(arrow)?)
         .ok_or_else(|| invalid("Arrow message body is truncated"))?;
     let bound = sized(step::header_charge(header_len))?;

@@ -51,7 +51,7 @@ use layout::EventLayout;
 pub(crate) use event_columns::column_named;
 use legs::{Leg, Legs, Unplaced};
 
-use crate::ipc::funded::sole_grant;
+use rtdb_ipc::funded::sole_grant;
 use crate::event::{
     DELETE_UNITS_FIELD, DeleteUnits, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD, WRITE_ADMISSION_FIELD, EncodedEvent, EventAdmission, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, delete_units_field, entity_key_field,
@@ -1868,7 +1868,7 @@ mod tests {
         columns.push(Arc::new(FixedSizeBinaryBuilder::new(24).finish()));
         let retired = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
         assert!(EventBatch::new(retired.clone()).is_err());
-        let bytes = crate::ipc::write_file(retired.schema_ref(), &[retired.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let bytes = rtdb_ipc::write_file(retired.schema_ref(), &[retired.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let projection = Some(vec![retired.schema().index_of("_iid").unwrap()]);
         assert!(crate::ipc::ArrowFile::open(bytes.into(), projection).is_err());
     }

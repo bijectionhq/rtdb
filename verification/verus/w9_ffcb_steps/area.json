@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/live/state/table.rs",
     "rust/crates/fold-persisted/src/history.rs",
-    "rust/crates/format/src/ipc/write.rs",
+    "rust/crates/ipc/src/write.rs",
     "rust/crates/format/src/timeseries.rs",
     "rust/crates/columnar/src/funded.rs",
     "rust/crates/columnar/src/gather.rs",
@@ -94,21 +94,21 @@
     "proof::table_step::put_leg_copy_blocked": "rust/crates/fold-persisted/src/live/state/table_step.rs",
     "proof::table_step::row_in_table_bounds": "rust/crates/fold-persisted/src/live/state/table_step.rs",
     "proof::table_step::system_time_nondecreasing": "rust/crates/fold-persisted/src/live/state/table_step.rs",
-    "proof::write_step::alignment_padding_64": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::block_bound_bytes": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::byte_limit_admits_position": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::footer_reserve_bytes": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::limited_write_fits": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::limited_written_count_valid": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::page_scratch_bytes": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::schema_frame_progress": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::schema_frame_take": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::schema_frame_target": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::sink_buffer_capacity": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::stream_is_empty": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::stream_writer_mode": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::uncompressed_span_remaining": "rust/crates/format/src/ipc/write_step.rs",
-    "proof::write_step::uncompressed_spans_complete": "rust/crates/format/src/ipc/write_step.rs"
+    "proof::write_step::alignment_padding_64": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::block_bound_bytes": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::byte_limit_admits_position": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::footer_reserve_bytes": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::limited_write_fits": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::limited_written_count_valid": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::page_scratch_bytes": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::schema_frame_progress": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::schema_frame_take": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::schema_frame_target": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::sink_buffer_capacity": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::stream_is_empty": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::stream_writer_mode": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::uncompressed_span_remaining": "rust/crates/ipc/src/write_step.rs",
+    "proof::write_step::uncompressed_spans_complete": "rust/crates/ipc/src/write_step.rs"
   },
   "controls": {
     "w9_funded_aligned_valid_lt": {
@@ -1458,14 +1458,14 @@
       "defect": "Returns remainder instead of 64 - remainder.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    } else {\n        64 - rem\n    }",
           "replace": "    } else {\n        rem\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "alignment_padding_64",
           "category": "postcondition not satisfied"
         }
@@ -1475,14 +1475,14 @@
       "defect": "Multiplies block metadata bound by 256 instead of 512.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    entries.checked_mul(512)\n}",
           "replace": "    entries.checked_mul(256)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "block_bound_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1492,14 +1492,14 @@
       "defect": "Rejects limit equal to already-written bytes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    position <= byte_limit\n}",
           "replace": "    position < byte_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "byte_limit_admits_position",
           "category": "postcondition not satisfied"
         }
@@ -1509,14 +1509,14 @@
       "defect": "Rejects full buffer write.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    count <= buf_len\n}",
           "replace": "    count < buf_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "limited_written_count_valid",
           "category": "postcondition not satisfied"
         }
@@ -1526,14 +1526,14 @@
       "defect": "Omits schema bytes from footer reservation.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    schema_bytes.checked_add(blocks)\n}",
           "replace": "    Some(blocks)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "footer_reserve_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1543,14 +1543,14 @@
       "defect": "Rejects write landing exactly on byte limit.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "        Some(next) => next <= limit,",
           "replace": "        Some(next) => next < limit,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "limited_write_fits",
           "category": "postcondition not satisfied"
         }
@@ -1560,14 +1560,14 @@
       "defect": "Multiplies array bytes by 2 instead of 4.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    let scaled = match array_bytes.checked_mul(4) {",
           "replace": "    let scaled = match array_bytes.checked_mul(2) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "page_scratch_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1577,14 +1577,14 @@
       "defect": "Reports Ready when expected length is still None.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    } else if expected.is_none() {\n        SchemaFrameProgress::ParseHeader",
           "replace": "    } else if expected.is_none() {\n        SchemaFrameProgress::Ready"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "schema_frame_progress",
           "category": "postcondition not satisfied"
         }
@@ -1594,14 +1594,14 @@
       "defect": "Returns full input_len even when exceeding need.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    if need < input_len {\n        need",
           "replace": "    if need < input_len {\n        input_len"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "schema_frame_take",
           "category": "postcondition not satisfied"
         }
@@ -1611,14 +1611,14 @@
       "defect": "Uses 4-byte initial target instead of 8.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "        None => 8,\n    }\n}",
           "replace": "        None => 4,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "schema_frame_target",
           "category": "postcondition not satisfied"
         }
@@ -1628,14 +1628,14 @@
       "defect": "Returns non-zero capacity when unbuffered.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "        None => 0,\n    }\n}",
           "replace": "        None => 1,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "sink_buffer_capacity",
           "category": "postcondition not satisfied"
         }
@@ -1645,14 +1645,14 @@
       "defect": "Adds chunk_len instead of subtracting.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    remaining.checked_sub(chunk_len)\n}",
           "replace": "    remaining.checked_add(chunk_len)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "uncompressed_span_remaining",
           "category": "postcondition not satisfied"
         }
@@ -1662,14 +1662,14 @@
       "defect": "Accepts 1 remaining byte as complete.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    remaining == 0\n}",
           "replace": "    remaining <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "uncompressed_spans_complete",
           "category": "postcondition not satisfied"
         }
@@ -1679,14 +1679,14 @@
       "defect": "Accepts non-empty file if positioned at zero.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    stream_pos == 0 && end_pos == 0\n}",
           "replace": "    stream_pos == 0 || end_pos == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "stream_is_empty",
           "category": "postcondition not satisfied"
         }
@@ -1696,14 +1696,14 @@
       "defect": "Routes canonical schema to standard writer.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "find": "    if canonical_supported {\n        StreamWriterMode::Canonical",
           "replace": "    if canonical_supported {\n        StreamWriterMode::Standard"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/write_step.rs",
+          "file": "rust/crates/ipc/src/write_step.rs",
           "function": "stream_writer_mode",
           "category": "postcondition not satisfied"
         }

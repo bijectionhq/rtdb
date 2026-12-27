@@ -1,9 +1,5 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-#[path = "errors_step.rs"]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod errors_step;
-
 use rtdb_value::error::{Anomaly, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind, LimitKind};
 
 /// The code of stored bytes that do not decode, or that differ from what is recorded of them. Its kind is always the damage
@@ -27,36 +23,17 @@ impl Damage {
     pub fn stored(self, mut error: Anomaly) -> Anomaly {
         let is = |code: Code| error.code == code;
         let (event, arrow) = (is(INVALID_EVENT_DATA), is(rtdb_columnar::errors::INVALID_ARROW));
-        if !errors_step::blames_caller(event, arrow, is(rtdb_columnar::errors::RTDB_INVALID_ARROW)) { return error; }
+        if !rtdb_ipc::errors::errors_step::blames_caller(event, arrow, is(rtdb_columnar::errors::RTDB_INVALID_ARROW)) { return error; }
         let context = std::mem::take(&mut error.context);
         let mut damage = self.because(error);
         damage.context.extend(context);
         damage
     }
 
-    pub(crate) fn unread(self, error: std::io::Error) -> Anomaly { unread(error, |error| self.because(error)) }
+    pub(crate) fn unread(self, error: std::io::Error) -> Anomaly { rtdb_ipc::errors::unread(error, |error| self.because(error)) }
 }
 
-/// What a failed read of a file says. Bytes that end too early are a matter of the file, which `short` states. A failure of
-/// the store or of the disk keeps its own kind, because the next read may succeed.
-pub(crate) fn unread(error: std::io::Error, short: impl FnOnce(std::io::Error) -> Anomaly) -> Anomaly {
-    let ended_early = error.kind() == std::io::ErrorKind::UnexpectedEof;
-    match errors_step::read_failure(error.downcast::<Anomaly>(), ended_early) {
-        Ok(anomaly) => anomaly,
-        Err((errors_step::FailedRead::Short, error)) => short(error),
-        Err((errors_step::FailedRead::Unseen, error)) => Anomaly::from_code(READ_FAILED, error.to_string()),
-    }
-}
 
-/// A batch to send has a null where its schema declares none.
-pub const NULL_IN_REQUIRED_COLUMN: Code = Code::new("rtdb.format/null-in-required-column", Kind::Fault(FaultKind::Internal));
-/// A local read of a stored file or of its scratch copy failed, and its bytes were not seen.
-pub const READ_FAILED: Code = Code::new("rtdb.format/read-failed", Kind::Fault(FaultKind::Internal));
-
-pub const ARROW_SCHEMA: Code = Code::new(
-    "rtdb.format/arrow-schema",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const COL_META_FLOAT_PRECISION: Code = Code::new(
     "rtdb.format/col-meta-float-precision",
     Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -67,10 +44,6 @@ pub const COL_META_TYPE: Code = Code::new(
 );
 pub const COL_META_UNSIGNED_INT: Code = Code::new(
     "rtdb.format/col-meta-unsigned-int",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
-pub const DECIMAL_METADATA: Code = Code::new(
-    "rtdb.format/decimal-metadata",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
 pub const ENTITY_HISTORY: Code = Code::new(
@@ -169,10 +142,6 @@ pub const PARQUET_UNSUPPORTED: Code = Code::new(
     "rtdb.format/parquet-unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const PATCHED_PAGE_OUTGROWN: Code = Code::new(
-    "rtdb.format/patched-page-outgrown",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const RUN_INDEX: Code = Code::new(
     "rtdb.format/run-index",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -195,10 +164,6 @@ pub const IID_PATH: Code = Code::new(
 );
 /// A stored filter of row identifiers that does not decode.
 pub const INVALID_IID_FILTER: Damage = Damage::of("rtdb.trie/invalid-iid-filter");
-pub const BYTE_RESERVATION: Code = Code::new(
-    "rtdb.tx/byte-reservation",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const INVALID_BASIS: Code = Code::new(
     "rtdb.value/invalid-basis",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -270,6 +235,7 @@ pub const LAYOUT_SIZE: Code = Code::new(
 mod tests {
     use super::*;
     use crate::{page_directory::PageDirectory, zone_map::{PAGE_ZONE_MAP_LEN, PageZoneMap}};
+    use rtdb_ipc::errors::READ_FAILED;
     use std::io::{Error, ErrorKind};
 
     #[test]

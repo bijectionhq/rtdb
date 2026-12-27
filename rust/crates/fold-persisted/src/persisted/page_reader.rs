@@ -13,19 +13,16 @@ use futures::stream::{FuturesOrdered, StreamExt};
 use rtdb_columnar::{FundedBatch, FundedColumn, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
-    arrow_tail::{TAIL_BYTES, TailFault, footer_place},
     batch::EventBatch,
-    ipc::{PageDecoder, PageProjection, inspect_file_reserved},
+    ipc::{PageDecoder, PageProjection},
     keyed_page::KeyedPage,
     metadata::{MetadataFile, MetadataNode, OpenedPointDirectory, StoredIndex, UnrootedIndex, unrooted},
     page_directory::PageDirectory,
     page_times::PageTimes,
     run_index::{Membership, PointDirectory, PointNode},
-    zone_map::{
-        CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision,
-        ZoneMapFilter, ZoneMapQuery,
-    },
+    zone_map::{CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision, ZoneMapFilter, ZoneMapQuery},
 };
+use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_place}, inspect_file_reserved};
 use rtdb_format::table_keys::TableSlug;
 pub use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::{BufferPool, CacheLease}, decoded_page::{CachedEventPage, ResidentKeyedMetadata, ResidentMembershipBlock, ResidentPage, ResidentPointDirectory}, damaged::StoredKind, unit_store::UnitStore};
@@ -2824,11 +2821,12 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             table_keys::TrieKey,
             zone_map::{ClosedUnitsFilter, ValidTimeRange, ZoneMapFilter, derive_zone_map_salt},
         };
+        use rtdb_ipc::write_file;
         use rtdb_value::zone_label::{label_bit, label_mask};
         use rtdb_unit_store::unit_name::UnitName;
         use rtdb_value::{
@@ -3271,7 +3269,8 @@ pub(in crate::persisted) mod zone_map_tests {
     /// A sum with a null left its other operand in the file, as our writers did before they cleared their pages.
     #[tokio::test]
     async fn a_page_with_a_value_under_a_null_refuses_a_query_and_no_erase() {
-        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file};
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
+        use rtdb_ipc::write_file;
         use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
         const NEXT: i64 = 0x1122_3344_5566_7788;
@@ -3315,7 +3314,8 @@ pub(in crate::persisted) mod zone_map_tests {
     async fn repeated_scans_hit_decoded_cache_with_one_decode_and_purge_on_erasure() {
         use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}, ipc::write_file};
+        use rtdb_format::{batch::build_event_batch, event::{StoredEvent, StoredOperation}};
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::memory::MemoryUnits;
         use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
 
@@ -3472,12 +3472,13 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
             zone_map::{ValidTimeRange, ZoneMapFilter},
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::{memory::MemoryUnits, unit_name::UnitName};
         use rtdb_value::{
             id::StatsSeed,
@@ -3708,11 +3709,12 @@ pub(in crate::persisted) mod zone_map_tests {
         use rtdb_format::{
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
-            ipc::{pages::ARROW_FILE, write_file},
+            ipc::pages::ARROW_FILE,
             metadata::MetadataBuilder,
             page_directory::PageDirectory,
             table_keys::TrieKey,
         };
+        use rtdb_ipc::write_file;
         use rtdb_unit_store::{cache::BufferPool, unit_name::UnitName};
         use rtdb_value::{
             coord::Version,
@@ -3951,7 +3953,7 @@ pub(in crate::persisted) mod zone_map_tests {
         // No writer makes an index without a root, so its stored form is made by hand.
         let meta_bytes = if leaves == 0 {
             let empty = arrow_array::RecordBatch::new_empty(Arc::clone(metadata.schema()));
-            rtdb_format::ipc::write_file_pages(metadata.schema(), [&empty], &budget).unwrap()
+            rtdb_ipc::write_file_pages(metadata.schema(), [&empty], &budget).unwrap()
         } else {
             metadata.write(&budget).unwrap()
         };

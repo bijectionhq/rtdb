@@ -24,11 +24,12 @@ use crate::row_times::{merged, Extremes, RowTimes};
 use crate::{
     held::Held,
     list_ends::ListEnds,
-    ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
+    ipc::{ArrowFile, PageDecoder},
     page_directory::PageDirectory,
     run_index::{self, PointDirectory, PointNode, RunIndexRef, StatisticsReader, one_parent::OneParent, page_leaves::PageLeaves},
     statistics::Blooms,
 };
+use rtdb_ipc::inspect_file_reserved;
 
 const PAGE_DIRECTORY: &str = "rtdb.page_directory";
 /// The file's column sketches: by column name, the union over its pages of [`crate::hll::from_event_batch`].
@@ -639,7 +640,7 @@ impl MetadataBuilder {
     ) -> Result<(usize, Arc<MemoryReservation>)> {
         let index = self.write_leaf(batch)?;
         let retained = retained_node_bytes(self.nodes.get(index).ok_or_else(|| invalid("Metadata has no node for its new leaf"))?)?;
-        crate::ipc::funded::sole_grant(&mut reservation)?.settle_to(retained)?;
+        rtdb_ipc::funded::sole_grant(&mut reservation)?.settle_to(retained)?;
         Ok((index, reservation))
     }
 
@@ -923,7 +924,7 @@ impl MetadataFile {
     /// The caller reserves metadata assembly and encoding scratch and owns any sink quota.
     pub fn write_to<W: std::io::Write>(&self, sink: W, memory: &Arc<MemoryBudget>) -> Result<W> {
         let batch = if self.stored_bytes != 0 { self.imported_batch()? } else { self.native_batch()? };
-        crate::ipc::write_file_pages_to(&self.schema, [&batch], sink, memory)
+        rtdb_ipc::write_file_pages_to(&self.schema, [&batch], sink, memory)
     }
 
     /// Writes a native run index into a caller-funded sink. The sealed unit it is stored as authenticates it.
@@ -956,7 +957,7 @@ impl MetadataFile {
         let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
         let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect()));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
-        let sink = crate::ipc::write_file_pages_to(&schema, [&batch], sink, memory)?;
+        let sink = rtdb_ipc::write_file_pages_to(&schema, [&batch], sink, memory)?;
         Ok((sink, RunIndexRef { prefix_length }))
     }
 
@@ -1970,7 +1971,7 @@ mod metadata_wave_tests {
                 let legacy = MetadataFile::from_nodes(old_nodes, recency).unwrap();
                 assert_eq!(file.schema(), legacy.schema());
                 let bytes = file.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
-                assert_eq!(bytes, crate::ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
+                assert_eq!(bytes, rtdb_ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
                 let mut mixed = file.nodes.iter().map(|node| match node {
                     MetadataNode::Leaf { data_page_index, columns } => {
                         let LeafSource::Page(records, physical, base) = columns.0.as_ref() else { panic!("expected page statistics") };
@@ -2048,7 +2049,7 @@ mod metadata_wave_tests {
         let schema = Arc::new(Schema::new(vec![field.clone()]));
         let encode = |array: ArrayRef| {
             let batch = RecordBatch::try_new(schema.clone(), vec![array]).unwrap();
-            crate::ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
+            rtdb_ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
         };
 
         let actual = assemble_statistics(&field, &spans, 5).unwrap();
@@ -2094,7 +2095,7 @@ mod metadata_wave_tests {
     fn metadata_ipc_in_memory_buffer_outlives_its_reader() {
         let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false)]));
         let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(arrow_array::Int64Array::from(vec![-1, 4, 6]))]).unwrap();
-        let bytes: Arc<[u8]> = crate::ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
+        let bytes: Arc<[u8]> = rtdb_ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
         let range = bytes.as_ptr_range();
         let mut file = ArrowFile::open(Arc::clone(&bytes), None).unwrap();
         let read = file.read_page(0).unwrap();

@@ -17,7 +17,7 @@ pub mod unit;
 pub mod probe;
 #[path = "../../../rust/crates/typed/src/erase/binding/verdict.rs"]
 pub mod verdict;
-#[path = "../../../rust/crates/format/src/ipc/record_spans/record_spans_w35_step.rs"]
+#[path = "../../../rust/crates/ipc/src/record_spans/record_spans_w35_step.rs"]
 mod record_spans_w35_step;
 #[path = "../../../rust/crates/maintenance/src/key_tables/key_tables_w35_step.rs"]
 mod key_tables_w35_step;

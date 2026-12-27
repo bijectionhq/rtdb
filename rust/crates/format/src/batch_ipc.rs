@@ -7,7 +7,7 @@ use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSch
 use bytes::Bytes;
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
 use sha2::{Digest, Sha256};
-use crate::ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
+use rtdb_ipc::{OwnedStream, RecordSpans, funded::sole_grant, zeros};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, logical::LogicalType};
 
 use rtdb_columnar::{Column, ColumnBatch, FundedBatch, compact_arrow_rows, fragment_column, nested_layout};
@@ -75,9 +75,9 @@ impl RegisteredSchema {
         let column_layouts = parse_wire_column_layouts(wire_schema, crate::errors::FRAGMENT_ENCODE)?;
         let options = compact_ipc_write_options()?;
         let mut tracker = DictionaryTracker::new(false);
-        let encoded = crate::ipc::encode_schema_message(wire_schema, &mut tracker, &options)?;
+        let encoded = rtdb_ipc::encode_schema_message(wire_schema, &mut tracker, &options)?;
         let dictionary_count = tracker.dict_id().len();
-        let decoded_raw = crate::ipc::read_schema_header(&encoded.ipc_message)
+        let decoded_raw = rtdb_ipc::read_schema_header(&encoded.ipc_message)
             .map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
         let id = canonical_schema_id(&decoded_raw)?;
         Ok(Self {
@@ -91,7 +91,7 @@ impl RegisteredSchema {
     }
 
     fn from_schema_message(schema_ipc_bytes: &[u8]) -> Result<Self> {
-        let decoded_raw = crate::ipc::read_schema_header(schema_ipc_bytes).map_err(fragment_decode_error)?;
+        let decoded_raw = rtdb_ipc::read_schema_header(schema_ipc_bytes).map_err(fragment_decode_error)?;
         let column_layouts = parse_wire_column_layouts(&decoded_raw, crate::errors::FRAGMENT_DECODE)?;
         let id = canonical_schema_id(&decoded_raw)?;
         let dictionary_count = count_dictionary_fields(&decoded_raw);
@@ -589,7 +589,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
     let prefix = out.bytes.len();
     out.write_all(&[0; 8]).map_err(fragment_io)?;
     let mut tracker = DictionaryTracker::new(false);
-    let header = crate::ipc::encode_schema_message(&schema, &mut tracker, &options)?;
+    let header = rtdb_ipc::encode_schema_message(&schema, &mut tracker, &options)?;
     write_message(&mut *out, header, &options).map_err(fragment_arrow_error)?;
     let (dictionaries, page) = IpcDataGenerator::default().encode(
         &record, &mut tracker, &options, &mut CompressionContext::default(),
@@ -727,7 +727,7 @@ fn try_write_spanned_frame(record: &RecordBatch, options: &IpcWriteOptions, memo
     let Some(spans) = RecordSpans::exact(record, IPC_ALIGNMENT, memory)? else { return Ok(false); };
     let (metadata, body) = spans.framed_metadata().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?;
     let mut schema = Vec::new();
-    let message = crate::ipc::encode_schema_message(
+    let message = rtdb_ipc::encode_schema_message(
         record.schema_ref(), &mut DictionaryTracker::new(false), options,
     )?;
     write_message(&mut schema, message, options).map_err(fragment_arrow_error)?;
@@ -1170,7 +1170,7 @@ mod tests {
         let addresses = reply.as_slice().as_ptr_range();
         let bytes = reply.into_ipc_buffer();
         let second = bytes.slice(second + 8);
-        let error = crate::ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
+        let error = rtdb_ipc::OwnedStream::read_buffer(second, &memory).err().unwrap();
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
 
         let detached_memory = MemoryBudget::new(1 << 20);

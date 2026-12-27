@@ -33,7 +33,7 @@
     "proof::pages_step::one_count_more": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::a_part_is_no_more": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::holds_frame": "rust/crates/format/src/ipc/pages_step.rs",
-    "proof::pages_step::tail_start": "rust/crates/format/src/ipc/pages_step.rs",
+    "proof::arrow_tail::tail_start": "rust/crates/ipc/src/arrow_tail.rs",
     "proof::pages_step::lacks_chunk": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::summed": "rust/crates/format/src/ipc/pages_step.rs",
     "proof::pages_step::total_buffers": "rust/crates/format/src/ipc/pages_step.rs",
@@ -200,14 +200,14 @@
       "defect": "Reads the tail from the start of the file.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "find": "Some(length - tail)",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "file": "rust/crates/ipc/src/arrow_tail.rs",
           "function": "tail_start",
           "category": "postcondition not satisfied"
         }

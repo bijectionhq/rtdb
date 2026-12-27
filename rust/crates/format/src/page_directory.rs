@@ -11,9 +11,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::{error::{Anomaly, Result}, field}, rtdb_columnar::frame_digest::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 
 use crate::{
-    arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place},
     batch::EventBatch,
-    file_block::page_after,
     frame_step::frame_is,
     ipc::PageDecoder,
     zone_map::{
@@ -21,6 +19,7 @@ use crate::{
         ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
     },
 };
+use rtdb_ipc::{arrow_tail::{TAIL_BYTES, TailFault, footer_in, footer_place}, file_block::page_after};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -446,7 +445,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::PageDirectory;
-    use crate::{arrow_tail::footer_in, ipc::write_file};
+    use rtdb_ipc::{arrow_tail::footer_in, write_file};
 
     #[test]
     fn published_directory_detects_changed_frame_bytes() {

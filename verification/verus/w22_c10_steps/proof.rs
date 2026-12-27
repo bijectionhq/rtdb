@@ -1,5 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_ipc;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -13,14 +14,14 @@ mod frame_step;
 
 #[path = "../../../rust/crates/columnar/src/documents/canonical_step.rs"]
 mod canonical_step;
-#[path = "../../../rust/crates/format/src/ipc/admission_step.rs"]
-mod admission_step;
-#[path = "../../../rust/crates/format/src/ipc/allocation.rs"]
-mod allocation;
-#[path = "../../../rust/crates/format/src/ipc/copy_input_step.rs"]
+#[path = "../../../rust/crates/ipc/src/admission_step.rs"]
+pub mod admission_step;
+#[path = "../../../rust/crates/ipc/src/allocation.rs"]
+pub mod allocation;
+#[path = "../../../rust/crates/pg-codec/src/copy_input_step.rs"]
 mod copy_input_step;
-#[path = "../../../rust/crates/format/src/ipc/pages_step.rs"]
-mod pages_step;
+#[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
+mod arrow_tail;
 #[path = "../../../rust/crates/index/src/coverage_step.rs"]
 mod coverage_step;
 #[path = "../../../rust/crates/tx/src/typed/placer_step.rs"]

@@ -395,7 +395,7 @@ impl<'a> Patcher<'a> {
                     &decoder, block, bytes, slot, |stored| units.hold_to_page(site.table, stored, closes, memory), blooming.contains(&block),
                     site.seed, memory,
                 ).inspect_err(|error| {
-                    if error.code != rtdb_format::errors::PATCHED_PAGE_OUTGROWN { return; }
+                    if error.code != rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN { return; }
                     let outgrown = rtdb_maintenance::OutgrownPatch {
                         database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
                     };

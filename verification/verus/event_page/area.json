@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/format/src/batch.rs",
     "rust/crates/format/src/page_directory.rs",
-    "rust/crates/format/src/ipc/read.rs",
+    "rust/crates/ipc/src/read.rs",
     "rust/crates/unit-store/src/unit_store.rs",
     "rust/crates/value/src/time.rs"
   ],

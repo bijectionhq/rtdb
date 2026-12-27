@@ -9,7 +9,8 @@ use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedGenericByteBuilder, FundedPrimitiveBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
-use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
+use crate::event::{EncodedEvent, PutColumn, event_size};
+use rtdb_ipc::funded::sole_grant;
 use super::cell_rules::{cells_meet, names_apart};
 use rtdb_value::column_type::ColumnKind;
 
@@ -936,7 +937,8 @@ mod tests {
     use rtdb_columnar::{copy_array, to_field};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{time::{EventHeader, EventOp, Interval}, id::Iid, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
-    use crate::{event::{StoredEvent, StoredOperation}, batch::{copy_encoded_batch_with_recency, copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};
+    use crate::{event::{StoredEvent, StoredOperation}, batch::{copy_encoded_batch_with_recency, copy_compaction_batch, copy_event_batch_with_recency}};
+    use rtdb_ipc::write_stream;
 
     struct ArrowOnly<'a>(PutColumn<'a>);
 

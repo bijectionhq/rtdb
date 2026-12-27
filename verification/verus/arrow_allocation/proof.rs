@@ -20,10 +20,10 @@ pub mod builders {
 #[path = "../../../rust/crates/columnar/src/ipc/message_frame.rs"]
 mod message_frame;
 
-#[path = "../../../rust/crates/format/src/ipc/allocation.rs"]
+#[path = "../../../rust/crates/ipc/src/allocation.rs"]
 mod allocation;
 
-#[path = "../../../rust/crates/format/src/ipc/validity.rs"]
+#[path = "../../../rust/crates/ipc/src/validity.rs"]
 mod validity;
 
 mod laws;

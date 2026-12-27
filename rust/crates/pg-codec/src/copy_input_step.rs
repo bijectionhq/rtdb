@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{
+use rtdb_ipc::{
     admission_step::{checked_allocation_add, checked_allocation_mul},
     allocation::copy_metadata,
 };
@@ -12,7 +12,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Overflow {
+pub(crate) enum Overflow {
     Metadata,
     Body,
     Total,
@@ -21,7 +21,7 @@ pub(super) enum Overflow {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn framing(metadata: int, body: int) -> int {
+pub(crate) open spec fn framing(metadata: int, body: int) -> int {
     64 * metadata + 4 * body
 }
 
@@ -35,7 +35,7 @@ pub(super) open spec fn framing(metadata: int, body: int) -> int {
     out == Err(Overflow::Total) <==> 64 * metadata <= usize::MAX && 4 * body <= usize::MAX
         && framing(metadata as int, body as int) > usize::MAX,
 ))]
-pub(super) fn framed(metadata: usize, body: usize) -> Result<usize, Overflow> {
+pub(crate) fn framed(metadata: usize, body: usize) -> Result<usize, Overflow> {
     let Some(header) = copy_metadata(metadata, 0) else { return Err(Overflow::Metadata); };
     let Some(payload) = checked_allocation_mul(body, 4) else { return Err(Overflow::Body); };
     match checked_allocation_add(header, payload) {
@@ -46,7 +46,7 @@ pub(super) fn framed(metadata: usize, body: usize) -> Result<usize, Overflow> {
 
 /// Only a plain record can use the tighter per-column descriptor estimate.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> record && !compressed))]
-pub(super) fn by_columns(record: bool, compressed: bool) -> bool {
+pub(crate) fn by_columns(record: bool, compressed: bool) -> bool {
     record && !compressed
 }
 

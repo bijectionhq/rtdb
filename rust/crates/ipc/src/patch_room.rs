@@ -20,4 +20,4 @@ pub open spec fn marked(nulls: int, gains_nulls: bool) -> bool { nulls > 0 || ga
 
 /// Whether a page stores the bitmap of a column with this many nulls, where an erase may add some.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == marked(nulls as int, gains_nulls)))]
-pub(super) fn stores_bitmap(nulls: usize, gains_nulls: bool) -> bool { nulls > 0 || gains_nulls }
+pub fn stores_bitmap(nulls: usize, gains_nulls: bool) -> bool { nulls > 0 || gains_nulls }

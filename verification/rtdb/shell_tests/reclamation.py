@@ -1251,7 +1251,7 @@ class ReclamationShellTests(ShellCase):
             ("metadata adopts the patched block digests without reusing sketches",
              sketches, (sketches.replace("&mut sink", "old_sketches"), sketches.replace("&bytes,", "&[],"))),
             ("metadata adopts the patched block digests without reusing sketches",
-             ("let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;\n"
+             ("let mut sink = rtdb_ipc::ArrowFileBuffer::new(memory)?;\n"
               "    let digests"), (("let mut sink = previous_sketches;\n"
                                                                                   "    let digests"),)),
             ("the patch rebuilds metadata over the same blocks and stores only the replacing file",

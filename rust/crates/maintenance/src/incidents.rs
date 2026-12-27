@@ -52,7 +52,7 @@ pub const REWRITE_METRICS: [(&str, Code); 3] = [
 /// Metric name and anomaly code of each other series, which the node that plans maintenance raises.
 pub const PLANNING_METRICS: [(&str, Code); 9] = [
     (REWRITE_UNACCOUNTED_TOTAL, crate::errors::UNACCOUNTED),
-    (PATCH_OUTGROWN_TOTAL, rtdb_format::errors::PATCHED_PAGE_OUTGROWN),
+    (PATCH_OUTGROWN_TOTAL, rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN),
     (JOB_UNUSABLE_REPLY_TOTAL, crate::errors::UNUSABLE_REPLY),
     (JOB_MEMORY_TOTAL, crate::errors::JOB_MEMORY),
     (JOB_LATE_TOTAL, crate::errors::JOB_LATE),
@@ -76,7 +76,7 @@ impl MissedUnits {
 
 impl OutgrownPatch {
     pub fn incident(&self) -> Incident {
-        Incident::new(PATCH_OUTGROWN_TOTAL, rtdb_format::errors::PATCHED_PAGE_OUTGROWN.name, self.to_string())
+        Incident::new(PATCH_OUTGROWN_TOTAL, rtdb_ipc::errors::PATCHED_PAGE_OUTGROWN.name, self.to_string())
             .with_database(self.database.to_string())
     }
 }

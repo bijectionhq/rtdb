@@ -185,7 +185,7 @@ impl ChunkReader for ParquetSource {
 }
 
 /// Pre-validated Parquet footer metadata and Row Group byte ranges produced by inspecting a file
-/// before opening [`ParquetEventFile`]. Mirrors [`crate::ipc::FileLayout`].
+/// before opening [`ParquetEventFile`]. Mirrors [`rtdb_ipc::FileLayout`].
 #[derive(Clone, Debug)]
 pub struct ParquetFileLayout {
     metadata: Arc<ParquetMetaData>,

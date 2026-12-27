@@ -1,7 +1,7 @@
 {
   "summary": "Decimal IPC parameters, join estimates, meter charges, count redemption, authentication grants and regex transitions.",
   "caller_sources": [
-    "rust/crates/format/src/ipc_decimal.rs",
+    "rust/crates/ipc/src/decimal.rs",
     "rust/crates/query/src/join_statistics.rs",
     "rust/crates/telemetry/src/metrics/meter.rs",
     "rust/crates/typed/src/count_contributors.rs",
@@ -17,20 +17,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decimal_patch::write": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::ipc_decimal_step::write_root": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::decimal_patch::write": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::ipc_decimal_step::write_root": "rust/crates/ipc/src/decimal_step.rs",
     "proof::laws::decimal_root_preserves_words": "verification/verus/w20_c15_steps/laws.rs",
-    "proof::ipc_decimal_step::read_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::read_width": "rust/crates/ipc/src/decimal_step.rs",
     "proof::laws::decimal_words_round_trip": "verification/verus/w20_c15_steps/laws.rs",
-    "proof::ipc_decimal_step::child_depth": "rust/crates/format/src/ipc_decimal_step.rs",
-    "proof::ipc_decimal_step::supported_width": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::ipc_decimal_step::child_depth": "rust/crates/ipc/src/decimal_step.rs",
+    "proof::ipc_decimal_step::supported_width": "rust/crates/ipc/src/decimal_step.rs",
     "proof::decimal_storage::decimal_storage_precision": "rust/crates/value/src/decimal_storage.rs",
     "proof::decimal_storage::decimal_storage_scale": "rust/crates/value/src/decimal_storage.rs",
-    "proof::decimal_patch::native": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::wire": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::position": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::decimal_patch::end": "rust/crates/format/src/ipc_decimal/patch.rs",
-    "proof::ipc_decimal_step::reserved_key": "rust/crates/format/src/ipc_decimal_step.rs",
+    "proof::decimal_patch::native": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::wire": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::position": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::decimal_patch::end": "rust/crates/ipc/src/decimal/patch.rs",
+    "proof::ipc_decimal_step::reserved_key": "rust/crates/ipc/src/decimal_step.rs",
     "proof::join_statistics_step::recorded": "rust/crates/query/src/join_statistics_step.rs",
     "proof::join_statistics_step::needs_sketch": "rust/crates/query/src/join_statistics_step.rs",
     "proof::join_statistics_step::has_table": "rust/crates/query/src/join_statistics_step.rs",
@@ -91,8 +91,8 @@
   "controls": {
     "decimal_root_forgets_relocation": {
       "defect": "A complete root word is accepted without rebasing the copied metadata.",
-      "mutate": [{"file":"rust/crates/format/src/ipc_decimal_step.rs","find":"bytes[0..end].copy_from_slice(&root);","replace":"if end == 4 { return Some(()); }"}],
-      "expect": [{"file":"rust/crates/format/src/ipc_decimal_step.rs","function":"write_root","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/ipc/src/decimal_step.rs","find":"bytes[0..end].copy_from_slice(&root);","replace":"if end == 4 { return Some(()); }"}],
+      "expect": [{"file":"rust/crates/ipc/src/decimal_step.rs","function":"write_root","category":"postcondition not satisfied"}]
     },
     "decimal_root_contains_precision": {
       "defect": "The precision replaces the schema root offset.",
@@ -101,53 +101,53 @@
     },
     "decimal_write_skips_first_slot": {
       "defect": "The first four bytes remain unchanged on a successful replacement.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "bytes[start..stop].copy_from_slice(&word);", "replace": "if start == 0 { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "write", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "bytes[start..stop].copy_from_slice(&word);", "replace": "if start == 0 { return Ok(()); } bytes[start..stop].copy_from_slice(&word);"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "write", "category": "postcondition not satisfied"}]
     },
     "decimal_wrong_error_for_invalid_width": {
       "defect": "Byte order hides an unsupported coefficient width.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "None => Err(WidthFault::Unsupported),", "replace": "None => Err(WidthFault::BigEndian),"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "read_width", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "None => Err(WidthFault::Unsupported),", "replace": "None => Err(WidthFault::BigEndian),"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "read_width", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_nesting": {
       "defect": "A field at the deepest legal level can have another child.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "if depth_allowed(child) {", "replace": "if depth_allowed(depth) {"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "child_depth", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "if depth_allowed(child) {", "replace": "if depth_allowed(depth) {"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "child_depth", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_width": {
       "defect": "A wide or negative field can alias a supported width.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "matches!(width, 32 |", "replace": "matches!(width as u16, 32 |"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "supported_width", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "matches!(width, 32 |", "replace": "matches!(width as u16, 32 |"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "supported_width", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_annotation": {
       "defect": "A reserved scale annotation is admitted as external metadata.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "find": "key == precision || key == scale", "replace": "key == precision"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal_step.rs", "function": "reserved_key", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal_step.rs", "find": "key == precision || key == scale", "replace": "key == precision"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal_step.rs", "function": "reserved_key", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_precision": {
       "defect": "An out-of-range precision is left in the native type.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if precision == p { None } else { Some(precision) }", "replace": "None"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "if precision == p { None } else { Some(precision) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_scale": {
       "defect": "An out-of-range scale is left in the native type.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "if scale == s { None } else { Some(scale) }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "native", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_carrier": {
       "defect": "A precision and scale pair can be restored to the wrong physical width.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": " || stored.2 != width as i32", "replace": ""}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "wire", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_slot": {
       "defect": "A missing parameter slot is treated as the table base.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "if offset == 0 { return Err(Fault::Missing); }", "replace": "if offset == 0 { return Ok(base); }"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "position", "category": "postcondition not satisfied"}]
     },
     "w20_c15_decimal_end": {
       "defect": "Only three of the four bytes of a parameter have to be present.",
-      "mutate": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
-      "expect": [{"file": "rust/crates/format/src/ipc_decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "find": "start.checked_add(4)", "replace": "start.checked_add(3)"}],
+      "expect": [{"file": "rust/crates/ipc/src/decimal/patch.rs", "function": "end", "category": "postcondition not satisfied"}]
     },
     "binary_like_refuses_empty_pattern": {
       "defect": "The offset definition rejects an empty pattern when there are no bytes left.",

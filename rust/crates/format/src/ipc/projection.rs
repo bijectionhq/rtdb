@@ -10,12 +10,18 @@ use arrow_schema::{DataType, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{
-    BLOCK_ALIGNMENT, PageProjection, addressable, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    column_shape::ColumnShape, projection_step::{Step, child_step, kept, root_step},
-    compressed_buffer_length, decoded_buffer_span, invalid,
-    ipc_body_aligned, kept_buffer_bound, nulls, validate_lz4_frame, within,
+use rtdb_ipc::{
+    admission::{
+        addressable, allocation_add, allocation_mul, codec_workspace, compressed_buffer_length, decoded_buffer_span,
+        validate_lz4_frame,
+    },
+    align_ipc_body,
+    allocation::{BLOCK_ALIGNMENT, arrow_descriptors, kept_buffer_bound},
+    column_shape::ColumnShape,
+    invalid, ipc_body_aligned, nulls, within,
 };
+
+use super::{PageProjection, projection_step::{Step, child_step, kept, root_step}};
 use crate::batch::{column_named, page_rules::{LegKind, leg_of}};
 use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
@@ -621,7 +627,8 @@ impl<'a, 'b> Layout<'a, 'b> {
 #[cfg(test)]
 #[test]
 fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
-    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{PageDecoder, write_file}};
+    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::PageDecoder};
+    use rtdb_ipc::write_file;
     use rtdb_value::{time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = |id, operation| StoredEvent {

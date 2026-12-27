@@ -86,6 +86,7 @@ tokio.workspace = true
 tempfile.workspace = true
 bytes.workspace = true
 rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-ipc.workspace = true
 
 [lints]
 workspace = true

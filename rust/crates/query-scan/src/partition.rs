@@ -1837,11 +1837,11 @@ mod pruning_tests {
     use rtdb_format::{
         batch::build_event_batch,
         event::{StoredEvent, StoredOperation},
-        ipc::write_file,
         metadata::{LeafColumns, MetadataBuilder, MetadataFile, MetadataNode, OpenedPointDirectory},
         page_directory::PageDirectory,
         table_keys::TableSlug,
     };
+    use rtdb_ipc::write_file;
     use rtdb_plan::{BinaryOp, ColumnId, QualifiedTable, ScanAccess, TableBinding, TemporalFilter};
     use {rtdb_value::{coord::Version, id::TableRef, logical::{ListKind, LogicalType, ScalarType}, object::PhysicalObjectName, ordered::StructFields, time::Interval, key_id::KeyId}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 
