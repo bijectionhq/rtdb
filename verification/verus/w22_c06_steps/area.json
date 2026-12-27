@@ -83,7 +83,12 @@
     "proof::laws::a_checkpoint_is_the_boundary_of_one_end": "verification/verus/w22_c06_steps/laws.rs",
     "proof::laws::a_sealed_end_is_continued_at_one_place": "verification/verus/w22_c06_steps/laws.rs",
     "proof::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
-    "proof::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs"
+    "proof::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs",
+    "proof::secret_step::reference": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::scalar": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::engine_root": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::is_authn": "rust/crates/deploy-config/src/secret_step.rs",
+    "proof::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
     "w22_c06_envelope_records_fit": {
@@ -745,6 +750,91 @@
         {
           "file": "rust/crates/deploy-config/src/process_step.rs",
           "function": "first_relative",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_reference": {
+      "defect": "Admits a multi-entry mapping by reading its first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "if is_single(count) { Reference::Entry(entries) }",
+          "replace": "if count > 0 { Reference::Entry(entries) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "reference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_scalar": {
+      "defect": "Drops numeric reference names.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Node::Number(n) => Some(Scalar::Number(n)),",
+          "replace": "Node::Number(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_engine_root": {
+      "defect": "Skips the secret tag scan of non-null engines without sections.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "        None => Root::CheckTags,",
+          "replace": "        None => Root::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "engine_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_is_authn": {
+      "defect": "Examines a different engine section for credentials.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    name == \"authn\"\n",
+          "replace": "    name == \"auth\"\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "is_authn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c06_secret_secret_field": {
+      "defect": "Visits a password in an OpenID Connect section instead of its client secret.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "tag == \"!OpenIdConnect\" && field == \"clientSecret\"",
+          "replace": "tag == \"!OpenIdConnect\" && field == \"password\""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "function": "secret_field",
           "category": "postcondition not satisfied"
         }
       ]

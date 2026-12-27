@@ -10701,6 +10701,21 @@ rust/crates/delivery/src/egress.rs	state	shell	Recovers the mutex guard and appl
 rust/crates/delivery/src/egress.rs	transport	shell	Converts the supplied I/O error to the typed ANSWER_EGRESS anomaly.
 rust/crates/deploy-config/src/lib.rs	parse	shell	delegates process document decoding to serde_yaml::from_str
 rust/crates/deploy-config/src/lib.rs	validate_paths	shell	projects Path::is_absolute for each local path and formats the first_relative refusal
+rust/crates/deploy-config/src/secret.rs	file_value	shell	splits the original text at the byte boundary selected by secret_length
+rust/crates/deploy-config/src/secret.rs	from_entry	shell	passes the sole key to keyed_source and forwards its source and payload with the mapping diagnostic
+rust/crates/deploy-config/src/secret.rs	from_tagged	shell	forwards the tagged_source result and tag payload with the source-specific diagnostic
+rust/crates/deploy-config/src/secret.rs	from_yaml	shell	dispatches the reference verdict to the tag or entry reader or returns its plain or invalid outcome
+rust/crates/deploy-config/src/secret.rs	invalid	shell	constructs INVALID_SECRET_REF with the supplied wording
+rust/crates/deploy-config/src/secret.rs	named	shell	renders the scalar payload and constructs the selected source after names_something checks the trimmed length
+rust/crates/deploy-config/src/secret.rs	node	shell	projects each serde_yaml variant to Node with its borrowed payload or mapping size
+rust/crates/deploy-config/src/secret.rs	reject_entries	shell	walks mapping values while formatting the diagnostic path for each key
+rust/crates/deploy-config/src/secret.rs	reject_items	shell	walks sequence elements with their indices in the diagnostic path
+rust/crates/deploy-config/src/secret.rs	reject_secret_tags	shell	dispatches recursive tag inspection over the YAML container variants
+rust/crates/deploy-config/src/secret.rs	reject_tagged	shell	reports the forbidden source identified by tagged_source or descends into the payload
+rust/crates/deploy-config/src/secret.rs	tagged_source	shell	passes the rendered YAML tag bytes to secret_step::tagged_source
+rust/crates/deploy-config/src/secret.rs	visit_authn	shell	passes a provider tag and its contents to the field walker and scans untagged values for forbidden tags
+rust/crates/deploy-config/src/secret.rs	visit_engine_secrets	shell	walks the sections selected by engine_root and dispatches each name according to is_authn
+rust/crates/deploy-config/src/secret.rs	visit_mapping_secrets	shell	visits parsed references where secret_field permits the provider and field pair and scans all other values
 rust/crates/deploy/src/config.rs	agent	shell	copies settings over the defaults; config_step::chosen decides
 rust/crates/deploy/src/config.rs	configuration	shell	adds the disk cache where config_step::takes_cache says so
 rust/crates/deploy/src/config.rs	configure_metrics	shell	adds the sink of a cloud deployment
@@ -10869,23 +10884,9 @@ rust/crates/deploy/src/providers/registers.rs	put_if	shell	returns the refusal f
 rust/crates/deploy/src/providers/registers.rs	s3	shell	takes the scope of the bucket and passes it to controls
 rust/crates/deploy/src/providers/registers.rs	with_log_objects	shell	opens cloud objects or local file handles for the deployment
 rust/crates/deploy/src/secret.rs	file	shell	names_something and secret_length of the verified secret_step decide; one read of the file
-rust/crates/deploy/src/secret.rs	from_entry	shell	keyed_source of the verified secret_step decides; one refusal for each source
 rust/crates/deploy/src/secret.rs	from_process	shell	reads the environment of the process
-rust/crates/deploy/src/secret.rs	from_tagged	shell	tagged_source of the verified secret_step decides; one refusal for each source
-rust/crates/deploy/src/secret.rs	from_yaml	shell	gives a plain value no reference; is_single of the verified secret_step decides which mapping can be one
 rust/crates/deploy/src/secret.rs	get	shell	one lookup
-rust/crates/deploy/src/secret.rs	invalid	shell	constructs INVALID_SECRET_REF from the diagnostic of the caller
-rust/crates/deploy/src/secret.rs	named	shell	builds the reference of the source it was given
-rust/crates/deploy/src/secret.rs	reject_entries	shell	walks a mapping, and names the place of each entry
-rust/crates/deploy/src/secret.rs	reject_items	shell	walks a sequence, and names the place of each item
-rust/crates/deploy/src/secret.rs	reject_secret_tags	shell	walks each form of value
-rust/crates/deploy/src/secret.rs	reject_tagged	shell	tagged_source of the verified secret_step decides
 rust/crates/deploy/src/secret.rs	resolve	shell	hands each form of reference to its own reader
-rust/crates/deploy/src/secret.rs	resolve_authn	shell	names the one secret field of each provider
-rust/crates/deploy/src/secret.rs	resolve_engine_secrets	shell	hands the authn section to resolve_authn, and every other to reject_secret_tags
-rust/crates/deploy/src/secret.rs	resolve_mapping_secrets	shell	resolves the listed fields; reject_secret_tags refuses a reference in any other
-rust/crates/deploy/src/secret.rs	scalar	shell	gives the text of a scalar, and none of any other value
-rust/crates/deploy/src/secret.rs	tagged_source	shell	tagged_source of the verified secret_step decides
 rust/crates/deploy/src/secret.rs	variable	shell	names_something of the verified secret_step decides; one lookup
 rust/crates/derivation/src/archive.rs	address	shell	archive_step::fits decides; computes the object digest
 rust/crates/derivation/src/archive.rs	advance	shell	archive_step::succeeds decides

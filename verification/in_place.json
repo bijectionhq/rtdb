@@ -28888,9 +28888,14 @@
       "required": {
         "rtdb_deploy_config::process_step::first_relative": "rust/crates/deploy-config/src/process_step.rs",
         "rtdb_deploy_config::process_step::local_compaction": "rust/crates/deploy-config/src/process_step.rs",
+        "rtdb_deploy_config::secret::secret_step::engine_root": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::is_authn": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::is_single": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::keyed_source": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::names_something": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::reference": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::scalar": "rust/crates/deploy-config/src/secret_step.rs",
+        "rtdb_deploy_config::secret::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::secret_length": "rust/crates/deploy-config/src/secret_step.rs",
         "rtdb_deploy_config::secret::secret_step::tagged_source": "rust/crates/deploy-config/src/secret_step.rs"
       },
@@ -28906,6 +28911,18 @@
           "file": "rust/crates/deploy-config/src/process_step.rs",
           "find": "    true\n",
           "replace": "    false\n"
+        },
+        "w22_c06_secret_engine_root": {
+          "function": "rtdb_deploy_config::secret::secret_step::engine_root",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "        None => Root::CheckTags,",
+          "replace": "        None => Root::Empty,"
+        },
+        "w22_c06_secret_is_authn": {
+          "function": "rtdb_deploy_config::secret::secret_step::is_authn",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "    name == \"authn\"\n",
+          "replace": "    name == \"auth\"\n"
         },
         "w22_c06_secret_is_single": {
           "function": "rtdb_deploy_config::secret::secret_step::is_single",
@@ -28924,6 +28941,24 @@
           "file": "rust/crates/deploy-config/src/secret_step.rs",
           "find": "    length != 0\n",
           "replace": "    true\n"
+        },
+        "w22_c06_secret_reference": {
+          "function": "rtdb_deploy_config::secret::secret_step::reference",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "if is_single(count) { Reference::Entry(entries) }",
+          "replace": "if count > 0 { Reference::Entry(entries) }"
+        },
+        "w22_c06_secret_scalar": {
+          "function": "rtdb_deploy_config::secret::secret_step::scalar",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "Node::Number(n) => Some(Scalar::Number(n)),",
+          "replace": "Node::Number(_) => None,"
+        },
+        "w22_c06_secret_secret_field": {
+          "function": "rtdb_deploy_config::secret::secret_step::secret_field",
+          "file": "rust/crates/deploy-config/src/secret_step.rs",
+          "find": "tag == \"!OpenIdConnect\" && field == \"clientSecret\"",
+          "replace": "tag == \"!OpenIdConnect\" && field == \"password\""
         },
         "w22_c06_secret_secret_length": {
           "function": "rtdb_deploy_config::secret::secret_step::secret_length",

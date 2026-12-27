@@ -102,3 +102,111 @@ pub(crate) fn secret_length(raw: &[u8]) -> usize {
         length - 1
     }
 }
+
+/// Only the mapping length and the YAML variant matter before reading a reference.
+/// Payloads stay with the caller so recognizing a plain string never copies its contents.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Node<S, N, T, M> {
+    Null,
+    Text(S),
+    Boolean(bool),
+    Number(N),
+    Sequence,
+    Tagged(T),
+    Mapping(usize, M),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Reference<T, M> {
+    Plain,
+    Tag(T),
+    Entry(M),
+    Invalid,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match node {
+        Node::Null | Node::Text(_) => out == Reference::<T, M>::Plain,
+        Node::Tagged(tag) => out == Reference::<T, M>::Tag(tag),
+        Node::Mapping(count, entries) => if count == 1 { out == Reference::<T, M>::Entry(entries) }
+            else { out == Reference::<T, M>::Invalid },
+        Node::Boolean(_) | Node::Number(_) | Node::Sequence => out == Reference::<T, M>::Invalid,
+    },
+))]
+pub(super) fn reference<S, N, T, M>(node: Node<S, N, T, M>) -> Reference<T, M> {
+    match node {
+        Node::Null | Node::Text(_) => Reference::Plain,
+        Node::Tagged(tag) => Reference::Tag(tag),
+        Node::Mapping(count, entries) => {
+            if is_single(count) { Reference::Entry(entries) } else { Reference::Invalid }
+        }
+        Node::Boolean(_) | Node::Number(_) | Node::Sequence => Reference::Invalid,
+    }
+}
+
+/// Inside a reference, a boolean or number can also spell a name.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Scalar<S, N> {
+    Text(S),
+    Boolean(bool),
+    Number(N),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match node {
+        Node::Text(s) => out == Some(Scalar::<S, N>::Text(s)),
+        Node::Boolean(b) => out == Some(Scalar::<S, N>::Boolean(b)),
+        Node::Number(n) => out == Some(Scalar::<S, N>::Number(n)),
+        Node::Null | Node::Sequence | Node::Tagged(_) | Node::Mapping(_, _) => out is None,
+    },
+))]
+pub(super) fn scalar<S, N, T, M>(node: Node<S, N, T, M>) -> Option<Scalar<S, N>> {
+    match node {
+        Node::Text(s) => Some(Scalar::Text(s)),
+        Node::Boolean(b) => Some(Scalar::Boolean(b)),
+        Node::Number(n) => Some(Scalar::Number(n)),
+        Node::Null | Node::Sequence | Node::Tagged(_) | Node::Mapping(_, _) => None,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Root<M> {
+    Empty,
+    Sections(M),
+    CheckTags,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Empty) <==> null,
+        (out is CheckTags) <==> (!null && mapping is None),
+        !null ==> match mapping {
+            Some(entries) => out == Root::<M>::Sections(entries),
+            None => out is CheckTags,
+        },
+))]
+pub(super) fn engine_root<M>(null: bool, mapping: Option<M>) -> Root<M> {
+    if null {
+        return Root::Empty;
+    }
+    match mapping {
+        Some(entries) => Root::Sections(entries),
+        None => Root::CheckTags,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> name@ == "authn"@))]
+pub(super) fn is_authn(name: &str) -> bool {
+    name == "authn"
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (
+        (tag@ == "!SingleRootUser"@ && field@ == "password"@)
+        || (tag@ == "!OpenIdConnect"@ && field@ == "clientSecret"@)
+    ),
+))]
+pub(super) fn secret_field(tag: &str, field: &str) -> bool {
+    (tag == "!SingleRootUser" && field == "password")
+        || (tag == "!OpenIdConnect" && field == "clientSecret")
+}

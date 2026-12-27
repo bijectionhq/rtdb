@@ -10,7 +10,7 @@ use serde_yaml::{Mapping, Value as Yaml, value::TaggedValue};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod secret_step;
 
-use secret_step::{self as step, Source};
+use secret_step::{self as step, Node, Reference, Root, Scalar, Source};
 
 pub const INVALID_SECRET_REF: Code = Code::new("rtdb.deploy/secret-ref", Kind::Incorrect(IncorrectKind::Invalid));
 
@@ -34,11 +34,11 @@ impl SecretRef {
     /// Parses a YAML value in a secret position as a [`SecretRef`] (`!Env VAR`, `!File PATH`, `{env: VAR}`, or
     /// `{file: PATH}`). Plain strings and `null` return `Ok(None)`.
     pub fn from_yaml(value: &Yaml) -> Result<Option<Self>> {
-        match value {
-            Yaml::Null | Yaml::String(_) => Ok(None),
-            Yaml::Tagged(tagged) => Self::from_tagged(tagged).map(Some),
-            Yaml::Mapping(entries) if step::is_single(entries.len()) => Self::from_entry(entries).map(Some),
-            _ => Err(invalid(NO_REFERENCE)),
+        match step::reference(node(value)) {
+            Reference::Plain => Ok(None),
+            Reference::Tag(tagged) => Self::from_tagged(tagged).map(Some),
+            Reference::Entry(entries) => Self::from_entry(entries).map(Some),
+            Reference::Invalid => Err(invalid(NO_REFERENCE)),
         }
     }
 
@@ -62,7 +62,11 @@ impl SecretRef {
 
     /// The reference to what `value` names in `source`. Anything but a scalar is refused with `expected`.
     fn named(source: Source, value: &Yaml, expected: &'static str) -> Result<Self> {
-        let name = scalar(value).ok_or_else(|| invalid(expected))?;
+        let name = match step::scalar(node(value)).ok_or_else(|| invalid(expected))? {
+            Scalar::Text(text) => text.to_owned(),
+            Scalar::Boolean(value) => value.to_string(),
+            Scalar::Number(value) => value.to_string(),
+        };
         if !step::names_something(name.trim().len()) {
             return Err(invalid(expected));
         }
@@ -81,20 +85,25 @@ fn tagged_source(tagged: &TaggedValue) -> Option<Source> { step::tagged_source(t
 /// Visits [`SecretRef`] values ONLY in the secret fields of an `engine` YAML mapping (`authn` password and
 /// clientSecret), and refuses `!Env` or `!File` tags on every non-secret field.
 pub fn visit_engine_secrets(engine: &mut Yaml, visitor: &impl SecretVisitor) -> Result<()> {
-    if engine.is_null() {
-        return Ok(());
-    }
-    let Yaml::Mapping(root) = engine else {
-        return reject_secret_tags(engine, "engine");
+    let null = engine.is_null();
+    let mapping = match engine {
+        Yaml::Mapping(root) => Some(root),
+        _ => None,
+    };
+    let root = match step::engine_root(null, mapping) {
+        Root::Empty => return Ok(()),
+        Root::CheckTags => return reject_secret_tags(engine, "engine"),
+        Root::Sections(root) => root,
     };
     for (key, value) in root.iter_mut() {
         let Some(name) = key.as_str() else {
             reject_secret_tags(value, "engine")?;
             continue;
         };
-        match name {
-            "authn" => visit_authn(value, visitor)?,
-            other => reject_secret_tags(value, other)?,
+        if step::is_authn(name) {
+            visit_authn(value, visitor)?;
+        } else {
+            reject_secret_tags(value, name)?;
         }
     }
     Ok(())
@@ -104,33 +113,24 @@ pub fn visit_authn(value: &mut Yaml, visitor: &impl SecretVisitor) -> Result<()>
     let Yaml::Tagged(tagged) = value else {
         return reject_secret_tags(value, "authn");
     };
-    match tagged.tag.to_string().as_str() {
-        "!SingleRootUser" => visit_mapping_secrets(&mut tagged.value, "authn", &["password"], visitor),
-        "!OpenIdConnect" => visit_mapping_secrets(&mut tagged.value, "authn", &["clientSecret"], visitor),
-        _ => reject_secret_tags(&tagged.value, "authn"),
-    }
+    visit_mapping_secrets(&mut tagged.value, &tagged.tag.to_string(), visitor)
 }
 
-fn visit_mapping_secrets(
-    value: &mut Yaml,
-    prefix: &str,
-    secret_fields: &[&str],
-    visitor: &impl SecretVisitor,
-) -> Result<()> {
+fn visit_mapping_secrets(value: &mut Yaml, tag: &str, visitor: &impl SecretVisitor) -> Result<()> {
     let Yaml::Mapping(entries) = value else {
-        return reject_secret_tags(value, prefix);
+        return reject_secret_tags(value, "authn");
     };
     for (key, entry) in entries.iter_mut() {
         let Some(field) = key.as_str() else {
-            reject_secret_tags(entry, prefix)?;
+            reject_secret_tags(entry, "authn")?;
             continue;
         };
-        if secret_fields.contains(&field) {
+        if step::secret_field(tag, field) {
             if let Some(secret_ref) = SecretRef::from_yaml(entry)? {
                 visitor.visit(&secret_ref, entry)?;
             }
         } else {
-            reject_secret_tags(entry, &format!("{prefix}.{field}"))?;
+            reject_secret_tags(entry, &format!("authn.{field}"))?;
         }
     }
     Ok(())
@@ -173,13 +173,15 @@ fn reject_entries(entries: &Mapping, path: &str) -> Result<()> {
     Ok(())
 }
 
-/// A scalar YAML value as text: a string, boolean or number.
-fn scalar(value: &Yaml) -> Option<String> {
+fn node(value: &Yaml) -> Node<&str, &serde_yaml::Number, &TaggedValue, &Mapping> {
     match value {
-        Yaml::String(value) => Some(value.clone()),
-        Yaml::Bool(value) => Some(value.to_string()),
-        Yaml::Number(value) => Some(value.to_string()),
-        _ => None,
+        Yaml::Null => Node::Null,
+        Yaml::String(text) => Node::Text(text),
+        Yaml::Bool(value) => Node::Boolean(*value),
+        Yaml::Number(number) => Node::Number(number),
+        Yaml::Sequence(_) => Node::Sequence,
+        Yaml::Tagged(tagged) => Node::Tagged(tagged),
+        Yaml::Mapping(entries) => Node::Mapping(entries.len(), entries),
     }
 }
 
@@ -190,4 +192,52 @@ pub fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
 /// Returns the secret text without one trailing line ending.
 pub fn file_value(raw: &str) -> &str {
     raw.split_at(step::secret_length(raw.as_bytes())).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct WriteName;
+
+    impl SecretVisitor for WriteName {
+        fn visit(&self, reference: &SecretRef, field: &mut Yaml) -> Result<()> {
+            let SecretRef::Env(name) = reference else { panic!("expected an environment reference") };
+            *field = Yaml::String(name.clone());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn only_a_reference_payload_accepts_a_boolean_or_number_as_text() {
+        let read = |s: &str| SecretRef::from_yaml(&serde_yaml::from_str(s).unwrap());
+        assert_eq!(read("env: true").unwrap(), Some(SecretRef::Env("true".into())));
+        assert_eq!(read("file: 42").unwrap(), Some(SecretRef::File("42".into())));
+        assert_eq!(read("env: ' NAME '").unwrap(), Some(SecretRef::Env(" NAME ".into())));
+        for value in ["true", "42", "env: null", "file: '  '", "env: !File p", "{}", "{env: A, file: b}"] {
+            assert_eq!(read(value).unwrap_err().code, INVALID_SECRET_REF, "{value}");
+        }
+    }
+
+    #[test]
+    fn only_the_providers_own_secret_field_reaches_the_visitor() {
+        for (tag, field) in [("SingleRootUser", "password"), ("OpenIdConnect", "clientSecret")] {
+            let mut engine: Yaml = serde_yaml::from_str(&format!("authn: !{tag} {{{field}: !Env NAME}}")).unwrap();
+            visit_engine_secrets(&mut engine, &WriteName).unwrap();
+            let Yaml::Tagged(authn) = &engine["authn"] else { panic!("expected a tagged provider") };
+            assert_eq!(authn.value[field].as_str(), Some("NAME"));
+        }
+        for document in [
+            "authn: !SingleRootUser {clientSecret: !Env NAME}",
+            "authn: !OpenIdConnect {password: !Env NAME}",
+            "authn: !Unknown {password: !Env NAME}",
+            "authn: {password: !Env NAME}",
+            "other: !SingleRootUser {password: !Env NAME}",
+            "other: [!Wrapper {nested: !File path}]",
+            "[!Env NAME]",
+        ] {
+            let mut engine: Yaml = serde_yaml::from_str(document).unwrap();
+            assert_eq!(visit_engine_secrets(&mut engine, &WriteName).unwrap_err().code, INVALID_SECRET_REF, "{document}");
+        }
+    }
 }
