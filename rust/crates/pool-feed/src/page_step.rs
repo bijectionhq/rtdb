@@ -74,31 +74,40 @@ pub(crate) fn pause_factor(shift: u32) -> u32 {
     1u32 << shift
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.is_some() <==> entries <= examined <= remaining,
-        out.is_some() ==> out.unwrap() + examined == remaining,
+/// A request never exceeds either the caller's remaining share or the keeper's limit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= remaining, out <= maximum, out == remaining || out == maximum,
 ))]
-pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {
-    if examined < entries || examined > remaining {
-        None
-    } else {
-        Some(remaining - examined)
-    }
+#[allow(clippy::cast_possible_truncation, reason = "The smaller value fits the keeper's u32 limit.")]
+pub(crate) fn request_size(remaining: usize, maximum: u32) -> u32 {
+    if remaining < maximum as usize { remaining as u32 } else { maximum }
 }
 
-pub(super) enum Stationary {
-    Sample,
-    Examined,
-    Expired,
+/// The WAL may skip non-commit rows. Its span is not the number of commits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (start <= next && count <= requested),
+))]
+pub(crate) fn admit_commits(start: u64, next: u64, count: usize, requested: u32) -> bool {
+    start <= next && count <= requested as usize
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Examined) <==> examined > 0,
-        (out is Expired) <==> (examined == 0 && replay),
-        (out is Sample) <==> (examined == 0 && !replay),
+/// Charge every commit before selection and coalescing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    count <= left ==> out + count == left,
+    count > left ==> out == 0,
 ))]
-pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {
-    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }
+pub(crate) fn charge_commits(left: usize, count: usize) -> usize {
+    left.saturating_sub(count)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(current || refused)))]
+pub(crate) fn keeper_open(current: bool, refused: bool) -> bool {
+    !current && !refused
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!owed && all_done)))]
+pub(crate) fn caught_up(owed: bool, all_done: bool) -> bool {
+    !owed && all_done
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

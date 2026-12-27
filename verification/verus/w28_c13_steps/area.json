@@ -2,6 +2,7 @@
   "summary": "Pure decisions for feed pages, unnamed labels, floor evidence, dense union legs, audited byte ranges and worker defaults.",
   "caller_sources": [
     "rust/crates/pool-feed/src/lib.rs",
+    "rust/crates/pool-feed/src/commits.rs",
     "rust/crates/tx/src/transact/ended_labels.rs",
     "rust/crates/cell/src/floor_evidence.rs",
     "rust/crates/columnar/src/documents/union.rs",
@@ -42,9 +43,12 @@
     "proof::laws::only_a_declaration_is_unknown_without_a_history": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::replacement_ignores_the_order_of_legs": "verification/verus/w28_c13_steps/laws.rs",
     "proof::laws::a_stated_cache_size_is_kept": "verification/verus/w28_c13_steps/laws.rs",
-    "proof::page_step::charge_page": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::stationary": "rust/crates/pool-feed/src/page_step.rs",
-    "proof::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs"
+    "proof::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::request_size": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::admit_commits": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::charge_commits": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::keeper_open": "rust/crates/pool-feed/src/page_step.rs",
+    "proof::page_step::caught_up": "rust/crates/pool-feed/src/page_step.rs"
   },
   "controls": {
     "w28_c13_page_page_budget": {
@@ -387,40 +391,6 @@
         }
       ]
     },
-    "refuse_exact_page_budget": {
-      "defect": "Rejects a page that consumes exactly the remaining budget.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "examined < entries || examined > remaining",
-          "replace": "examined < entries || examined >= remaining"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "charge_page",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sample_expired_replay": {
-      "defect": "Samples a replay that examined nothing instead of reporting expiry.",
-      "mutate": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "else if replay { Stationary::Expired }",
-          "replace": "else if replay { Stationary::Sample }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "stationary",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "accept_hot_point_past_cut": {
       "defect": "Accepts a point beyond the requested cut on the same chain.",
       "mutate": [
@@ -438,19 +408,87 @@
         }
       ]
     },
-    "page_charges_only_returned_entries": {
-      "defect": "A page refunds examined entries that it did not return.",
+    "w28_pool_feed_request_size": {
+      "defect": "Asks for the full keeper limit even on a shorter page.",
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "Some(remaining - examined)",
-          "replace": "Some(remaining - entries)"
+          "find": "if remaining < maximum as usize { remaining as u32 } else { maximum }",
+          "replace": "maximum"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/page_step.rs",
-          "function": "charge_page",
+          "function": "request_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_pool_feed_admit_commits": {
+      "defect": "Admits a backward WAL page.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "start <= next && count <= requested as usize",
+          "replace": "count <= requested as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "admit_commits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_pool_feed_charge_commits": {
+      "defect": "Refunds every commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "left.saturating_sub(count)",
+          "replace": "left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "charge_commits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_pool_feed_keeper_open": {
+      "defect": "Reads a refusing keeper again on the same page.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "!current && !refused",
+          "replace": "!current"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "keeper_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w28_pool_feed_caught_up": {
+      "defect": "Declares a gap settled with heads still owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "!owed && all_done\n}",
+          "replace": "all_done\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "function": "caught_up",
           "category": "postcondition not satisfied"
         }
       ]

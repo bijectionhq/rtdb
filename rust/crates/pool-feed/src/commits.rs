@@ -136,7 +136,7 @@ struct Reading {
 
 impl Reading {
     fn is_open(&self, keeper: KeeperId) -> bool {
-        !self.current.contains(&keeper) && !self.refused.contains_key(&keeper)
+        page_step::keeper_open(self.current.contains(&keeper), self.refused.contains_key(&keeper))
     }
 
     fn open(&self) -> Vec<KeeperCursor> {
@@ -155,7 +155,7 @@ impl Reading {
         if page.is_current() {
             self.current.insert(keeper);
         }
-        self.left = self.left.saturating_sub(page.commits.len());
+        self.left = page_step::charge_commits(self.left, page.commits.len());
         for commit in &page.commits {
             let db = log_address::database_id(commit.log);
             if selection.may_tell(db) {
@@ -205,12 +205,12 @@ impl PoolFeed {
 
     /// Reads one page of at most `max` commits. A page that goes backwards or holds more is no answer.
     async fn read_commits(&self, cursor: &KeeperCursor, max: usize) -> ReadResult<CommitPage> {
-        let max = u32::try_from(max).map_or(MAX_COMMITS, |max| max.min(MAX_COMMITS));
+        let max = page_step::request_size(max, MAX_COMMITS);
         let page = self.source.read_commits(cursor.keeper, cursor.since(), max).await?;
         if rtdb_buggify::buggify!("pool_feed::delay_commit_reply") {
             rtdb_effects::yield_now().await;
         }
-        if page.next_wal_seq < page.from_wal_seq || page.commits.len() > max as usize {
+        if !page_step::admit_commits(page.from_wal_seq, page.next_wal_seq, page.commits.len(), max) {
             return Err(Cause::Corrupted);
         }
         Ok(page)
@@ -283,7 +283,7 @@ impl PoolFeed {
         let mut wanted: BTreeMap<Uuid, Option<Named>> = owed.into_iter().map(|db| (db, None)).collect();
         wanted.extend(reading.named.iter().map(|(db, named)| (*db, Some(*named))));
         let changes = self.tell(selection, wanted).await?;
-        let caught_up = !reading.position.owes_heads() && reading.open().is_empty();
+        let caught_up = page_step::caught_up(reading.position.owes_heads(), reading.open().is_empty());
         Ok(FeedPage {
             changes,
             position: reading.position,

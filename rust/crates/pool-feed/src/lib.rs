@@ -717,29 +717,21 @@ pub enum WatchTime {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, VecDeque};
-
     use rtdb_log::physical::{EMPTY_CHAIN, Lsn};
-    use rtdb_domain::placement::PoolId;
-    use parking_lot::Mutex;
 
     use super::*;
 
     #[test]
-    fn replay_charges_filtered_entries_and_rejects_impossible_counts() {
-        assert_eq!(page_step::charge_page(4, 1, 3), Some(1));
-        assert_eq!(page_step::charge_page(4, 4, 4), Some(0));
-        assert_eq!(page_step::charge_page(4, 2, 1), None);
-        assert_eq!(page_step::charge_page(4, 0, 5), None);
-    }
-
-    #[test]
-    fn only_a_stationary_live_read_without_examinations_can_be_sampled() {
-        use page_step::Stationary;
-        assert!(matches!(page_step::stationary(0, false), Stationary::Sample));
-        assert!(matches!(page_step::stationary(0, true), Stationary::Expired));
-        assert!(matches!(page_step::stationary(1, false), Stationary::Examined));
-        assert!(matches!(page_step::stationary(1, true), Stationary::Examined));
+    fn commit_pages_charge_the_commit_count_and_allow_sparse_wal_rows() {
+        let max = page_step::request_size(usize::MAX, 128);
+        assert_eq!(max, 128);
+        assert_eq!(page_step::request_size(1, max), 1);
+        assert!(page_step::admit_commits(1, 900, 128, max));
+        assert!(page_step::admit_commits(1, 1, 0, max));
+        assert!(!page_step::admit_commits(1, 0, 0, max));
+        assert!(!page_step::admit_commits(1, 900, 129, max));
+        assert_eq!(page_step::charge_commits(130, 128), 2);
+        assert_eq!(page_step::charge_commits(1, 2), 0);
     }
 
     #[test]

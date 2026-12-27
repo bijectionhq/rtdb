@@ -138725,16 +138725,19 @@
         "rtdb_pool_feed::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
-        "rtdb_pool_feed::page_step::charge_page": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::admit_commits": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::caught_up": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::charge_commits": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::commit_budget": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::commits_each": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::gives_seals": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::hot_point": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::keeper_open": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::page_budget": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::page_due": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::pause_factor": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::poll_refusal": "rust/crates/pool-feed/src/page_step.rs",
-        "rtdb_pool_feed::page_step::stationary": "rust/crates/pool-feed/src/page_step.rs",
+        "rtdb_pool_feed::page_step::request_size": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::wait_page": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::page_step::window_below": "rust/crates/pool-feed/src/page_step.rs",
         "rtdb_pool_feed::pool_feed_w43_step::links": "rust/crates/pool-feed/src/pool_feed_w43_step.rs",
@@ -138757,23 +138760,11 @@
           "find": "if held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }",
           "replace": "if false && held.end().segment.0 != next.end().segment.0 { return Err(IncompleteHistory); }"
         },
-        "cell_charge_page": {
-          "function": "rtdb_pool_feed::page_step::charge_page",
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined < entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}",
-          "replace": "pub(super) fn charge_page(remaining: usize, entries: usize, examined: usize) -> Option<usize> {\n    if examined <= entries || examined > remaining {\n        None\n    } else {\n        Some(remaining - examined)\n    }\n}"
-        },
         "cell_hot_point": {
           "function": "rtdb_pool_feed::page_step::hot_point",
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "find": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through && same_chain { Some(true) } else { None }\n}",
           "replace": "pub(super) fn hot_point(last: u64, through: u64, same_chain: bool) -> Option<bool> {\n    if last < through { Some(false) } else if last == through { Some(true) } else { None }\n}"
-        },
-        "cell_stationary": {
-          "function": "rtdb_pool_feed::page_step::stationary",
-          "file": "rust/crates/pool-feed/src/page_step.rs",
-          "find": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if examined != 0 { Stationary::Examined } else if replay { Stationary::Expired } else { Stationary::Sample }\n}",
-          "replace": "pub(super) fn stationary(examined: usize, replay: bool) -> Stationary {\n    if replay { Stationary::Expired } else if examined != 0 { Stationary::Examined } else { Stationary::Sample }\n}"
         },
         "feed_step_classify_admits_ended_hot": {
           "function": "rtdb_pool_feed::feed_step::classify_head_step",
@@ -138946,6 +138937,36 @@
           "file": "rust/crates/pool-feed/src/page_step.rs",
           "find": "Poll::Unanswered => refusal",
           "replace": "Poll::Unanswered => None"
+        },
+        "pool_feed_request_size": {
+          "function": "rtdb_pool_feed::page_step::request_size",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "if remaining < maximum as usize { remaining as u32 } else { maximum }",
+          "replace": "maximum"
+        },
+        "pool_feed_admit_commits": {
+          "function": "rtdb_pool_feed::page_step::admit_commits",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "start <= next && count <= requested as usize",
+          "replace": "count <= requested as usize"
+        },
+        "pool_feed_charge_commits": {
+          "function": "rtdb_pool_feed::page_step::charge_commits",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "left.saturating_sub(count)",
+          "replace": "left"
+        },
+        "pool_feed_keeper_open": {
+          "function": "rtdb_pool_feed::page_step::keeper_open",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "!current && !refused",
+          "replace": "!current"
+        },
+        "pool_feed_caught_up": {
+          "function": "rtdb_pool_feed::page_step::caught_up",
+          "file": "rust/crates/pool-feed/src/page_step.rs",
+          "find": "!owed && all_done\n}",
+          "replace": "all_done\n}"
         }
       }
     }
