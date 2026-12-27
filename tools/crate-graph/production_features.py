@@ -34,7 +34,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 # Every artifact RTDB ships: the `rtdb` and certificate issuer binaries, the embedding library, and the embedded database
 # that other repositories link.
-PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-embedded", "rtdb-identity-issuer")
+PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi", "rtdb-ffi-sql", "rtdb-embedded", "rtdb-identity-issuer")
 LIBRARY_ROOTS = frozenset({"rtdb-embedded"})
 SIM_FEATURES = frozenset({
     "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "dst-fast-crypto", "sancov",

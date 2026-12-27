@@ -244,6 +244,7 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
             ('normal', 'rtdb-conformance', 'rtdb-embedded'),
+            ('normal', 'rtdb-ffi', 'rtdb-embedded'),
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
             ('normal', 'rtdb-ffi', 'rtdb-deploy'),
             ('normal', 'rtdb-cli', 'rtdb-embedded'),
@@ -267,6 +268,8 @@ class Architecture(unittest.TestCase):
         for name in ('host', 'cell', 'tx', 'typed-engine', 'log', 'keys', 'blob', 'adapter-server', 'history'):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'dev'), name)
+        for kind in ('normal', 'dev'):
+            self.assertTrue(ideal.permits('rtdb-sim', 'rtdb-embedded', kind))
         self.assertFalse(ideal.permits('rtdb-sim', 'rtdb-embedded', 'build'))
         for name in ('rtdb-cli', 'rtdb-ffi', 'rtdb-host'):
             self.assertFalse(ideal.permits(name, 'rtdb-sim', 'normal'), name)
@@ -284,7 +287,10 @@ class Architecture(unittest.TestCase):
             for kind in ('normal', 'build', 'dev'):
                 self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
         for name in ('embedded', 'adapter-api', 'client-api', 'engine', 'engine-memory', 'session', 'trust', 'value'):
-            self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
+            self.assertTrue(ideal.permits('rtdb-ffi-core', f'rtdb-{name}', 'normal'), name)
+            self.assertFalse(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
+        for artifact in ('rtdb-ffi', 'rtdb-ffi-sql'):
+            self.assertTrue(ideal.permits(artifact, 'rtdb-ffi-core', 'normal'))
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))
         for name in ('adapter-server', 'auth', 'cell', 'database', 'deploy', 'flight-sql', 'grpc', 'host', 'native-api', 'net', 'pgwire', 's3',
@@ -417,6 +423,10 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
             ('rtdb-cell-records', 'tokio'),
+            ('rtdb-ffi', 'rustls'),
+            ('rtdb-ffi', 'parquet'),
+            ('rtdb-ffi', 'logkeeper-net'),
+            ('rtdb-ffi', 'logkeeper-keeper'),
             ('rtdb-row-deadlines', 'tokio'),
             ('rtdb-restore-plan', 'tokio'),
             ('rtdb-typed-memory', 'tokio'),
@@ -425,15 +435,25 @@ class Architecture(unittest.TestCase):
             ('rtdb-embedded', 'rtdb-client'),
             ('rtdb-embedded', 'tonic'),
             ('rtdb-ffi', 'hyper'),
+            ('rtdb-ffi-sql', 'hyper'),
             ('rtdb-ffi', 'rtdb-auth'),
+            ('rtdb-ffi-sql', 'rtdb-auth'),
             ('rtdb-ffi', 'rtdb-cell'),
+            ('rtdb-ffi-sql', 'rtdb-cell'),
             ('rtdb-ffi', 'rtdb-client'),
+            ('rtdb-ffi-sql', 'rtdb-client'),
             ('rtdb-ffi', 'rtdb-flight-sql'),
+            ('rtdb-ffi-sql', 'rtdb-flight-sql'),
             ('rtdb-ffi', 'rtdb-grpc'),
+            ('rtdb-ffi-sql', 'rtdb-grpc'),
             ('rtdb-ffi', 'rtdb-host'),
+            ('rtdb-ffi-sql', 'rtdb-host'),
             ('rtdb-ffi', 'rtdb-outbound'),
+            ('rtdb-ffi-sql', 'rtdb-outbound'),
             ('rtdb-ffi', 'rtdb-pgwire'),
+            ('rtdb-ffi-sql', 'rtdb-pgwire'),
             ('rtdb-ffi', 'tonic'),
+            ('rtdb-ffi-sql', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),
             ('rtdb-flight-sql', 'rtdb-dues'),

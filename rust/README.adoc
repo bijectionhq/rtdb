@@ -17,6 +17,7 @@ Run the commands below from the repository root.
 ----
 cargo build --locked -p rtdb-cli --features s3,aws
 cargo build --locked -p rtdb-ffi
+cargo build --locked -p rtdb-ffi-sql
 cargo build --locked -p rtdb-identity-issuer
 cargo build --locked -p rtdb-acceptance
 ----

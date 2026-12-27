@@ -10,46 +10,7 @@ publish.workspace = true
 crate-type = ["rlib", "cdylib", "staticlib"]
 
 [dependencies]
-rtdb-budget.workspace = true
-rtdb-domain.workspace = true
-rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-value = { workspace = true, features = ["arrow"] }
-# `database_open_ephemeral` runs a database in the memory of this process.
-rtdb-engine.workspace = true
-rtdb-engine-memory.workspace = true
-rtdb-trust.workspace = true
-rtdb-session.workspace = true
-# `database_open` runs the durable engine of one directory.
-rtdb-embedded.workspace = true
-rtdb-typed-model.workspace = true
-rtdb-client-api.workspace = true
-rtdb-adapter-api.workspace = true
-rtdb-columnar.workspace = true
-rtdb-ipc.workspace = true
-rtdb-wire.workspace = true
-prost.workspace = true
-arrow-array = { workspace = true, features = ["ffi"] }
-arrow-schema = { workspace = true, features = ["ffi"] }
-arrow-data.workspace = true
-arrow-buffer.workspace = true
-rtdb-arrow-ipc.workspace = true
-logkeeper-durable.workspace = true
-parking_lot.workspace = true
-tokio.workspace = true
-tokio-util.workspace = true
-zeroize.workspace = true
-
-[build-dependencies]
-prost-build.workspace = true
-protoc-bin-vendored.workspace = true
-
-[dev-dependencies]
-# A database in memory on virtual time.
-rtdb-effects = { workspace = true, features = ["deterministic"] }
-rtdb-engine-memory = { workspace = true, features = ["sim"] }
-prost-types.workspace = true
-serde_json.workspace = true
-tempfile.workspace = true
+rtdb-ffi-core.workspace = true
 
 [lints]
 workspace = true

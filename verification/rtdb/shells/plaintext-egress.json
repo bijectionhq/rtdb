@@ -58,6 +58,8 @@
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/gc/src/**/*.rs",
         "rust/crates/ffi/src/**/*.rs",
+        "rust/crates/ffi-sql/src/**/*.rs",
+        "rust/crates/ffi-core/src/**/*.rs",
         "rust/crates/flight-sql/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
         "rust/crates/keys/src/**/*.rs",

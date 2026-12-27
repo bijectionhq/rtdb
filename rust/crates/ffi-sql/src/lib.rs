@@ -1,0 +1,19 @@
+//! A single exported C table. The handle registry and ownership rules live in the shared ABI implementation.
+#![allow(unsafe_code)]
+
+pub use rtdb_ffi_core::{RtdbAbi, RtdbKey, RtdbKeystore, RtdbSlice};
+
+/// The table lives for the lifetime of the library.
+#[unsafe(no_mangle)]
+pub extern "C" fn rtdb_abi_v8() -> *const RtdbAbi {
+    rtdb_ffi_core::sql_abi()
+}
+
+#[test]
+fn the_sql_artifact_exports_the_complete_table() {
+    let table = rtdb_abi_v8();
+    // SAFETY: this library returns its static table.
+    let abi = unsafe { &*table };
+    assert_eq!((abi.major, abi.size), (8, size_of::<RtdbAbi>()));
+    assert_eq!(abi.size, std::mem::offset_of!(RtdbAbi, retain) + 35 * size_of::<usize>());
+}

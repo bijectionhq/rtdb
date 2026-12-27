@@ -50,7 +50,7 @@ impl Durable {
     /// Opens the database of a directory and gives its handle. The keystore is let go before this returns, whatever comes of
     /// it.
     pub(crate) fn open(config: &wire::OpenConfig, keys: Bridge, memory_bytes: usize) -> Answer<u64> {
-        crate::region::keep_memory_out_of_dumps()?;
+        crate::keep_memory_out_of_dumps()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required").into()); }
         let place = directory::Place::of(config)?;
         // Before the directory is touched, so that a process without room for the handle leaves none behind.

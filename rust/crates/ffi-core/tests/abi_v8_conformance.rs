@@ -7,15 +7,15 @@ use arrow_array::{Array, ffi::FFI_ArrowArray};
 use arrow_schema::{Schema, ffi::FFI_ArrowSchema};
 use common::*;
 use prost::Message;
-use rtdb_ffi::{RtdbAbi, rtdb_abi_v8};
+use rtdb_ffi_core::{RtdbAbi, sql_abi};
 use rtdb_typed_model::query::Shape;
 
 const SLOTS: usize = 35;
 
 #[test]
 fn the_table_says_its_major_and_size_and_has_every_slot() {
-    let table = rtdb_abi_v8();
-    assert_eq!(table, rtdb_abi_v8());
+    let table = sql_abi();
+    assert_eq!(table, sql_abi());
     assert_eq!((abi().major, abi().size), (8, size_of::<RtdbAbi>()));
     assert_eq!((std::mem::offset_of!(RtdbAbi, major), std::mem::offset_of!(RtdbAbi, size)), (0, size_of::<usize>()));
     let head = std::mem::offset_of!(RtdbAbi, retain);
@@ -41,7 +41,7 @@ fn the_header_declares_the_same_slots_in_the_same_order() {
 #[test]
 fn the_library_exports_one_symbol_and_the_header_declares_it() {
     let sources = [
-        include_str!("../src/lib.rs"), include_str!("../src/sql.rs"), include_str!("../src/arrow.rs"), include_str!("../src/keystore.rs"),
+        include_str!("../../ffi-sql/src/lib.rs"), include_str!("../src/lib.rs"), include_str!("../src/sql.rs"), include_str!("../src/arrow.rs"), include_str!("../src/keystore.rs"),
     ];
     let exported = sources.iter().map(|source| source.matches("no_mangle").count() + source.matches("export_name").count()).sum::<usize>();
     assert_eq!(exported, 1);

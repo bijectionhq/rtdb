@@ -923,6 +923,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Restore physical version inventory, holds, all-version retirement and requester-pays billing through foundation capabilities before admitting those profiles.
   Verify that absent versioning headers and soft deletion cannot be treated as evidence of physical erasure.
 
+- refactor(ffi): isolate the directory ABI from the SQL embedding (unverified) — Build the C libraries separately and inspect resolved features and linked objects. Run directory ABI layout and ownership tests, then ffi-core SQL conformance, ephemeral SQL and limit tests. Verify both exported symbols, C headers, packaging and platform install names.
+
 - refactor(blob): compose provider prefixes on storage roots (unverified)
   Run `cargo test --locked -p rtdb-blob key` and `cargo test --locked -p rtdb-s3 -p rtdb-gcs -p rtdb-azure --test config` and remount prefix proofs at their new owner.
 

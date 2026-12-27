@@ -1,0 +1,16 @@
+[package]
+name = "rtdb-ffi-sql"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[dependencies]
+rtdb-ffi-core = { workspace = true, features = ["sql"] }
+
+[lints]
+workspace = true

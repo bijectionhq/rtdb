@@ -30,7 +30,7 @@ impl EmbeddedRegion {
     /// Bears a fresh database in memory on the system's clock, and serves it under `name`.
     pub(crate) fn open_ephemeral(name: &str, memory_bytes: usize) -> Result<Arc<Self>> {
         blocking_caller()?;
-        keep_memory_out_of_dumps()?;
+        crate::keep_memory_out_of_dumps()?;
         if !is_database_name(name) { return Err(super::invalid("A database name has 1 to 255 bytes and no control character, '#' or '/'")); }
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         rtdb_engine::process_runtime::remove_abandoned_files();
@@ -161,10 +161,6 @@ pub(crate) struct DatabaseHandle(pub Arc<EmbeddedRegion>);
 impl Drop for DatabaseHandle { fn drop(&mut self) { let _ = self.0.close(); } }
 /// The rows of the embedded engine lie in the memory of the calling process, so that process writes no core dump from
 /// the first open on. A process where dumps cannot be turned off opens no database.
-pub(crate) fn keep_memory_out_of_dumps() -> Result<()> {
-    rtdb_effects::core_dumps::disable()
-        .map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, format!("Core dumps cannot be turned off: {error}")))
-}
 pub(crate) fn blocking_caller() -> Result<()> {
     if tokio::runtime::Handle::try_current().is_ok() { return Err(super::invalid("Blocking FFI calls must originate outside a Tokio runtime")); }
     Ok(())

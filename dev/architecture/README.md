@@ -332,7 +332,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
-- `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi` may use dependency-free `logkeeper-durable` for publication barriers.
+- `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi-core` may use dependency-free `logkeeper-durable` for publication barriers.
 - `rtdb-typed-memory` owns the checksum and stamp of its local decision log.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
   It is the decision core of reclamation: key custody, the fork family and the ledger act on its verdicts, so it sits below all three and names none of them.
@@ -498,7 +498,7 @@ Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database
 It may use `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-typed-model`, `rtdb-typed-engine`, and Foundation's `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-journal` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 Its tests use `rtdb-effects::system` to supply a clock.
-`rtdb-ffi` is the one production crate that depends on it, and its tests run the portable conformance vectors.
+`rtdb-ffi-core` is the one production crate that depends on it, and its tests run the portable conformance vectors.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the signed sections in `rtdb-index`, the typed model, and the shared judge and evaluation of `rtdb-typed-engine`.
 `rtdb-adapter-feeds` uses `rtdb-typed-engine` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
@@ -660,7 +660,7 @@ The host registers those measurements with the telemetry provider.
 
 ## 14. Assembly
 
-**Crates.** `rtdb-deploy-config`, `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`, `rtdb-iam`.
+**Crates.** `rtdb-deploy-config`, `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-ffi-core`, `rtdb-host`, `rtdb-iam`.
 
 **Owns.** The libraries that select concrete implementations and assemble a process from them.
 
@@ -676,17 +676,18 @@ The host registers those measurements with the telemetry provider.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
 - `rtdb-engine-memory` opens one database over that node, in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
-  Only `rtdb-ffi` and tests link it.
+  Only the SQL embedding and tests link it.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the node settings of a test cell over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
   Only `rtdb-log/memory` and tests pull the keeper implementation into the hosted log crate for an in-process keeper set.
   Virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind `sim` for deterministic simulation and tests.
-  No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
+  No production build (the `rtdb` binary, `rtdb-ffi`, `rtdb-ffi-sql`, `rtdb-embedded`, `rtdb-identity-issuer`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit`, `rtdb-conformance`, `rtdb-testkit` or `rtdb-sim`.
   A bare `cargo build` at the root leaves out `rtdb-acceptance`, `rtdb-conformance` and the two simulation harnesses `rtdb-sim` and `rtdb-testkit` (`default-members`), whose dependencies would turn these features on for every crate that they share.
   `rtdb-embedded` declares `sim` and `test-support` for the tests of its consumers, and `tools/crate-graph/production_features.py` checks that nothing else in it reaches them.
-  Of the two process roots `rtdb` and `rtdb-ffi`, only `rtdb-ffi` may depend on `rtdb-embedded`, and neither depends on `rtdb-typed-memory`.
+  The two C artifacts reach `rtdb-embedded` through `rtdb-ffi-core`.
+  Only `rtdb-embedded` takes the typed memory writer.
 - `rtdb-host::meters` registers with `rtdb-telemetry` what the crates that the process assembles count of themselves.
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
@@ -695,13 +696,15 @@ The host registers those measurements with the telemetry provider.
 
 ## 15. Artifacts
 
-**Crates.** `rtdb-acceptance`, `rtdb-cli` (the `rtdb` binary), `rtdb-conformance`, `rtdb-ffi`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-testkit`.
+**Crates.** `rtdb-acceptance`, `rtdb-cli` (the `rtdb` binary), `rtdb-conformance`, `rtdb-ffi`, `rtdb-ffi-sql`, `rtdb-identity-issuer`, `rtdb-sim`, `rtdb-testkit`.
 
 **Owns.** What is shipped or run: binaries, the C library, and the harnesses that other repositories and the acceptance suite drive.
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL, client-driver, bitemporal history and recovery acceptance tiers.
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
-- `rtdb-ffi` is the C ABI of the embedded library, and opens no listener.
+- `rtdb-ffi` exports the directory-only table.
+- `rtdb-ffi-sql` selects the SQL table and its ephemeral engine.
+  Build these artifacts separately so Cargo keeps their features independent.
   Its durable database is one directory over `rtdb-embedded`, with typed writes, queries and settlement.
   Its ephemeral database is one `rtdb-engine-memory` database, which belongs to no cell, and uses `rtdb-session` for SQL classification, preparation, Arrow results and writes.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
@@ -721,8 +724,9 @@ The host registers those measurements with the telemetry provider.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-domain`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed-model` and `rtdb-value`, and Logkeeper's simulated disk.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
-- `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
-- `rtdb-ffi` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
+- `rtdb-host` and `rtdb-ffi-core` may use `rtdb-engine`, and `rtdb-ffi-core` alone `rtdb-engine-memory`.
+- The C roots take only `rtdb-ffi-core`.
+  `rtdb-ffi-core` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.
@@ -761,15 +765,25 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-embedded` | `rtdb-client` | An application that embeds RTDB links no network client. |
 | `rtdb-embedded` | `tonic` | An application that embeds RTDB links no network client. |
 | `rtdb-ffi` | `hyper` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi-sql` | `hyper` | An application that embeds RTDB links no network client. |
 | `rtdb-ffi` | `rtdb-auth` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-auth` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-cell` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-cell` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-client` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi-sql` | `rtdb-client` | An application that embeds RTDB links no network client. |
 | `rtdb-ffi` | `rtdb-flight-sql` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-flight-sql` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-grpc` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-grpc` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-host` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-host` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `rtdb-outbound` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi-sql` | `rtdb-outbound` | An application that embeds RTDB links no network client. |
 | `rtdb-ffi` | `rtdb-pgwire` | An application that embeds RTDB links no server, no cell and no account code. |
+| `rtdb-ffi-sql` | `rtdb-pgwire` | An application that embeds RTDB links no server, no cell and no account code. |
 | `rtdb-ffi` | `tonic` | An application that embeds RTDB links no network client. |
+| `rtdb-ffi-sql` | `tonic` | An application that embeds RTDB links no network client. |
 | `rtdb-flight-sql` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-dues` | The session provides the protocol translator's read ports. |
@@ -830,6 +844,10 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `tokio` | Register schemas and records have no runtime. |
+| `rtdb-ffi` | `rustls` | The directory ABI needs only the embedded engine and its local journal. |
+| `rtdb-ffi` | `parquet` | The directory ABI needs only the embedded engine and its local journal. |
+| `rtdb-ffi` | `logkeeper-net` | The directory ABI needs only the embedded engine and its local journal. |
+| `rtdb-ffi` | `logkeeper-keeper` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-row-deadlines` | `tokio` | Timer transitions and sweep plans take their answers from the caller. |
 | `rtdb-restore-plan` | `tokio` | Passive decisions and memory reads use the caller’s executor. |
 | `rtdb-typed-memory` | `tokio` | Passive decisions and memory reads use the caller’s executor. |

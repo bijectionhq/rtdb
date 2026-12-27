@@ -11,7 +11,7 @@ import cg
 from meta_from_manifests import metadata
 
 PROCESS_ROOTS = {
-    "rtdb-host", "rtdb-cli", "rtdb-ffi",
+    "rtdb-host", "rtdb-cli", "rtdb-ffi", "rtdb-ffi-core", "rtdb-ffi-sql",
     "rtdb-identity-issuer",
 }
 HARNESS_ROOTS = {"rtdb-acceptance"}

@@ -31,8 +31,8 @@ BANDS = {
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server adapter-services client flight-sql grpc grpc-flight native-api pgwire',
     'Provider leaves': 'aws-dr azure gcs identity-aws s3 store-fs telemetry',
-    'Assembly': 'deploy deploy-config engine engine-memory host iam',
-    'Artifacts': 'acceptance cli conformance ffi identity-issuer sim testkit',
+    'Assembly': 'deploy deploy-config engine engine-memory ffi-core host iam',
+    'Artifacts': 'acceptance cli conformance ffi ffi-sql identity-issuer sim testkit',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
 BAND_RANK = {band: number for number, band in enumerate(BANDS)}
@@ -157,7 +157,7 @@ USES = {
     'deploy': 'deploy-config host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
-    'ffi': 'engine engine-memory',
+    'ffi-core': 'engine engine-memory',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
@@ -207,15 +207,25 @@ FORBIDDEN = {
     ('rtdb-embedded', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
     ('rtdb-embedded', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-ffi', 'hyper'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi-sql', 'hyper'): 'An application that embeds RTDB links no network client.',
     ('rtdb-ffi', 'rtdb-auth'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-auth'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-cell'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-cell'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi-sql', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
     ('rtdb-ffi', 'rtdb-flight-sql'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-flight-sql'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-grpc'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-grpc'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-host'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-host'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'rtdb-outbound'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi-sql', 'rtdb-outbound'): 'An application that embeds RTDB links no network client.',
     ('rtdb-ffi', 'rtdb-pgwire'): 'An application that embeds RTDB links no server, no cell and no account code.',
+    ('rtdb-ffi-sql', 'rtdb-pgwire'): 'An application that embeds RTDB links no server, no cell and no account code.',
     ('rtdb-ffi', 'tonic'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi-sql', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-dues'): "The session provides the protocol translator's read ports.",
@@ -276,6 +286,10 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'tokio'): 'Register schemas and records have no runtime.',
+    ('rtdb-ffi', 'rustls'): 'The directory ABI needs only the embedded engine and its local journal.',
+    ('rtdb-ffi', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
+    ('rtdb-ffi', 'logkeeper-net'): 'The directory ABI needs only the embedded engine and its local journal.',
+    ('rtdb-ffi', 'logkeeper-keeper'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-row-deadlines', 'tokio'): 'Timer transitions and sweep plans take their answers from the caller.',
     ('rtdb-restore-plan', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
     ('rtdb-typed-memory', 'tokio'): 'Passive decisions and memory reads use the caller’s executor.',
@@ -304,7 +318,7 @@ FORBIDDEN = {
 
 # The libraries that another process links. Their forbidden edges bind everything that they link, through any crate of the
 # workspace and any feature that such a crate enables, and not only the edges of their own manifests.
-EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi')
+EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-sql')
 
 # Logkeeper's log, keeper, network and key interfaces, which no production code of these crates may take by an edge of its own. `rtdb_log` is
 # their one way to it: `rtdb_log::physical` lists the contract types that they still read. A test may build the evidence it
@@ -340,18 +354,22 @@ def permits(src_crate, dst_crate, kind):
         return dst == 'value'  # Process documents remain independent of provider startup.
     if src == 'scalar':
         return False  # Another repository links it alone, so it takes no crate of this one, for tests as well.
-    if dst == 'ffi':
+    if dst == 'ffi-core':
+        return src in {'ffi', 'ffi-sql'} and kind == 'normal'
+    if dst in {'ffi', 'ffi-sql'}:
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
         return src == 'typed-memory' and kind == 'dev'  # The passive writer takes the ports, and its tests a real store.
     if dst == 'typed-memory':
         return False  # Only the embedded composition above can take the writer.
     if dst == 'embedded':
-        return (src in {'ffi', 'sim'} and kind == 'normal'
+        return (src in {'ffi-core', 'sim'} and kind == 'normal'
                 or src in {'host', 'sim'} and kind == 'dev')
     if dst in TEST_SUPPORT:
         return kind == 'dev'
-    if src == 'ffi' and kind != 'dev':
+    if src in {'ffi', 'ffi-sql'} and kind != 'dev':
+        return False  # Only the shared ABI assembly is admitted above.
+    if src == 'ffi-core' and kind != 'dev':
         return target in PASSIVE or dst in FFI_USES
     if src == 'cli' and kind != 'dev':
         return dst in CLI_USES

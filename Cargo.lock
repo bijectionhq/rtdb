@@ -4764,6 +4764,13 @@ dependencies = [
 name = "rtdb-ffi"
 version = "0.1.0"
 dependencies = [
+ "rtdb-ffi-core",
+]
+
+[[package]]
+name = "rtdb-ffi-core"
+version = "0.1.0"
+dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-data",
@@ -4795,6 +4802,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-ffi-sql"
+version = "0.1.0"
+dependencies = [
+ "rtdb-ffi-core",
 ]
 
 [[package]]

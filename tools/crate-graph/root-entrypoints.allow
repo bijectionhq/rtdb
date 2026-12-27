@@ -112,15 +112,32 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn client_driver_cases	Suppl
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	Supplies RTDB-owned cases for this acceptance tier.
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-owned cases for this acceptance tier.
 
-# rtdb-ffi
-rtdb-ffi	rust/crates/ffi/src/keystore.rs	struct RtdbKey	Names a key of the host at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/keystore.rs	struct RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v8	Exports the single versioned RTDB C ABI function table.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI function table.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	use keystore::RtdbKey	Names a key of the host at the C ABI.
-rtdb-ffi	rust/crates/ffi/src/lib.rs	use keystore::RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
+# rtdb-ffi-core
+rtdb-ffi-core	rust/crates/ffi-core/src/keystore.rs	struct RtdbKey	Names a key of the host at the C ABI.
+rtdb-ffi-core	rust/crates/ffi-core/src/keystore.rs	struct RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	fn sql_abi	Supplies the complete table for the SQL library.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbAbi	Defines the complete C ABI function table.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	use keystore::RtdbKey	Names a key of the host at the C ABI.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	use keystore::RtdbKeystore	Defines the keystore callbacks passed at the C ABI.
 
+
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	fn embedded_abi	Supplies the directory table for the embedded library.
+rtdb-ffi-core	rust/crates/ffi-core/src/lib.rs	struct RtdbEmbeddedAbi	Declares the directory engine table.
+
+# rtdb-ffi
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_embedded_v1	The exported table and the types of its C interface.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbEmbeddedAbi	The exported table and the types of its C interface.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbKey	The exported table and the types of its C interface.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbKeystore	The exported table and the types of its C interface.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	use rtdb_ffi_core::RtdbSlice	The exported table and the types of its C interface.
+
+# rtdb-ffi-sql
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	fn rtdb_abi_v8	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbAbi	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbKey	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbKeystore	The exported table and the types of its C interface.
+rtdb-ffi-sql	rust/crates/ffi-sql/src/lib.rs	use rtdb_ffi_core::RtdbSlice	The exported table and the types of its C interface.
 
 # rtdb-host
 rtdb-host	rust/crates/host/src/database_runtime.rs	struct Installation	Bundles the installed database runtime and its authenticated readers.
@@ -130,20 +147,6 @@ rtdb-host	rust/crates/host/src/database_runtime.rs	impl Installation > fn pool_p
 rtdb-host	rust/crates/host/src/database_runtime.rs	impl Installation > fn interpreters	Supplies the runtime's aligned persisted-data interpreters.
 rtdb-host	rust/crates/host/src/errors.rs	const ROLE_MISMATCH	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/assemble.rs	fn assemble	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl EnvironmentValue > fn copy	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn allocation_bound	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn configuration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn into_execution	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedConfiguration > fn warnings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedYamlDocument > fn allocation_bound	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedYamlDocument > fn from_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedYamlDocument > fn into_node_configuration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	impl ParsedYamlDocument > fn value	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	struct EnvironmentValue	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedConfiguration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	struct ParsedYamlDocument	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/bounded.rs	trait ConfigurationEnvironment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain.rs	struct DomainSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain.rs	struct EraseRetirementSettings	Supplies the policy authorizing retirement of erased unit keys.
@@ -152,9 +155,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	fn configured_access	Parses or carr
 rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_signed_duration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_ingest_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_yaml_with_environment	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_heads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_lifecycle	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct CompactorSettings	Parses or carries typed host startup configuration.
@@ -167,10 +167,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	struct NodeConfiguration	Parses or 
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PeerCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct PgwireSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct SearchSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ConfigurationEnvironment	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::EnvironmentValue	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedConfiguration	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedYamlDocument	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::DomainSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.

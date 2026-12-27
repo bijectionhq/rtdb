@@ -49,6 +49,8 @@ default-members = [
     "rust/crates/erasure",
     "rust/crates/eval",
     "rust/crates/ffi",
+    "rust/crates/ffi-core",
+    "rust/crates/ffi-sql",
     "rust/crates/file-rewrite",
     "rust/crates/flight-sql",
     "rust/crates/fold-core",
@@ -140,6 +142,7 @@ publish = false
 repository = "https://github.com/bijectionhq/rtdb"
 
 [workspace.dependencies]
+rtdb-ffi-core = { path = "rust/crates/ffi-core" }
 rtdb-reclaim = { path = "rust/crates/reclaim" }
 rtdb-budget = { path = "rust/crates/budget" }
 rtdb-buggify = { path = "rust/crates/buggify" }

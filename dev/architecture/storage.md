@@ -166,7 +166,7 @@ The keystore of either region's `Medium` opens those bytes.
 It wraps the data keys itself under that master, so `KeyService` is RTDB's own ledger of generations and not a port of the host's custody.
 Lineage keys take another way to KMS, through Logkeeper's `keyhome::Kms`.
 
-The `wrap` and `unwrap` callbacks of the C ABI (`rtdb-ffi` `keystore.rs`) have the same shape: a key id, a context and one 32-byte directory key.
+The `wrap` and `unwrap` callbacks of the C ABI (`rtdb-ffi-core` `keystore.rs`) have the same shape: a key id, a context and one 32-byte directory key.
 They are a separate bridge and do not implement this trait, because `rtdb-ffi` opens an embedded directory and no storage domain.
 
 The family-head protocol is no part of the port.

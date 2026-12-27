@@ -9,7 +9,7 @@ use arrow_array::{
 use arrow_schema::{DataType, Field, Schema, ffi::FFI_ArrowSchema};
 use prost::Message;
 use rtdb_adapter_api::{data::v1 as data, typed};
-use rtdb_ffi::{RtdbAbi, RtdbKey, RtdbKeystore, RtdbSlice, rtdb_abi_v8};
+use rtdb_ffi_core::{RtdbAbi, RtdbKey, RtdbKeystore, RtdbSlice, sql_abi};
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName},
     query::{Projection, Query, Shape},
@@ -29,7 +29,7 @@ pub const MEMORY: usize = 64 << 20;
 pub const ID: [u8; 16] = [7; 16];
 pub const NOTHING: RtdbSlice = RtdbSlice { data: std::ptr::null(), length: 0 };
 
-pub fn abi() -> &'static RtdbAbi { unsafe { &*rtdb_abi_v8() } }
+pub fn abi() -> &'static RtdbAbi { unsafe { &*sql_abi() } }
 pub fn given(value: &(impl AsRef<[u8]> + ?Sized)) -> RtdbSlice {
     let value = value.as_ref();
     RtdbSlice { data: value.as_ptr(), length: value.len() }

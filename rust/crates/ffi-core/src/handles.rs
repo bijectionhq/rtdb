@@ -10,49 +10,97 @@ use prost::Message as _;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_ipc::funded::RetainedBytes;
 use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "sql")]
+use crate::{region::DatabaseHandle, statement::{CursorHandle, SessionHandle, StatementHandle}};
+#[cfg(feature = "sql")]
 use tokio_util::sync::CancellationToken;
 use crate::{
-    durable::{Durable, DurableHandle, TypedCursor, Write}, errors, fault::{Answer, Fault, Standing, Status}, region::DatabaseHandle,
-    statement::{CursorHandle, SessionHandle, StatementHandle}, wire,
+    durable::{Durable, DurableHandle, TypedCursor, Write}, errors, fault::{Answer, Fault, Standing, Status}, wire,
 };
 
 pub(crate) struct Diagnostic { #[cfg(test)] pub error: Anomaly, pub wire: RetainedBytes }
 /// Bytes that a slot gave. They keep the standing of the database they came from.
 pub(crate) struct NativeBytes { pub value: RetainedBytes, pub memory: Arc<MemoryBudget>, pub standing: Arc<Standing> }
+#[cfg(feature = "sql")]
 pub(crate) struct OperationToken { pub token: CancellationToken, pub session: Arc<SessionHandle>, pub _reservation: Arc<MemoryReservation> }
+#[cfg(feature = "sql")]
 impl Drop for OperationToken { fn drop(&mut self) { self.token.cancel(); } }
 
 #[derive(Clone)]
 pub(crate) enum Handle {
-    Database(Arc<DatabaseHandle>), Durable(Arc<DurableHandle>), Session(Arc<SessionHandle>), Statement(Arc<StatementHandle>),
-    Cursor(Arc<CursorHandle>), TypedCursor(Arc<TypedCursor>), Write(Arc<Write>), Cancellation(Arc<OperationToken>),
-    Error(Arc<Diagnostic>), Bytes(Arc<NativeBytes>),
+    #[cfg(feature = "sql")]
+    Database(Arc<DatabaseHandle>),
+    Durable(Arc<DurableHandle>),
+    #[cfg(feature = "sql")]
+    Session(Arc<SessionHandle>),
+    #[cfg(feature = "sql")]
+    Statement(Arc<StatementHandle>),
+    #[cfg(feature = "sql")]
+    Cursor(Arc<CursorHandle>),
+    TypedCursor(Arc<TypedCursor>),
+    Write(Arc<Write>),
+    #[cfg(feature = "sql")]
+    Cancellation(Arc<OperationToken>),
+    Error(Arc<Diagnostic>),
+    Bytes(Arc<NativeBytes>),
 }
 impl Handle {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> {
         match self {
-            Self::Database(value) => value.0.memory(), Self::Durable(value) => value.0.memory(),
-            Self::Session(value) => value.region.memory(), Self::Statement(value) => value.session.region.memory(),
-            Self::Cursor(value) => value.region.memory(), Self::TypedCursor(value) => value.durable().memory(),
-            Self::Write(value) => value.durable().memory(), Self::Cancellation(value) => value.session.region.memory(),
-            Self::Error(_) => &ERROR_MEMORY, Self::Bytes(value) => &value.memory,
+            #[cfg(feature = "sql")]
+            Self::Database(value) => value.0.memory(),
+            Self::Durable(value) => value.0.memory(),
+            #[cfg(feature = "sql")]
+            Self::Session(value) => value.region.memory(),
+            #[cfg(feature = "sql")]
+            Self::Statement(value) => value.session.region.memory(),
+            #[cfg(feature = "sql")]
+            Self::Cursor(value) => value.region.memory(),
+            Self::TypedCursor(value) => value.durable().memory(),
+            Self::Write(value) => value.durable().memory(),
+            #[cfg(feature = "sql")]
+            Self::Cancellation(value) => value.session.region.memory(),
+            Self::Error(_) => &ERROR_MEMORY,
+            Self::Bytes(value) => &value.memory,
         }
     }
     /// An error outlives the database it tells of, also after that stopped.
     fn standing(&self) -> Option<&Standing> {
         match self {
-            Self::Database(value) => Some(value.0.standing()), Self::Durable(value) => Some(value.0.standing()),
-            Self::Session(value) => Some(value.region.standing()), Self::Statement(value) => Some(value.session.region.standing()),
-            Self::Cursor(value) => Some(value.region.standing()), Self::TypedCursor(value) => Some(value.durable().standing()),
-            Self::Write(value) => Some(value.durable().standing()), Self::Cancellation(value) => Some(value.session.region.standing()),
-            Self::Error(_) => None, Self::Bytes(value) => Some(&value.standing),
+            #[cfg(feature = "sql")]
+            Self::Database(value) => Some(value.0.standing()),
+            Self::Durable(value) => Some(value.0.standing()),
+            #[cfg(feature = "sql")]
+            Self::Session(value) => Some(value.region.standing()),
+            #[cfg(feature = "sql")]
+            Self::Statement(value) => Some(value.session.region.standing()),
+            #[cfg(feature = "sql")]
+            Self::Cursor(value) => Some(value.region.standing()),
+            Self::TypedCursor(value) => Some(value.durable().standing()),
+            Self::Write(value) => Some(value.durable().standing()),
+            #[cfg(feature = "sql")]
+            Self::Cancellation(value) => Some(value.session.region.standing()),
+            Self::Error(_) => None,
+            Self::Bytes(value) => Some(&value.standing),
         }
     }
     fn kind(&self) -> &'static str {
         match self {
-            Self::Database(_) => "an ephemeral database", Self::Durable(_) => "a database of a directory", Self::Session(_) => "a session",
-            Self::Statement(_) => "a statement", Self::Cursor(_) | Self::TypedCursor(_) => "a cursor", Self::Write(_) => "a write",
-            Self::Cancellation(_) => "an operation", Self::Error(_) => "an error", Self::Bytes(_) => "a byte value",
+            #[cfg(feature = "sql")]
+            Self::Database(_) => "an ephemeral database",
+            Self::Durable(_) => "a database of a directory",
+            #[cfg(feature = "sql")]
+            Self::Session(_) => "a session",
+            #[cfg(feature = "sql")]
+            Self::Statement(_) => "a statement",
+            #[cfg(feature = "sql")]
+            Self::Cursor(_) => "a cursor",
+            Self::TypedCursor(_) => "a cursor",
+            Self::Write(_) => "a write",
+            #[cfg(feature = "sql")]
+            Self::Cancellation(_) => "an operation",
+            Self::Error(_) => "an error",
+            Self::Bytes(_) => "a byte value",
         }
     }
 }
@@ -60,7 +108,10 @@ impl Handle {
 /// The handles that a process holds at most, beside those of its errors.
 pub(crate) const MAX_LIVE: usize = 1 << 18;
 /// The library that issued a handle, in its highest byte.
+#[cfg(feature = "sql")]
 const LIBRARY: u64 = 0xDB;
+#[cfg(not(feature = "sql"))]
+const LIBRARY: u64 = 0xDC;
 const LAST_GENERATION: u32 = (1 << 24) - 1;
 
 pub(crate) struct Entry { value: Handle, _reservation: Arc<MemoryReservation> }
@@ -194,20 +245,31 @@ pub(crate) fn diagnostic(fault: Fault) -> u64 {
 fn wrong(expected: &str, found: &Handle) -> Fault {
     Fault::refused(errors::WRONG_HANDLE, format!("Expected {expected}, and the handle names {}", found.kind()))
 }
+#[cfg(feature = "sql")]
 pub(crate) fn database(id: u64) -> Answer<Arc<DatabaseHandle>> { match get(id)? { Handle::Database(value) => Ok(value), found => Err(wrong("an ephemeral database", &found)) } }
 pub(crate) fn durable(id: u64) -> Answer<Arc<Durable>> { match get(id)? { Handle::Durable(value) => Ok(Arc::clone(&value.0)), found => Err(wrong("a database of a directory", &found)) } }
 pub(crate) fn write(id: u64) -> Answer<Arc<Write>> { match get(id)? { Handle::Write(value) => Ok(value), found => Err(wrong("a write", &found)) } }
+#[cfg(feature = "sql")]
 pub(crate) fn session(id: u64) -> Answer<Arc<SessionHandle>> { match get(id)? { Handle::Session(value) => Ok(value), found => Err(wrong("a session", &found)) } }
+#[cfg(feature = "sql")]
 pub(crate) fn statement(id: u64) -> Answer<Arc<StatementHandle>> { match get(id)? { Handle::Statement(value) => Ok(value), found => Err(wrong("a statement", &found)) } }
 #[cfg(test)]
+#[cfg(feature = "sql")]
 pub(crate) fn cursor(id: u64) -> Answer<Arc<CursorHandle>> { match get(id)? { Handle::Cursor(value) => Ok(value), found => Err(wrong("a cursor", &found)) } }
-pub(crate) enum AnyCursor { Sql(Arc<CursorHandle>), Typed(Arc<TypedCursor>) }
+pub(crate) enum AnyCursor {
+    #[cfg(feature = "sql")]
+    Sql(Arc<CursorHandle>),
+    Typed(Arc<TypedCursor>),
+}
 pub(crate) fn any_cursor(id: u64) -> Answer<AnyCursor> {
     match get(id)? {
-        Handle::Cursor(value) => Ok(AnyCursor::Sql(value)), Handle::TypedCursor(value) => Ok(AnyCursor::Typed(value)),
+        #[cfg(feature = "sql")]
+        Handle::Cursor(value) => Ok(AnyCursor::Sql(value)),
+        Handle::TypedCursor(value) => Ok(AnyCursor::Typed(value)),
         found => Err(wrong("a cursor", &found)),
     }
 }
+#[cfg(feature = "sql")]
 pub(crate) fn cancellation(id: u64, session: &Arc<SessionHandle>) -> Answer<CancellationToken> {
     match get(id)? {
         Handle::Cancellation(value) if Arc::ptr_eq(&value.session, session) => Ok(value.token.clone()),

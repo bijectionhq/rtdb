@@ -1,11 +1,17 @@
 = Native embedded ABI
 
-`rtdb-ffi` puts RTDB into another process behind one versioned C function table.
-link:include/rtdb.h[`include/rtdb.h`] is the contract, and this page says how the crate keeps it.
+Build `rtdb-ffi` alone for the directory engine.
+Its only symbol is `rtdb_embedded_v1()`, whose table in `../ffi-core/include/rtdb_embedded.h` has 19 slots.
+It accepts typed writes and queries with the directory semantics below.
+Build `rtdb-ffi-sql` separately for the full SQL embedding described here.
+This library also carries an in-process keeper and the analytical file readers.
+Distribute the selected header with `../ffi-core/include/rtdb_types.h` and `../ffi-core/include/rtdb.proto`.
+Each library owns its handles independently.
+link:../ffi-core/include/rtdb.h[`../ffi-core/include/rtdb.h`] is the contract, and this page says how the crate keeps it.
 
-== ABI table
+== SQL embedding table
 
-The library exports one symbol, `rtdb_abi_v8()`, which returns a static `RtdbAbi`: `{ major, size }` and 35 function pointers that are never null.
+The SQL library exports one symbol, `rtdb_abi_v8()`, which returns a static `RtdbAbi`: `{ major, size }` and 35 function pointers that are never null.
 Any change of the table is a new major with a new symbol.
 
 |===
@@ -19,7 +25,7 @@ Any change of the table is a new major with a new symbol.
 | 27 to 35 | `statement_new`, `statement_set_sql`, `statement_prepare`, `statement_bind`, `statement_bind_retained`, `statement_schema`, `statement_schema_with_parameters`, `statement_query`, `statement_update`
 |===
 
-Control messages are protobuf: link:include/rtdb.proto[`include/rtdb.proto`] has the library's own, and `rtdb.session.v1` the settings of a SQL session.
+Control messages are protobuf: link:../ffi-core/include/rtdb.proto[`../ffi-core/include/rtdb.proto`] has the library's own, and `rtdb.session.v1` the settings of a SQL session.
 A package ships `rtdb.proto` beside the header, with the files of `rust/proto` that it imports.
 Rows are Arrow C data, always as `(array, schema)`.
 Arrow inputs are borrowed, except by `statement_bind_retained`, which takes them.

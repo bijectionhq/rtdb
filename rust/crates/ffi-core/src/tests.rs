@@ -15,7 +15,7 @@ unsafe fn array_header_mut(array: &mut FFI_ArrowArray) -> &mut arrow::ArrayHeade
 }
 
 fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v8() }
+    unsafe { &*sql_abi() }
 }
 
 type Import = unsafe fn(&mut FFI_ArrowArray, &mut FFI_ArrowSchema, &Arc<MemoryBudget>) -> Result<arrow::BoundArguments>;
@@ -96,7 +96,7 @@ fn abi_v8_table_reports_its_major_and_size() {
     let table = abi();
     assert_eq!(table.major, 8);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v8(), table as *const RtdbAbi);
+    assert_eq!(sql_abi(), table as *const RtdbAbi);
 }
 
 #[test]

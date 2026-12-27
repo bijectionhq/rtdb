@@ -1961,6 +1961,16 @@
       "reason": "credential ports of the Azure and GCS providers only (rust/crates/deploy/src/providers.rs:547, :556)"
     },
     {
+      "prefix": "rust/crates/ffi-core/",
+      "tier": "out-of-scope",
+      "reason": "Shared implementation of the C libraries, outside the cell executable."
+    },
+    {
+      "prefix": "rust/crates/ffi-sql/",
+      "tier": "out-of-scope",
+      "reason": "SQL embedding artifact, outside the cell executable."
+    },
+    {
       "prefix": "rust/crates/ffi/",
       "tier": "out-of-scope",
       "reason": "C embedding library: no crate depends on it and rust/release/Dockerfile builds rtdb-cli. PRODUCTION_ROOTS in tools/crate-graph/production_features.py names it as shipped: see CENSUS-REACH.md"
@@ -2003,7 +2013,7 @@
     {
       "prefix": "rust/crates/engine-memory/src/",
       "tier": "out-of-scope",
-      "reason": "linked only by the C embedding library (rust/crates/ffi/Cargo.toml)"
+      "reason": "linked only by the SQL embedding (rust/crates/ffi-core/Cargo.toml)"
     },
     {
       "prefix": "rust/crates/host/src/handle/physical.rs",
