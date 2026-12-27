@@ -88,14 +88,13 @@ module "pool" {
   cell_account_node_configuration_secret = var.node_configuration_secret
   cell_account_secrets_kms_key_arns      = var.secrets_kms_key_arns
 
-  pool                           = "m-${var.account}-${each.key}"
-  image                          = coalesce(each.value.image, var.image)
-  pool_classes                   = var.pool_classes
-  class                          = each.value.class
-  limits                         = each.value.limits
-  node                           = each.value.node
-  worker                         = each.value.worker
-  pgwire                         = each.value.pgwire
-  node_disk_cache_max_size_bytes = each.value.node_disk_cache_max_size_bytes
-  tags                           = var.tags
+  pool         = "m-${var.account}-${each.key}"
+  image        = coalesce(each.value.image, var.image)
+  pool_classes = var.pool_classes
+  class        = each.value.class
+  limits       = each.value.limits
+  node         = each.value.node
+  worker       = each.value.worker
+  pgwire       = each.value.pgwire
+  tags         = var.tags
 }

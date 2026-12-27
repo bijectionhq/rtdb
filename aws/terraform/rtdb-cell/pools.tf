@@ -22,10 +22,11 @@ variable "pools" {
       max_open_per_node = optional(number)
     }), {})
     node = optional(object({
-      min    = optional(number)
-      max    = optional(number)
-      cpu    = optional(number)
-      memory = optional(number)
+      min                       = optional(number)
+      max                       = optional(number)
+      cpu                       = optional(number)
+      memory                    = optional(number)
+      disk_cache_max_size_bytes = optional(number)
     }), {})
     worker = optional(object({
       min    = optional(number)
@@ -33,8 +34,7 @@ variable "pools" {
       cpu    = optional(number)
       memory = optional(number)
     }), {})
-    pgwire                         = optional(string, "served")
-    node_disk_cache_max_size_bytes = optional(number, 8589934592)
+    pgwire = optional(string, "served")
   }))
   default  = {}
   nullable = false
@@ -57,10 +57,11 @@ variable "pool_classes" {
       max_open_per_node = optional(number)
     }), {})
     node = optional(object({
-      min    = optional(number)
-      max    = optional(number)
-      cpu    = optional(number)
-      memory = optional(number)
+      min                       = optional(number)
+      max                       = optional(number)
+      cpu                       = optional(number)
+      memory                    = optional(number)
+      disk_cache_max_size_bytes = optional(number)
     }), {})
     worker = optional(object({
       min    = optional(number)
@@ -102,10 +103,11 @@ variable "member_accounts" {
         max_open_per_node = optional(number)
       }), {})
       node = optional(object({
-        min    = optional(number)
-        max    = optional(number)
-        cpu    = optional(number)
-        memory = optional(number)
+        min                       = optional(number)
+        max                       = optional(number)
+        cpu                       = optional(number)
+        memory                    = optional(number)
+        disk_cache_max_size_bytes = optional(number)
       }), {})
       worker = optional(object({
         min    = optional(number)
@@ -113,8 +115,7 @@ variable "member_accounts" {
         cpu    = optional(number)
         memory = optional(number)
       }), {})
-      pgwire                         = optional(string, "served")
-      node_disk_cache_max_size_bytes = optional(number, 8589934592)
+      pgwire = optional(string, "served")
     })), {})
   }))
   default  = {}
@@ -271,17 +272,16 @@ module "pool" {
   source   = "../rtdb-pool"
   for_each = var.pools
 
-  cell                           = local.pool_contract
-  pool                           = each.key
-  image                          = coalesce(each.value.image, var.image)
-  pool_classes                   = var.pool_classes
-  class                          = each.value.class
-  limits                         = each.value.limits
-  node                           = each.value.node
-  worker                         = each.value.worker
-  pgwire                         = each.value.pgwire
-  node_disk_cache_max_size_bytes = each.value.node_disk_cache_max_size_bytes
-  tags                           = var.tags
+  cell         = local.pool_contract
+  pool         = each.key
+  image        = coalesce(each.value.image, var.image)
+  pool_classes = var.pool_classes
+  class        = each.value.class
+  limits       = each.value.limits
+  node         = each.value.node
+  worker       = each.value.worker
+  pgwire       = each.value.pgwire
+  tags         = var.tags
 }
 
 module "member_1" {

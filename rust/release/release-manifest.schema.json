@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "rtdb", "node_image", "issuer", "modules", "pool_classes", "logkeeper", "proof"],
   "properties": {
-    "schema_version": {"const": 4},
+    "schema_version": {"const": 5},
     "rtdb": {
       "description": "The one source revision every other entry was built from.",
       "type": "object",
@@ -235,7 +235,19 @@
             "max_open_per_node": {"$ref": "#/$defs/count"}
           }
         },
-        "node": {"$ref": "#/$defs/service"},
+        "node": {
+          "description": "The node service's target tracking range and task size (Fargate CPU units, MiB), and the budget of a node's disk cache.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["min", "max", "cpu", "memory", "disk_cache_max_size_bytes"],
+          "properties": {
+            "min": {"$ref": "#/$defs/count"},
+            "max": {"$ref": "#/$defs/count"},
+            "cpu": {"$ref": "#/$defs/count"},
+            "memory": {"$ref": "#/$defs/count"},
+            "disk_cache_max_size_bytes": {"$ref": "#/$defs/count"}
+          }
+        },
         "worker": {"$ref": "#/$defs/service"},
         "followers": {
           "description": "The read follower service's floor (zero allowed) and ceiling, its target (bounded reads per second per follower: the width of each follower's band of the pool's demand, rtdb.pool.bounded_reads.count over 60), and its task size: RTDB alone sizes followers from the read demand its nodes publish.",

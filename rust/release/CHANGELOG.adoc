@@ -440,6 +440,7 @@ The codes `rtdb/hold-issuer-ended`, `rtdb/lost-holds-full` and `rtdb/lost-holds-
 The module has six outputs: `ingress_endpoint` (with `private_link` for the store endpoint and the genesis `databases`), `ca_bundle`, `operator_endpoint`, `alert_rules`, `health_outputs` (with the retirement status of the `pools`) and `recovery_partner_endpoint`, a text that a partner takes as its whole `recovery_source`.
 * The module writes the resource policy of the workspace of `keepers.metrics` for the member accounts. Remove your own, or the two replace each other.
 * `alert_rules` has a `RtdbPoolSilent` for each pool that the cell declares, and for its control replicas. Load the rules unchanged, and remove any rule of your own for a silent pool.
+* `node_disk_cache_max_size_bytes` of a pool is now `node.disk_cache_max_size_bytes`, which a class of `pool_classes` can state too. The release manifest publishes its default, so its `schema_version` is 5.
 * `alert_definitions` is required: pass the output of that name of the new `monitoring` module, at the same revision. The cell module reads no file of that directory itself any more.
 * The capability `cell.pool-roots` is gone, and `cell.composed-pools` is new.
 

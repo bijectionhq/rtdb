@@ -54,6 +54,7 @@ locals {
   metrics = var.metrics == null ? null : {
     image  = "${local.registry}/${var.metrics.image_repository_name}@${var.metrics.image_digest}"
     region = split(":", var.metrics.workspace_arn)[3]
+    port   = var.metrics.agent_port
     remote_write_url = format("https://aps-workspaces.%s.%s/workspaces/%s/api/v1/remote_write",
       split(":", var.metrics.workspace_arn)[3], data.aws_partition.current.dns_suffix, split("/", var.metrics.workspace_arn)[1])
   }

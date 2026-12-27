@@ -24,7 +24,7 @@ def node_config(**labels):
 
 def sample():
     return {
-        "schema_version": 4,
+        "schema_version": 5,
         "rtdb": {"revision": REVISION, "version": "0.1.0"},
         "node_image": {"reference": "registry.example/rtdb@sha256:" + "c" * 64, "digest": "sha256:" + "c" * 64,
                        "platform": "linux/arm64", "capabilities": copy.deepcopy(CAPABILITIES)},
@@ -118,6 +118,7 @@ class ManifestTest(unittest.TestCase):
             lambda m: m["pool_classes"]["default"]["limits"].pop("quota_bytes"),
             lambda m: m["pool_classes"]["default"]["limits"].update(max_record_bytes=0),
             lambda m: m["pool_classes"]["default"]["node"].update(memory="4096"),
+            lambda m: m["pool_classes"]["default"]["node"].pop("disk_cache_max_size_bytes"),
             lambda m: m["pool_classes"]["default"].update(sources={}),
             lambda m: m["pool_classes"]["default"].pop("followers"),
             lambda m: m["pool_classes"]["default"]["followers"].pop("target"),
@@ -227,7 +228,7 @@ class ManifestTest(unittest.TestCase):
         classes = release.pool_classes(release.REPOSITORY)
         self.assertEqual(classes, published["classes"])
         self.assertEqual(sorted(classes), ["default"])
-        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers"}
+        cited = {f"limits.{name}" for entry in classes.values() for name in entry["limits"]} | {"node", "worker", "followers", "metrics_agent.port"}
         self.assertEqual(cited, set(published["sources"]))
         manifest = sample()
         manifest["pool_classes"]["default"]["worker"].update(min=9, max=8)

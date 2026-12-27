@@ -30,7 +30,7 @@ module "keepers" {
   retired_ca              = var.retired_ca_pem
   pool_bindings           = local.keeper_pool_bindings
   packages_prebaked       = var.keepers.packages_prebaked
-  metrics                 = var.keepers.metrics
+  metrics                 = var.keepers.metrics == null ? null : merge(var.keepers.metrics, { agent_port = local.metrics_agent_port })
 
   retained_alarm_topic_arn = var.keepers.retained_alarm_topic_arn
   leave_max_segments       = var.keepers.leave_max_segments

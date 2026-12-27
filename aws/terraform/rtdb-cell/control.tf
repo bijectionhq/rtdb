@@ -62,11 +62,13 @@ locals {
   })
   control_process = "${local.control_settings}    configuredAccess: ${indent(6, local.configured_access)}\n"
 
+  # RTDB states the agent's port once, for the pools, the control replicas and the keepers' hosts.
+  metrics_agent_port = jsondecode(file("${path.module}/../rtdb-pool/pool-classes.json")).metrics_agent.port
   # The metrics agent beside each replica, as beside each pool process (rtdb-pool, "Metrics"): what a control process alone
   # finds, such as a fork attach that nobody can finish, reaches the workspace that the alert rules read. The process keeps
   # its memory, in a task made larger by 1 GiB, and never waits for the agent.
   control_metrics = var.keepers.metrics == null ? null : {
-    port   = 9090
+    port   = local.metrics_agent_port
     cpu    = 64
     memory = 512
     region = module.keepers.metrics.region

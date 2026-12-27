@@ -282,11 +282,13 @@ run "metrics_go_to_the_configured_workspace_and_open_no_port" {
       workspace_arn         = "arn:aws:aps:eu-west-1:123456789012:workspace/ws-0a1b2c3d"
       image_repository_name = "prometheus"
       image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      agent_port            = 9090
     }
   }
 
   assert {
     condition = (
+      local.keeper_deployment.metrics.port == var.metrics.agent_port &&
       local.keeper_deployment.metrics.remote_write_url == "https://aps-workspaces.eu-west-1.amazonaws.com/workspaces/ws-0a1b2c3d/api/v1/remote_write" &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_metrics[0].policy).Statement :
       grant.Resource if grant.Action == "aps:RemoteWrite"]) == var.metrics.workspace_arn

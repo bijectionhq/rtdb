@@ -1141,7 +1141,7 @@ run "control_sends_its_metrics_to_the_keepers_workspace" {
   assert {
     condition = (
       strcontains(one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[0].environment :
-      entry.value if entry.name == "RTDB_MODULES"]), "endpoint: http://[::1]:9090/api/v1/otlp/v1/metrics") &&
+      entry.value if entry.name == "RTDB_MODULES"]), "endpoint: http://[::1]:${local.metrics_agent_port}/api/v1/otlp/v1/metrics") &&
       strcontains(one([for entry in jsondecode(aws_ecs_task_definition.control.container_definitions)[1].environment :
       entry.value if entry.name == "AGENT_CONFIG"]), "/workspaces/ws-11111111/api/v1/remote_write") &&
       one(jsondecode(aws_iam_role_policy.control_metrics[0].policy).Statement).Resource == var.keepers.metrics.workspace_arn

@@ -67,7 +67,8 @@ locals {
   # their limits and node and worker sizing field by field, and what the cell states for this pool overrides both.
   # The followers' floor, ceiling, target and task size are RTDB's alone: it sizes followers from its pool's read demand,
   # and no input sets them (R13b).
-  defaults = jsondecode(file("${path.module}/pool-classes.json")).classes.default
+  published = jsondecode(file("${path.module}/pool-classes.json"))
+  defaults  = local.published.classes.default
   class    = var.pool_classes[var.class]
   limits   = { for name, value in local.defaults.limits : name => coalesce(var.limits[name], local.class.limits[name], value) }
   # The Cell's designated recovery node is the one node of its pool (rtdb-cell recovery_node.tf): the pool runs it
@@ -106,7 +107,7 @@ locals {
   client_port = 6432
   cache       = "/var/lib/rtdb/cache"
   gib         = 1024 * 1024 * 1024
-  cache_bytes = { node = var.node_disk_cache_max_size_bytes, worker = local.gib, follower = 0 }
+  cache_bytes = { node = local.sizing.node.disk_cache_max_size_bytes, worker = local.gib, follower = 0 }
 
   # Services, keyed by process role. Each has its own task role, `rtdb.<cell>.<pool>.<process>`, which the issuance
   # function maps to a certificate naming `{node, cell, pool}` (identity issuance.rs).
@@ -190,7 +191,7 @@ locals {
   # a task made larger by the smallest step that Fargate offers at the task's CPU, and at most a small share of a busy CPU.
   # It promotes the resource attributes that RTDB's alert rules group by (monitoring/prometheus.yml).
   agent = {
-    port   = 9090
+    port   = local.published.metrics_agent.port
     cpu    = 64
     memory = 512
     config = var.cell.metrics == null ? null : jsonencode({
@@ -314,6 +315,10 @@ resource "aws_ecs_task_definition" "unit" {
     } }
   }]))
   lifecycle {
+    precondition {
+      condition     = local.cache_bytes.node >= 1 && floor(local.cache_bytes.node) == local.cache_bytes.node && local.cache_bytes.node <= 95 * local.gib
+      error_message = "Use a whole positive node.disk_cache_max_size_bytes of at most 95 GiB, so that the task has room for scratch I/O and its image."
+    }
     precondition {
       condition     = data.aws_region.current.region == var.cell.region
       error_message = "Place the pool in the cell's AWS region."

@@ -517,7 +517,7 @@ run "a_metrics_agent_beside_each_process_can_neither_stop_nor_starve_it" {
   assert {
     condition = alltrue([for role in ["node", "worker", "follower"] : (
       jsondecode(aws_ecs_task_definition.unit[role].container_definitions)[0].memory == jsondecode(file("pool-classes.json")).classes.default[role == "follower" ? "followers" : role].memory &&
-      strcontains(aws_ecs_task_definition.unit[role].container_definitions, "http://[::1]:9090/api/v1/otlp/v1/metrics") &&
+      strcontains(aws_ecs_task_definition.unit[role].container_definitions, "http://[::1]:${jsondecode(file("pool-classes.json")).metrics_agent.port}/api/v1/otlp/v1/metrics") &&
       jsondecode(aws_iam_role_policy.metrics[role].policy).Statement[0].Resource == var.cell.metrics.workspace_arn
     )])
     error_message = "Each process keeps its own memory, exports to its own agent, and may write to the cell's workspace only."
@@ -663,7 +663,7 @@ run "a_pool_sized_to_run_no_node_is_refused" {
 run "larger_node_cache_reserves_more_ephemeral_storage" {
   command = plan
   variables {
-    node_disk_cache_max_size_bytes = 17179869184
+    node = { disk_cache_max_size_bytes = 17179869184 }
   }
   assert {
     condition = (
@@ -672,4 +672,23 @@ run "larger_node_cache_reserves_more_ephemeral_storage" {
     )
     error_message = "The task and the generated engine settings use the same node disk cache budget."
   }
+}
+
+run "a_class_sizes_the_node_cache_of_its_pools" {
+  command = plan
+  variables {
+    pool_classes = { default = { node = { disk_cache_max_size_bytes = 17179869184 } } }
+  }
+  assert {
+    condition     = local.cache_bytes.node == 17179869184 && one(aws_ecs_task_definition.unit["node"].ephemeral_storage).size_in_gib == 42
+    error_message = "A pool that states no disk cache takes its class's."
+  }
+}
+
+run "a_node_cache_that_fargate_has_no_disk_for_is_refused" {
+  command = plan
+  variables {
+    node = { disk_cache_max_size_bytes = 103079215104 }
+  }
+  expect_failures = [aws_ecs_task_definition.unit]
 }

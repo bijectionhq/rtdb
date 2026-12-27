@@ -133,12 +133,14 @@ variable "metrics" {
   description = <<-EOT
     Where the keepers' metrics go: an Amazon Managed Service for Prometheus workspace, and the Prometheus v3 image, in
     the account's private ECR registry, that each host runs as an agent. The agent scrapes the keeper on loopback and
-    sends over HTTPS, so no port opens. Null sends nothing, and then no keeper alert can fire.
+    sends over HTTPS, so no port opens. It listens on loopback at `agent_port`. Null sends nothing, and then no keeper
+    alert can fire.
   EOT
   type = object({
     workspace_arn         = string
     image_repository_name = string
     image_digest          = string
+    agent_port            = number
   })
   default = null
 

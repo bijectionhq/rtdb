@@ -28,7 +28,7 @@ Its `configured_access` is every node's engine `authn`, the policy Control recor
 | `limits` | A node's `quotaBytes`, `maxRecordBytes` and `maxHoldings` (`max_open_per_node`); each one not given is the class's.
 | `pgwire` | `served` (the default) or `off`: whether the pool's nodes serve pgwire beside Flight SQL, rendered as `process.node.pgwire`. Off, a node runs no pgwire server and binds no pgwire listener; a pool reached only by typed gRPC sets it off.
 | `node`, `worker` | Each service's CPU target tracking range (`min`, `max`) and task size (`cpu`, `memory`); each one not given is the class's. The node service's `max` is the pool's node bound (`maxNodes`), published with its `limits` in the pool envelope (`rtdb.cell.v1` `Cell.PoolEnvelope`).
-| `node_disk_cache_max_size_bytes` | Node disk cache budget, 8 GiB by default.
+A `node` also has `disk_cache_max_size_bytes`, the budget of its disk cache.
 Use the same `diskCache.maxSizeBytes` when providing the engine configuration in a secret.
 | `tags` | Resource tags.
 |===

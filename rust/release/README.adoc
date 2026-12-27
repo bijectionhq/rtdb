@@ -101,14 +101,14 @@ A member read delegated by a family scan or a descendant probe carries no client
 
 Each RTDB source revision has one release manifest addressed by the SHA-256 of the exact published file, written `sha256:<hex>`.
 The publisher encodes the file as UTF-8 JSON with sorted keys and no insignificant whitespace.
-Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 4).
+Its schema is link:release-manifest.schema.json[`release-manifest.schema.json`] (`schema_version` 5).
 It names:
 
 * `rtdb`: the source revision and the release version;
 * `node_image`: the `rtdb` node image for `linux/arm64`, by `repository@sha256` reference and digest, with its capabilities label;
 * `issuer`: the `rtdb-identity-issuer-<version>-linux-arm64.zip` artifact and its SHA-256;
 * `modules`: the module source, the revision, and the git tree of `aws/terraform/rtdb-cell`, which a deployer applies, and of its internal `aws/terraform/rtdb-pool` at it;
-* `pool_classes`: the `default` pool class's limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which a pool runs for any limit or size that neither its entry nor its class states and whose `sources` cite each number;
+* `pool_classes`: the `default` pool class's limits (`quota_bytes`, `max_record_bytes`, `max_open_per_node`), node and worker sizing, a node's disk cache (`node.disk_cache_max_size_bytes`), and read follower floor, ceiling and target (`followers`: `min`, `max`, `target` bounded reads per second per follower, task `cpu` and `memory`), the `classes` of link:../../aws/terraform/rtdb-pool/pool-classes.json[`rtdb-pool/pool-classes.json`], which a pool runs for any limit or size that neither its entry nor its class states and whose `sources` cite each number;
 * `logkeeper`: the Logkeeper contract version that the node links, the keeper contracts that it accepts, the revision that `Cargo.lock` resolves, and the keeper module and keeper image beside it, each with its own revision and contract version;
 * `proof`: the Logkeeper source of the Lean package, what RTDB assumes of the contract, and what is attested about each Logkeeper revision that the manifest names.
 

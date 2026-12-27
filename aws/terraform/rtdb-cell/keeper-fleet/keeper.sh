@@ -349,7 +349,7 @@ render_metrics_config() {
 # so neither its failure nor its receiver's touches the keeper.
 run_metrics_agent() {
     local state=/mnt/logkeeper/keeper runtime=/run/logkeeper-metrics deployment=/etc/logkeeper/deployment.json
-    local region image id zone
+    local region image port id zone
     region=$(jq -er '.region' "$deployment")
     export AWS_REGION="$region" AWS_DEFAULT_REGION="$region" AWS_PAGER=""
     # The keeper's first start mints its identity.
@@ -359,6 +359,7 @@ run_metrics_agent() {
     source /usr/local/lib/logkeeper/issuer.sh
     zone=$(availability_zone_id)
     image=$(jq -er '.metrics.image' "$deployment")
+    port=$(jq -er '.metrics.port' "$deployment")
     pull_image "$deployment" "$image" "$runtime"
     render_metrics_config "$deployment" "$id" "$zone" > "$runtime/prometheus.json"
     chmod 0444 "$runtime/prometheus.json"
@@ -367,7 +368,7 @@ run_metrics_agent() {
         --tmpfs /agent:rw,noexec,nosuid,nodev,size=256m,mode=1777 \
         --mount "type=bind,source=$runtime/prometheus.json,target=/etc/prometheus/prometheus.json,readonly" \
         "$image" --agent --config.file=/etc/prometheus/prometheus.json --storage.agent.path=/agent \
-        --web.listen-address='[::1]:9090'
+        --web.listen-address="[::1]:$port"
 }
 
 container_running() {

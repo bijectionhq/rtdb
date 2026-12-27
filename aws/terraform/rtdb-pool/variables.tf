@@ -134,10 +134,11 @@ variable "pool_classes" {
       max_open_per_node = optional(number)
     }), {})
     node = optional(object({
-      min    = optional(number)
-      max    = optional(number)
-      cpu    = optional(number)
-      memory = optional(number)
+      min                       = optional(number)
+      max                       = optional(number)
+      cpu                       = optional(number)
+      memory                    = optional(number)
+      disk_cache_max_size_bytes = optional(number)
     }), {})
     worker = optional(object({
       min    = optional(number)
@@ -210,29 +211,14 @@ variable "pgwire" {
   }
 }
 
-variable "node_disk_cache_max_size_bytes" {
-  description = "The node disk cache budget in bytes. Use the same diskCache.maxSizeBytes in an engine configuration secret."
-  type        = number
-  default     = 8589934592
-  nullable    = false
-
-  validation {
-    condition = (
-      var.node_disk_cache_max_size_bytes > 0 &&
-      floor(var.node_disk_cache_max_size_bytes) == var.node_disk_cache_max_size_bytes &&
-      var.node_disk_cache_max_size_bytes <= 95 * 1024 * 1024 * 1024
-    )
-    error_message = "Use a whole positive node disk cache budget of at most 95 GiB so the task has room for scratch I/O and its image."
-  }
-}
-
 variable "node" {
-  description = "The node service's CPU target tracking range and task size; each one not given is the class's."
+  description = "The node service's CPU target tracking range and task size, and the budget of a node's disk cache in bytes; each one not given is the class's. Use the same diskCache.maxSizeBytes in an engine configuration secret."
   type = object({
-    min    = optional(number)
-    max    = optional(number)
-    cpu    = optional(number)
-    memory = optional(number)
+    min                       = optional(number)
+    max                       = optional(number)
+    cpu                       = optional(number)
+    memory                    = optional(number)
+    disk_cache_max_size_bytes = optional(number)
   })
   default  = {}
   nullable = false

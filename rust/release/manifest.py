@@ -147,8 +147,8 @@ def pool_classes(repository):
     """The `default` pool class's limits and sizing, from `rtdb-pool`'s `pool-classes.json` (its `sources` cite each
     number and stay in the file): what `rtdb-pool` runs for a limit or size that neither its root nor its class states."""
     published = json.loads((repository / MODULES["pool"] / POOL_CLASSES).read_text())
-    if published.get("schema_version") != 2:
-        raise ValueError("pool-classes.json must be schema_version 2")
+    if published.get("schema_version") != 3:
+        raise ValueError("pool-classes.json must be schema_version 3")
     return published["classes"]
 
 
@@ -270,7 +270,7 @@ def assemble(repository, version, node_reference, node_inspection, issuer_path, 
     proofs = proof_target(repository, contract)
     capabilities = declared_capabilities(repository / "rust/release/capabilities.json")
     manifest = {
-        "schema_version": 4,
+        "schema_version": 5,
         "rtdb": {"revision": revision, "version": version},
         "node_image": node_image(node_reference, node_inspection, revision, logkeeper, capabilities),
         "issuer": issuer(issuer_path, version),
