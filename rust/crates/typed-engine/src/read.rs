@@ -3939,63 +3939,87 @@ async fn text_page<S: RankedPageSource>(
         ));
     }
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
-    if let Some(work) = &mut work {
-        let allow_cost = table_allow_cost_alternatives(
-            &defined.def,
-            captured.visibility_column(&defined.def.table.table_ref()).is_some(),
-            access,
-        );
-        let props = table_scan_properties(&defined.def, access, false);
-        let rank_plan = plan_rank(RankPlanInputs {
-            kind: RankKind::TextBm25,
-            properties: &props,
-            allow_cost_alternatives: allow_cost,
-            exact_requested: true,
-            empty_places: places.is_empty(),
-            has_active_router: false,
-            router_forced_exact: false,
-        });
-        work.path(AccessPath::Text, Some(name));
-        work.set_plan(rank_plan.receipt);
-    }
+    if let Some(work) = &mut work { report_text_plan(captured, defined, name, places, access, work); }
     let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else {
         return Err(invalid_predicate("No text projection"));
     };
-    // Non-temporal rows use physical from-commit slices even though the typed selector is All.
-    let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
-    // A reader that requires rows alive at a later instant than the cut ranks them against the corpus alive then.
-    let live_at = query.predicate.expiry_instant(cut.system_time);
-    let additions: Vec<_> = additions.iter().copied().filter(|row| row.live_at(live_at.0)).collect();
-    let mut text = TextRead::new(*analyzer, terms, &valid, live_at.0)?
+    let (valid, live_at, additions) = text_times(defined, query, cut, additions);
+    let text = TextRead::new(*analyzer, terms, &valid, live_at.0)?
         .with_filter(filter_fields, query.predicate.row_filter());
     let table = defined.def.table.table_ref();
     let (places, ranked) = RankedAccess::scope(places.clone(), captured.visibility_column(&table), access);
     let unrestricted = ranked == RankedAccess::Unrestricted;
     let (places, access) = (&places, ranked.rows());
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+    let scan = TextScan { defined, query, column, valid, live_at, access, unrestricted, key };
+    read_text(captured, boundary, &scan, places, text, &additions, work, budget, max_page_bytes).await
+}
+
+fn text_times<'r>(
+    defined: &Defined, query: &Query, cut: Cut, additions: &[&'r Row],
+) -> (ValidSelect, Timestamp, Vec<&'r Row>) {
+    // Non-temporal rows use physical from-commit slices even though the typed selector is All.
+    let valid = if defined.def.valid_time() { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
+    // A reader that requires rows alive at a later instant than the cut ranks them against the corpus alive then.
+    let live_at = query.predicate.expiry_instant(cut.system_time);
+    let additions: Vec<_> = additions.iter().copied().filter(|row| row.live_at(live_at.0)).collect();
+    (valid, live_at, additions)
+}
+
+fn report_text_plan<S: RankedPageSource>(
+    captured: &S, defined: &Defined, name: &str, places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, work: &mut QueryWork,
+) {
+    let allow_cost = table_allow_cost_alternatives(
+        &defined.def,
+        captured.visibility_column(&defined.def.table.table_ref()).is_some(),
+        access,
+    );
+    let props = table_scan_properties(&defined.def, access, false);
+    let rank_plan = plan_rank(RankPlanInputs {
+        kind: RankKind::TextBm25,
+        properties: &props,
+        allow_cost_alternatives: allow_cost,
+        exact_requested: true,
+        empty_places: places.is_empty(),
+        has_active_router: false,
+        router_forced_exact: false,
+    });
+    work.path(AccessPath::Text, Some(name));
+    work.set_plan(rank_plan.receipt);
+}
+
+struct TextScan<'a> {
+    defined: &'a Defined,
+    query: &'a Query,
+    column: &'a str,
+    valid: ValidSelect,
+    live_at: Timestamp,
+    access: RowAccess<'a>,
+    unrestricted: bool,
+    key: SectionKey,
+}
+
+struct TextEvidence {
+    epochs: Option<epochs::TextEpochs>,
+    partition_limit: bool,
+    may_be_sampled: bool,
+    mode: TextCorpusMode,
+}
+
+async fn read_text<S: RankedPageSource>(
+    captured: &S, boundary: RankBoundary<'_>, scan: &TextScan<'_>, places: &BTreeSet<Vec<u8>>, mut text: TextRead<'_>,
+    additions: &[&Row], work: Option<&mut QueryWork>, budget: &mut S::Budget, max_page_bytes: Option<u64>,
+) -> Result<Answer<AdapterRow>> {
+    let (query, column, access) = (scan.query, scan.column, scan.access);
     let ranges = text.ranges(places);
     let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
     let sought = ranges.sought();
     let held = if sought.is_empty() { None } else {
-        let sections = captured.sections(&key, &sought, &[], budget).await.map_err(corpus_error)?;
+        let sections = captured.sections(&scan.key, &sought, &[], budget).await.map_err(corpus_error)?;
         Some(Sought::new(sought, sections)?)
     };
     let mut sources = held.as_ref().map_or_else(Vec::new, |held| held.at(places));
-    let admitted = if matches!(access, RowAccess::Labels(_)) {
-        let mut documents = BTreeSet::new();
-        for source in &sources {
-            text.collect_document_rows(source, &mut documents, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
-        }
-        let rows = ranked_points(captured, defined, &documents, budget).await.map_err(corpus_error)?;
-        let mut versions = BTreeSet::new();
-        for (version, _) in rows.into_iter().flatten() {
-            budget.charge(96).map_err(corpus_error)?;
-            versions.insert(version);
-        }
-        Some(versions)
-    } else {
-        None
-    };
+    let admitted = text_versions(captured, scan, &text, &sources, budget).await?;
     if let Some(admitted) = &admitted {
         sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
             place: source.place,
@@ -4006,41 +4030,69 @@ async fn text_page<S: RankedPageSource>(
     // The opening envelope includes the dictionary. Exact posting ranges
     // must follow the expanded scorer's term order, including literal ties.
     let ranges = if text.has_patterns() { text.ranges(places) } else { ranges };
-    let terms: Vec<_> = text.scoring_terms().collect();
-    // A hidden write can make an epoch available at a previously empty place.
-    let may_be_sampled = page_policy::samples_text(access == RowAccess::All, !query.staged.is_empty(), defined.def.valid_time());
-    let published = if may_be_sampled && read_w29_step::reads_epochs(
+    let (evidence, corpus) = text_corpus(captured, scan, &text, &sources, additions, budget).await?;
+    let scored = score_text(scan, &text, &sources, corpus, work)?;
+    let (mut window, mut ranked) = rank_text(boundary, scan, scored, max_page_bytes)?;
+    hydrate_text(captured, scan, &text, &mut ranked, &mut window, budget).await?;
+    finish_text(captured, scan, &text, ranked, window, ranges, evidence, max_page_bytes)
+}
+
+async fn text_versions<S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, sources: &[RankedSectionsAtPlace<'_>], budget: &mut S::Budget,
+) -> Result<Option<BTreeSet<VersionId>>> {
+    let (defined, access) = (scan.defined, scan.access);
+    let corpus_error = |error| rtdb_text_epochs::text_corpus_admission_error(access, error);
+    if matches!(access, RowAccess::Labels(_)) {
+        let mut documents = BTreeSet::new();
+        for source in sources {
+            text.collect_document_rows(source, &mut documents, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
+        }
+        let rows = ranked_points(captured, defined, &documents, budget).await.map_err(corpus_error)?;
+        let mut versions = BTreeSet::new();
+        for (version, _) in rows.into_iter().flatten() {
+            budget.charge(96).map_err(corpus_error)?;
+            versions.insert(version);
+        }
+        Ok(Some(versions))
+    } else {
+        Ok(None)
+    }
+}
+
+fn published_text<'a, S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, sources: &[RankedSectionsAtPlace<'a>], terms: &[&[u8]], may_be_sampled: bool,
+) -> std::result::Result<Option<Vec<(&'a [u8], PublishedStatistics)>>, PartitionLimit> {
+    let (access, valid, live_at, key) = (scan.access, scan.valid, scan.live_at, &scan.key);
+    if may_be_sampled && read_w29_step::reads_epochs(
         terms.is_empty(), valid.section_window().from, valid.section_window().to,
     ) {
         epochs::admit(access, sources.iter().map(|source| source.place), |place, access, remaining| {
-            captured.text_statistics(&key, place, &terms, access, live_at, remaining)
+            captured.text_statistics(key, place, terms, access, live_at, remaining)
         })
     } else {
         Ok(None)
-    };
+    }
+}
+
+async fn text_corpus<'r, S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, sources: &[RankedSectionsAtPlace<'_>],
+    additions: &[&'r Row], budget: &mut S::Budget,
+) -> Result<(TextEvidence, crate::text::TextCorpus<'r>)> {
+    let (access, query, defined) = (scan.access, scan.query, scan.defined);
+    let (key, column) = (&scan.key, scan.column);
+    let terms: Vec<_> = text.scoring_terms().collect();
+    // A hidden write can make an epoch available at a previously empty place.
+    let may_be_sampled = page_policy::samples_text(access == RowAccess::All, !query.staged.is_empty(), defined.def.valid_time());
+    let published = published_text(captured, scan, sources, &terms, may_be_sampled);
     let text_statistics_partition_limit = published.is_err();
     let used_published_epochs = matches!(published, Ok(Some(_)));
     let (epochs, corpus) = match published {
         Ok(Some(published)) => {
             let mut epochs = BTreeMap::new();
             let mut local = Vec::new();
-            for ((place, published), source) in published.into_iter().zip(&sources) {
+            for ((place, published), source) in published.into_iter().zip(sources) {
                 let keys = text.mixed_statistics_rows(source, &published)?;
-                let mut labels = BTreeMap::new();
-                if !keys.is_empty() {
-                    let column = captured.visibility_column(&table).ok_or_else(|| {
-                        Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
-                    })?;
-                    let found = ranked_points(captured, defined, &keys, budget).await?;
-                    for (version, row) in found.into_iter().flatten() {
-                        let label = match row.0.columns.get(column) {
-                            Some(rtdb_typed_model::model::Value::Binary(bytes)) if !bytes.is_empty() =>
-                                Some(captured.text_statistics_label(bytes)?),
-                            _ => None,
-                        };
-                        labels.insert(version, label);
-                    }
-                }
+                let labels = text_labels(captured, defined, &keys, budget).await?;
                 epochs.insert((key.clone(), place.to_vec()), published.epochs.clone());
                 local.push(text.complete_statistics(source, published, &labels)?);
             }
@@ -4053,6 +4105,36 @@ async fn text_page<S: RankedPageSource>(
             (epochs, text.combine_statistics(local, additions.iter().copied(), column))
         }
     };
+    let mode = if used_published_epochs { TextCorpusMode::PublishedEpoch } else { TextCorpusMode::Exact };
+    Ok((TextEvidence { epochs, partition_limit: text_statistics_partition_limit, may_be_sampled, mode }, corpus))
+}
+
+async fn text_labels<S: RankedPageSource>(
+    captured: &S, defined: &Defined, keys: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+) -> Result<BTreeMap<VersionId, epochs::TextLabel>> {
+    let mut labels = BTreeMap::new();
+    if !keys.is_empty() {
+        let column = captured.visibility_column(&defined.def.table.table_ref()).ok_or_else(|| {
+            Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A mixed text corpus has no visibility declaration")
+        })?;
+        let found = ranked_points(captured, defined, keys, budget).await?;
+        for (version, row) in found.into_iter().flatten() {
+            let label = match row.0.columns.get(column) {
+                Some(rtdb_typed_model::model::Value::Binary(bytes)) if !bytes.is_empty() =>
+                    Some(captured.text_statistics_label(bytes)?),
+                _ => None,
+            };
+            labels.insert(version, label);
+        }
+    }
+    Ok(labels)
+}
+
+fn score_text<'r>(
+    scan: &TextScan<'_>, text: &TextRead<'_>, sources: &[RankedSectionsAtPlace<'_>], corpus: crate::text::TextCorpus<'r>,
+    mut work: Option<&mut QueryWork>,
+) -> Result<crate::text::ScoredText<'r>> {
+    let query = scan.query;
     let mut hits = Vec::new();
     for (partition, source) in sources.iter().enumerate() {
         let scored = text.score(source, &corpus, &query.staged, partition)?;
@@ -4064,70 +4146,119 @@ async fn text_page<S: RankedPageSource>(
     }
     let stored_hits = work.as_ref().map(|_| hits.len());
     let scored = text.finish(corpus, hits);
-    if scored.candidates().iter().any(|hit| !hit.score.0.is_finite() || hit.score.0 < 0.0) {
+    if scored.candidates().iter().any(|hit| !read_w29_step::text_score(hit.score.0.is_finite(), hit.score.0 >= 0.0)) {
         return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "Invalid BM25 score"));
     }
     if let Some((work, stored_hits)) = work.as_deref_mut().zip(stored_hits) {
         work.ranked_candidates = scored.candidates().len() as u64;
         work.examined(scored.candidates().len().saturating_sub(stored_hits) as u64, false);
     }
+    Ok(scored)
+}
+
+fn rank_text<'q, 'r>(
+    boundary: RankBoundary<'_>, scan: &TextScan<'q>, scored: crate::text::ScoredText<'r>, max_page_bytes: Option<u64>,
+) -> Result<(RankedWindow<'q, AdapterOrigin>, crate::text::RankedText<'r>)> {
+    let (key, query, defined, valid) = (&scan.key, scan.query, scan.defined, scan.valid);
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
     generation.update(joined(&key.identity, &key.generation.to_be_bytes()));
-    let mut window = match boundary {
+    let window = match boundary {
         RankBoundary::Captured(at) => query.text_window(at.cut, at.ranked_generation(generation.finalize().into()),
-            scored.ranking_digest(defined.def.valid_time() && !matches!(valid, ValidSelect::At(_))))?,
+            scored.ranking_digest(read_w29_step::ranks_slices(defined.def.valid_time(), matches!(valid, ValidSelect::At(_)))))?,
         RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis)?,
     }.with_max_page_bytes(max_page_bytes);
+    let ranked = scored.rank(window.text_after());
+    Ok((window, ranked))
+}
+
+async fn hydrate_text<S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, ranked: &mut crate::text::RankedText<'_>,
+    window: &mut RankedWindow<'_, AdapterOrigin>, budget: &mut S::Budget,
+) -> Result<()> {
+    let (query, defined) = (scan.query, scan.defined);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
     let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
-    let mut ranked = scored.rank(window.text_after());
     loop {
-        let candidates = ranked.next_chunk(&window);
+        let candidates = ranked.next_chunk(window);
         if candidates.is_empty() { break; }
         let (head, tail) = candidates.split_at(window.first_batch_len(candidates.len(), defined.def.valid_time()));
         for batch in [head, tail] {
             if batch.is_empty() { break; }
-            let candidates: Vec<_> = batch.iter()
-                .filter(|hit| {
-                    // Untimed postings carry physical commit slices, not logical row starts.
-                    let start = match hit.document {
-                        Document::Stored { slice, .. } => defined.def.valid_time().then_some(slice.from),
-                        Document::Staged(row) => Some(row.valid.from),
-                    };
-                    window.may_include_text(hit.score, &hit.id, &hit.place, start)
-                }).collect();
-            let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
-            for hit in &candidates {
-                if let Document::Stored { partition, .. } = hit.document {
-                    keys.entry(partition).or_default().insert(row_key(&hit.place, &hit.id));
-                }
-            }
-            let mut passing = BTreeMap::<_, Vec<_>>::new();
-            for (partition, keys) in keys {
-                let found = ranked_points(captured, defined, &keys, budget).await?;
-                for (version, row) in found.into_iter().flatten() {
-                    if text.matches_row(&row.0, column) && tests.check(&row.0)? {
-                        passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
-                    }
-                }
-            }
-            for hit in candidates {
-                match hit.document {
-                    Document::Stored { partition, version, slice } => {
-                        for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
-                            if page_policy::wrong_posting(row.id == hit.id, row.place == hit.place) {
-                                return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text posting resolved to another point"));
-                            }
-                            window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
-                        }
-                    }
-                    Document::Staged(row) if tests.check(row)? => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
-                    Document::Staged(_) => {}
-                }
+            let candidates = text_candidates(defined, batch, window);
+            let mut passing = text_rows(captured, scan, text, &tests, &candidates, budget).await?;
+            push_text_hits(defined, &tests, window, candidates, &mut passing, budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn text_candidates<'a, 'r>(
+    defined: &Defined, batch: &'a [crate::text::Hit<'r>], window: &RankedWindow<'_, AdapterOrigin>,
+) -> Vec<&'a crate::text::Hit<'r>> {
+    batch.iter()
+        .filter(|hit| {
+            // Untimed postings carry physical commit slices, not logical row starts.
+            let start = match hit.document {
+                Document::Stored { slice, .. } => defined.def.valid_time().then_some(slice.from),
+                Document::Staged(row) => Some(row.valid.from),
+            };
+            window.may_include_text(hit.score, &hit.id, &hit.place, start)
+        }).collect()
+}
+
+type TextRows = BTreeMap<(usize, VersionId, Option<rtdb_index::section::ValidSlice>), Vec<AdapterRow>>;
+
+async fn text_rows<S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, tests: &rtdb_typed_model::filter::SpatialTests<'_>,
+    candidates: &[&crate::text::Hit<'_>], budget: &mut S::Budget,
+) -> Result<TextRows> {
+    let (defined, column) = (scan.defined, scan.column);
+    let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
+    for hit in candidates {
+        if let Document::Stored { partition, .. } = hit.document {
+            keys.entry(partition).or_default().insert(row_key(&hit.place, &hit.id));
+        }
+    }
+    let mut passing = BTreeMap::<_, Vec<_>>::new();
+    for (partition, keys) in keys {
+        let found = ranked_points(captured, defined, &keys, budget).await?;
+        for (version, row) in found.into_iter().flatten() {
+            if text.matches_row(&row.0, column) && tests.check(&row.0)? {
+                passing.entry((partition, version, visible_rank_slice(defined, &row.0))).or_default().push(row);
             }
         }
     }
-    let meta = if read_step::text_meta_admitted(
+    Ok(passing)
+}
+
+fn push_text_hits(
+    defined: &Defined, tests: &rtdb_typed_model::filter::SpatialTests<'_>, window: &mut RankedWindow<'_, AdapterOrigin>,
+    candidates: Vec<&crate::text::Hit<'_>>, passing: &mut TextRows, budget: &mut impl Admission,
+) -> Result<()> {
+    for hit in candidates {
+        match hit.document {
+            Document::Stored { partition, version, slice } => {
+                for (row, origin) in passing.remove(&(partition, version, defined.def.valid_time().then_some(slice))).into_iter().flatten() {
+                    if page_policy::wrong_posting(row.id == hit.id, row.place == hit.place) {
+                        return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A text posting resolved to another point"));
+                    }
+                    window.add_version(&row, &origin, hit.score, origin.rank_position(version.ordinal), budget)?;
+                }
+            }
+            Document::Staged(row) if tests.check(row)? => window.add(row, &AdapterOrigin::Staged, hit.score, budget)?,
+            Document::Staged(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn text_meta<S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, ranked: &crate::text::RankedText<'_>, mode: TextCorpusMode,
+) -> Option<RankedPageMeta> {
+    let (defined, query, access, unrestricted) = (scan.defined, scan.query, scan.access, scan.unrestricted);
+    let key = &scan.key;
+    let table = defined.def.table.table_ref();
+    if read_step::text_meta_admitted(
         read_step::ranked_meta_admitted(
             unrestricted,
             captured.visibility_column(&table).is_none(),
@@ -4147,22 +4278,26 @@ async fn text_page<S: RankedPageSource>(
             },
             text_served: Some(TextServed {
                 statistics: ranked.statistics().clone(),
-                mode: if used_published_epochs {
-                    TextCorpusMode::PublishedEpoch
-                } else {
-                    TextCorpusMode::Exact
-                },
+                mode,
             }),
         })
     } else {
         None
-    };
+    }
+}
+
+fn finish_text<S: RankedPageSource>(
+    captured: &S, scan: &TextScan<'_>, text: &TextRead<'_>, ranked: crate::text::RankedText<'_>,
+    window: RankedWindow<'_, AdapterOrigin>, ranges: crate::text::TextRanges<'_>, evidence: TextEvidence, max_page_bytes: Option<u64>,
+) -> Result<Answer<AdapterRow>> {
+    let TextEvidence { epochs, partition_limit, may_be_sampled, mode } = evidence;
+    let meta = text_meta(captured, scan, text, &ranked, mode);
     let epoch_side_bytes = answer_step::statistics_bytes(epochs.as_ref().map(BTreeMap::len))
         .ok_or_else(|| rtdb_typed_model::errors::read_page_bytes_exceeded(max_page_bytes.unwrap_or(u64::MAX)))?;
-    let mut footprint = ReadFootprint::from(&query.predicate);
-    footprint.text_statistics_partition_limit = text_statistics_partition_limit;
+    let mut footprint = ReadFootprint::from(&scan.query.predicate);
+    footprint.text_statistics_partition_limit = partition_limit;
     footprint.text_scores_may_be_sampled = may_be_sampled;
-    let derived = ranked.footprint(std::iter::once((&key, ranges)), epochs);
+    let derived = ranked.footprint(std::iter::once((&scan.key, ranges)), epochs);
     footprint.derived = Some(derived);
     let page = window.finish_bounded(None, Some(footprint), meta, epoch_side_bytes)?;
     Ok(Answer::Ranked(page))

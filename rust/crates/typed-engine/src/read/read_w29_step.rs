@@ -121,3 +121,26 @@ fn vector_work_and_bounds_require_both_checks() {
         assert_eq!(cosine_bound(distance >= 0.0, distance <= 2.0), (0.0..=2.0).contains(&distance));
     }
 }
+
+/// A score must be ordered and finite before cursor pruning can hide any hit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !finite || !nonnegative))]
+pub(super) fn text_score(finite: bool, nonnegative: bool) -> bool {
+    finite && nonnegative
+}
+
+/// A temporal ordering needs slice starts except at a single valid instant.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !temporal || point))]
+pub(super) fn ranks_slices(temporal: bool, point: bool) -> bool {
+    temporal && !point
+}
+
+#[cfg(test)]
+#[test]
+fn text_scores_reject_infinity_and_temporal_ranges_bind_slices() {
+    assert!(!text_score(false, true));
+    assert!(!text_score(true, false));
+    assert!(text_score(true, true));
+    assert!(ranks_slices(true, false));
+    assert!(!ranks_slices(true, true));
+    assert!(!ranks_slices(false, false));
+}

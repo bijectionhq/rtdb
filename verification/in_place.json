@@ -132653,11 +132653,13 @@
         "rtdb_typed_engine::read::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::page_lookahead": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+        "rtdb_typed_engine::read::read_w29_step::ranks_slices": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::reads_epochs": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::refuses_uncalibrated": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::seek_candidates": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::seek_total": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::stops_measuring": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+        "rtdb_typed_engine::read::read_w29_step::text_score": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w29_step::window_is_contradictory": "rust/crates/typed-engine/src/read/read_w29_step.rs",
         "rtdb_typed_engine::read::read_w30_step::charged_since": "rust/crates/typed-engine/src/read/read_w30_step.rs",
         "rtdb_typed_engine::read::read_w30_step::turn": "rust/crates/typed-engine/src/read/read_w30_step.rs",
@@ -133677,6 +133679,20 @@
           "find": "    place && valid\n}",
           "replace": "    place || valid\n}",
           "defect": "A staged vector counts when it lies outside the requested slice."
+        },
+        "read_w29_step_ranks_slices": {
+          "function": "rtdb_typed_engine::read::read_w29_step::ranks_slices",
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    temporal && !point",
+          "replace": "    temporal && point",
+          "defect": "The ordered digest omits slice starts on temporal range reads."
+        },
+        "read_w29_step_text_score": {
+          "function": "rtdb_typed_engine::read::read_w29_step::text_score",
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    finite && nonnegative",
+          "replace": "    finite || nonnegative",
+          "defect": "A negative finite score enters text ranking."
         },
         "read_w31_step_total_span": {
           "function": "rtdb_typed_engine::read::read_w31_step::total_span",

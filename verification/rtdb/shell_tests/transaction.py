@@ -1263,9 +1263,9 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "captured.text_statistics(&key, place, &terms, access, live_at, remaining)",
-            ("captured.text_statistics(&key, place, &terms, RowAccess::All, live_at, remaining)",
-             "captured.text_statistics(&key, place, &terms, access, cut.system_time, remaining)"),
+            "captured.text_statistics(key, place, terms, access, live_at, remaining)",
+            ("captured.text_statistics(key, place, terms, RowAccess::All, live_at, remaining)",
+             "captured.text_statistics(key, place, terms, access, cut.system_time, remaining)"),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "whole-corpus admission spends the same budget at every place",
@@ -4912,7 +4912,7 @@ class TransactionShellTests(ShellCase):
             ("ordered and ranked point batches validate every slot before hydration",
              "keys.len() != groups.len()", "false"),
             ("scoring validates router bounds before trimming and text before cursor pruning",
-             "!hit.score.0.is_finite() || hit.score.0 < 0.0", "false"),
+             "!read_w29_step::text_score(hit.score.0.is_finite(), hit.score.0 >= 0.0)", "false"),
             ("only the erase sentinel ends a page for a busy database",
              "busy.code.as_bytes(), ERASED_SINCE_BASIS.name.as_bytes()", "busy.code.as_bytes(), busy.code.as_bytes()"),
             ("the classified event selects the corresponding page loss",

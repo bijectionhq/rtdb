@@ -14,6 +14,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::read_w29_step::ranks_slices": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+    "proof::read_w29_step::text_score": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::read_w29_step::cosine_bound": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::read_w29_step::counts_addition": "rust/crates/typed-engine/src/read/read_w29_step.rs",
     "proof::family_w29_step::intake_advances": "rust/crates/typed-memory/src/durable/local/family/family_w29_step.rs",
@@ -58,6 +60,40 @@
     "proof::laws::a_reused_bucket_is_counted_once": "verification/verus/w29_c17_steps/laws.rs"
   },
   "controls": {
+    "w29_c17_steps_ranks_slices": {
+      "defect": "The ordered digest omits slice starts on temporal range reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    temporal && !point",
+          "replace": "    temporal && point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "function": "ranks_slices",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w29_c17_steps_text_score": {
+      "defect": "A negative finite score enters text ranking.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "find": "    finite && nonnegative",
+          "replace": "    finite || nonnegative"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/read/read_w29_step.rs",
+          "function": "text_score",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w29_c17_steps_cosine_bound": {
       "defect": "A negative or oversized router bound passes one of the comparisons.",
       "mutate": [
