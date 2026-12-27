@@ -7,7 +7,7 @@ use logkeeper_contract::{Checkpoint, Head, Refusal, Versioned};
 use rtdb_log::{DeadlineVerdict, KeeperTime, LastHead, PoolLog, WitnessedDeadline, log_error};
 use rtdb_log::{ended::{HeadEnd, LogEnded}, log_address, refusal::is_retired_unborn};
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
-use {bijection_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
+use {logkeeper_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropBasis, DropRecord, EndedAt, DropCoverage, DropStatement};
 use rtdb_cell_records::registers_step::{HeadProof, RegistersNext, registers_next};
 use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, StatementDigest, OrderedHolds, RuledDrop};

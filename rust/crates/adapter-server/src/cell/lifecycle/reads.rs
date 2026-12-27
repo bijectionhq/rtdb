@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads, ForkEntry, ForksView};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};

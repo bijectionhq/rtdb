@@ -1,7 +1,7 @@
-//! RTDB's assembly of the shared runtime port (`bijection_effects`: `Monotonic`, `WallClock`,
+//! RTDB's assembly of the shared runtime port (`logkeeper_effects`: `Monotonic`, `WallClock`,
 //! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
-//! `bijection_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! `logkeeper_effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! [`act`] carries what the runner of a long act asks of it.
 //! [`actor`] owns the loop of an Active Object over a pure core.
@@ -44,7 +44,7 @@ pub mod errors;
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
+use logkeeper_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
 use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
@@ -104,7 +104,7 @@ impl Effects {
 
     /// Converts a civil wall deadline into a monotonic [`Tick`] by reading both ports of this effects value.
     pub fn deadline_tick(&self, deadline: WallTime) -> Tick {
-        bijection_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
+        logkeeper_effects::deadline_tick(self.wall.as_ref(), self.monotonic.as_ref(), deadline)
     }
 }
 
@@ -154,8 +154,8 @@ pub fn query_instant(wall: WallTime) -> QueryInstant {
     QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
 }
 
-/// The anomaly an unreadable entropy source (`bijection_effects::EntropyFailed`) raises in RTDB.
-pub fn entropy_failed(_: bijection_effects::EntropyFailed) -> rtdb_value::error::Anomaly {
+/// The anomaly an unreadable entropy source (`logkeeper_effects::EntropyFailed`) raises in RTDB.
+pub fn entropy_failed(_: logkeeper_effects::EntropyFailed) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(errors::ENTROPY, effects_step::entropy_message())
 }
 
@@ -184,7 +184,7 @@ mod tests {
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use bijection_effects::{Skew, Skewed};
+    use logkeeper_effects::{Skew, Skewed};
 
     use crate::{
         deterministic::{DeterministicEffects, FaultPlan, Seed},

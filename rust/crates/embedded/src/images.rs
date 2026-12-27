@@ -7,7 +7,7 @@
 //! the directory drops its keys, and what is left of it opens nothing.
 use std::{io, sync::Arc};
 
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Checkpoint, Digest32, root_digest};
 use logkeeper_local::{PayloadError, PayloadId, SealedPayload};

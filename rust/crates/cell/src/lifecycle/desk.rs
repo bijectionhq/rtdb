@@ -367,7 +367,7 @@ impl LifecycleRequest {
     /// The database whose state the request would re-create from an earlier cut: a fork's parent or a restore's subject.
     fn base_rebuilds(&self) -> Option<Db> { step::rebuilds_base(self.order()).then(|| self.subject()) }
 
-    fn plan_receipt(&self, entropy: &dyn bijection_effects::Entropy) -> Result<Option<Db>> {
+    fn plan_receipt(&self, entropy: &dyn logkeeper_effects::Entropy) -> Result<Option<Db>> {
         let keeps = matches!(self, Self::Restore { keep_as: Some(_), .. });
         Ok(match step::plan(self.order(), keeps) {
             Plan::Named => self.named_child(),
@@ -1001,8 +1001,8 @@ pub trait ActDispatcher: Send + Sync {
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).
 /// Never reads or seals a head.
 pub struct LifecycleDesk {
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
-    entropy: Arc<dyn bijection_effects::Entropy>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    entropy: Arc<dyn logkeeper_effects::Entropy>,
     cell: Cell,
     records: ControlRecords,
     policy: HistoryPolicy,
@@ -1048,8 +1048,8 @@ impl LifecycleDesk {
         Ok(rtdb_cell_records::records::DropRecord { counters, ..stamped })
     }
 
-    pub(crate) fn entropy(&self) -> &dyn bijection_effects::Entropy { self.entropy.as_ref() }
-    pub(super) fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
+    pub(crate) fn entropy(&self) -> &dyn logkeeper_effects::Entropy { self.entropy.as_ref() }
+    pub(super) fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> { &self.monotonic }
     pub(super) fn dispatcher(&self) -> &dyn ActDispatcher { self.dispatcher.as_ref() }
 
     pub fn cell(&self) -> &Cell { &self.cell }

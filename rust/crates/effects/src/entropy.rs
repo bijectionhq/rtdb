@@ -1,8 +1,8 @@
 //! Thread-scoped draws for callers with no injected port (UUIDs, test fixtures): the active deterministic thread's
 //! seeded stream inside [`crate::deterministic::DeterministicEffects::block_on`], the host CSPRNG otherwise. The port
-//! itself is `bijection_effects::Entropy`.
+//! itself is `logkeeper_effects::Entropy`.
 
-use bijection_effects::Entropy as _;
+use logkeeper_effects::Entropy as _;
 use self::layout::uuid_v4;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -44,7 +44,7 @@ pub fn random_uuid_bytes() -> [u8; 16] {
 }
 
 /// Draw from the caller's port even outside the simulation executor.
-pub fn uuid_from(entropy: &dyn bijection_effects::Entropy) -> Result<[u8; 16], bijection_effects::EntropyFailed> {
+pub fn uuid_from(entropy: &dyn logkeeper_effects::Entropy) -> Result<[u8; 16], logkeeper_effects::EntropyFailed> {
     let mut bytes = [0; 16];
     entropy.fill_bytes(&mut bytes)?;
     Ok(uuid_v4(bytes))

@@ -4539,7 +4539,7 @@ class WriterShellTests(ShellCase):
              "                    if page.is_ok() {\n",
              "                    if true {\n"),
             ("changes check the writer scope before polling and after capturing the page",
-             "async fn interest_scope_after_snapshot(&self, snapshot: bijection_effects::Tick)",
+             "async fn interest_scope_after_snapshot(&self, snapshot: logkeeper_effects::Tick)",
              "async fn interest_scope_after_snapshot(&self, snapshot: std::time::Instant)"),
             ("changes check the writer scope before polling and after capturing the page",
              "let release = match request.interests.authorities_released(self.opened.wall.now(), |call| call.interest_release_after_snapshot(snapshot)).await {",

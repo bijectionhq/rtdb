@@ -13,7 +13,7 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time:
 
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};

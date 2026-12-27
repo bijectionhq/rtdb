@@ -10,7 +10,7 @@
 mod domain_media_step;
 use domain_media_step as step;
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
 use rtdb_store::{removable_family, register::{Domain, RemovableRegister, Tagged}};

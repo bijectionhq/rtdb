@@ -11,7 +11,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_effects::CpuMeter;
 use rtdb_value::error::{Anomaly, Kind, Result};
 
@@ -142,7 +142,7 @@ fn thread_cpu_nanos(cpu: &dyn CpuMeter) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bijection_effects::Pause;
+    use logkeeper_effects::Pause;
 
     struct TestMonotonic {
         base: Tick,

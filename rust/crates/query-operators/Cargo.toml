@@ -10,10 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-format/verus", "rtdb-lang/verus", "rtdb-plan/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

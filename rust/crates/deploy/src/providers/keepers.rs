@@ -5,7 +5,7 @@ use std::io;
 use std::sync::Arc;
 
 use logkeeper::{KeeperDirectory, KeeperPort, Objects, TransportPort};
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use logkeeper_contract::{ClusterId, EvidenceVerifier, Replication};
 use logkeeper_net::Transport;
 use rtdb_identity::{NodeIdentity, Trust};

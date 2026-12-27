@@ -2,7 +2,7 @@
 use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
 
 use async_trait::async_trait;
-use bijection_effects::{Entropy, Monotonic};
+use logkeeper_effects::{Entropy, Monotonic};
 use rtdb_adapter_api::{AdminClient, CellClient, DataClient, RegionAdminClient};
 use rtdb_client_api::schema::{Awaited, SchemaHost};
 use rtdb_net::Network;

@@ -5,7 +5,7 @@ mod change_feed_step;
 use std::sync::Arc;
 
 use rtdb_auth::AnswerRelease;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_typed::read::ReadReport;
@@ -186,7 +186,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// The authority one interest is admitted, read and delivered under.
     type Authority: Send + Sync + 'static;
 
-    fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic>;
+    fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic>;
 
 
     fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason>;

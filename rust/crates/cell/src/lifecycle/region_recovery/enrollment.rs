@@ -17,7 +17,7 @@ use enrollment_step as step;
 
 use std::{collections::HashMap, num::NonZeroU64, sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, RelayAnchor, Tick};
+use logkeeper_effects::{Monotonic, RelayAnchor, Tick};
 use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use parking_lot::Mutex;
 use rtdb_domain::names::CellName;

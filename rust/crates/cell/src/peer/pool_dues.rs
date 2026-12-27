@@ -11,7 +11,7 @@ mod pool_dues_step;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 use logkeeper_contract::{Refusal};
 use rtdb_cell_due::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};

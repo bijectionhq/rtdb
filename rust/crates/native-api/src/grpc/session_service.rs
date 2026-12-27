@@ -27,7 +27,7 @@ use rtdb_auth::{AnswerRelease, Principal, Right};
 use rtdb_principal::{ROW_VISIBILITY, require_unrestricted_read};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant, egress::{StreamEgress, routed_answer_cutoff}};
-use bijection_effects::{Monotonic, WallClock};
+use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_grpc::admission::{self as admission, AdmittedRoutes, Route};
 use rtdb_grpc::origin::DELEGATION_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};

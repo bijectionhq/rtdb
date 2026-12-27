@@ -21,7 +21,7 @@ use logkeeper_keeper::{
 };
 use logkeeper_proto::{Bucket, RegisterError, SegRefusal, SegReply, SegRequest};
 use parking_lot::RwLock;
-use bijection_effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
+use logkeeper_effects::{Entropy, Monotonic, Skew, Skewed, WallClock};
 use rtdb_domain::{names::CellName, placement::PoolId};
 use rtdb_effects::Effects;
 use rtdb_scratch::LocalDirectory;

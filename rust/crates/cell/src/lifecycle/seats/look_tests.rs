@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 use rtdb_fold_persisted::{BaseHead, HeadExtension, history::DbHead};

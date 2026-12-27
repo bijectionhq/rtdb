@@ -5,7 +5,7 @@ use {
     rtdb_index_witness::witness::WitnessEvidence,
     rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
 };
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use {
     rtdb_value::{scope::ScopeGrant, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_domain::claim::evidence::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier, MAX_CLAIM_PAYLOAD_BYTES},

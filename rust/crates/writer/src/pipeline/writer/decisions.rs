@@ -412,7 +412,7 @@ impl Writes<'_> {
         &mut self,
         part: &mut FamilyResolution,
         refused: Anomaly,
-        started: bijection_effects::Tick,
+        started: logkeeper_effects::Tick,
     ) -> Result<()> {
         let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
         let waited = if reserve_lent { self.database.waits_for_reserve(started).await } else { false };
@@ -434,7 +434,7 @@ impl Writes<'_> {
         }
     }
 
-    async fn apply_resolution_loop(&mut self, part: &mut FamilyResolution, started: bijection_effects::Tick) -> Result<Receipt> {
+    async fn apply_resolution_loop(&mut self, part: &mut FamilyResolution, started: logkeeper_effects::Tick) -> Result<Receipt> {
         loop {
             match Box::pin(self.apply_resolution_once(part)).await {
                 Ok(receipt) => return Ok(receipt),
@@ -486,7 +486,7 @@ impl Writes<'_> {
         record: &mut HeldCopies,
         left: &mut Vec<rtdb_typed::model::Row>,
         refused: Anomaly,
-        started: bijection_effects::Tick,
+        started: logkeeper_effects::Tick,
     ) -> Result<()> {
         let too_large = refused.code == rtdb_log::errors::RECORD_TOO_LARGE
             || refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG;
@@ -505,7 +505,7 @@ impl Writes<'_> {
         &mut self,
         record: &mut HeldCopies,
         left: &mut Vec<rtdb_typed::model::Row>,
-        started: bijection_effects::Tick,
+        started: logkeeper_effects::Tick,
     ) -> Result<Receipt> {
         loop {
             match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
@@ -899,7 +899,7 @@ impl Writes<'_> {
             }
         }
         if !deferred_drops.is_empty() {
-            bijection_effects::release(self.database.options.monotonic.as_ref(), deferred_drops);
+            logkeeper_effects::release(self.database.options.monotonic.as_ref(), deferred_drops);
         }
         decisions
     }
@@ -1090,13 +1090,13 @@ impl Writes<'_> {
         while !jobs.as_slice().is_empty() {
             let chunk = jobs.by_ref().take(chunk_size).collect::<Vec<_>>();
             let mem = Arc::clone(&memory);
-            tasks.push(bijection_effects::run_offloaded(runtime, move || {
+            tasks.push(logkeeper_effects::run_offloaded(runtime, move || {
                 chunk.into_iter().map(|job| {
                     job.append.rebind_adapter_parallel(job.frame, now, job.predecessor, job.tx_basis, &mem)
                 }).collect::<Vec<_>>()
             }));
         }
-        let results = bijection_effects::join_all(tasks).await.into_iter().flatten();
+        let results = logkeeper_effects::join_all(tasks).await.into_iter().flatten();
 
         // Sequentially fold census + advance DbHead + stage in exact commit order.
         let mut installed = 0usize;
@@ -1465,7 +1465,7 @@ impl WriterCore {
     }
 
     /// Recovers the writer from a failed decision. `Ok` asks for another attempt, and an error is the answer.
-    async fn recover_or_answer(&mut self, error: Anomaly, started: bijection_effects::Tick) -> Result<()> {
+    async fn recover_or_answer(&mut self, error: Anomaly, started: logkeeper_effects::Tick) -> Result<()> {
         if error.code == rtdb_tx::errors::BINDING_REPLAN { return Err(error); }
         Box::pin(self.writes().recover_after_failure()).await;
         let retries = match decisions_w31_step::after_failure(error.code == rtdb_budget::errors::ERASE_RESERVE_LENT) {
@@ -1478,7 +1478,7 @@ impl WriterCore {
     }
 
     /// Waits a moment for the erase that holds the node's memory beyond the budget. False ends the wait that began at `started`.
-    async fn waits_for_reserve(&self, started: bijection_effects::Tick) -> bool {
+    async fn waits_for_reserve(&self, started: logkeeper_effects::Tick) -> bool {
         let clock = self.monotonic();
         let now = clock.now();
         if !decision_step::reserve_wait_continues(now.saturating_duration_since(started).as_micros(), RESERVE_WAIT.as_micros()) {
@@ -2914,7 +2914,7 @@ pub(super) mod tests {
             let start = Instant::now();
             barrier.wait().await;
             let mut times = Vec::with_capacity(TOTAL);
-            let samples = bijection_effects::join_all(tasks).await;
+            let samples = logkeeper_effects::join_all(tasks).await;
             let elapsed = start.elapsed();
             for sample in samples { times.extend(sample.unwrap()); }
             times.sort_unstable();
@@ -2962,7 +2962,7 @@ pub(super) mod tests {
         assert_eq!(seat.stamp_rounds(), rounds, "Before-bounded typed adapter submit past ceiling must commit in 1 RTT");
 
         // 3. 8 concurrent disjoint open + Before-bounded typed adapter submits commit in 1 RTT (0 Stamp rounds).
-        let replies = bijection_effects::join_all((0..8u8).map(|i| {
+        let replies = logkeeper_effects::join_all((0..8u8).map(|i| {
             let w = Arc::clone(&writer);
             let vis = vis.clone();
             let within = (i % 2 == 0).then_some(HistoryWindow::Before(Timestamp(30_000_000)));

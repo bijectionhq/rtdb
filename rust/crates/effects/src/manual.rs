@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 
-use bijection_effects::{WallClock, WallTime};
+use logkeeper_effects::{WallClock, WallTime};
 
 /// A wall clock that always reads the same instant.
 pub struct FixedWall(WallTime);

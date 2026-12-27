@@ -11,7 +11,7 @@ verify = true
 
 [features]
 verus = [
-    "bijection-effects/verus",
+    "logkeeper-effects/verus",
     "rtdb-effects/verus",
     "rtdb-layout/verus",
     "rtdb-seal/verus",
@@ -19,7 +19,7 @@ verus = [
 ]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 rtdb-layout.workspace = true
 bytes.workspace = true
 rtdb-effects.workspace = true

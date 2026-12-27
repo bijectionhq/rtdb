@@ -901,7 +901,7 @@ impl SeatLifecycle<'_> {
                 }
             };
             let claim_fut = claim_head(&self.database.db_log, writer_epoch.epoch);
-            let policy_fut = bijection_effects::join2(
+            let policy_fut = logkeeper_effects::join2(
                 async {
                     match reservation_reader {
                         Some(reader) => reader.read(&cell, db_reg).await.map(Some),
@@ -933,9 +933,9 @@ impl SeatLifecycle<'_> {
             };
 
             // Every load runs to its end; the first failure in this order is the one reported.
-            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked)) = bijection_effects::join2(
-                bijection_effects::join3(state_fut, claim_fut, policy_fut),
-                bijection_effects::join2(ledger_fut, parked_fut),
+            let ((state, claim, (limits, census_fence)), (ledgers_preloaded, parked)) = logkeeper_effects::join2(
+                logkeeper_effects::join3(state_fut, claim_fut, policy_fut),
+                logkeeper_effects::join2(ledger_fut, parked_fut),
             ).await;
             let (state, claim, limits, census_fence) = (state?, claim?.ok_or_else(fenced_claim)?, limits?, census_fence?);
             let (ledgers_preloaded, parked) = (ledgers_preloaded?, parked?);
@@ -951,7 +951,7 @@ impl SeatLifecycle<'_> {
                 let limits = reader.read(&cell, database).await?;
                 self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
             }
-            let (claim, census_fence) = bijection_effects::join2(
+            let (claim, census_fence) = logkeeper_effects::join2(
                 claim_head(&self.database.db_log, writer_epoch.epoch), census_fence,
             ).await;
             let (claim, census_fence) = (claim?.ok_or_else(fenced_claim)?, census_fence?);

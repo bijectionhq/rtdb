@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::{AnswerRelease, Right, chain::ChainAdmission};
 use rtdb_database::delivery::{DeliveryCutoff, RelayWitness, egress::{StreamEgress, routed_answer_cutoff}};
 use rtdb_database::serving::ServingCatalog;
-use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
+use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
@@ -262,14 +262,14 @@ fn root_named(query: Option<&proto::ReadRequest>, root: DatabaseId) -> RootNamed
 struct OwnerGrant<'a> {
     authority: MemberAuthority<'a>,
     routing: &'a dyn FamilyMemberRouting,
-    wall: &'a dyn bijection_effects::WallClock,
+    wall: &'a dyn logkeeper_effects::WallClock,
     member: DatabaseId,
     skew_ceil_micros: i64,
 }
 
 impl OwnerGrant<'_> {
     /// The release of one member page under this grant, once it still holds, bounded by its capability's own window.
-    async fn release(&self, sampled: bijection_effects::Tick) -> rtdb_value::error::Result<AnswerRelease> {
+    async fn release(&self, sampled: logkeeper_effects::Tick) -> rtdb_value::error::Result<AnswerRelease> {
         FamilySubjectGrant::check(self).await?;
         let now = self.wall.now();
         self.authority.capability().authorize_member_page(self.member.0, now)?.into_answer_release(sampled, now)

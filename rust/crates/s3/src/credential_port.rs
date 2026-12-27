@@ -4,7 +4,7 @@
 //! Implementations live in `rtdb-deploy`.
 
 use async_trait::async_trait;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_value::error::Result;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 

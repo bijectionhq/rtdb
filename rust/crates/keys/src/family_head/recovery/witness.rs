@@ -24,7 +24,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc, time::D
 
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt, stream};
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use logkeeper_contract::{DeadlineVerdict, IrreversibleDeadline, OnlineBounds};
 use rtdb_value::{
     algebra::join::reaches,

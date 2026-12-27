@@ -15,7 +15,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_value::{
     error::{
         Anomaly, Code, ConflictKind, IncorrectKind, InterruptedKind, Kind, Result, WriteEnd,
@@ -469,7 +469,7 @@ impl Submitting {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use bijection_effects::{Pause, WallTime};
+    use logkeeper_effects::{Pause, WallTime};
     use rtdb_value::error::{BusyKind, OutcomeEffect, Overload};
 
     use super::*;

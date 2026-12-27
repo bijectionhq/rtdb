@@ -278,7 +278,7 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn bijection_effects::WallClock) {
+    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn logkeeper_effects::WallClock) {
         let watch = self.heads.pool_watch.as_ref().unwrap();
         (&watch.roots, watch.wall.as_ref())
     }

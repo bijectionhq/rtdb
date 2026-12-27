@@ -44,7 +44,7 @@ pub struct FamilyCapture {
     store: Arc<UnitStore>,
     domain_objects: Arc<UnitStore>,
     catalogs: Catalogs,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     record_keys: crate::DomainRecordKeys,
     domain: String,
     units: LineageStore,
@@ -689,7 +689,7 @@ impl FenceMarks for AncestorLedgers {
 pub fn descendant_hold_gate(
     store: Arc<UnitStore>, domain: String, marks: Option<MaskingMarks>, family: Uuid, member: Uuid,
     ancestors: Vec<Uuid>, stream: Uuid, epoch: u64, head: Lsn, interval: Duration,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
 ) -> Option<Arc<FenceGate>> {
     let ledgers = Arc::new(AncestorLedgers { store: Arc::clone(&store), domain, marks });
     FenceGate::descendant(store, family, member, ancestors, stream, epoch, head, interval, ledgers, monotonic)
@@ -744,7 +744,7 @@ pub enum SettledStream {
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
-    takeover: StreamTakeover<'_>, monotonic: &dyn bijection_effects::Monotonic,
+    takeover: StreamTakeover<'_>, monotonic: &dyn logkeeper_effects::Monotonic,
 ) -> Result<SettledStream> {
     let probe = FreshProbe::new(log.clone());
     let started = monotonic.now();

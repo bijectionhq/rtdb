@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypto::KeyDigest;
-use bijection_effects::{Monotonic, WallClock};
+use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_net::{NetStream, Network, dial_name};
 use rtdb_value::{error::{Anomaly, Result}};
 use rustls::{ClientConfig, ServerConfig, pki_types::ServerName};

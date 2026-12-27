@@ -314,7 +314,7 @@ mod tests {
             };
             let client = async {
                 let wall = rtdb_effects::manual::FixedWall::at_micros(0);
-                let expiry = bijection_effects::WallTime::from_micros(1_000_000);
+                let expiry = logkeeper_effects::WallTime::from_micros(1_000_000);
                 let (mut stream, ()) = network.dial(&addr, WITHIN).await.unwrap()
                     .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN).await.unwrap()
                     .admit_peer_lifetime(wall, |_, _| Ok(((), expiry.to_system_time().unwrap()))).unwrap();
@@ -328,7 +328,7 @@ mod tests {
     /// sleep, so only the count through the suspend ends the channel.
     #[test]
     fn a_suspend_past_peer_expiry_closes_the_channel_with_neither_clock_past_it() {
-        use bijection_effects::{Monotonic, Pause, Tick, WallTime};
+        use logkeeper_effects::{Monotonic, Pause, Tick, WallTime};
         use std::sync::atomic::{AtomicU64, Ordering};
 
         struct Suspended(Arc<dyn Monotonic>, AtomicU64);
@@ -391,7 +391,7 @@ mod tests {
             let client = async {
                 let wall_sample = Arc::new(AtomicI64::new(0));
                 let wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&wall_sample));
-                let endpoint = bijection_effects::WallTime::from_micros(1_000_000);
+                let endpoint = logkeeper_effects::WallTime::from_micros(1_000_000);
                 let (mut stream, ()) = network.dial(&address, WITHIN).await.unwrap()
                     .secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client_cfg, WITHIN).await.unwrap()
                     .admit_peer_lifetime(wall, |_, _| Ok(((), endpoint.to_system_time().unwrap()))).unwrap();

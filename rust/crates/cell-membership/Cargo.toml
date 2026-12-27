@@ -13,7 +13,7 @@ verify = true
 [features]
 test-fixtures = []
 verus = [
-    "bijection-effects/verus",
+    "logkeeper-effects/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
@@ -28,7 +28,7 @@ verus = [
 ]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true

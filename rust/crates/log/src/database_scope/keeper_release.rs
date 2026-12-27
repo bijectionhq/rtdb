@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use futures::future::join_all;
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use logkeeper::KeeperInspection;
 use logkeeper_contract::{
     Checkpoint, DurablePoint, EndCause, Head, EvidenceVerifier, IdentityVerifier, LogRef, Member, MemberAbsence, Predecessor, ReadResult, Refusal,

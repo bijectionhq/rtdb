@@ -142,14 +142,14 @@ impl WriterDatabases for DomainDatabases {
 pub struct MemberWorkers {
     dialer: MemberDialer<Job>,
     membership: Arc<Membership>,
-    wall: Arc<dyn bijection_effects::WallClock>,
+    wall: Arc<dyn logkeeper_effects::WallClock>,
 }
 
 impl MemberWorkers {
     pub fn new(
         dialer: MemberDialer<Job>,
         membership: Arc<Membership>,
-        wall: Arc<dyn bijection_effects::WallClock>,
+        wall: Arc<dyn logkeeper_effects::WallClock>,
     ) -> Self {
         Self { dialer, membership, wall }
     }

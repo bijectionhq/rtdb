@@ -116,7 +116,7 @@ const MEMORY_KMS: &str = "rtdb/memory-kms/v1";
 /// A keystore that holds one region's replica of a multi-Region domain key. Replicas made by
 /// `pair` share key material, as KMS multi-Region keys do.
 pub struct MemoryKeystore {
-    entropy: Arc<dyn bijection_effects::Entropy>,
+    entropy: Arc<dyn logkeeper_effects::Entropy>,
     posture: Mutex<KeyPosture>,
     material: Arc<KeyMaterial<DomainMaterial>>,
 }
@@ -126,7 +126,7 @@ impl MemoryKeystore {
         key_id: impl Into<String>,
         primary_region: impl Into<String>,
         replica_region: impl Into<String>,
-        entropy: Arc<dyn bijection_effects::Entropy>,
+        entropy: Arc<dyn logkeeper_effects::Entropy>,
     ) -> Result<(Self, Self)> {
         let material = Arc::new(KeyMaterial::from_secret(random_key(entropy.as_ref())?));
         let key_id = key_id.into();

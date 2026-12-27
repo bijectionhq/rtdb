@@ -13,7 +13,7 @@ verify = true
 [features]
 # One database in the memory of the process (`memory`). The C library enables it; the `rtdb` binary does not.
 memory = [
-    "dep:bijection-effects",
+    "dep:logkeeper-effects",
     "dep:futures",
     "dep:keyhome",
     "dep:logkeeper",
@@ -43,7 +43,7 @@ memory = [
 # `memory::open_simulated`: keepers on virtual time. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-index/sim", "rtdb-log/sim"]
 verus = [
-    "bijection-effects?/verus",
+    "logkeeper-effects?/verus",
     "logkeeper-contract?/verus",
     "rtdb-blob?/verus",
     "rtdb-budget/verus",
@@ -81,7 +81,7 @@ verus = [
 
 [dependencies]
 async-trait.workspace = true
-bijection-effects = { workspace = true, optional = true }
+logkeeper-effects = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 keyhome = { workspace = true, optional = true }
 logkeeper = { workspace = true, optional = true }

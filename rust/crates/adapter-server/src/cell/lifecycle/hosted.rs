@@ -22,7 +22,7 @@ use rtdb_cell_records::records::{
     ServingScope, SplitChildRefusal, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{KeptSeal, ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty};
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_domain::tenant::TenantSelector;
 use rtdb_history::disposal::Custody;
 use rtdb_log::physical::Replication;

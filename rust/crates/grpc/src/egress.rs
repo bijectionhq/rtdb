@@ -19,7 +19,7 @@ use std::{
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_adapter_api::whole_stream::whole_answer;
 use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
 use rtdb_effects::HeldSince;
@@ -185,7 +185,7 @@ mod tests {
     use std::{sync::atomic::{AtomicU64, Ordering}, time::Duration};
 
     use futures::future::poll_fn;
-    use bijection_effects::{Pause, Tick};
+    use logkeeper_effects::{Pause, Tick};
     use rtdb_database::delivery::DeliveryCutoff;
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 

@@ -10,7 +10,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_effects::recent_counts::{ObservedCounts, RecentCounts};
 use tokio::sync::Notify;
 

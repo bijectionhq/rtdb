@@ -14,7 +14,7 @@ mod row_groups_step;
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
-use bijection_effects::{Monotonic, run_offloaded};
+use logkeeper_effects::{Monotonic, run_offloaded};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::io::open_event_input_with_format;

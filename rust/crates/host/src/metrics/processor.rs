@@ -7,7 +7,7 @@ use processor_step as step;
 
 use std::time::Duration;
 
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 
 /// The previous CPU reading, from which the next one's recent usage is measured.
 pub(crate) struct CpuSampler { previous: Option<CpuSample> }

@@ -1,6 +1,6 @@
 use std::{convert::Infallible, sync::Arc};
 
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_erase_ledger::{erase_ledger::ErasureReader, masking_mark::decision::{self, ToldThrough}};

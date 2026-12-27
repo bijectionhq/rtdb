@@ -5,7 +5,7 @@ use std::{future::pending, time::Duration};
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
-use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
+use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
 use rtdb_grpc::origin::RequestOrigin;

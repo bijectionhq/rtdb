@@ -27,7 +27,7 @@ use page_sweep_w35_step::{AfterListing, after_listing, delete_from, is_full};
 
 use std::{collections::BTreeSet, convert::Infallible, sync::{Mutex, MutexGuard, PoisonError}, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::{HeadRevision, HeadSnapshot}};

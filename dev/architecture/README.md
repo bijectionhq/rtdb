@@ -126,7 +126,7 @@ It has a name of its own, so a workspace that links RTDB keeps the `arrow-ipc` o
 `rust/vendor/arrow-data` is still a `[patch.crates-io]` override, which each such workspace must repeat until the pinned Arrow has the interval copy fix that its [RTDB-PATCHES.adoc](../../rust/vendor/arrow-data/RTDB-PATCHES.adoc) names.
 `rtdb-columnar` owns funded batch layouts, cursors, cells and selections, the Arrow schema translation bound (`ipc::schema_translation_bound`), and document normalization (`documents::{Documents, ArrowDocuments}`).
 `rtdb-crypto` owns canonical public keys, deterministic signed envelopes, AES-GCM, AES-SIV and HKDF-SHA256.
-The shared crate `bijection_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
+The shared crate `logkeeper_effects` owns the one runtime port every core crate takes: timers and waits (`Monotonic`, `Tick`), CPU offload, owned tasks and joins that poll in argument order, randomness draws (`Entropy`), the boot-clock reading that keeps counting through suspend, and host wall readings (`WallClock`, `WallTime`), which decide nothing.
 `rtdb-effects` owns RTDB's assembly of that port: the root-assembled `Effects` bundle, the thread CPU meter (`CpuMeter`), the production bundle (`system`, over Logkeeper's `Host`, the only code that names it), and the paused-runtime builder `DeterministicEffects`.
 Its `relay` module judges a relayed answer by the count of this host's clock since it asked, over Logkeeper's `RelayWitness`.
 Its `actor` module owns the one loop of an Active Object over a pure core: `contract::ActorCore` (one message in, the next state and the effects to start out), `drive`, which holds the state and every running effect, `run_passes`, which drives the `passes` core for work that falls due and is taken up one pass at a time, `exclusive::ExclusiveCore` and `drive_exclusive` for an actor that does one act at a time on what it alone holds, where the state orders the sources it listens to and says which of them end an act early, and for tests `tla`, which writes the transitions of a core as a TLA+ module.
@@ -166,7 +166,7 @@ A crate that also denies `clippy::unwrap_used`, `expect_used`, `indexing_slicing
 Observation recorders and exporters belong at the roots.
 
 **Allowed dependencies.** `rtdb-scalar` takes no crate at all, for tests as well.
-The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules and `rtdb-effects`' `relay` module, `bijection-primitives` for budgets and `bijection-effects` for runtime capabilities.
+The others take Foundation only, plus Logkeeper's pure `logkeeper-law` for `rtdb-value`'s `lapse` and `settle` modules and `rtdb-effects`' `relay` module, `logkeeper-primitives` for budgets and `logkeeper-effects` for runtime capabilities.
 `lapse` keeps only RTDB's typed adapters (`Timestamp`, `Duration`) over the one copy of each X-7 lease and clock rule.
 `settle` keeps only the `Timestamp` adapter over the one copy of the record that waits for its evidence (`logkeeper_law::record_at`, `Logkeeper.Settlement`).
 
@@ -195,7 +195,7 @@ No crate of Foundation takes one of these.
 
 **Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS in test builds only.
-`NetStream` is the byte-stream seam every protocol codec and session takes (`bijection_effects::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
+`NetStream` is the byte-stream seam every protocol codec and session takes (`logkeeper_effects::WireStream`); sockets are leaves of `TcpNetwork`, and `faulty::Faulty<N>` drops the one deterministic pipe (`logkeeper_net::SimWire`) under each stream, with its `Consultation` as the pipe's fault source.
 The fault decorators of `rtdb-blob`, `rtdb-net` and `rtdb-keys` compile only under `cfg(test)` or their `test-support` feature, `rtdb-log`'s keeper decorators only under `test-fixtures`, and `rtdb-identity`'s only for its own tests, so no fault-injection path is compiled into a release artifact.
 `rtdb-net` owns the member address contract: member traffic is IPv6 only, and an advertised literal names one unicast address, a nonzero port and no zone id.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
@@ -408,7 +408,7 @@ The cell, session and protocols use `rtdb-database` for its serving and placemen
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `logkeeper-local` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/history/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/effects/src/journal.rs) of an installation or a family.
 It answers `rtdb-client-api::Database` and `rtdb-client-api::archive::ArchiveSource` with the `EmbeddedDatabase` that `bind` puts under an authority, and `ArchiveJournal` with its `DirectoryJournal`.
-It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `bijection-effects`.
+It may use `rtdb-typed-memory`, `rtdb-client-api`, and Foundation's `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 It takes the runtime of its worker from `rtdb-effects::system`, and never names Logkeeper's `Host`.
 `rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.

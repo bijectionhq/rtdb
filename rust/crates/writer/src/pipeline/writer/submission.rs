@@ -660,7 +660,7 @@ fn abort_burst<'a>(
     waiters: Vec<Work>,
     error: AttemptError,
     time: &'a mut BurstTime,
-    clock: &'a dyn bijection_effects::Monotonic,
+    clock: &'a dyn logkeeper_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
         if submission_step::abort_needs_abandon(flight.is_empty(), unclaimed.is_empty(), pending_waiters.is_empty()) {
@@ -689,7 +689,7 @@ fn handle_append_failure<'a>(
     claimed: Option<(WriterEpoch, Lsn)>,
     resent: &'a mut bool,
     time: &'a mut BurstTime,
-    clock: &'a dyn bijection_effects::Monotonic,
+    clock: &'a dyn logkeeper_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
         // Every later batch in flight fails behind it, in position order (API-v1 §5.4).
@@ -789,7 +789,7 @@ async fn retry_wall_ahead(
     pending_waiters: Vec<Work>,
     wall_us: i64,
     time: &mut BurstTime,
-    clock: &dyn bijection_effects::Monotonic,
+    clock: &dyn logkeeper_effects::Monotonic,
 ) -> bool {
     status.snapshot.send_replace(None);
     // The writes they were judged on are decided again, so they never held.
@@ -870,7 +870,7 @@ async fn abandon(
     unclaimed: &mut VecDeque<(Vec<Work>, Prepared)>,
     pending_waiters: Vec<Work>,
     time: &mut BurstTime,
-    clock: &dyn bijection_effects::Monotonic,
+    clock: &dyn logkeeper_effects::Monotonic,
 ) {
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
         let waiting = clock.now();
@@ -899,7 +899,7 @@ async fn prepare_rewound_chunk(
     let seat = database.db_log.seat();
     let features = database.write_view().write_features();
     let memory = &database.write_state.prefetch_memory;
-    let reads = bijection_effects::join_all(chunk.iter().map(|work| {
+    let reads = logkeeper_effects::join_all(chunk.iter().map(|work| {
         work.prepare(snapshot, seat, database.options.wall.as_ref(), features, &database.buffers, memory)
     })).await;
     for (work, result) in chunk.iter_mut().zip(reads) {
@@ -1100,7 +1100,7 @@ struct Refresh {
     _task: AbortOnDropHandle<()>,
     batches: mpsc::Receiver<Vec<Work>>,
     remaining: usize,
-    clock: Arc<dyn bijection_effects::Monotonic>,
+    clock: Arc<dyn logkeeper_effects::Monotonic>,
     blocked_since: Option<Tick>,
     hold_tail: bool,
 }
@@ -2467,13 +2467,13 @@ mod tests {
 
         /// Hands in the queued submissions at the first reading of the clock, which the decision of the first write takes.
         struct Arrivals {
-            wall: Arc<dyn bijection_effects::WallClock>,
+            wall: Arc<dyn logkeeper_effects::WallClock>,
             input: mpsc::Sender<Submission>,
             queued: Mutex<Vec<Submission>>,
         }
 
-        impl bijection_effects::WallClock for Arrivals {
-            fn now(&self) -> bijection_effects::WallTime {
+        impl logkeeper_effects::WallClock for Arrivals {
+            fn now(&self) -> logkeeper_effects::WallTime {
                 for submission in self.queued.lock().unwrap().drain(..) {
                     self.input.try_send(submission).unwrap();
                 }
@@ -3416,15 +3416,15 @@ mod tests {
             }
         }
 
-        impl bijection_effects::Monotonic for StepClock {
+        impl logkeeper_effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_effects::Pause<'_> {
                 Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         let cell = Cell::new();
@@ -3435,7 +3435,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(2).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>,
         ));
         let log = PoolLog::over(
             rtdb_effects::system::monotonic(),
@@ -3454,7 +3454,7 @@ mod tests {
         let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );
@@ -3526,7 +3526,7 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(10),
             async {
-                bijection_effects::join2(
+                logkeeper_effects::join2(
                     burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                         first, Turn::Foreground(None)),
                     driver,
@@ -3559,7 +3559,7 @@ mod tests {
             drop(input);
         };
         tokio::time::timeout(Duration::from_secs(10), async {
-            bijection_effects::join2(
+            logkeeper_effects::join2(
                 burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
                     terminal, Turn::Foreground(None)),
                 split,
@@ -3589,15 +3589,15 @@ mod tests {
         impl StepClock {
             fn advance_ms(&self, ms: u64) { self.offset_ms.fetch_add(ms, Ordering::AcqRel); }
         }
-        impl bijection_effects::Monotonic for StepClock {
+        impl logkeeper_effects::Monotonic for StepClock {
             fn now(&self) -> Tick {
                 self.origin + Duration::from_millis(self.offset_ms.load(Ordering::Acquire))
             }
-            fn sleep_until(&self, deadline: Tick) -> bijection_effects::Pause<'_> {
+            fn sleep_until(&self, deadline: Tick) -> logkeeper_effects::Pause<'_> {
                 Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.into_std())))
             }
-            fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-            fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+            fn yield_now(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+            fn cooperate(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
         }
 
         let cell = Cell::new();
@@ -3608,7 +3608,7 @@ mod tests {
         });
         let capacity = Arc::new(AppendCapacity::new(
             NonZeroUsize::new(16).unwrap(),
-            Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>,
+            Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>,
         ));
         let log = PoolLog::over(
             rtdb_effects::system::monotonic(),
@@ -3627,7 +3627,7 @@ mod tests {
         let mut sent_rx = gate.sent.subscribe();
         let gated = Box::new(GatedWriter { inner: writer, gate: Arc::clone(&gate) });
         let mut database = cell.storage.writer_state(DATABASE).await.unwrap();
-        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn bijection_effects::Monotonic>;
+        database.options.monotonic = Arc::clone(&step_clock) as Arc<dyn logkeeper_effects::Monotonic>;
         database.flush_cut = crate::pipeline::flush::FlushCut::new(
             &database.options.limits, Duration::MAX, Arc::clone(&database.options.memory),
         );

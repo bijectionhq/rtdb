@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use futures::{FutureExt, Stream, future::BoxFuture, stream};
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use tokio::time::{Interval, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;

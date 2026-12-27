@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use logkeeper_contract::{ClockBounds, SafeLowerBound};
 use rtdb_store::register::Millis;
 use rtdb_value::{
@@ -50,7 +50,7 @@ impl<'a> ReadBefore<'a> {
     }
 }
 
-pub fn wall_millis(wall: &dyn bijection_effects::WallClock) -> i64 {
+pub fn wall_millis(wall: &dyn logkeeper_effects::WallClock) -> i64 {
     timing_step::since_epoch(wall.now().as_millis())
 }
 

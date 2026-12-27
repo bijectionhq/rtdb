@@ -309,7 +309,7 @@ impl LogTier {
     }
 
     /// Host jobs over this tier use the same timeline as its client.
-    pub fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.ports.monotonic.as_ref() }
+    pub fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.ports.monotonic.as_ref() }
 
     pub(crate) fn quiet(&self) -> Duration { self.config.quiet }
 

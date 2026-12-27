@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-use bijection_effects::{Entropy, Monotonic};
+use logkeeper_effects::{Entropy, Monotonic};
 use uuid::Uuid;
 pub use keyhome::{Key32, L_KEY, LeaseClock};
 use swap_answer::HomeRefusal;

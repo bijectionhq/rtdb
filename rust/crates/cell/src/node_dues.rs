@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use logkeeper_contract::{Head, Refusal, Versioned};
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
@@ -1003,7 +1003,7 @@ pub struct NodeDueParts {
     pub acts: Arc<LifecycleActs>,
     /// The acts of every node of the pool. A descendant of a dropped database has a writer of its own, maybe on another node.
     pub pool_acts: Arc<dyn ActDispatcher>,
-    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub registers: DueStore,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub log: PoolLog,
@@ -1022,7 +1022,7 @@ pub struct NodeDueExecutor {
     pool: Pool,
     acts: Arc<LifecycleActs>,
     pool_acts: Arc<dyn ActDispatcher>,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     registers: DueStore,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     log: PoolLog,

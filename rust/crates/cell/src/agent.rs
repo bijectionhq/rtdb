@@ -26,7 +26,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::stream;
 use logkeeper_contract::KeyDigest;
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_effects::actor::run_passes;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, MemberDialer}};
 use rtdb_log::append_capacity::AppendCapacity;
@@ -128,8 +128,8 @@ pub(super) struct NodePresence {
 
 impl NodePresence {
     pub(super) fn new(
-        entropy: &dyn bijection_effects::Entropy,
-        monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
+        entropy: &dyn logkeeper_effects::Entropy,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>, wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: DueStore, opened: StorageBinding, writer: KeyDigest, certified: rtdb_identity::PoolRole, addr: String,
         options: &AgentOptions, append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<rtdb_cell_membership::membership::agent::ObserveReadPlacement>>,
@@ -380,8 +380,8 @@ pub struct Agent {
 pub struct AgentParts {
     pub network: Arc<dyn rtdb_net::Network>,
     pub job_client: MemberDialer<network_caps::Job>,
-    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
-    pub wall: Arc<dyn bijection_effects::WallClock>,
+    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    pub wall: Arc<dyn logkeeper_effects::WallClock>,
     pub identity: NodeIdentity,
     pub registers: DueStore,
     pub logs: crate::lifecycle::LifecycleLogs,
@@ -423,7 +423,7 @@ fn member_wiring(
 struct DueWiring<'a> {
     cell: Cell,
     pool: Pool,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     registers: DueStore,
     log: rtdb_log::PoolLog,
@@ -667,7 +667,7 @@ impl Agent {
                 let next = self.residency.next_deadline();
                 let due_at = async move {
                     match next {
-                        Some(at) => self.residency.monotonic().sleep_until(bijection_effects::Tick::from_std(at.into_std())).await,
+                        Some(at) => self.residency.monotonic().sleep_until(logkeeper_effects::Tick::from_std(at.into_std())).await,
                         None => std::future::pending().await,
                     }
                 };

@@ -4,7 +4,7 @@
 //! Deployment assembly supplies the rotating access token.
 
 use async_trait::async_trait;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_value::error::Result;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 

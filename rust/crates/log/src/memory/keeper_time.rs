@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 
 /// How much timer time one reading counts beyond the wall clock, in µs. It is more than twice the quiet period of a test cell.
 const STEP: u64 = 400_000;

@@ -5,7 +5,7 @@ mod members_step;
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use rtdb_crypto::KeyDigest;
-use bijection_effects::{Monotonic, WallClock};
+use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_net::{
     Acceptance, BoundListener, Hello, NetAddress, NetStream, Network, dial_name, timeout,
     listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},

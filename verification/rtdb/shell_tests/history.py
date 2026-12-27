@@ -741,7 +741,7 @@ class HistoryShellTests(ShellCase):
             ("archived retries resume closure and review without another rebuild",
              "missing.into_iter().take(2)", "missing.into_iter().take(1)"),
             ("archived retries resume closure and review without another rebuild",
-             "bijection_effects::join_all(arms).await", "bijection_effects::try_join_all(arms).await?"),
+             "logkeeper_effects::join_all(arms).await", "logkeeper_effects::try_join_all(arms).await?"),
             ("archived retries resume closure and review without another rebuild",
              "current.frames_destroyed(*member) && ", ""),
             ("archived retries resume closure and review without another rebuild",

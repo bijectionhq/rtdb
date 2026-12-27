@@ -13,7 +13,7 @@ use crate::{config::NodeConfiguration, second_key_bucket::SecondKeyBucket};
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
-    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn bijection_effects::Monotonic>,
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn logkeeper_effects::Monotonic>,
 ) -> Result<(Option<Arc<DiskCache>>, Vec<crate::metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
@@ -40,8 +40,8 @@ fn disk_cache_traffic_totals(traffic: rtdb_read_tiers::disk_cache::DiskCacheTraf
 struct DiskCacheMetrics {
     cache: std::sync::Weak<DiskCache>,
     memory: Arc<MemoryBudget>,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
-    origin: bijection_effects::Tick,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    origin: logkeeper_effects::Tick,
     traffic: parking_lot::Mutex<[crate::metrics::step::ObservedCounter; 4]>,
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }

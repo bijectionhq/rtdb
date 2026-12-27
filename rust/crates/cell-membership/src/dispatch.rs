@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 
 #[path = "dispatch_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

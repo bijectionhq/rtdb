@@ -68,7 +68,7 @@ pub use fence_step::{WitnessChange, WitnessFence};
 pub struct EphemeralCustody {
     inner: Arc<ProviderBackend>,
     read_ctx: ReadContextSource,
-    entropy: Arc<dyn bijection_effects::Entropy>,
+    entropy: Arc<dyn logkeeper_effects::Entropy>,
 }
 
 const WITNESS_FENCE: &[u8] = rtdb_value::format_tag::named(b"rtdb/witness-fence/v1\0");
@@ -247,7 +247,7 @@ fn space_of(space: FamilySpace) -> Space {
 
 impl EphemeralCustody {
     pub(crate) fn new(
-        inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn bijection_effects::Entropy>,
+        inner: Arc<ProviderBackend>, read_ctx: ReadContextSource, entropy: Arc<dyn logkeeper_effects::Entropy>,
     ) -> Self { Self { inner, read_ctx, entropy } }
 
     pub(crate) fn covered_by(&self, retirement: &rtdb_blob::RetirementHandle) -> bool {

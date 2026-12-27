@@ -2,7 +2,7 @@
 //! The catalog admission remains the only authority for allocating unpublished bytes.
 
 use std::time::Duration;
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod flow_step;

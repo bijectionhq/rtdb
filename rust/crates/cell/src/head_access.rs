@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 
 use logkeeper_contract::{Head, Lsn, NO_ROOT, Refusal, Versioned};
 use rtdb_domain::placement::DbRef;

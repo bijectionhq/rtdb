@@ -22,7 +22,7 @@ use std::{
 
 use prost::Message;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_observe::{CatalogMetric, CatalogMetricUnit, CatalogMetrics};
 use rtdb_outbound::binding::Otlp;
 use rtdb_value::error::Result;

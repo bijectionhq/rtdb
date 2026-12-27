@@ -12,7 +12,7 @@ dst-fast-crypto = ["rtdb-host/dst-fast-crypto"]
 
 [dependencies]
 async-trait.workspace = true
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 parking_lot.workspace = true
 rtdb-client-api.workspace = true

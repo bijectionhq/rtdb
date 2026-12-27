@@ -36,7 +36,7 @@ mod refusals_step;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
@@ -352,7 +352,7 @@ impl Standings {
 
 #[cfg(test)]
 mod tests {
-    use bijection_effects::Monotonic as _;
+    use logkeeper_effects::Monotonic as _;
 
     use super::*;
     use crate::failure::UnaccountedFile;

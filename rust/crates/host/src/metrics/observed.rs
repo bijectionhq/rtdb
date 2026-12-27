@@ -4,7 +4,7 @@ mod observed_step;
 
 use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 use crate::metrics::{MetricRegistration, MetricScope, Registry, overflow, registry_step::clock_ms, step::ObservedCounter};

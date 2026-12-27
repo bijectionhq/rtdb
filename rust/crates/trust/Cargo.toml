@@ -10,12 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 test-support = []
 relay = ["dep:rtdb-identity"]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 rtdb-identity = { workspace = true, optional = true }
 rtdb-domain.workspace = true
 aws-lc-rs = "=1.19.0"

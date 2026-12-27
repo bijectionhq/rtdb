@@ -1,7 +1,7 @@
 use std::{fmt, marker::PhantomData};
 
 use bytes::Bytes;
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use rtdb_value::error::Result;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;

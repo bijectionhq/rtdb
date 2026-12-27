@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use rtdb_outbound::{Destination, EgressPolicy, HttpAuth, HttpExchange, HttpMethod, HttpRequest, HttpResponse, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
+use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
 use rtdb_principal::CredentialRefresh;
 use rtdb_value::error::{Anomaly, Result};

@@ -1,7 +1,7 @@
 //! The simulated machine: one disk, one clock, one link and at most one running database.
 use std::{fmt, io, sync::Arc, time::Duration};
 
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};

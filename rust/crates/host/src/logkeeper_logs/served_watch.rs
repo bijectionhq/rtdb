@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper_contract::SegmentId;
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::HeldSince;
 use rtdb_log::served::{Break, Revocations};
@@ -108,7 +108,7 @@ impl ServedLogWatch {
     /// Tells of a break once, when it has lasted for [`TOLD_AFTER`]. Answers whether it told.
     pub(super) async fn look(&self) -> bool {
         let Some(standing) = self.untold() else { return false };
-        let segment = bijection_effects::within(self.clock(), HEAD_WITHIN, self.revocations.segment()).await
+        let segment = logkeeper_effects::within(self.clock(), HEAD_WITHIN, self.revocations.segment()).await
             .and_then(Result::ok).flatten();
         // The log can have come back while the head was read.
         let Some((standing, lasted)) = self.standing_still(standing.number) else { return false };

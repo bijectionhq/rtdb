@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Entropy, Monotonic};
+use logkeeper_effects::{Entropy, Monotonic};
 use keyhome::{Key32, Kms, MemoryKeyBucket, MemoryKms};
 use logkeeper::{LogConfig, Objects};
 use logkeeper_contract::{ClockBounds, HeadReads, Heads, NodeId, Replication, SegmentReads};

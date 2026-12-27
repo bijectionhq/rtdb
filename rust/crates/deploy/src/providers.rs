@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rtdb_cell_records::registers::Registers;
-use bijection_effects::{Monotonic, WallClock, WallTime, deadline_tick};
+use logkeeper_effects::{Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_effects::Effects;
 use rtdb_host::{KeyHomeMedia, LogKeyMedia};
 use rtdb_host::providers::{

@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_observe::{TraceSpan, TraceValue};
 
 #[path = "cursor_metrics_step.rs"]

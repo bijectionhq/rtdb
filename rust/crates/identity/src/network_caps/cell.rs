@@ -10,7 +10,7 @@ mod cell_step;
 
 use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::SystemTime};
 
-use bijection_effects::{Tick, WallClock};
+use logkeeper_effects::{Tick, WallClock};
 use rtdb_net::{NetAddress, NetStream};
 use rtdb_value::{error::{Anomaly, Result}};
 #[cfg(test)]

@@ -2,7 +2,7 @@
 use std::{collections::VecDeque, future::Future, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use bytes::Bytes;
 use futures::{FutureExt, stream};
 use parking_lot::Mutex;

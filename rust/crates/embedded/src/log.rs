@@ -8,7 +8,7 @@
 //! the keys of the segments first, their records next, and the call returns once the keeper has signed that they are gone.
 use std::{io, sync::Arc, time::Duration};
 
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use logkeeper::NodePorts;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, Birth, Checkpoint, Head, HeadReads as _, HeadVersion, Heads as _, Key32, LogId, LogRef, Lsn,
@@ -203,7 +203,7 @@ async fn survey(log: &LocalLog, log_ref: &LogRef) -> io::Result<Found> {
 }
 
 /// Fences the last writer and starts a segment.
-async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effects: &dyn bijection_effects::Monotonic)
+async fn take_over(log: &LocalLog, log_ref: &LogRef, version: HeadVersion, effects: &dyn logkeeper_effects::Monotonic)
     -> io::Result<Box<dyn Writer>>
 {
     let envelope = SealEnvelope::new(log_ref, version, Next::Open { checkpoint: None, last_allowed: None });
@@ -270,7 +270,7 @@ async fn send(log: &LocalLog, writer: &dyn Writer, expected: &AppendExpectation,
         Err(refusal) => return Sent::Refused(refusal),
     };
     let reply = pending.resolve_verified(&segment, expected, log.verifier().as_ref());
-    let answer = bijection_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
+    let answer = logkeeper_effects::within(log.log().monotonic().as_ref(), ANSWER, reply).await;
     answer.map_or(Sent::Unknown, |settled| settled.map_or_else(|error| failed(&error.outcome()), |_| Sent::Held))
 }
 

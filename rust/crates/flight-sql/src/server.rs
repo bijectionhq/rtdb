@@ -7,7 +7,7 @@ use std::sync::Arc;
 use self::server_step::{Event, Shutdown, Turn};
 
 use rtdb_auth::Authenticator;
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_grpc::{request_body::RequestMemory, router::GrpcPathRouter};
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;

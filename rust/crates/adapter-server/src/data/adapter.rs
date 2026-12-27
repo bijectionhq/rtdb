@@ -48,7 +48,7 @@ use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::scope::ScopeFilter;
 use rtdb_value::admission::ClientAdmissionTag;
 use rtdb_domain::admission::WriteAdmission;
-use bijection_effects::{WallClock, WallTime};
+use logkeeper_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_database::read_progress::{FeedAdvance, FeedFamilyBasis, InflightBasis};
 use rtdb_typed::submit::SubmitWork;
@@ -153,7 +153,7 @@ pub trait ReadIndexRouting: Send + Sync {
     /// eligible demand even when its own membership view has no follower.
     fn has_read_followers(&self) -> bool;
 
-    fn count_certified(&self, database: DatabaseId, now: bijection_effects::Tick) -> FollowerFanout;
+    fn count_certified(&self, database: DatabaseId, now: logkeeper_effects::Tick) -> FollowerFanout;
 
     async fn certified_follower(
         &self, database: DatabaseId, fanout: FollowerFanout, origin: RequestOrigin,
@@ -240,7 +240,7 @@ impl Serves for Arc<dyn ServingAttachment> {
 
 /// An admitted data call under its principal and writer epoch, bound to the database `D` once admitted on it.
 pub(crate) struct Call<D> {
-    pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     wall: Arc<dyn WallClock>,
     database: D,
     capability_scope: Option<Authorized<DatabaseTarget>>,
@@ -291,7 +291,7 @@ pub(crate) type WriteCall = Call<Arc<dyn ServingAttachment>>;
 impl Call<()> {
     /// A call not yet bound to a database.
     pub(crate) fn unbound(
-        monotonic: Arc<dyn bijection_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>, wall: Arc<dyn WallClock>, principal: Arc<Principal>,
         cancellation: CancellationToken, writer_epoch: Option<u64>,
     ) -> Self {
         Self {
@@ -425,7 +425,7 @@ impl<D: Serves> Call<D> {
         Ok(None)
     }
 
-    pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: bijection_effects::Tick) -> Outcome<()> {
+    pub(crate) async fn bound_scope_after_snapshot(&self, snapshot: logkeeper_effects::Tick) -> Outcome<()> {
         // The scope check can use a segment head lease. Its linearization point follows the captured data.
         assert!(snapshot <= self.monotonic.now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
@@ -853,7 +853,7 @@ impl ReadCall {
         Ok(AdapterRead { chunks, delivery: view })
     }
 
-    async fn check_read_scope(&self, speculative: bool, snapshot: Option<bijection_effects::Tick>) -> Outcome<()> {
+    async fn check_read_scope(&self, speculative: bool, snapshot: Option<logkeeper_effects::Tick>) -> Outcome<()> {
         use authority_step::ReadScope;
         match authority_step::read_scope(speculative, snapshot) {
             ReadScope::Reader => self.check_reader_authority().await,
@@ -1995,7 +1995,7 @@ mod tests {
         #[tokio::test(start_paused = true)]
         async fn an_exact_read_permit_bounds_the_frames_of_its_stream() {
             use rtdb_database::delivery::egress::{EgressGate, StreamEgress};
-            use bijection_effects::WallTime;
+            use logkeeper_effects::WallTime;
             use rtdb_trust::{
                 capability::{DUE_TICKET_MICROS, PoolRoots, PoolSigner, RootSet},
                 trust_roots::TrustRootFreshness,

@@ -10,10 +10,10 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 parking_lot.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true

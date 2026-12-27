@@ -1466,7 +1466,7 @@ class ReclamationShellTests(ShellCase):
             ("if !floors.keys().eq(self.keyrings.iter()) {", "if false {"),
             ("for pair in floors.chunks(2) {", "for pair in floors.chunks(2).take(1) {"),
             ("prioritize_review(&mut floors, turn);", ""),
-            ("bijection_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
+            ("logkeeper_effects::join_all(closes).await", "futures::future::try_join_all(closes).await?"),
             ("Ok(Some(closure)) => receipts.push(closure),", "Ok(Some(_)) => (),"),
             ("if !closing_step::closure_barrier(floors.len(), receipts.len(), failure)? { return Ok(false); }", ""),
             ("closing_step::closure_barrier(floors.len(), receipts.len(), failure)?", "closing_step::closure_barrier(floors.len(), floors.len(), failure)?"),

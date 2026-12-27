@@ -3,7 +3,7 @@
 
 use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, time::Duration};
 
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use logkeeper_contract::{OnlineBounds};
 use rtdb_value::timestamp::Timestamp;
 

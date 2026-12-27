@@ -14,7 +14,7 @@ test-support = ["logkeeper-local/test-support", "rtdb-typed-memory/test-support"
 
 [dependencies]
 async-trait.workspace = true
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 bytes.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true

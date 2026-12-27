@@ -509,7 +509,7 @@ impl<'a> PreWarmedHandoff<'a> {
 mod tests {
     use std::sync::Arc;
 
-    use bijection_effects::WallClock;
+    use logkeeper_effects::WallClock;
     use parking_lot::Mutex;
     use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
     use rtdb_cell_records::records::{MemberRecord, MemberRole};

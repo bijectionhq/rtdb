@@ -110,7 +110,7 @@ impl FamilySubjects {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
                 let mut peer = family_peer(peer).await?;
-                let anchor = bijection_effects::RelayAnchor::sample(&self.monotonic);
+                let anchor = logkeeper_effects::RelayAnchor::sample(&self.monotonic);
                 let response = peer.descendant_binding_probe(request).await?;
                 let delivery = self.member_delivery(&session, response.metadata(), &anchor)?;
                 return Ok(MemberPage { reply: response.into_inner(), delivery });

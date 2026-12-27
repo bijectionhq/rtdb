@@ -1,7 +1,7 @@
 //! When a call is sent again, and what several sends of one submission add up to.
 use std::time::Duration;
 
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use rtdb_client_api::{Decision, SubmitError};
 use rtdb_value::error::{Anomaly, Kind, OutcomeEffect, Retry, RouteRefusal, UnavailableKind};
 
@@ -92,7 +92,7 @@ fn unsettled() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use bijection_effects::EntropyFailed;
+    use logkeeper_effects::EntropyFailed;
     use rtdb_typed::submit::Refusal;
     use rtdb_value::error::{BusyKind, ConflictKind, FaultKind, IncorrectKind};
 

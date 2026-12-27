@@ -13,7 +13,7 @@ use rtdb_cell_records::{
     standing::ReceiptKey,
     timing::{ForkTimeWitness, ValidatedClockBounds},
 };
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_effects::HeldSince;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};

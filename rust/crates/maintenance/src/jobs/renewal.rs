@@ -17,7 +17,7 @@ use renewal_step as step;
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use tokio_util::sync::CancellationToken;

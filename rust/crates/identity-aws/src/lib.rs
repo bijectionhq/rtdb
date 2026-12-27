@@ -34,7 +34,7 @@ use rtdb_value::{error::{Anomaly, Code, Result}};
 use rtdb_domain::{names::DomainName};
 use rustls::pki_types::CertificateDer;
 
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
     issuance::{CertificateAuthority, IssuableSubject}};
@@ -370,8 +370,8 @@ mod tests {
         struct BeforeEpoch;
 
         impl WallClock for BeforeEpoch {
-            fn now(&self) -> bijection_effects::WallTime {
-                bijection_effects::WallTime::from_micros(-1)
+            fn now(&self) -> logkeeper_effects::WallTime {
+                logkeeper_effects::WallTime::from_micros(-1)
             }
         }
 

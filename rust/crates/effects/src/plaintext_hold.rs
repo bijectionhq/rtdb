@@ -20,7 +20,7 @@ mod plaintext_hold_step;
 use std::time::Duration;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::HeldSince;
@@ -207,7 +207,7 @@ pub const fn fits(period: Duration, place: PlaintextPlace) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use bijection_effects::Pause;
+    use logkeeper_effects::Pause;
 
     use super::*;
 

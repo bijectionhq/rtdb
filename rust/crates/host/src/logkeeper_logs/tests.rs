@@ -654,16 +654,16 @@ impl Moved {
     }
 }
 
-impl bijection_effects::Monotonic for Moved {
-    fn now(&self) -> bijection_effects::Tick {
-        bijection_effects::Tick::from_std(self.origin + Duration::from_secs(self.seconds.load(std::sync::atomic::Ordering::Relaxed)))
+impl logkeeper_effects::Monotonic for Moved {
+    fn now(&self) -> logkeeper_effects::Tick {
+        logkeeper_effects::Tick::from_std(self.origin + Duration::from_secs(self.seconds.load(std::sync::atomic::Ordering::Relaxed)))
     }
-    fn sleep_until(&self, _: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
+    fn sleep_until(&self, _: logkeeper_effects::Tick) -> logkeeper_effects::Pause<'_> {
         self.timers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Box::pin(std::future::pending())
     }
-    fn yield_now(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
-    fn cooperate(&self) -> bijection_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
+    fn yield_now(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::yield_now()) }
+    fn cooperate(&self) -> logkeeper_effects::Pause<'_> { Box::pin(tokio::task::consume_budget()) }
 }
 
 #[tokio::test]

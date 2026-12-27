@@ -12,7 +12,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_effects::HeldSince;
@@ -71,7 +71,7 @@ pub(crate) struct EndedNodes {
     pub(crate) pool: Pool,
     pub(crate) node: NodeId,
     pub(crate) wall: Arc<dyn WallClock>,
-    pub(crate) clock: Arc<dyn bijection_effects::Monotonic>,
+    pub(crate) clock: Arc<dyn logkeeper_effects::Monotonic>,
 }
 
 impl EndedNodes {
@@ -182,7 +182,7 @@ impl EndedNodes {
         let Some((logs, claims)) = &ended.logs else { return Ok(Err(Stays::NotDone)) };
         let plan = lent(begin(given_up), None::<Anomaly>);
         let Ok((end, failure)) = drive(plan, |(act, mut failure)| async move {
-            let done = bijection_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
+            let done = logkeeper_effects::within(self.clock.as_ref(), STEP_WITHIN, self.carry_out(node, logs, claims, act)).await;
             let told = match done {
                 Some(Ok(told)) => told,
                 Some(Err(error)) => {

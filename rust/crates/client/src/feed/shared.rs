@@ -2,7 +2,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
 use rtdb_adapter_api::{data::v1::{self as proto, changes_reply::Outcome}, status};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};

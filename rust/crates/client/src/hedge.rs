@@ -5,7 +5,7 @@
 //! bounds the copies to a twentieth of the reads and a small burst, so they cannot make an overload worse.
 use std::{future::Future, pin::{Pin, pin}, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 

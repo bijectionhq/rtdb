@@ -11,7 +11,7 @@ use std::time::Duration;
 mod control_entries_step;
 use control_entries_step::{self as step, Failure};
 
-use bijection_effects::{Monotonic, WallClock};
+use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
 use rtdb_effects::HeldSince;

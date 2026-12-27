@@ -104,7 +104,7 @@ pub(in crate::pipeline) struct Authority {
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     pub(super) row_expiry: super::super::expiry::OwnerExpiry,
-    pub(super) wall: Arc<dyn bijection_effects::WallClock>,
+    pub(super) wall: Arc<dyn logkeeper_effects::WallClock>,
     pub(in crate::pipeline) writer_epoch: AppendAuthority,
     pub(super) next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
@@ -117,7 +117,7 @@ pub(in crate::pipeline) struct Authority {
     /// The writer's runtime port: where a grouped append seals its frames. Sealing can await key assignment, so a
     /// large group is sealed by tasks the port runs beside the writer; a port without an executor (a paused
     /// current-thread runtime) runs none and the writer seals on its own task (RTDB #10).
-    pub(super) runtime: Arc<dyn bijection_effects::Monotonic>,
+    pub(super) runtime: Arc<dyn logkeeper_effects::Monotonic>,
     #[cfg(test)]
     pub(super) preparations: Arc<crate::pipeline::test_support::gated::Preparations>,
 }
@@ -202,7 +202,7 @@ async fn encode_one_captured(
 /// Join contiguous chunks in submission order, even when a later seal finishes first.
 /// Record protection can await key assignment, so each chunk is a task the runtime port runs beside the writer.
 async fn encode_group(
-    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    runtime: &dyn logkeeper_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     let count = inputs.len();
     if append_step::empty_group(count) {
@@ -219,7 +219,7 @@ async fn encode_group(
 }
 
 async fn encode_group_parallel(
-    runtime: &dyn bijection_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
+    runtime: &dyn logkeeper_effects::Monotonic, inputs: Vec<(Append, CapturedFrame)>, last: Lsn,
 ) -> Result<Vec<Sealed>> {
     const MAX_WORKERS: usize = 8;
     let count = inputs.len();
@@ -229,7 +229,7 @@ async fn encode_group_parallel(
     let mut tasks = Vec::new();
     while !inputs.as_slice().is_empty() {
         let chunk = inputs.by_ref().take(chunk_size).collect::<Vec<_>>();
-        tasks.push(bijection_effects::spawn_joined(runtime, async move {
+        tasks.push(logkeeper_effects::spawn_joined(runtime, async move {
             let mut sealed = Vec::with_capacity(chunk.len());
             for (write, capture) in chunk {
                 sealed.push(encode_one_captured(write, capture, last).await?);
@@ -238,7 +238,7 @@ async fn encode_group_parallel(
         }));
     }
     let mut sealed = Vec::with_capacity(count);
-    for chunk in bijection_effects::join_all(tasks).await {
+    for chunk in logkeeper_effects::join_all(tasks).await {
         sealed.extend(chunk.ok_or_else(pipeline_closed)??);
     }
     tracing::debug!(target: "rtdb::writer::burst", encode_offloaded_frames = count as u64);
@@ -399,7 +399,7 @@ impl Authority {
             }
         }
         let runtime = Arc::clone(&self.runtime);
-        let (sealed, interests) = bijection_effects::join2(
+        let (sealed, interests) = logkeeper_effects::join2(
             async {
                 match special {
                     Some(frame) => Ok(vec![*frame]),
@@ -794,7 +794,7 @@ enum Publication {
 impl Publication {
     fn install(
         self, pipeline: &mut SpeculativeHead, stream: FrameCoordinates, through: Lsn,
-        runtime: &dyn bijection_effects::Monotonic,
+        runtime: &dyn logkeeper_effects::Monotonic,
     ) -> Result<Vec<Receipt>> {
         let before = pipeline.durable_position();
         let bound = Arc::clone(&pipeline.durable().head().meta);

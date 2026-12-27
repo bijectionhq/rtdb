@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::KeyDigest;
 use rtdb_domain::tenant::AccountIncarnation;

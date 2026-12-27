@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bijection_effects::{SuspendSample, Tick, WallTime};
+use logkeeper_effects::{SuspendSample, Tick, WallTime};
 use rtdb_effects::HeldSince;
 use rtdb_value::{error::Result, scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};

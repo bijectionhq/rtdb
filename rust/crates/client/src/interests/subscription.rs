@@ -1,7 +1,7 @@
 //! One reader of several selections, who reads again when one of them changes.
 use std::{collections::BTreeSet, future::pending, sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use futures::{FutureExt, future::select_all};
 use rtdb_client_api::CursorEnd;
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};

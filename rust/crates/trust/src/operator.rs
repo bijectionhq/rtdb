@@ -7,7 +7,7 @@
 //! observation and wall sample.
 
 use rtdb_crypto::KeyDigest;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_effects::certificate_cutoff;
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::CellName, principal_revocation::PrincipalRevocations};

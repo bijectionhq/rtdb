@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bijection_effects::{Monotonic, WallClock, WallTime};
+use logkeeper_effects::{Monotonic, WallClock, WallTime};
 use rtdb_auth::Principal;
 use rtdb_trust::trust_roots::AdmittedCapability;
 use rtdb_value::error::Result;

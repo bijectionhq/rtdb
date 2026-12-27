@@ -193,7 +193,7 @@ impl ControlRecords {
 impl MemberStanding<'_> {
     pub async fn read(
         &self,
-        wall: &dyn bijection_effects::WallClock,
+        wall: &dyn logkeeper_effects::WallClock,
     ) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
         match standing_place(self.in_control_pool()) {
             StandingPlace::Record => self.read_record().await,
@@ -210,7 +210,7 @@ impl MemberStanding<'_> {
         Ok(held.map(|held| Tagged { value: held.value, tag: MemberTag::Record(held.tag) }))
     }
 
-    async fn read_seat(&self, wall: &dyn bijection_effects::WallClock) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
+    async fn read_seat(&self, wall: &dyn logkeeper_effects::WallClock) -> Result<Option<Tagged<MemberRecord, MemberTag>>> {
         let (register, key) = self.records.control_roster()?;
         let current = register.read(&key).await?;
         let now = crate::timing::wall_millis(wall);
@@ -299,7 +299,7 @@ impl MemberStanding<'_> {
     /// The first statement stays, and a repeated one answers with it. The control roster keeps no expired replica, so a
     /// control member has no record to settle.
     pub async fn settle_ended(
-        &self, instance: Uuid, evidence: EndEvidence, wall: &dyn bijection_effects::WallClock,
+        &self, instance: Uuid, evidence: EndEvidence, wall: &dyn logkeeper_effects::WallClock,
     ) -> Result<MemberRecord> {
         let key = self.records.member_key(self.pool, self.node)?;
         let outcome = self.records.members().exchange(&key, Attempts::UpTo(DEFAULT_CAS_BUDGET), |observed| {

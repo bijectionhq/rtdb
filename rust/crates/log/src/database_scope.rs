@@ -700,7 +700,7 @@ impl std::ops::Deref for PoolLog {
 pub struct PoolLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
-    pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     binding: PoolLogBinding,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
@@ -743,7 +743,7 @@ impl PoolLog {
     /// The client's head registers. Only unregistered fixtures have none.
     pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.view.registers.scoped() }
 
-    pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
+    pub fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> { &self.monotonic }
 
     /// `scope`'s pool, through `log`, the pool's handle, for a test. It owns its node's served log alone: see [`Self::over`].
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -761,7 +761,7 @@ impl PoolLog {
     /// the second one the keeper of the first ([`Self::with_claims`]). A process has one keeper ([`Self::for_node`]).
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
-        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
     ) -> Self
     where
@@ -810,7 +810,7 @@ impl PoolLog {
 
     #[allow(clippy::too_many_arguments)]
     fn assemble<L>(
-        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper, registers: HeadAuthority, clocks: Arc<PoolClocks>,
     ) -> Self
@@ -1085,7 +1085,7 @@ impl std::ops::Deref for DatabaseLog {
 pub struct DatabaseLog {
     view: LogView,
     pub(crate) segment_keys: Arc<dyn SegmentKeys>,
-    pub(crate) monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub(crate) monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     binding: DatabaseLogBinding,
     append_capacity: Option<Arc<AppendCapacity>>,
     recovery: Option<SegmentShipper>,
@@ -1259,7 +1259,7 @@ impl DatabaseLog {
     /// The client's head registers. Only unregistered fixtures have none.
     pub fn scoped_heads(&self) -> Option<&Arc<ScopedHeadRegisters>> { self.view.registers.scoped() }
 
-    pub fn monotonic(&self) -> &Arc<dyn bijection_effects::Monotonic> { &self.monotonic }
+    pub fn monotonic(&self) -> &Arc<dyn logkeeper_effects::Monotonic> { &self.monotonic }
 
     /// A fence is scoped to the database. A move can leave its segment in a different pool of the same domain.
     pub async fn fence(&self, segment: &SegmentRef) -> WriteResult<FenceCertificate> {
@@ -1382,7 +1382,7 @@ impl DatabaseLog {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn over<L>(
-        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
         log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn EvidenceVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
     ) -> Self
     where

@@ -97,8 +97,8 @@ pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct WriterOptions {
     pub head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
-    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
-    pub wall: Arc<dyn bijection_effects::WallClock>,
+    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    pub wall: Arc<dyn logkeeper_effects::WallClock>,
     pub database: Uuid,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
@@ -265,9 +265,9 @@ struct Speculation {
     /// The time that a census of the parked database promised, as the open read it. No batch of this writer is timed below.
     census_fence: Timestamp,
     /// Paces owner-read Beacons after seating, committing a batch or appending a Beacon.
-    idle_since: bijection_effects::Tick,
+    idle_since: logkeeper_effects::Tick,
     /// When the keepers last answered an append of this writer, or when it was seated.
-    answered: bijection_effects::Tick,
+    answered: logkeeper_effects::Tick,
     hold_gate: Option<Arc<rtdb_lineage::lineage::fork_fence::FenceGate>>,
     /// Every record the writer appends reserves its `Lsn` here.
     next: Lsn,
@@ -617,9 +617,9 @@ impl WriterCore {
         Ok(self.require_prefix()?.transactions.head().meta.history_window())
     }
 
-    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
+    pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
 
-    pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.options.wall) }
+    pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -1101,7 +1101,7 @@ fn follower_unavailable() -> Anomaly {
 pub struct FollowedServices {
     pub archive: crate::cut_evidence::ArchiveSource,
     pub protection: Arc<crate::record_protection::LogRecordProtection>,
-    pub monotonic: Arc<dyn bijection_effects::Monotonic>,
+    pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub unpublished_bytes: u64,
@@ -1139,7 +1139,7 @@ pub struct FollowerSeed {
 /// Binds the commitment a decision of the wire request `request` signs. Whoever knows the salt can test guesses of an erased
 /// outcome, so it is drawn at random and never derived from the request.
 fn bind_decision(
-    entropy: &dyn bijection_effects::Entropy, request: Option<rtdb_value::hash::Digest>,
+    entropy: &dyn logkeeper_effects::Entropy, request: Option<rtdb_value::hash::Digest>,
 ) -> Result<Option<rtdb_typed::submit::decision::Binding>> {
     let Some(request) = request else { return Ok(None) };
     let mut salt = [0; 32];

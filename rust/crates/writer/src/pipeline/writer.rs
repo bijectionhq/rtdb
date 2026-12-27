@@ -94,7 +94,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use logkeeper_contract::{Lsn, Predecessor, SegmentId};
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
 use rtdb_row_deadlines::DeadlineStore;
@@ -473,7 +473,7 @@ impl Work {
     /// Whether the append itself can witness the time of this write, asked before the write is ordered.
     fn append_can_witness(
         &self, durable: &ReadSet, seat: &rtdb_log::segment_log::SeatedLog,
-        wall: &dyn bijection_effects::WallClock, meta: &rtdb_fold_persisted::history::DbHead,
+        wall: &dyn logkeeper_effects::WallClock, meta: &rtdb_fold_persisted::history::DbHead,
     ) -> bool {
         // Both `latest_safe_lower()` and `meta.witnessed_lo()` are already widened once.
         let lower = Timestamp(desk_step::later_witness(
@@ -486,14 +486,14 @@ impl Work {
     /// [`Self::append_can_witness`] at the seat of the writer, if it has one.
     fn seat_can_witness(
         &self, durable: &ReadSet, seat: Option<&rtdb_log::segment_log::SeatedLog>,
-        wall: &dyn bijection_effects::WallClock, snapshot: &DecisionSnapshot,
+        wall: &dyn logkeeper_effects::WallClock, snapshot: &DecisionSnapshot,
     ) -> bool {
         seat.is_some_and(|seat| self.append_can_witness(durable, seat, wall, &snapshot.head().meta))
     }
 
     async fn prepare(
         &self, snapshot: &DecisionSnapshot, seat: Option<&rtdb_log::segment_log::SeatedLog>,
-        wall: &dyn bijection_effects::WallClock, features: &'static [&'static str],
+        wall: &dyn logkeeper_effects::WallClock, features: &'static [&'static str],
         buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let mut admission = Admission::read(memory)?;
@@ -507,7 +507,7 @@ impl Work {
             tracing::debug!(target: "rtdb::writer::commit", prepared_witnesses = u64::from(witness.is_some()));
             witness
         };
-        let (reads, witness) = bijection_effects::join2(
+        let (reads, witness) = logkeeper_effects::join2(
             snapshot.prefetch(&self.request, features, &self.claims, authority,
                 self.origin.visibility(), seat.map(|seat| seat.epoch), buffers, &mut admission, None),
             stamp,
@@ -520,7 +520,7 @@ impl Work {
     /// Retained reads and decisions keep their original mark for validation.
     async fn refresh(
         &mut self, snapshot: &DecisionSnapshot, cohort: &RefreshCohort, partial: Option<decisions::Repair>,
-        wall: &dyn bijection_effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
+        wall: &dyn logkeeper_effects::WallClock, features: &'static [&'static str], buffers: &Arc<BufferPool>,
         memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Prefetched> {
         let retained = self.prefetched.take().filter(|p| p.mark.generation == snapshot.mark.generation);
@@ -553,7 +553,7 @@ impl Work {
                 self.origin.visibility(), cohort.seat.as_ref().map(|seat| seat.epoch), buffers, &mut admission, repair).await?;
             Ok::<_, Anomaly>((snapshot.mark, reads, resolved))
         };
-        let (prepared, witness) = bijection_effects::join2(refresh, stamp).await;
+        let (prepared, witness) = logkeeper_effects::join2(refresh, stamp).await;
         let (mark, reads, resolved) = prepared?;
         Ok(Prefetched { mark, durable, reads, resolved, admission, witness })
     }
@@ -575,7 +575,7 @@ impl Work {
 
 /// The latest time that a keeper can stamp an append sent now, if this host's clock may propose one.
 fn append_ceiling(
-    seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn bijection_effects::WallClock,
+    seat: &rtdb_log::segment_log::SeatedLog, wall: &dyn logkeeper_effects::WallClock,
 ) -> Option<Timestamp> {
     seat.append_time(wall.now().as_micros(), seat.log.clock_bounds().max_behind_us)
 }
@@ -691,8 +691,8 @@ pub struct WriterHandle {
     prepare_slots: Arc<tokio::sync::Semaphore>,
     database_id: [u8; 16],
     lineage_keys: rtdb_keys::lineage::LineageKeys,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
-    wall: Arc<dyn bijection_effects::WallClock>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
+    wall: Arc<dyn logkeeper_effects::WallClock>,
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     answer_floor: rtdb_tx::transact::AnswerFloor,
@@ -921,8 +921,8 @@ impl WriterHandle {
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { &self.lineage_keys }
-    pub fn monotonic(&self) -> Arc<dyn bijection_effects::Monotonic> { Arc::clone(&self.monotonic) }
-    pub fn wall(&self) -> Arc<dyn bijection_effects::WallClock> { Arc::clone(&self.wall) }
+    pub fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.monotonic) }
+    pub fn wall(&self) -> Arc<dyn logkeeper_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
@@ -1095,7 +1095,7 @@ impl WriterHandle {
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,
             });
-            let (result, progress) = bijection_effects::join2(submitted, progress).await;
+            let (result, progress) = logkeeper_effects::join2(submitted, progress).await;
             let result = match result {
                 Err(error) if Reordering::waits_on(&error) => {
                     Box::pin(self.reorder(&mut reordering, &mut applied, error)).await?;
@@ -1406,7 +1406,7 @@ impl WriterHandle {
         let memory = Arc::clone(&self.prefetch_memory);
         // Keep the FIFO reservation on the submitting task. A cancelled
         // preparation cannot enqueue a write, even if its child just finished.
-        bijection_effects::spawn_joined(self.monotonic.as_ref(), async move {
+        logkeeper_effects::spawn_joined(self.monotonic.as_ref(), async move {
             let _permit = permit;
             match work.prepare(&snapshot.decision, Some(&snapshot.seat), wall.as_ref(), features, &buffers, &memory).await {
                 Ok(reads) => work.prefetched = Some(reads),
@@ -2786,7 +2786,7 @@ impl Sources<Turns, WriterNews> for WriterDesk {
     }
 }
 
-fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
+fn wake_at(clock: &Arc<dyn logkeeper_effects::Monotonic>, due: Tick, upkeep: Upkeep) -> BoxFuture<'static, WriterNews> {
     let clock = Arc::clone(clock);
     async move {
         clock.sleep_until(due).await;
@@ -2795,7 +2795,7 @@ fn wake_at(clock: &Arc<dyn bijection_effects::Monotonic>, due: Tick, upkeep: Upk
 }
 
 fn wake_after(
-    clock: &Arc<dyn bijection_effects::Monotonic>, delay: std::time::Duration, page: PageUpkeep,
+    clock: &Arc<dyn logkeeper_effects::Monotonic>, delay: std::time::Duration, page: PageUpkeep,
 ) -> BoxFuture<'static, WriterNews> {
     let clock = Arc::clone(clock);
     async move {
@@ -2806,7 +2806,7 @@ fn wake_after(
 
 /// The upkeep that the plan of this turn gave a time to.
 fn planned_sources(
-    clock: &Arc<dyn bijection_effects::Monotonic>, dues: &Dues,
+    clock: &Arc<dyn logkeeper_effects::Monotonic>, dues: &Dues,
 ) -> impl Iterator<Item = (WriterSource, BoxFuture<'static, WriterNews>)> {
     [
         dues.idle_cut.map(|due| (WriterSource::IdleCut, wake_at(clock, due, Upkeep::IdleCut))),
@@ -3444,9 +3444,9 @@ fn binding_caller_end(
 }
 
 fn binding_park_end(
-    now: bijection_effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
-    previous_end: Option<bijection_effects::Tick>,
-) -> bijection_effects::Tick {
+    now: logkeeper_effects::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
+    previous_end: Option<logkeeper_effects::Tick>,
+) -> logkeeper_effects::Tick {
     use std::time::Duration;
 
     // X8 plus one owner failover interval.

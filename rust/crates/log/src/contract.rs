@@ -80,7 +80,7 @@ mod tests {
     use logkeeper::{LogConfig, MemoryRegisters};
     use logkeeper_contract::{Clock, NodeId, Refusal};
     use logkeeper_testkit::MemorySegmentKeys;
-    use bijection_effects::Skew;
+    use logkeeper_effects::Skew;
     use rtdb_effects::{deterministic::CallFault, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::TraceOutcome};
     use rtdb_value::error::Anomaly;
 

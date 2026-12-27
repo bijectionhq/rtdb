@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
 use rtdb_budget::lru::Lru;
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_store::register::{Cell, Db, Millis, Pool, Tagged};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 

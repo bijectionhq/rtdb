@@ -11,7 +11,7 @@ verify = true
 
 [features]
 verus = [
-    "bijection-effects/verus",
+    "logkeeper-effects/verus",
     "rtdb-blob/verus",
     "rtdb-effects/verus",
     "rtdb-keys/verus",
@@ -19,7 +19,7 @@ verus = [
 ]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
 rtdb-blob.workspace = true

@@ -4,7 +4,7 @@
 //! what kind of decision stands at which version, and learns nothing of the body.
 use std::io;
 
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Record, SegmentId};
 use rtdb_history::{

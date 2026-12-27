@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use logkeeper_contract::{
     AppendExpectation, AppendSettlement, BatchSeal, BoxFuture, Checkpoint, D_SEG, Digest32,
     DurablePoint, EndCause, Head, HeadLease, HeadVersion, EvidenceVerifier, LeaseClock, LeaseStart, LiveSettlement, Lsn, Next, ReadResult, Record, Refusal, Sealed,
@@ -135,7 +135,7 @@ pub struct Seat {
     pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
     /// The clock the head lease is measured on, which keeps counting while the host is suspended
-    /// ([`bijection_effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
+    /// ([`logkeeper_effects::Monotonic::through_suspend`]). `runtime_now` stops during a suspend, so it never ends the lease;
     /// a seat without this clock holds no head lease.
     lease_clock: Option<SeatLease>,
     /// A seat with this gate sends only after its current segment's registration is acknowledged.
@@ -698,8 +698,8 @@ impl Seat {
         self.attributed_to.map_or(stand.segment.genesis.log_ref.log.0, |logical| logical.as_u128())
     }
 
-    pub(crate) fn append_tick(&self) -> bijection_effects::Tick {
-        bijection_effects::Tick::from_std((self.runtime_now)())
+    pub(crate) fn append_tick(&self) -> logkeeper_effects::Tick {
+        logkeeper_effects::Tick::from_std((self.runtime_now)())
     }
 
     /// The node's capacity estimator this seat's appends feed, if it has one.
@@ -2756,7 +2756,7 @@ mod tests {
         assert_eq!(seat.send(Lsn(at.0 + 1), record(), AppendKind::Other, verifier).await.err(), Some(Refusal::Fenced.into()));
     }
 
-    struct DelayedAck(Box<dyn Writer>, Arc<dyn bijection_effects::Monotonic>, fn(u64) -> Duration);
+    struct DelayedAck(Box<dyn Writer>, Arc<dyn logkeeper_effects::Monotonic>, fn(u64) -> Duration);
 
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
@@ -3120,15 +3120,15 @@ mod tests {
     struct Suspended(Arc<dyn Monotonic>, Arc<std::sync::atomic::AtomicU64>);
 
     impl Monotonic for Suspended {
-        fn now(&self) -> bijection_effects::Tick { self.0.now() }
+        fn now(&self) -> logkeeper_effects::Tick { self.0.now() }
 
-        fn sleep_until(&self, deadline: bijection_effects::Tick) -> bijection_effects::Pause<'_> {
+        fn sleep_until(&self, deadline: logkeeper_effects::Tick) -> logkeeper_effects::Pause<'_> {
             self.0.sleep_until(deadline)
         }
 
-        fn yield_now(&self) -> bijection_effects::Pause<'_> { self.0.yield_now() }
+        fn yield_now(&self) -> logkeeper_effects::Pause<'_> { self.0.yield_now() }
 
-        fn cooperate(&self) -> bijection_effects::Pause<'_> { self.0.cooperate() }
+        fn cooperate(&self) -> logkeeper_effects::Pause<'_> { self.0.cooperate() }
 
         fn through_suspend(&self) -> Option<Duration> {
             let suspended = Duration::from_millis(self.1.load(std::sync::atomic::Ordering::SeqCst));

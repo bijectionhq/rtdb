@@ -10320,7 +10320,7 @@ rust/crates/embedded/src/log.rs	retire	shell	has the keeper confirm a checkpoint
 rust/crates/embedded/src/log.rs	roll	shell	reseals the segment and begins the next one
 rust/crates/embedded/src/log.rs	root_below	shell	maps the signed predecessor to a root after log_w33_step::covers_end checks its coverage
 rust/crates/embedded/src/log.rs	said	shell	maps an error of the log to the four answers that log_w33_step knows
-rust/crates/embedded/src/log.rs	send	shell	awaits the reply through bijection_effects::within and sends failures to log_w33_step::failure
+rust/crates/embedded/src/log.rs	send	shell	awaits the reply through logkeeper_effects::within and sends failures to log_w33_step::failure
 rust/crates/embedded/src/log.rs	settle	shell	maps the settlement of the log; Claim::admitted_tip judges the batch
 rust/crates/embedded/src/log.rs	settle_append	shell	maps the outcome of one send; log_w33_step::grown counts the bytes
 rust/crates/embedded/src/log.rs	spans_below	shell	log_w33_step::reach decides for each segment, and first_uncovered where the oldest one begins

@@ -7,7 +7,7 @@ mod points;
 use std::{sync::Arc, time::Duration};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use bijection_effects::{Monotonic, Tick, WallClock};
+use logkeeper_effects::{Monotonic, Tick, WallClock};
 use rtdb_effects::Effects;
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_net::Network;

@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use logkeeper_contract::Head;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HomeWriter, Membership, WriterPeer}};
 use rtdb_cell_records::{records::ControlRecords, timing::wall_millis};
-use bijection_effects::WallClock;
+use logkeeper_effects::WallClock;
 use rtdb_keys::family_head::recovery::cell::DatabaseCut;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, Kind, Result};

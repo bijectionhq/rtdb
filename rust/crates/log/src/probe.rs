@@ -14,7 +14,7 @@ mod probe_step;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use logkeeper_contract::{Birth, Digest32, HeadReads, Heads, Lsn, Next, NodeId, SealEnvelope, SegmentId};
 use rtdb_domain::{names::CellName, placement::{DbRef, PoolId}};
 use rtdb_effects::HeldSince;

@@ -17,7 +17,7 @@ use rtdb_database::serving::ServingAttachment;
 use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     catalog: Arc<LocalCatalog<A>>,
     name: String,
     attachment: Weak<A>,
@@ -29,7 +29,7 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
 
 impl<A: ServingAttachment> HeldQueryDelivery<A> {
     pub fn new(
-        monotonic: Arc<dyn bijection_effects::Monotonic>,
+        monotonic: Arc<dyn logkeeper_effects::Monotonic>,
         catalog: Arc<LocalCatalog<A>>,
         producer: &Arc<A>,
         inflight: InflightBasis,

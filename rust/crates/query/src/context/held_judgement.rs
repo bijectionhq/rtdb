@@ -13,7 +13,7 @@
 use std::{future::Future, pin::pin, sync::Arc, time::Duration};
 
 use futures::future::{Either, select};
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use parking_lot::Mutex;
 use rtdb_effects::HeldSince;
 use rtdb_fold_core::erasure::EraseInflight;

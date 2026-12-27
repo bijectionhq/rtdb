@@ -4,7 +4,7 @@
 //! blocks its runtime cannot stop them.
 use std::{future::Future, io, sync::{Arc, mpsc}};
 
-use bijection_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
+use logkeeper_effects::{Monotonic, Pause, Spawned, Task, Tick, WallTime, Work};
 use logkeeper::NodePorts;
 use logkeeper_contract::{Clock as _, ClusterId, GroupId, GroupRef, Key32, OwnerGroup, ScopeId};
 use logkeeper_local::{InstallationId, LocalConfig, LocalLog};

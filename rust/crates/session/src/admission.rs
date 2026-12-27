@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use {
     rtdb_budget::memory::MemoryBudget,
     rtdb_database::read_selector::ReadSelector,
-    bijection_effects::WallTime,
+    logkeeper_effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
     rtdb_value::{error::{Anomaly, Key, Result, WriteEnd}, timestamp::Timestamp},
 };
@@ -349,7 +349,7 @@ impl Admitted<'_> {
         Ok((page, delivery))
     }
 
-    async fn check_delivery_after_read(&self, snapshot: bijection_effects::Tick) -> Result<()> {
+    async fn check_delivery_after_read(&self, snapshot: logkeeper_effects::Tick) -> Result<()> {
         let ports = &self.ports;
         assert!(snapshot <= ports.node.monotonic().now(), "the change-feed snapshot precedes the final authority check");
         ports.principal.revalidate(ports.node.now()).await?;

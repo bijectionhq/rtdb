@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_crypto::ConnectionProof;
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 
 fn single_header<'a>(headers: &'a http::HeaderMap, name: &str, duplicate: &'static str) -> Result<Option<&'a http::HeaderValue>, Status> {
     let mut values = headers.get_all(name).iter();

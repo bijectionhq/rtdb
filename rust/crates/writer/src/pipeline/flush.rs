@@ -396,7 +396,7 @@ pub(super) struct RetentionPlan {
     consumed: rtdb_log::segment_log::ImageEnd,
     objects: Option<DeadlineStore>,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn bijection_effects::Monotonic>,
+    clock: Arc<dyn logkeeper_effects::Monotonic>,
     #[cfg(test)]
     gate: Option<Arc<tokio::sync::Barrier>>,
 }
@@ -3500,7 +3500,7 @@ pub fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomal
 /// A catalog page cache sized from `cache_bytes` and charged
 /// to the database's memory budget. No page outlives [`rtdb_fold_persisted::catalog::PAGE_AGE`] in it.
 pub fn page_cache(
-    bytes: u64, memory: &Arc<MemoryBudget>, monotonic: &Arc<dyn bijection_effects::Monotonic>,
+    bytes: u64, memory: &Arc<MemoryBudget>, monotonic: &Arc<dyn logkeeper_effects::Monotonic>,
 ) -> Arc<PageCache> {
     PageCache::funding_reads_from(memory.scope_with_limit(usize::try_from(bytes).unwrap_or(usize::MAX)), Arc::clone(memory))
         .ageing(Arc::clone(monotonic))
@@ -3720,7 +3720,7 @@ pub(super) mod publication_tests {
                 pipeline.transact(put(2, 2, "concurrent")).await.unwrap();
                 gate.wait().await;
             };
-            let (replan, ()) = bijection_effects::join2(publish, foreground).await;
+            let (replan, ()) = logkeeper_effects::join2(publish, foreground).await;
             assert!(replan.unwrap());
             assert_eq!(pipeline.job_root().await.unwrap().unwrap().digest, root.digest);
             let stale = pipeline.accept_job(request, JobReply::Built(lost)).await.unwrap();

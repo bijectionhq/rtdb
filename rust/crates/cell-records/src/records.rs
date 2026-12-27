@@ -7,7 +7,7 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use crate::standing::ReceiptKey;
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_database::attached::TenantAccess;
 use rtdb_history::lineage::{AdmittedDigest, AdmittedTerms, AudienceSeed, BirthStatement, BirthTerms, LineagePolicy, UNBORN_HOLD_MICROS};
 use rtdb_identity::issuer_records::PoolDomainRecord;

@@ -930,7 +930,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 }
             }
         };
-        bijection_effects::within(clock, bound, wait).await.unwrap_or(Ok(AdvanceWait::Elapsed))
+        logkeeper_effects::within(clock, bound, wait).await.unwrap_or(Ok(AdvanceWait::Elapsed))
     }
 }
 

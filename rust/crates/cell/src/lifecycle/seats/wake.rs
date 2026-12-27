@@ -161,7 +161,7 @@ impl Seats {
                 let ledgers = LedgerReads::of(self.databases.opener());
                 let roots = self.databases.opener().parent_roots();
                 // Logkeeper seals over a root that it cannot read, so the root of a parked head is read back here, before any seal.
-                let (moving, refusal, parked) = bijection_effects::join3(
+                let (moving, refusal, parked) = logkeeper_effects::join3(
                     log.require_not_moving(&current.head), ledgers.refusal(db, &current.head.value),
                     roots.image_of_head(&log.db, &current.head),
                 ).await;

@@ -4,7 +4,7 @@
 //! reads what the stream tells of it. No task drives the stream: one of the followers that wait does, for all of them.
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::Tick;
+use logkeeper_effects::Tick;
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_adapter_api::typed;

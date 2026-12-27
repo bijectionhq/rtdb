@@ -38,7 +38,7 @@ use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange,
 };
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_value::coord::{DatabaseId, Version};
 

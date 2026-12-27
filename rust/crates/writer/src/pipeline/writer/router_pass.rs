@@ -30,7 +30,7 @@ const FLUSHES: usize = 4;
 
 struct RouterPass<'a> {
     epoch: u64,
-    started: bijection_effects::Tick,
+    started: logkeeper_effects::Tick,
     cancellation: &'a CancellationToken,
     worked: bool,
     /// Its time ended before its work.

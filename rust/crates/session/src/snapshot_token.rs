@@ -14,7 +14,7 @@
 mod named;
 
 use base64::Engine as _;
-use bijection_effects::Entropy;
+use logkeeper_effects::Entropy;
 use rtdb_database::read_selector::{ReadPoint, ReadSelector};
 use rtdb_query::CommittedCapture;
 use rtdb_value::{

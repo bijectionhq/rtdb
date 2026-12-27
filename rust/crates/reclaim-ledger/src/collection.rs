@@ -1136,7 +1136,7 @@ pub const MAX_SEGMENT_DROP_RETRIES_PER_PASS: usize = 16;
 const KEY_RECOVERY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 async fn recover_key_step<T>(log: &DatabaseLog, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-    bijection_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, work).await
+    logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, work).await
         .unwrap_or_else(|| Err(rtdb_log::log_error(Refusal::Unreachable)))
 }
 
@@ -2428,7 +2428,7 @@ impl<'a> CollectionRecords<'a> {
                 // A timed-out probe fills its slot without authorizing a follow.
                 // Its identity stays pending and later slots can now dispatch.
                 let probe = log.segment_key_state(&log.db, SegmentId(id.as_u128()));
-                let state = bijection_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
+                let state = logkeeper_effects::within(log.monotonic().as_ref(), KEY_RECOVERY_WAIT, probe).await
                     .unwrap_or(SegmentKeyState::Inaccessible(Refusal::Unreachable));
                 Event::Probed(index, state)
             }));
@@ -3419,7 +3419,7 @@ mod tests {
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
         let scope = placed_in("test");
         let log = PoolLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
+            std::sync::Arc::new(logkeeper_effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
@@ -3486,7 +3486,7 @@ mod tests {
         clock.set_target_lower(100);
         let clock = Arc::new(clock);
         let reopen = || rtdb_log::PoolLog::over(
-            Arc::new(bijection_effects::Host::new()), clock.clone(), clock.clone(),
+            Arc::new(logkeeper_effects::Host::new()), clock.clone(), clock.clone(),
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
             rtdb_log::CellLimits::TEST_DEFAULT,
             placed_in("test"),
@@ -3649,7 +3649,7 @@ mod tests {
         clock.set_target_lower(10);
         let scope = placed_in("cell");
         let log = rtdb_log::DatabaseLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
+            std::sync::Arc::new(logkeeper_effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
@@ -5335,7 +5335,7 @@ mod tests {
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
         let scope = placed_in("cell");
         let db_log = rtdb_log::DatabaseLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
+            std::sync::Arc::new(logkeeper_effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),
@@ -5655,7 +5655,7 @@ mod tests {
         let clock = Arc::new(AuthenticTestClock::new(ClockBounds::DEFAULT));
         let scope = placed_in("test");
         let db_log = rtdb_log::DatabaseLog::over(
-            std::sync::Arc::new(bijection_effects::Host::new()),
+            std::sync::Arc::new(logkeeper_effects::Host::new()),
             Arc::clone(&clock),
             Arc::clone(&clock) as Arc<dyn logkeeper_contract::SegmentKeys>,
             Arc::new(logkeeper_contract::NoneRetired::new(Arc::clone(&clock) as _)),

@@ -10,7 +10,7 @@ use std::{
     task::{Context, Poll}, time::Duration,
 };
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_database::delivery::egress::StreamEgress;
 
 use rtdb_value::{ending::WriteState, error::Anomaly};

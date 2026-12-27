@@ -24,7 +24,7 @@ use rtdb_cell_records::records::{
 };
 use rtdb_cell::residency::Residency;
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};

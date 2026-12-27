@@ -194,7 +194,7 @@ struct CapabilityGate<'a> {
     access: &'a HeadAccess,
     capability: &'a AdmittedCapability,
     member: Option<rtdb_domain::tenant::TenantMember<'a>>,
-    now: bijection_effects::WallTime,
+    now: logkeeper_effects::WallTime,
     readable: std::collections::BTreeMap<Db, bool>,
 }
 

@@ -2,7 +2,7 @@
 //! A standalone database keeps typed decisions instead, see [`crate::Directory`] and `log`.
 use std::{fs::File, io};
 
-use bijection_effects::WallTime;
+use logkeeper_effects::WallTime;
 use logkeeper_contract::Key32;
 use logkeeper_local::{Journal as LocalLog, PublicationError, simulation};
 pub use logkeeper_local::simulation::{Disk, File as SimFile};

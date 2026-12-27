@@ -48,7 +48,7 @@ use journal::{ServedLog, ServedLogError};
 pub use ledger::{RevocationIncident, ServedClaim};
 use ledger::{MAX_LINEAGE_WALK, ServedLedger, ServedRecord, TailEnd};
 
-use bijection_effects::Monotonic;
+use logkeeper_effects::Monotonic;
 use logkeeper_contract::{
     BoxFuture, ClockBounds, EvidenceVerifier, Head, HeadReads, Heads, LogId, LogRef, Lsn, Member, NodeId, SegmentId, SegmentReads,
 };
@@ -716,7 +716,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_served_log_fence_waits_on_the_injected_port_at_the_cells_rate() {
-        use bijection_effects::{Pause, Tick};
+        use logkeeper_effects::{Pause, Tick};
         struct Clock(Tick, Mutex<Vec<Duration>>);
         impl Monotonic for Clock {
             fn now(&self) -> Tick { self.0 }

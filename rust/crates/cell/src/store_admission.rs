@@ -11,7 +11,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use bijection_effects::{Monotonic, Tick};
+use logkeeper_effects::{Monotonic, Tick};
 use logkeeper_contract::{BoxFuture, ReadResult, Refusal};
 use rtdb_cell_records::records::{ControlRecords, STORE_ADMISSION_TERM_MICROS};
 use rtdb_domain::names::CellName;

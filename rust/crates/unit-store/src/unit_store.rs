@@ -1869,7 +1869,7 @@ pub(crate) struct ProviderBackend {
 }
 
 impl ProviderBackend {
-    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>, entropy: &dyn bijection_effects::Entropy) -> Result<()> {
+    async fn put_sealed(&self, key: &ObjectKey, bytes: Bytes, staging: UploadStaging<'_>, entropy: &dyn logkeeper_effects::Entropy) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 let _ = self.units.publish(key, bytes).await?;
@@ -1882,7 +1882,7 @@ impl ProviderBackend {
         }
     }
 
-    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>, entropy: &dyn bijection_effects::Entropy) -> Result<()> {
+    async fn put_sealed_file(&self, key: &ObjectKey, source: &SealedSpool, staging: UploadStaging<'_>, entropy: &dyn logkeeper_effects::Entropy) -> Result<()> {
         match staging {
             UploadStaging::Plain => {
                 // The receipt states the digest of the sealed bytes. The upload hashes what it read back from the local
@@ -2154,7 +2154,7 @@ mod tests {
 
     #[tokio::test]
     async fn refused_entropy_leaves_publication_and_record_unallocated() {
-        use bijection_effects::{Entropy, EntropyFailed};
+        use logkeeper_effects::{Entropy, EntropyFailed};
         struct Refuse;
         impl Entropy for Refuse {
             fn fill_bytes(&self, _: &mut [u8]) -> std::result::Result<(), EntropyFailed> { Err(EntropyFailed) }

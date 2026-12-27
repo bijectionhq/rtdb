@@ -10,7 +10,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, bijection_effects::Monotonic};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}}, logkeeper_effects::Monotonic};
 use crate::residency::{Holdings, JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
 use crate::residency::occupancy;
 use crate::residency::held_step::{Asking, AskingAct, AskingNews};
@@ -317,11 +317,11 @@ impl NodeServing {
     }
 
     pub(super) fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> { self.databases.collection().incidents() }
-    pub(super) fn entropy(&self) -> &dyn bijection_effects::Entropy {
+    pub(super) fn entropy(&self) -> &dyn logkeeper_effects::Entropy {
         self.databases.opener().store().keys().entropy().as_ref()
     }
 
-    pub(super) fn monotonic(&self) -> &dyn bijection_effects::Monotonic { self.monotonic.as_ref() }
+    pub(super) fn monotonic(&self) -> &dyn logkeeper_effects::Monotonic { self.monotonic.as_ref() }
     pub(super) fn next_deadline(&self) -> Option<Instant> { self.residency.holdings.lock().next_due() }
     pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 
@@ -1264,7 +1264,7 @@ impl NodeServing {
     }
 
     /// The right of a caller whose certificate ends at `deadline`.
-    pub(crate) fn right_until(&self, deadline: bijection_effects::Tick) -> DispatchBudget {
+    pub(crate) fn right_until(&self, deadline: logkeeper_effects::Tick) -> DispatchBudget {
         DispatchBudget::until(&self.monotonic, deadline)
     }
 

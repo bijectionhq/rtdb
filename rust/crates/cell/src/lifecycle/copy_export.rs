@@ -4,7 +4,7 @@ mod copy_export_step;
 
 use std::sync::Arc;
 
-use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
+use logkeeper_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
     actor,

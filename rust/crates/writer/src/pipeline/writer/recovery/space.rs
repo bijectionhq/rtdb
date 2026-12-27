@@ -20,7 +20,7 @@ pub(in crate::pipeline) use lasting::SpaceAct;
 struct Place {
     segment: Lsn,
     root: Option<Lsn>,
-    answered: bijection_effects::Tick,
+    answered: logkeeper_effects::Tick,
 }
 
 struct Mark {

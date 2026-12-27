@@ -301,8 +301,8 @@ mod tests {
         #[derive(Default)]
         struct Draws(AtomicUsize);
 
-        impl bijection_effects::Entropy for Draws {
-            fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), bijection_effects::EntropyFailed> {
+        impl logkeeper_effects::Entropy for Draws {
+            fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_effects::EntropyFailed> {
                 let draw = [1u64 << 62, 3u64 << 62][self.0.fetch_add(1, Ordering::Relaxed)];
                 dest.copy_from_slice(&draw.to_le_bytes());
                 Ok(())

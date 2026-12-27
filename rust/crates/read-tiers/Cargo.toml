@@ -11,10 +11,10 @@ verify = true
 
 [features]
 sim = []
-verus = ["bijection-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

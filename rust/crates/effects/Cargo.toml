@@ -13,11 +13,11 @@ verify = true
 deterministic = ["tokio/test-util"]
 buggify = []
 sancov = []
-verus = ["bijection-effects/verus", "logkeeper-law/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "logkeeper-law/verus", "rtdb-value/verus"]
 
 [dependencies]
 fault-sites.workspace = true
-bijection-effects = { workspace = true, features = ["host"] }
+logkeeper-effects = { workspace = true, features = ["host"] }
 libc = "0.2"
 logkeeper-law.workspace = true
 rtdb-value.workspace = true

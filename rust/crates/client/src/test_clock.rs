@@ -1,5 +1,5 @@
 //! The paused clock of a Tokio test as the clock of the client.
-use bijection_effects::{Monotonic, Pause, Tick};
+use logkeeper_effects::{Monotonic, Pause, Tick};
 use tokio::time::Instant;
 
 pub(crate) struct TestClock;

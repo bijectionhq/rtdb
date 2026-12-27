@@ -170,7 +170,7 @@ It names the cursor that it follows, `after`, and the cut that it reaches, `thro
 ## What the hosted client does
 
 It holds no clock and no randomness of its own.
-`Effects` brings both, as ports of `bijection-effects`.
+`Effects` brings both, as ports of `logkeeper-effects`.
 No object of it spawns a task. The work of a call is done while its caller waits, and stops when the caller does.
 The connections are the exception, which tonic drives on the runtime over the network of the `Origin`.
 

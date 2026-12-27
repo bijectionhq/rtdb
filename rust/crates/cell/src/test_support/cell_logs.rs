@@ -40,7 +40,7 @@ pub fn unordered_drop() -> rtdb_cell_records::records::DropRecord {
 #[derive(Clone)]
 pub struct CellLogs {
     keepers: KeeperCell,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
+    monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     limits: CellLimits,
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
@@ -67,7 +67,7 @@ impl CellLogs {
     }
 
     fn on(
-        keepers: KeeperCell, monotonic: Arc<dyn bijection_effects::Monotonic>, storage: DatabaseOpener,
+        keepers: KeeperCell, monotonic: Arc<dyn logkeeper_effects::Monotonic>, storage: DatabaseOpener,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>,
     ) -> Self {
         Self { keepers, monotonic, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, scoped_heads: false }

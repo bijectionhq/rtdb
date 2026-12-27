@@ -12,10 +12,10 @@ verify = true
 [features]
 # The cell-less authenticator, which only tests open: every serving node is placed in a cell.
 test-support = ["rtdb-principal/test-support"]
-verus = ["bijection-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-principal/verus", "rtdb-trust/verus", "rtdb-value/verus"]
+verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-principal/verus", "rtdb-trust/verus", "rtdb-value/verus"]
 
 [dependencies]
-bijection-effects.workspace = true
+logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true
 base64.workspace = true
