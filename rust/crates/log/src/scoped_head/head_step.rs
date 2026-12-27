@@ -236,3 +236,48 @@ pub(super) fn told_predecessor<T>(hot: bool, epoch: u64, held: Option<(u64, T)>)
         None => None,
     }
 }
+
+/// Only a lost comparison lets the publisher try again on a fresh head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match reply {
+        Ok(_) => Ok(true),
+        Err((lost, error)) => if lost { Ok(false) } else { Err(error) },
+    },
+))]
+pub(super) fn publication_reply_step<T, E>(reply: Result<T, (bool, E)>) -> Result<bool, E> {
+    match reply {
+        Ok(_) => Ok(true),
+        Err((true, _)) => Ok(false),
+        Err((false, error)) => Err(error),
+    }
+}
+
+/// A missing head and a failed read both leave retirement unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match read { Ok(head) => head, Err(_) => None },
+))]
+pub(super) fn retirement_read_step<T, E>(read: Result<Option<T>, E>) -> Option<T> {
+    match read {
+        Ok(head) => head,
+        Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_lost_publication_retries() {
+        assert_eq!(publication_reply_step::<_, u8>(Ok(7)), Ok(true));
+        assert_eq!(publication_reply_step::<(), _>(Err((true, 8))), Ok(false));
+        assert_eq!(publication_reply_step::<(), _>(Err((false, 9))), Err(9));
+    }
+
+    #[test]
+    fn only_a_present_head_can_settle_retirement() {
+        assert_eq!(retirement_read_step::<_, ()>(Ok(Some(7))), Some(7));
+        assert_eq!(retirement_read_step::<u8, ()>(Ok(None)), None);
+        assert_eq!(retirement_read_step::<u8, _>(Err(9)), None);
+    }
+}

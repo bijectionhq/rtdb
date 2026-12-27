@@ -13,6 +13,7 @@ use rtdb_value::format_tag;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
+use birth_step::FinishError;
 
 const GATE: &[u8] = format_tag::named(b"rtdb/birth-gate/v1\0");
 const SLOT: &[u8] = format_tag::named(b"rtdb/birth-slot/v1\0");
@@ -54,6 +55,15 @@ enum Permission {
     Observe { generation: u64, tag: Tag },
 }
 
+fn finish_error(error: RegisterError) -> FinishError<RegisterError> {
+    match error {
+        RegisterError::Lost => FinishError::Lost,
+        RegisterError::Ambiguous => FinishError::Ambiguous,
+        RegisterError::Denied { .. } | RegisterError::Busy => FinishError::Refused(error),
+        RegisterError::Unprovisioned { .. } | RegisterError::Failed(_) => FinishError::Failed,
+    }
+}
+
 /// What a helper found out about one slot.
 enum Turn {
     /// The slot holds these bytes already.
@@ -87,12 +97,10 @@ impl ScopedHeadRegisters {
     pub(super) async fn publish_birth_head(&self, key: &str, initial: Bytes) -> Result<Tag, RegisterError> {
         let slots = self.initial_slots(key, &initial)?;
         match self.store.put_if(key, gate(0, &initial), Condition::Absent).await {
-            Ok(_) => match self.finish_birth(key, &initial, slots, Permission::Create(0)).await {
-                Ok(tag) => return Ok(tag),
-                Err(RegisterError::Lost | RegisterError::Ambiguous) => {}
-                Err(error @ (RegisterError::Denied { .. } | RegisterError::Busy)) => return Err(error),
-                Err(_) => return Err(RegisterError::Ambiguous),
-            },
+            Ok(_) => {
+                let reply = self.finish_birth(key, &initial, slots, Permission::Create(0)).await.map_err(finish_error);
+                if let Some(tag) = birth_step::finish_reply_step(reply, RegisterError::Ambiguous)? { return Ok(tag); }
+            }
             Err(RegisterError::Ambiguous) => {}
             Err(RegisterError::Lost) => {
                 self.finish_winner(key).await;

@@ -11,6 +11,8 @@
     "rust/crates/log/src/scoped_head.rs"
   ],
   "required_functions": {
+    "proof::head_step::retirement_read_step": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::publication_reply_step": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::coherent": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::seal_over": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::claims": "rust/crates/log/src/scoped_head/head_step.rs",
@@ -27,6 +29,40 @@
     "proof::head_step::readable": "rust/crates/log/src/scoped_head/head_step.rs"
   },
   "controls": {
+    "log_retirement_drops_readback": {
+      "defect": "Discards the head that would settle a retirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "        Ok(head) => head,",
+          "replace": "        Ok(_head) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "retirement_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_birth_credits_lost_comparison": {
+      "defect": "Credits a birth that lost the head comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Err((true, _)) => Ok(false),",
+          "replace": "Err((true, _)) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "publication_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cut_past_the_head_is_read": {
       "defect": "A cut that names a batch past the recorded end counts as sound.",
       "mutate": [

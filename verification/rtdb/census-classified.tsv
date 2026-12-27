@@ -23544,7 +23544,7 @@ rust/crates/log/src/scoped_head.rs	opened_by	shell	thin predicate/accessor over 
 rust/crates/log/src/scoped_head.rs	order_time	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/scoped_head.rs	original_time	shell	reads and verifies the pending original of a terminal record
 rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
-rust/crates/log/src/scoped_head.rs	publish_birth	shell	Retries a lost head comparison with a freshly read birth_write proposal.
+rust/crates/log/src/scoped_head.rs	publish_birth	shell	Reads a fresh proposal on the lost comparison selected by publication_reply_step.
 rust/crates/log/src/scoped_head.rs	publish_last_restore	shell	Repeats write_last_restore over a fresh head until it lands or the attempts are used up.
 rust/crates/log/src/scoped_head.rs	publishable_birth	shell	Uses is_publishable to guard the encoder for created and forked births.
 rust/crates/log/src/scoped_head.rs	put_if	shell	thin adapter delegating to log contract or runtime primitives
@@ -23564,7 +23564,7 @@ rust/crates/log/src/scoped_head.rs	require_unfenced_annex	shell	Decodes the anne
 rust/crates/log/src/scoped_head.rs	restore_read_error	shell	refusal::read_elsewhere decides; thin structural adapter
 rust/crates/log/src/scoped_head.rs	resume_certification	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/scoped_head.rs	resume_refusal	shell	thin adapter delegating to log contract or runtime primitives
-rust/crates/log/src/scoped_head.rs	retire_unborn	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	retire_unborn	shell	Takes the head from retirement_read_step and compares the stored retirement with the requested receipt.
 rust/crates/log/src/scoped_head.rs	retired_unborn	shell	Validates the receipt child against the physical key before formatting the retired-unborn refusal.
 rust/crates/log/src/scoped_head.rs	selected	shell	Borrows the public, restore base or staged bytes named by the observation.
 rust/crates/log/src/scoped_head.rs	selected_move	shell	Decodes the annex and resolves its selected Move control, distinguishing damaged bytes from a missing control.
@@ -23588,6 +23588,7 @@ rust/crates/log/src/scoped_head.rs	written_policy	shell	head_step::combine_polic
 rust/crates/log/src/scoped_head.rs	written_under	shell	head_step::readable decides; thin structural adapter
 rust/crates/log/src/scoped_head/birth_gate.rs	check_marker	shell	reads the generation of a marker; birth_step::marker_stands decides
 rust/crates/log/src/scoped_head/birth_gate.rs	finish_birth	shell	stages each slot, reads the gate again and replaces only exact tags; check_marker refuses a later marker
+rust/crates/log/src/scoped_head/birth_gate.rs	finish_error	shell	Projects each register failure into the corresponding finish category.
 rust/crates/log/src/scoped_head/birth_gate.rs	finish_head	shell	reads the key for a writer and passes what it holds to past_gate
 rust/crates/log/src/scoped_head/birth_gate.rs	finish_winner	shell	finishes the birth that a definite loss found; the loss stands whatever that does
 rust/crates/log/src/scoped_head/birth_gate.rs	gate	shell	encodes the generation and exact stamped initial head behind the gate tag
@@ -23599,7 +23600,7 @@ rust/crates/log/src/scoped_head/birth_gate.rs	logical	shell	answers the initial 
 rust/crates/log/src/scoped_head/birth_gate.rs	marker	shell	encodes one generation behind the private slot tag
 rust/crates/log/src/scoped_head/birth_gate.rs	open_gate	shell	decodes the generation and initial head slice behind the gate tag
 rust/crates/log/src/scoped_head/birth_gate.rs	past_gate	shell	finishes the gate that stands at the key and reads again after a loss, a bounded number of times
-rust/crates/log/src/scoped_head/birth_gate.rs	publish_birth_head	shell	creates the gate and finishes its birth; every doubt goes to settled_birth, and a denial or backoff is returned
+rust/crates/log/src/scoped_head/birth_gate.rs	publish_birth_head	shell	Creates the gate, applies finish_reply_step and reads the exact head on uncertainty or a lost finish.
 rust/crates/log/src/scoped_head/birth_gate.rs	publish_read_birth	shell	finishes a gate read earlier and answers its tag only for the same head
 rust/crates/log/src/scoped_head/birth_gate.rs	settled_birth	shell	reads the key again and accepts only the exact head
 rust/crates/log/src/scoped_head/birth_gate.rs	slot_turn	shell	reads one slot, and raises the gate by one conditional put before a marker may be created

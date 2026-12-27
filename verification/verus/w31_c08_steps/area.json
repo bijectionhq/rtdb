@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::birth_step::finish_reply_step": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
     "proof::birth_step::marker_stands": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
     "proof::portable_w31_step::is_active": "rust/crates/session/src/portable/portable_w31_step.rs",
     "proof::portable_w31_step::body_start": "rust/crates/session/src/portable/portable_w31_step.rs",
@@ -26,6 +27,23 @@
     "proof::replay_w31_step::inherits_base": "rust/crates/tx/src/replay/replay_w31_step.rs"
   },
   "controls": {
+    "log_birth_skips_readback": {
+      "defect": "Reports uncertainty without reading the head after a lost finish.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "find": "Err(FinishError::Lost | FinishError::Ambiguous) => Ok(None),",
+          "replace": "Err(FinishError::Lost | FinishError::Ambiguous) => Err(unknown),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "function": "finish_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_deadline_fits": {
       "defect": "Refuse a window ending exactly at the key horizon.",
       "mutate": [

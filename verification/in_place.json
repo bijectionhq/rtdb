@@ -65742,6 +65742,7 @@
         "rtdb_log::scoped_head::annex_step::sealed": "rust/crates/log/src/scoped_head/annex_step.rs",
         "rtdb_log::scoped_head::annex_step::selects": "rust/crates/log/src/scoped_head/annex_step.rs",
         "rtdb_log::scoped_head::annex_step::successor": "rust/crates/log/src/scoped_head/annex_step.rs",
+        "rtdb_log::scoped_head::birth_gate::birth_step::finish_reply_step": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
         "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
         "rtdb_log::scoped_head::birth_gate::birth_step::marker_stands": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
         "rtdb_log::scoped_head::cut::RecordedCut::parked": "rust/crates/log/src/scoped_head/cut.rs",
@@ -65777,6 +65778,8 @@
         "rtdb_log::scoped_head::evidence::split_length": "rust/crates/log/src/scoped_head/evidence.rs",
         "rtdb_log::scoped_head::evidence::starts": "rust/crates/log/src/scoped_head/evidence.rs",
         "rtdb_log::scoped_head::evidence::take_evidence": "rust/crates/log/src/scoped_head/evidence.rs",
+        "rtdb_log::scoped_head::head_step::retirement_read_step": "rust/crates/log/src/scoped_head/head_step.rs",
+        "rtdb_log::scoped_head::head_step::publication_reply_step": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::birth_over": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::claims": "rust/crates/log/src/scoped_head/head_step.rs",
         "rtdb_log::scoped_head::head_step::coherent": "rust/crates/log/src/scoped_head/head_step.rs",
@@ -66367,6 +66370,13 @@
           "find": "same_seal && well_formed && openings == commits\n}",
           "replace": "well_formed && openings == commits\n}"
         },
+        "log_birth_skips_readback": {
+          "function": "rtdb_log::scoped_head::birth_gate::birth_step::finish_reply_step",
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "find": "Err(FinishError::Lost | FinishError::Ambiguous) => Ok(None),",
+          "replace": "Err(FinishError::Lost | FinishError::Ambiguous) => Err(unknown),",
+          "defect": "Reports uncertainty without reading the head after a lost finish."
+        },
         "birth_in_another_slot": {
           "function": "rtdb_log::scoped_head::birth_gate::birth_step::initial_slot",
           "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
@@ -66758,6 +66768,20 @@
           "file": "rust/crates/log/src/node_heads/reach.rs",
           "find": "if hot { Act::Roll } else { Act::Close }",
           "replace": "if hot { Act::Roll } else { Act::Roll }"
+        },
+        "log_retirement_drops_readback": {
+          "function": "rtdb_log::scoped_head::head_step::retirement_read_step",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "        Ok(head) => head,",
+          "replace": "        Ok(_head) => None,",
+          "defect": "Discards the head that would settle a retirement."
+        },
+        "log_birth_credits_lost_comparison": {
+          "function": "rtdb_log::scoped_head::head_step::publication_reply_step",
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Err((true, _)) => Ok(false),",
+          "replace": "Err((true, _)) => Ok(true),",
+          "defect": "Credits a birth that lost the head comparison."
         },
         "publish_birth_by_length_alone": {
           "function": "rtdb_log::scoped_head::head_step::publication",

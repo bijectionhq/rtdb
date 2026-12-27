@@ -921,11 +921,8 @@ impl ScopedHeadRegisters {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let object = self.head_object(&key).await.map_err(read_error)?.ok_or(Cause::NotFound)?;
             let Some(next) = Self::birth_write(object.bytes(), birth, &evidence)? else { return Ok(()) };
-            match self.write_head(&object, next).await {
-                Ok(_) => return Ok(()),
-                Err(error) if error.lost() => continue,
-                Err(error) => return Err(read_error(error)),
-            }
+            let reply = self.write_head(&object, next).await.map_err(|error| (error.lost(), error));
+            if head_step::publication_reply_step(reply).map_err(read_error)? { return Ok(()); }
         }
         Err(Cause::Busy)
     }
@@ -1450,7 +1447,7 @@ impl ScopedHeadRegisters {
             Err(error) => return Err(refused(error)),
         }
         let unknown = || crate::refusal::head_failure(WriteFailure::unknown(UnknownCause::Register));
-        let Some(read) = self.load_head(&key).await.map_err(|_| unknown())? else { return Err(unknown()) };
+        let read = head_step::retirement_read_step(self.load_head(&key).await).ok_or_else(unknown)?;
         match UnbornFenceReceipt::decode(&read.head) {
             Some(held) if held == receipt => Ok(RetireUnbornOutcome::RetiredUnborn(receipt)),
             Some(_) => Err(WriteFailure::Definite(Ruling::OtherRetirement(child.db).into())),
