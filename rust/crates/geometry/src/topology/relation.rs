@@ -140,6 +140,11 @@ impl PreparedTopology {
         &self.index
     }
 
+    pub(crate) fn latitude_band(&self) -> Option<[f64; 2]> {
+        let [_, south, _, north] = self.bounds;
+        (self.geographic() && south <= north).then_some([south, north])
+    }
+
     pub(crate) fn new(
         geometry: &Geometry,
         work: &mut GeometryWork,

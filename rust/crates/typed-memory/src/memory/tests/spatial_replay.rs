@@ -73,7 +73,7 @@ fn judge(db: &mut MemoryDatabase, time: u8, guard: Guard) -> Result<Evidence, Re
 #[test]
 fn regions_resume_between_pieces_and_then_at_the_newer_version_of_the_same_key() {
     let wkb = Geometry::new(Kind::Point, Coords::Point([0.0, 0.0]), GeometrySpace::wgs84_xy()).wkb();
-    for area in [within(), SpatialArea::Intersects { wkb, distance_m: None }] {
+    for area in [within(), SpatialArea::Intersects { wkb, relation: rtdb_typed::query::SpatialRelation::Intersects, distance_m: None }] {
         let mut db = database();
         let mut query = query(area, 1);
         let mut second = None;

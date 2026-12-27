@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_typed::{
     filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
-    query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
+    query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
     submit::Guard,
 };
 use rtdb_wire::status::Status;
@@ -338,32 +338,52 @@ fn aggregate_to_wire(group_by: &[String], measures: &[Measure]) -> proto::query:
     proto::query::Aggregate { group_by: group_by.to_vec(), measures: measures.iter().map(measure_to_wire).collect() }
 }
 
-fn area_to_wire(area: &SpatialArea) -> proto::query::spatial::Area {
+fn spatial_relation_to_wire(relation: SpatialRelation, distance_m: Option<super::F64>) -> Result<i32, Status> {
+    use proto::query::SpatialRelation as Wire;
+    relation.check_distance(distance_m).map_err(invalid)?;
+    Ok(match relation {
+        SpatialRelation::Intersects => Wire::Intersects as i32,
+        SpatialRelation::Within => Wire::Within as i32,
+        SpatialRelation::CoveredBy => Wire::CoveredBy as i32,
+        SpatialRelation::Contains => Wire::Contains as i32,
+        SpatialRelation::Covers => Wire::Covers as i32,
+        SpatialRelation::Touches => Wire::Touches as i32,
+        SpatialRelation::Crosses => Wire::Crosses as i32,
+        SpatialRelation::Overlaps => Wire::Overlaps as i32,
+        SpatialRelation::Equals => Wire::Equals as i32,
+    })
+}
+
+fn area_to_wire(area: &SpatialArea) -> Result<proto::query::spatial::Area, Status> {
     use proto::query::{self as q, spatial::Area};
-    match area {
+    Ok(match area {
         SpatialArea::Within { west, south, east, north } =>
             Area::Within(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
+        SpatialArea::CoveredByBox { west, south, east, north } =>
+            Area::CoveredByBox(q::Within { west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0) }),
         SpatialArea::Near { lon, lat, radius_m } =>
             Area::Near(q::Near { lon: Some(lon.0), lat: Some(lat.0), radius_m: Some(radius_m.0) }),
         SpatialArea::NearGeometry { wkb, radius_m } =>
-            Area::NearGeometry(q::NearGeometry { wkb: Bytes::copy_from_slice(wkb), radius_m: Some(radius_m.0) }),
-        SpatialArea::Intersects { wkb, distance_m } => Area::Intersects(q::Intersects {
+            Area::NearGeometry(q::NearGeometry { wkb: Bytes::copy_from_slice(wkb), radius_m: radius_m.map(|radius| radius.0) }),
+        SpatialArea::Intersects { wkb, relation, distance_m } => Area::Intersects(q::Intersects {
+            relation: Some(spatial_relation_to_wire(*relation, *distance_m)?),
             wkb: Bytes::copy_from_slice(wkb), distance_m: distance_m.map(|distance| distance.0),
         }),
         SpatialArea::Knn { lon, lat } => Area::Knn(q::Knn { lon: Some(lon.0), lat: Some(lat.0) }),
-    }
+    })
 }
 
 /// The same area as the left side of a join states it.
-fn join_area_to_wire(area: &SpatialArea) -> proto::query::spatial_join::Area {
+fn join_area_to_wire(area: &SpatialArea) -> Result<proto::query::spatial_join::Area, Status> {
     use proto::query::{spatial::Area as Alone, spatial_join::Area};
-    match area_to_wire(area) {
+    Ok(match area_to_wire(area)? {
         Alone::Within(within) => Area::Within(within),
+        Alone::CoveredByBox(area) => Area::CoveredByBox(area),
         Alone::Near(near) => Area::Near(near),
         Alone::NearGeometry(near_geometry) => Area::NearGeometry(near_geometry),
         Alone::Intersects(intersects) => Area::Intersects(intersects),
         Alone::Knn(knn) => Area::Knn(knn),
-    }
+    })
 }
 
 fn rank_to_wire(rank: &FuseRank) -> proto::query::fuse::component::Rank {
@@ -524,7 +544,7 @@ pub fn query_to_wire(
             after,
         } => q::Shape::Spatial(q::Spatial {
             index: index.clone(),
-            area: Some(area_to_wire(area)),
+            area: Some(area_to_wire(area)?),
             project: projected(project),
             limit: *limit,
             after: after.as_ref().map(ranked_cursor_to_wire),
@@ -536,9 +556,10 @@ pub fn query_to_wire(
                 limit: *limit, after: after.as_ref().map(ranked_cursor_to_wire),
             })
         }
-        Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } => q::Shape::SpatialJoin(q::SpatialJoin {
+        Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } => q::Shape::SpatialJoin(q::SpatialJoin {
+            relation: Some(spatial_relation_to_wire(*relation, *distance_m)?),
             index: index.clone(),
-            area: Some(join_area_to_wire(area)),
+            area: Some(join_area_to_wire(area)?),
             right: Some(join_right_to_wire(right)?),
             distance_m: distance_m.map(|distance| distance.0),
             project: projected(project),

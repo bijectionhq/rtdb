@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use rtdb_geometry::{
     Coords, Geometry, GeometryDeclaration, GeometryRefusal, GeometrySpace, GeometryWork, Kind as GeometryKind, Size, cells,
     predicates::{
-        BoxRegion, Classification, CoverPredicate, box_relation::box_intersects, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES, classify_box, point_distance,
+        BoxRegion, Classification, CoverPredicate, MAX_POINT_DISTANCE_METRES, MIN_CURVATURE_RADIUS_METRES,
+        TopologyPredicate, box_relation::{box_covers, box_intersects}, classify_box, point_distance,
         prepared::{Preparation, PreparedGeometry},
     },
     spatial_read::geometry_error,
@@ -41,17 +42,65 @@ const RING_GROWTH: f64 = 4.0;
 /// page ends at its continuation and a distance read is refused.
 pub const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
 
-/// The WGS84 positions a spatial read selects. `Within` and `Intersects` are regions: their hits score zero and keep
-/// the order of the index's leaf cells. `Near`, `NearGeometry` and `Knn` rank by geodesic distance in metres.
+/// The stored geometry is the first operand and the query region is the second.
+/// Every supported relation implies contact for nonempty geometries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpatialRelation {
+    #[default]
+    Intersects,
+    Within,
+    CoveredBy,
+    Contains,
+    Covers,
+    Touches,
+    Crosses,
+    Overlaps,
+    Equals,
+}
+
+impl SpatialRelation {
+    /// Check whether this relation permits a distance. Area and join admission check its magnitude.
+    pub fn check_distance(self, distance_m: Option<F64>) -> Result<(), &'static str> {
+        if distance_m.is_some() && self != Self::Intersects {
+            return Err("Only Intersects accepts a spatial distance");
+        }
+        Ok(())
+    }
+
+    fn predicate(self) -> TopologyPredicate {
+        match self {
+            Self::Intersects => TopologyPredicate::Intersects,
+            Self::Within => TopologyPredicate::Within,
+            Self::CoveredBy => TopologyPredicate::CoveredBy,
+            Self::Contains => TopologyPredicate::Contains,
+            Self::Covers => TopologyPredicate::Covers,
+            Self::Touches => TopologyPredicate::Touches,
+            Self::Crosses => TopologyPredicate::Crosses,
+            Self::Overlaps => TopologyPredicate::Overlaps,
+            Self::Equals => TopologyPredicate::Equals,
+        }
+    }
+}
+
+/// Region hits score zero and keep leaf order.
+/// Distance hits rank by geodesic distance in metres.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpatialArea {
-    /// A closed longitude and latitude box, crossing the antimeridian where `west > east`.
+    /// Meets a closed longitude and latitude box, crossing the antimeridian where west > east.
     Within { west: F64, south: F64, east: F64, north: F64 },
+    /// Every position of the stored geometry lies in the closed box.
+    CoveredByBox { west: F64, south: F64, east: F64, north: F64 },
     Near { lon: F64, lat: F64, radius_m: F64 },
-    /// Positions within `radius_m` geodesic metres of a WGS84 XY geometry, ranked by geodesic distance to its nearest part.
-    NearGeometry { wkb: Vec<u8>, radius_m: F64 },
-    /// A geometry with great elliptic edges, and every position within `distance_m` of it.
-    Intersects { wkb: Vec<u8>, distance_m: Option<F64> },
+    /// Rank from the nearest part of a WGS84 XY geometry, unbounded when the radius is absent.
+    NearGeometry { wkb: Vec<u8>, radius_m: Option<F64> },
+    /// Test the stored geometry against a WGS84 XY region with great elliptic edges.
+    /// Empty geometries never match, even for equality.
+    Intersects {
+        wkb: Vec<u8>,
+        #[serde(default)]
+        relation: SpatialRelation,
+        distance_m: Option<F64>,
+    },
     Knn { lon: F64, lat: F64 },
 }
 
@@ -398,7 +447,7 @@ impl SpatialRowScorer {
         Ok(Self { column: column.into(), area, full_leaves })
     }
 
-    /// True for `Within` / `Intersects` region queries (hits score `0.0` and order by canonical leaf cell).
+    /// True for region queries (hits score `0.0` and order by canonical leaf cell).
     pub fn is_region(&self) -> bool { self.area.is_region() }
 
     /// The stored physical geometry column name this scorer reads.
@@ -517,47 +566,50 @@ fn next_entry_kind(next: Next) -> MeetNextKind {
     }
 }
 
-fn prepare_within(west: F64, south: F64, east: F64, north: F64) -> Result<Area, String> {
+fn prepare_within(west: F64, south: F64, east: F64, north: F64, relation: BoxRelation) -> Result<Area, String> {
     BoxRegion { west: west.0, south: south.0, east: east.0, north: north.0 }
-        .admitted().map(Area::Box)
+        .admitted().map(|area| Area::Box(area, relation))
         .ok_or_else(|| "Invalid spatial coordinates, distance, or WKB size".into())
 }
 
 impl SpatialArea {
     pub(super) fn prepare(&self) -> Result<Area, String> {
         match self {
-            Self::Within { west, south, east, north } => prepare_within(*west, *south, *east, *north),
+            Self::Within { west, south, east, north } => prepare_within(*west, *south, *east, *north, BoxRelation::Intersects),
+            Self::CoveredByBox { west, south, east, north } => prepare_within(*west, *south, *east, *north, BoxRelation::CoveredBy),
             Self::Near { lon, lat, radius_m } if point(lon.0, lat.0) && distance(*radius_m) => {
                 Area::distance([lon.0, lat.0], radius_m.0)
             }
             Self::NearGeometry { wkb, radius_m } => prepare_near_geometry(wkb, *radius_m),
             Self::Knn { lon, lat } if point(lon.0, lat.0) => Area::distance([lon.0, lat.0], f64::INFINITY),
-            Self::Intersects { wkb, distance_m } => prepare_intersects(wkb, *distance_m),
+            Self::Intersects { wkb, relation, distance_m } => prepare_intersects(wkb, *relation, *distance_m),
             _ => Err("Invalid spatial coordinates, distance, or WKB size".into()),
         }
     }
 }
 
-fn prepare_near_geometry(wkb: &[u8], radius_m: F64) -> Result<Area, String> {
-    if !spatial_step::prepare_intersects_valid(wkb.len(), true, distance(radius_m)) {
+fn prepare_near_geometry(wkb: &[u8], radius_m: Option<F64>) -> Result<Area, String> {
+    if !spatial_step::prepare_intersects_valid(wkb.len(), radius_m.is_some(), radius_m.is_none_or(distance)) {
         return Err("Invalid spatial coordinates, distance, or WKB size".into());
     }
+    let radius_m = radius_m.map_or(f64::INFINITY, |radius| radius.0);
     let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
     let mut work = GeometryWork::default();
     let origin = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
         .map_err(|refusal| refusal.to_string())?;
     if origin.is_empty() {
-        return Ok(Area::Distance { centre: None, origin: None, radius_m: radius_m.0 });
+        return Ok(Area::Distance { centre: None, origin: None, radius_m });
     }
     if let Coords::Point(position) = origin.coords {
-        return Area::distance(position, radius_m.0);
+        return Area::distance(position, radius_m);
     }
     let origin = PreparedGeometry::new(origin, Preparation::Topology, &mut work)
         .map_err(|refusal| refusal.to_string())?;
-    Ok(Area::Distance { centre: None, origin: Some(origin), radius_m: radius_m.0 })
+    Ok(Area::Distance { centre: None, origin: Some(origin), radius_m })
 }
 
-fn prepare_intersects(wkb: &[u8], distance_m: Option<F64>) -> Result<Area, String> {
+fn prepare_intersects(wkb: &[u8], relation: SpatialRelation, distance_m: Option<F64>) -> Result<Area, String> {
+    relation.check_distance(distance_m)?;
     if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
         return Err("Invalid spatial coordinates, distance, or WKB size".into());
     }
@@ -567,16 +619,30 @@ fn prepare_intersects(wkb: &[u8], distance_m: Option<F64>) -> Result<Area, Strin
         .map_err(|refusal| refusal.to_string())?;
     if region.is_empty() { return Ok(Area::Empty); }
     let region = PreparedGeometry::new(region, Preparation::Topology, &mut work).map_err(|refusal| refusal.to_string())?;
-    Ok(Area::Region { region, distance_m: distance_m.map(|distance| distance.0) })
+    let predicate = match distance_m {
+        Some(distance) => RegionPredicate::Distance(distance.0),
+        None => RegionPredicate::Topology(relation),
+    };
+    Ok(Area::Region { region, predicate })
+}
+
+pub(super) enum BoxRelation {
+    Intersects,
+    CoveredBy,
+}
+
+pub(super) enum RegionPredicate {
+    Topology(SpatialRelation),
+    Distance(f64),
 }
 
 /// A prepared [`SpatialArea`]. One geometry kernel decides its cover and its exact predicate.
 pub(super) enum Area {
     /// An empty geometry, which no position meets or approaches.
     Empty,
-    Box(BoxRegion),
+    Box(BoxRegion, BoxRelation),
     Distance { centre: Option<[f64; 2]>, origin: Option<PreparedGeometry>, radius_m: f64 },
-    Region { region: PreparedGeometry, distance_m: Option<f64> },
+    Region { region: PreparedGeometry, predicate: RegionPredicate },
 }
 
 fn checked_distance(metres: f64) -> Result<f64, GeometryRefusal> {
@@ -592,13 +658,17 @@ fn judge_measured_distance(metres: f64, radius_m: f64) -> Result<Option<F64>, Ge
     }
 }
 
+fn beyond_latitude_band(lat: f64, [south, north]: [f64; 2], radius_m: f64, lookahead: Option<f64>) -> bool {
+    let cutoff = lookahead.map_or(radius_m, |score| score.min(radius_m));
+    // Every path to the band must cross these parallels, even at a pole or across the seam.
+    let delta = (lat - lat.clamp(south, north)).abs().to_radians();
+    MIN_CURVATURE_RADIUS_METRES * delta * (1.0 - 1e-12) > cutoff + 1e-3
+}
+
 fn score_point_distance(
     centre: [f64; 2], radius_m: f64, position: [f64; 2], lookahead: Option<f64>,
 ) -> Result<Option<F64>, GeometryRefusal> {
-    let cutoff = lookahead.map_or(radius_m, |score| score.min(radius_m));
-    // The meridian's least radius of curvature bounds every path between the two parallels.
-    let lower = (position[1] - centre[1]).abs().to_radians() * MIN_CURVATURE_RADIUS_METRES;
-    if lower * (1.0 - 1e-12) > cutoff + 1e-3 { return Ok(None); }
+    if beyond_latitude_band(position[1], [centre[1]; 2], radius_m, lookahead) { return Ok(None); }
     judge_measured_distance(point_distance(centre, position), radius_m)
 }
 
@@ -606,7 +676,7 @@ impl Area {
     fn kind(&self) -> AreaKind {
         match self {
             Self::Empty => AreaKind::Empty,
-            Self::Box(_) => AreaKind::Box,
+            Self::Box(..) => AreaKind::Box,
             Self::Distance { .. } => AreaKind::Distance,
             Self::Region { .. } => AreaKind::Region,
         }
@@ -640,11 +710,11 @@ impl Area {
         };
         match self {
             Self::Empty => Vec::new(),
-            Self::Box(area) => point_leaves(PointRegion::Box(*area)),
+            Self::Box(area, _) => point_leaves(PointRegion::Box(*area)),
             Self::Distance { origin: Some(origin), radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
             Self::Distance { origin: None, .. } => Vec::new(),
-            Self::Region { region, distance_m: Some(distance_m) } => near(region, *distance_m),
-            Self::Region { region, distance_m: None } =>
+            Self::Region { region, predicate: RegionPredicate::Distance(distance_m) } => near(region, *distance_m),
+            Self::Region { region, predicate: RegionPredicate::Topology(_) } =>
                 point_leaves(PointRegion::Near { geometry: region, reach_m: CoverPredicate::Touches.reach(0.0) }),
         }
     }
@@ -657,17 +727,25 @@ impl Area {
         let position = [lon + 0.0, lat + 0.0];
         let held = match self {
             Self::Empty | Self::Distance { origin: None, .. } => false,
-            Self::Box(area) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
+            Self::Box(area, _) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
             Self::Distance { centre: Some(centre), radius_m, .. } => return score_point_distance(*centre, *radius_m, position, lookahead),
             Self::Distance { centre: None, origin: Some(origin), radius_m } => {
+                if origin.latitude_band().is_some_and(|band| beyond_latitude_band(lat, band, *radius_m, lookahead)) {
+                    return Ok(None);
+                }
                 let measured = work.scoped(|work| {
                     let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
                     origin.distance(&position, work)
                 })?;
                 return judge_measured_distance(measured, *radius_m);
             }
-            Self::Region { region, distance_m: None } => region.holds(position, work)?,
-            Self::Region { region, distance_m: Some(distance_m) } => work.scoped(|work| {
+            Self::Region { region, predicate: RegionPredicate::Topology(SpatialRelation::Intersects | SpatialRelation::CoveredBy) } =>
+                region.holds(position, work)?,
+            Self::Region { region, predicate: RegionPredicate::Topology(relation) } => work.scoped(|work| {
+                let stored = PreparedGeometry::new(ground_point(position), Preparation::Topology, work)?;
+                stored.topology(region, relation.predicate(), work)
+            })?,
+            Self::Region { region, predicate: RegionPredicate::Distance(distance_m) } => work.scoped(|work| {
                 let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
                 checked_distance(region.distance(&position, work)?)
             })? <= *distance_m,
@@ -675,9 +753,8 @@ impl Area {
         Ok(held.then_some(F64(0.0)))
     }
 
-    /// The score of a stored geometry: zero where a box or region meets it or lies within its distance of it, its geodesic
-    /// distance from a distance area's origin, which is zero where the origin lies in it. A point scores as a stored
-    /// point does; an empty geometry meets nothing.
+    /// A matching region scores zero. A distance read scores the nearest part of the stored geometry.
+    /// A point scores as a stored point does. An empty geometry meets nothing.
     pub(super) fn shape_score(&self, geometry: Geometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
         if geometry.is_empty() { return Ok(None); }
         if let Coords::Point(position) = geometry.coords { return self.score(position, None, work); }
@@ -690,12 +767,14 @@ impl Area {
     fn prepared_shape_score(&self, shape: &PreparedGeometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
         Ok(match self {
             Self::Empty | Self::Distance { origin: None, .. } => None,
-            // A shape meets a box where a position of it lies between
-            // the box's meridians and parallels, sides included.
-            Self::Box(area) => box_intersects(shape, *area, work)?.then_some(F64(0.0)),
+            Self::Box(area, relation) => match relation {
+                BoxRelation::Intersects => box_intersects(shape, *area, work)?,
+                BoxRelation::CoveredBy => box_covers(shape, *area, work)?,
+            }.then_some(F64(0.0)),
             Self::Distance { origin: Some(origin), radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m)?,
-            Self::Region { region, distance_m: None } => region.intersects(shape, work)?.then_some(F64(0.0)),
-            Self::Region { region, distance_m: Some(distance_m) } =>
+            Self::Region { region, predicate: RegionPredicate::Topology(relation) } =>
+                shape.topology(region, relation.predicate(), work)?.then_some(F64(0.0)),
+            Self::Region { region, predicate: RegionPredicate::Distance(distance_m) } =>
                 judge_measured_distance(region.distance(shape, work)?, *distance_m)?.map(|_| F64(0.0)),
         })
     }
@@ -751,7 +830,7 @@ mod tests {
     fn region(rings: &[&[[f64; 2]]], distance_m: Option<f64>) -> SpatialArea {
         let polygon = rings.iter().map(|ring| ring.to_vec()).collect();
         let geometry = Geometry::new(GeometryKind::Polygon, Coords::Lines(polygon), GeometrySpace::wgs84_xy());
-        SpatialArea::Intersects { wkb: geometry.wkb(), distance_m: distance_m.map(F64) }
+        SpatialArea::Intersects { wkb: geometry.wkb(), relation: SpatialRelation::Intersects, distance_m: distance_m.map(F64) }
     }
 
     const SHELL: &[[f64; 2]] = &[[0.0, 10.0], [4.0, 10.0], [4.0, 14.0], [0.0, 14.0], [0.0, 10.0]];
@@ -768,7 +847,7 @@ mod tests {
         assert_eq!(score(&area, 2.0, 14.0001), Some(0.0));
         let SpatialArea::Intersects { mut wkb, .. } = region(&[SHELL], None) else { unreachable!() };
         wkb.pop();
-        assert!(SpatialArea::Intersects { wkb, distance_m: None }.prepare().is_err());
+        assert!(SpatialArea::Intersects { wkb, relation: SpatialRelation::Intersects, distance_m: None }.prepare().is_err());
     }
 
     #[test]
@@ -780,7 +859,7 @@ mod tests {
         assert_eq!(score(&near, 2.0, 12.0), Some(0.0));
         assert!(region(&[SHELL], Some(-1.0)).prepare().is_err());
         let empty = Geometry::new(GeometryKind::MultiPoint, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
-        let empty = SpatialArea::Intersects { wkb: empty, distance_m: Some(F64(1.0e7)) }.prepare().unwrap();
+        let empty = SpatialArea::Intersects { wkb: empty, relation: SpatialRelation::Intersects, distance_m: Some(F64(1.0e7)) }.prepare().unwrap();
         assert_eq!(score(&empty, 0.0, 0.0), None);
         assert!(empty.leaves(None).is_empty());
     }
@@ -962,13 +1041,116 @@ mod tests {
     }
 
     #[test]
+    fn a_region_without_a_relation_defaults_to_intersection() {
+        let area: SpatialArea = serde_json::from_str(r#"{"Intersects":{"wkb":[],"distance_m":null}}"#).unwrap();
+        assert_eq!(area, SpatialArea::Intersects { wkb: Vec::new(), relation: SpatialRelation::Intersects, distance_m: None });
+    }
+
+    #[test]
+    fn geometry_knn_prunes_only_strict_latitude_losses_before_preparing_the_point() {
+        let wkb = Geometry::new(
+            GeometryKind::LineString, Coords::Points(vec![[179.0, 0.0], [-179.0, 0.0]]), GeometrySpace::wgs84_xy(),
+        ).wkb();
+        let near = |radius_m| SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m }.prepare();
+        let knn = near(None).unwrap();
+        assert_eq!(knn.first_reach(None), Some(FIRST_REACH_M));
+        let tie = score(&knn, 180.0, 1.0).unwrap();
+        assert!(tie > 110_000.0 && tie < 111_000.0);
+        let bounded = near(Some(F64(tie))).unwrap();
+        for point in [[180.0, 1.0], [-180.0, 0.0], [179.0, -0.5], [-179.0, 2.0], [0.0, 90.0], [0.0, -90.0]] {
+            let exact = knn.score(point, None, &mut GeometryWork::default()).unwrap().unwrap();
+            let competitive = knn.score(point, Some(tie), &mut GeometryWork::default()).unwrap();
+            let inside = (exact.0 <= tie).then_some(exact);
+            assert_eq!(competitive.filter(|score| score.0 <= tie), inside);
+            assert_eq!(bounded.score(point, None, &mut GeometryWork::default()).unwrap(), inside);
+        }
+        for (area, bound) in [(&knn, Some(tie)), (&bounded, None), (&bounded, Some(1.0e7))] {
+            assert_eq!(area.score([179.0, 45.0], bound, &mut GeometryWork::with_limits(0, 0)).unwrap(), None);
+        }
+        assert!(knn.score([179.0, 45.0], None, &mut GeometryWork::with_limits(0, 0)).is_err());
+        for radius in [-1.0, f64::INFINITY, f64::NAN] {
+            assert!(near(Some(F64(radius))).is_err());
+        }
+    }
+
+    #[test]
+    fn geometry_knn_band_includes_arc_extrema_and_polar_interiors() {
+        let knn = |ring| {
+            let wkb = Geometry::new(GeometryKind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy()).wkb();
+            SpatialArea::NearGeometry { wkb, radius_m: None }.prepare().unwrap()
+        };
+        let cap = vec![[-135.0, 70.0], [-45.0, 70.0], [45.0, 70.0], [135.0, 70.0], [-135.0, 70.0]];
+        for (area, point) in [(knn(SHELL.to_vec()), [2.0, 14.0001]), (knn(cap), [-120.0, 90.0])] {
+            assert_eq!(area.score(point, Some(0.0), &mut GeometryWork::default()).unwrap(), Some(F64(0.0)));
+        }
+        let empty = Geometry::new(GeometryKind::Polygon, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
+        let empty = SpatialArea::NearGeometry { wkb: empty, radius_m: None }.prepare().unwrap();
+        assert!(!empty.is_region());
+        assert!(empty.leaves(None).is_empty());
+        assert_eq!(score(&empty, 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn row_scorers_share_the_contact_cover_and_distinguish_interior_boundary_and_equality() {
+        use SpatialRelation::*;
+        let SpatialArea::Intersects { wkb, .. } = region(&[SHELL], None) else { unreachable!() };
+        let cover = region(&[SHELL], None).prepare().unwrap().leaves(None);
+        let inside = Value::Point { lon: F64(2.0), lat: F64(12.0) };
+        let edge = Value::Point { lon: F64(0.0), lat: F64(12.0) };
+        let line = |a, b| Value::Geometry(Geometry::new(
+            GeometryKind::LineString, Coords::Points(vec![a, b]), GeometrySpace::wgs84_xy(),
+        ).wkb());
+        let boundary = line([0.0, 11.0], [0.0, 13.0]);
+        let crossing = line([-1.0, 12.0], [1.0, 12.0]);
+        let same = Value::Geometry(wkb.clone());
+        let empty = Value::Geometry(Geometry::new(GeometryKind::Polygon, Coords::Empty, GeometrySpace::wgs84_xy()).wkb());
+        for relation in [Intersects, Within, CoveredBy, Contains, Covers, Touches, Crosses, Overlaps, Equals] {
+            let area = SpatialArea::Intersects { wkb: wkb.clone(), relation, distance_m: None };
+            let scorer = SpatialRowScorer::new(&area, "shape").unwrap();
+            assert!(scorer.is_region());
+            assert_eq!(scorer.full_leaves, cover);
+            for (stored, expected) in [
+                (&inside, matches!(relation, Intersects | Within | CoveredBy)),
+                (&edge, matches!(relation, Intersects | CoveredBy | Touches)),
+                (&boundary, matches!(relation, Intersects | CoveredBy | Touches)),
+                (&crossing, matches!(relation, Intersects | Crosses)),
+                (&same, matches!(relation, Intersects | Within | CoveredBy | Contains | Covers | Equals)),
+                (&empty, false),
+            ] {
+                let rank = scorer.score_value(stored).unwrap();
+                assert_eq!(rank.map(|hit| hit.score), expected.then_some(F64(0.0)), "{relation:?} {stored:?}");
+            }
+            let point = SpatialArea::Intersects { wkb: ground_point([2.0, 12.0]).wkb(), relation, distance_m: None };
+            let point = point.prepare().unwrap();
+            assert_eq!(score(&point, 2.0, 12.0).is_some(), matches!(relation, Intersects | Within | CoveredBy | Contains | Covers | Equals));
+            let buffered = SpatialArea::Intersects { wkb: wkb.clone(), relation, distance_m: Some(F64(0.0)) };
+            assert_eq!(buffered.prepare().is_ok(), relation == Intersects);
+        }
+        let Value::Geometry(wkb) = &empty else { unreachable!() };
+        let equal_empty = SpatialArea::Intersects { wkb: wkb.clone(), relation: Equals, distance_m: None };
+        let scorer = SpatialRowScorer::new(&equal_empty, "shape").unwrap();
+        assert!(scorer.full_leaves.is_empty());
+        assert_eq!(scorer.score_value(&empty).unwrap(), None);
+        assert_eq!(scorer.score_value(&inside).unwrap(), None);
+    }
+
+    #[test]
+    fn box_coverage_tests_the_whole_arc_and_keeps_boundary_points() {
+        let area = SpatialArea::CoveredByBox { west: F64(0.0), south: F64(10.0), east: F64(4.0), north: F64(14.0) }.prepare().unwrap();
+        assert_eq!(score(&area, 0.0, 12.0), Some(0.0));
+        let edge = |lat| Coords::Points(vec![[0.0, lat], [4.0, lat]]);
+        assert_eq!(shape(&area, GeometryKind::LineString, edge(12.0)), Some(0.0));
+        assert_eq!(shape(&area, GeometryKind::LineString, edge(14.0)), None);
+    }
+
+    #[test]
     fn near_geometry_scores_points_shapes_and_treats_empty_as_unmatched() {
         let polygon_wkb = Geometry::new(
             GeometryKind::Polygon,
             Coords::Lines(vec![SHELL.to_vec()]),
             GeometrySpace::wgs84_xy(),
         ).wkb();
-        let near_poly = SpatialArea::NearGeometry { wkb: polygon_wkb, radius_m: F64(60_000.0) }.prepare().unwrap();
+        let near_poly = SpatialArea::NearGeometry { wkb: polygon_wkb, radius_m: Some(F64(60_000.0)) }.prepare().unwrap();
         assert!(!near_poly.is_region());
         assert_eq!(score(&near_poly, 2.0, 12.0), Some(0.0));
         let edge_dist = score(&near_poly, 4.5, 12.0).unwrap();
@@ -976,13 +1158,13 @@ mod tests {
         assert_eq!(score(&near_poly, 5.0, 12.0), None);
 
         let point_wkb = Geometry::new(GeometryKind::Point, Coords::Point([179.0, 0.0]), GeometrySpace::wgs84_xy()).wkb();
-        let near_point = SpatialArea::NearGeometry { wkb: point_wkb, radius_m: F64(250_000.0) }.prepare().unwrap();
+        let near_point = SpatialArea::NearGeometry { wkb: point_wkb, radius_m: Some(F64(250_000.0)) }.prepare().unwrap();
         assert!(!near_point.is_region());
         let across = score(&near_point, -179.0, 0.0).unwrap();
         assert!((across - 222_638.98).abs() < 0.01, "{across}");
 
         let empty_point_wkb = Geometry::new(GeometryKind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
-        let near_empty = SpatialArea::NearGeometry { wkb: empty_point_wkb, radius_m: F64(1_000_000.0) }.prepare().unwrap();
+        let near_empty = SpatialArea::NearGeometry { wkb: empty_point_wkb, radius_m: Some(F64(1_000_000.0)) }.prepare().unwrap();
         assert!(!near_empty.is_region());
         assert_eq!(near_empty.first_reach(None), None);
         assert_eq!(near_empty.first_reach(Some(50_000.0)), None);

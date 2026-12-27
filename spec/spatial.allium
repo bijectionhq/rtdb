@@ -90,19 +90,32 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A box keeps every cell whose padded longitude and latitude box, split at the seam, meets it; a cell holding a pole spans every longitude.
     -- A geometry keeps the cells it meets or holds, and a distance the cells within its reach of the geometry, by the same cell relation the SQL cover uses.
     -- A box is closed, holds both names of the antimeridian and holds a pole it reaches at every longitude.
+    -- Within selects box intersection and CoveredByBox requires every position of the stored geometry to lie in the box.
+    -- A WKB region tests the stored geometry as first operand and the region as second operand.
+    -- Intersects (the default), Within, CoveredBy, Contains, Covers, Touches, Crosses, Overlaps and Equals share the same contact cover.
+    -- Only Intersects accepts an optional closed geodesic distance, including zero.
+    -- A point on a polygon boundary is CoveredBy the polygon and Touches it but is not Within it.
+    -- An empty region never matches, even for Equals, since empty stored geometries have no posting.
+    -- Maintained row scores and replay apply the same exact relation and leaf order as an indexed read.
     -- A geometry's edges are great elliptic arcs, and distances are geodesic on the WGS84 ellipsoid.
     -- A cover that exceeds the spatial work bound seeks every leaf.
     -- Points and shapes are found by the same cover, so a guard over a spatial answer also stands against a shape that enters the page.
     -- A NearGeometry read with an empty origin seeks no rings and returns no matches.
     -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
-    -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
+    -- NearGeometry ranks by distance to the nearest part of the origin, with a closed finite nonnegative radius when supplied and no radius limit when omitted.
+    -- An empty origin matches nothing.
+    -- The read stops when the ring holds its lookahead hit or reaches the smaller of the radius and the maximum WGS84 point distance.
     -- Over a geometry column a read also seeks, for each leaf range, the first leaf of every larger cell that reaches into the range from before it.
     -- A shape stands in a region's leaf order at the first leaf where its cover meets the read's leaves before any continuation clips them; only the posting there reads its row, so each surviving valid piece appears once across pages.
-    -- After charging a visible point, a conservative latitude distance strictly past the count or byte lookahead can exclude it.
+    -- After charging a visible point, take its latitude separation in radians from the prepared origin band, zero inside the band.
+    -- The band includes great elliptic edge extrema and enclosed poles regardless of longitude wrap.
+    -- Skip exact distance only if the minimum meridian curvature radius times this separation times (1 - 1e-12) exceeds the smaller of the radius and lookahead by more than 0.001 metres.
     -- Equality, invalid coordinates and non-point shapes keep their exact residual rules.
     -- A distance read seeks each shape version at its first meeting and scores each admitted piece by the geodesic distance to its nearest part.
     -- An edge is left out of that distance only where a lower bound that counts the rounding of the edge's plane is no nearer, so a short edge is never passed over.
-    -- The fetched row's geometry decides a shape: a region meets it, or lies within its distance; a box meets it where a position of it lies between the box's meridians and parallels, sides included. Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
+    -- The fetched row's geometry decides the exact region relation or distance.
+    -- A box meets it where a position of it lies between the box's meridians and parallels, sides included.
+    -- Each edge's part between the box's meridians reaches the latitudes between its ends and its plane's vertex, so no side is densified.
     -- An edge between opposite meridians passes the nearer pole, and an edge ends at its vertices exactly.
     -- Whether an edge passes a corner of the box, or its highest point a parallel, is decided exactly on the directions of the positions, so a box that only touches an edge meets it.
     -- Indexed, prepared and portable evaluation share the closed box for intersection, disjointness and coverage by a box, including their converses.
@@ -138,13 +151,15 @@ rule TypedPointCoverSeeksEveryRankedMatch {
 
 rule TypedSpatialJoinPairsEachLeftFactWithItsRightMatches {
     -- A join reads one left spatial page of at most 32 facts, every column, by its own area, labels, staged edits and continuation.
-    -- Each left fact's stored geometry is the Intersects area, with the join's distance, of one ordinary right spatial read at the same cut; a left fact without geometry pairs nothing.
-    -- An unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
+    -- Each left fact's stored geometry becomes the region of one ordinary right spatial read at the same cut.
+    -- The right geometry is the first operand of the join relation and the left geometry is the second, independently of the left selection.
+    -- The relation defaults to Intersects and any other relation combined with a distance is refused before reading.
+    -- A left fact without geometry pairs nothing, and an unreadable stored left geometry refuses the join with the stored-geometry fault and the left row's ID and place.
     -- Each side keeps its cover, its exact predicate, its once-per-read shape, its visibility, staged edits, valid time and erasure, and its own derived footprint.
     -- Pairs follow the left page's order, then each right read's leaf order, and a page holds at most its limit of pairs.
     -- A page that fills inside a left fact's matches resumes that fact's right read; otherwise it resumes after the left facts it completed, or after the left page when every one is complete.
     -- The join cursor names the join's cut and reader generation, so a cursor holding only a skip resumes the same left page; its ranked cursors name the same cut. A join names no indexed place set on either side and seals no selection witness or recorded answer.
-    -- Bind both selections, overlays, projections, distance, limit, index identities, scope, incarnation, erase mask and nested positions to the timed cut.
+    -- Bind both selections, overlays, projections, relation, distance, limit, index identities, scope, incarnation, erase mask and nested positions to the timed cut.
     -- A skip or pending probe identifies an existing left fact including origin and valid slice, never the end of its page.
     -- Even an empty right page can advance by candidate cut and resume first with the full pair budget.
     -- Keep the left footprint and one footprint per attempted right probe, including misses, under the read custody cover.

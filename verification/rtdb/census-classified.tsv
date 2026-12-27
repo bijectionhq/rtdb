@@ -477,7 +477,10 @@ rust/crates/adapter-api/src/typed.rs	membership_bounds	shell	thin wire-codec wra
 rust/crates/adapter-api/src/typed.rs	membership_registry	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	membership_tuple	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	near	shell	thin wire-codec wrapper delegating pure validation to typed_step
-rust/crates/adapter-api/src/typed.rs	near_geometry	shell	Copies the WKB and requires the radius through said before constructing SpatialArea::NearGeometry.
+rust/crates/adapter-api/src/typed.rs	covered_by_box	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	intersects	shell	thin wire-codec wrapper delegating pure validation to typed_step
+rust/crates/adapter-api/src/typed.rs	near_geometry	shell	Copies the WKB and optional radius before constructing SpatialArea::NearGeometry.
+rust/crates/adapter-api/src/typed.rs	spatial_relation	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	nearness	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	of_component	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	order	shell	thin wire-codec wrapper delegating pure validation to typed_step
@@ -649,6 +652,7 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	lost_history	shell	reads the 
 rust/crates/adapter-api/src/typed/changes/keyed.rs	lost_history_to_wire	shell	maps each reason by its own name
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
+rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	one wire form for each spatial relation
 rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	continuation decides; words the refusal
 rust/crates/adapter-api/src/typed/encode.rs	column_to_wire	shell	projects each column variant into the matching protobuf oneof
 rust/crates/adapter-api/src/typed/encode.rs	compare_to_wire	shell	one wire form for each operator
@@ -18141,6 +18145,7 @@ rust/crates/geometry/src/predicates/prepared.rs	exact_distance_from	shell	runs t
 rust/crates/geometry/src/predicates/prepared.rs	holds	shell	compares the relation of the topology with Outside
 rust/crates/geometry/src/predicates/prepared.rs	holds_at	shell	compares the relation of the topology with Outside
 rust/crates/geometry/src/predicates/prepared.rs	intersects	shell	names the predicate and calls topology
+rust/crates/geometry/src/predicates/prepared.rs	latitude_band	shell	reads the prepared geometry's precomputed latitude interval
 rust/crates/geometry/src/predicates/prepared.rs	may_reach	shell	measures each candidate edge; edge_rounding gives the margin and answers::may_be_within decides
 rust/crates/geometry/src/predicates/prepared.rs	new	shell	calls try_new and keeps the refusal alone
 rust/crates/geometry/src/predicates/prepared.rs	packed	shell	picks the edges of the topology, or else of the packed index
@@ -18336,6 +18341,7 @@ rust/crates/geometry/src/topology/relation.rs	matrix	shell	Exact geometric topol
 rust/crates/geometry/src/topology/relation.rs	new	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	point_set	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	points_beside_topology	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
+rust/crates/geometry/src/topology/relation.rs	latitude_band	shell	computes the geometry's conservative latitude interval from its bounds
 rust/crates/geometry/src/topology/relation.rs	predicate	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	probe	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
 rust/crates/geometry/src/topology/relation.rs	push_distinct_heading	shell	Exact geometric topology arrangement shell delegating replay, dimension, space, budgeting, ray, and matrix mode rules to relation_step and matrix
@@ -37246,6 +37252,9 @@ rust/crates/typed/src/query/spatial.rs	point	shell	thin spatial query wrapper de
 rust/crates/typed/src/query/spatial.rs	point_leaf	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	posting_meeting	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	prepare	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	beyond_latitude_band	shell	conservative meridian lower-bound lookahead check for NearGeometry point scoring
+rust/crates/typed/src/query/spatial.rs	check_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed/src/query/spatial.rs	predicate	shell	maps SpatialRelation to rtdb_geometry topological predicate
 rust/crates/typed/src/query/spatial.rs	prepare_intersects	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed/src/query/spatial.rs	prepare_near_geometry	shell	Checks size and radius with prepare_intersects_valid, decodes WGS84 WKB and selects an empty, point or prepared geometry distance origin.
 rust/crates/typed/src/query/spatial.rs	prepare_within	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step

@@ -1225,7 +1225,7 @@ fn spatial_binding<S: SectionSource>(
     captured: &S, query: &Query, (left_def, right_def): (&TableDef, &TableDef), cut: Cut, scope: &ScopeFilter,
     erasures: [u8; 32], incarnation: u64,
 ) -> Result<Sha256> {
-    let Shape::SpatialJoin { index, area, right, distance_m, project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
+    let Shape::SpatialJoin { index, area, right, relation, distance_m, project, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
     query.check_join(left_def, right_def).map_err(invalid_predicate)?;
     if let Some(after) = after {
         crate::query::check_ranked_cut(after.cut, cut.basis)?;
@@ -1239,7 +1239,7 @@ fn spatial_binding<S: SectionSource>(
     binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
         (cut.basis, cut.system_time.0, indexes),
-        (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
+        (&query.predicate, &query.staged, index, area, project), (right, relation, distance_m, limit),
     ));
     Ok(binding.finish_digest())
 }

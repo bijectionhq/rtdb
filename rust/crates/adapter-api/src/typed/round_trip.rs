@@ -391,14 +391,14 @@ fn codec_round_trips_every_typed_query_shape() {
         },
         Shape::Spatial {
             index: "points".into(),
-            area: SpatialArea::Intersects { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], distance_m: Some(F64(25.0)) },
+            area: SpatialArea::Intersects { relation: SpatialRelation::Intersects, wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], distance_m: Some(F64(25.0)) },
             project: project.clone(),
             limit: 10,
             after: Some(ranked()),
         },
         Shape::Spatial {
             index: "points".into(),
-            area: SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: F64(25.0) },
+            area: SpatialArea::NearGeometry { wkb: vec![1, 7, 0, 0, 0, 0, 0, 0, 0], radius_m: Some(F64(25.0)) },
             project: project.clone(),
             limit: 10,
             after: Some(ranked()),
@@ -445,6 +445,59 @@ fn codec_round_trips_every_typed_query_shape() {
             }
         );
     }
+}
+
+#[test]
+fn spatial_queries_and_joins_preserve_independent_relations_and_optional_radii() {
+    use SpatialRelation::*;
+    let wkb = vec![1, 7, 0, 0, 0, 0, 0, 0, 0];
+    let round_trip = |shape| {
+        let request = Query { predicate: selection_predicate(), shape, section_after: None, staged: Default::default() };
+        let wire = protobuf(query_to_wire(&request, None).unwrap());
+        assert_eq!(query(&wire).unwrap().query, request);
+        wire
+    };
+    let spatial = |area| Shape::Spatial { index: "geo".into(), area, project: Projection::All, limit: 3, after: None };
+    let join = |area, relation| Shape::SpatialJoin {
+        index: "geo".into(), area, relation, distance_m: None,
+        right: JoinRight {
+            predicate: selection_predicate(), index: "other".into(), project: Projection::All, staged: Default::default(),
+        },
+        project: Projection::All, limit: 3, after: None,
+    };
+    for area in [
+        SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m: None },
+        SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m: Some(F64(0.0)) },
+        SpatialArea::CoveredByBox { west: F64(175.0), south: F64(-5.0), east: F64(-175.0), north: F64(5.0) },
+    ] {
+        round_trip(spatial(area.clone()));
+        round_trip(join(area, CoveredBy));
+    }
+    for relation in [Intersects, Within, CoveredBy, Contains, Covers, Touches, Crosses, Overlaps, Equals] {
+        let area = SpatialArea::Intersects { wkb: wkb.clone(), relation, distance_m: None };
+        round_trip(spatial(area.clone()));
+        let mut wire = round_trip(join(area, if relation == Within { Contains } else { Within }));
+        let Some(proto::query::Shape::SpatialJoin(join)) = wire.shape.as_mut() else { unreachable!() };
+        join.distance_m = Some(0.0);
+        assert!(query(&wire).is_err());
+    }
+    let area = SpatialArea::Intersects { wkb: wkb.clone(), relation: Within, distance_m: Some(F64(0.0)) };
+    for shape in [spatial(area.clone()), join(area, Intersects)] {
+        let bad = Query { predicate: selection_predicate(), shape, section_after: None, staged: Default::default() };
+        assert!(query_to_wire(&bad, None).is_err());
+    }
+    let left = SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m: None };
+    let mut wire = round_trip(join(left.clone(), Intersects));
+    let Some(proto::query::Shape::SpatialJoin(probe)) = wire.shape.as_mut() else { unreachable!() };
+    probe.relation = None;
+    assert_eq!(query(&wire).unwrap().query.shape, join(left, Intersects));
+    let mut area = proto::query::Intersects { wkb: wkb.clone().into(), ..Default::default() };
+    assert_eq!(super::intersects(&area).unwrap(), SpatialArea::Intersects { wkb, relation: Intersects, distance_m: None });
+    area.relation = Some(99);
+    assert!(super::intersects(&area).is_err());
+    area.relation = Some(proto::query::SpatialRelation::Touches as i32);
+    area.distance_m = Some(0.0);
+    assert!(super::intersects(&area).is_err());
 }
 
 #[test]

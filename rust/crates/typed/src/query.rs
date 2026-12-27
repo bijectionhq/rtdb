@@ -83,7 +83,7 @@ pub(crate) use fuse::{meets_ceiling, valid_weights};
 pub use section::{ScanCertificateOpening, ScanPredecessor, SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FuseComponent, FuseRank, FusedHit, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, checked_fused_report_bytes, fusion_score};
 pub(crate) use spatial::{Met, leaf_place};
-pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRowScorer};
+pub use spatial::{LeafOrder, MAX_SPATIAL_CANDIDATES, MAX_WKB_BYTES, SpatialArea, SpatialProbe, SpatialRelation, SpatialRowScorer};
 pub use spatial_join::{JOIN_LEFT_ROWS, JoinCursor, JoinRight, NEAREST_PER};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
@@ -245,10 +245,13 @@ pub enum Shape {
     EmptyRange { index: String, after: rtdb_value::coord::Version, lower: Vec<u8>, upper: Vec<u8> },
     /// A committed physical-IID page that completes whole cells.
     StrictScan { cells: rtdb_domain::cell::CellRange, project: Projection, limit: u32 },
-    /// Pairs of a left spatial page, selected by `area` over `index`, with the facts of the right spatial index whose
-    /// geometry meets each left geometry, or lies within `distance_m` geodesic metres of it. At most `limit` pairs.
+    /// At most `limit` pairs from a left spatial page and the right spatial index.
+    /// Each right geometry is tested against its left geometry as the query region.
     SpatialJoin {
-        index: String, area: SpatialArea, right: JoinRight, distance_m: Option<F64>, project: Projection, limit: u32,
+        index: String, area: SpatialArea, right: JoinRight,
+        #[serde(default)]
+        relation: SpatialRelation,
+        distance_m: Option<F64>, project: Projection, limit: u32,
         after: Option<JoinCursor>,
     },
     /// For each fact of a left ranked page (`Text`, exact `Vector` or `Spatial`, its own `after` unset), in its rank
@@ -684,7 +687,10 @@ impl Query {
     fn check_ranked_or_composed(&self, def: &TableDef) -> Result<(), String> {
         match &self.shape {
             Shape::Fuse { .. } => self.check_fuse(),
-            Shape::SpatialJoin { project: projection, .. } => projection.check(def),
+            Shape::SpatialJoin { project, relation, distance_m, .. } => {
+                relation.check_distance(*distance_m)?;
+                project.check(def)
+            }
             Shape::NearestJoin { .. } => Ok(()),
             _ => self.check_ranked_shape(def),
         }

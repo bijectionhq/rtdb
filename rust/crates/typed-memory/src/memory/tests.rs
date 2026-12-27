@@ -5512,8 +5512,17 @@ fn covered_spatial_reads_match_an_unpruned_scan_across_the_seam_poles_moves_dele
         live.keys().copied().collect::<Vec<_>>());
     let ring = vec![[-80.0, 35.0], [10.0, 35.0], [10.0, 55.0], [-80.0, 55.0], [-80.0, 35.0]];
     let atlantic = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy()).wkb();
-    assert_eq!(region(SpatialArea::Intersects { wkb: atlantic.clone(), distance_m: None }), vec![7, 8]);
-    assert_eq!(region(SpatialArea::Intersects { wkb: atlantic, distance_m: Some(F64(1.0)) }), vec![7, 8]);
+    assert_eq!(region(SpatialArea::Intersects { relation: Default::default(), wkb: atlantic.clone(), distance_m: None }), vec![7, 8]);
+    assert_eq!(region(SpatialArea::Intersects { relation: Default::default(), wkb: atlantic, distance_m: Some(F64(1.0)) }), vec![7, 8]);
+    let origins = [[179.9, 0.0], [2.29, 48.86]];
+    let wkb = Geometry::new(Kind::MultiPoint, Coords::MultiPoint(origins.map(Some).to_vec()), GeometrySpace::wgs84_xy()).wkb();
+    for radius_m in [None, Some(F64(0.0)), Some(F64(200_000.0))] {
+        let expected = ranked(&|at| {
+            let nearest = point_distance(origins[0], at).min(point_distance(origins[1], at));
+            radius_m.is_none_or(|radius| nearest <= radius.0).then_some(nearest)
+        });
+        assert_eq!(served(SpatialArea::NearGeometry { wkb: wkb.clone(), radius_m }), expected);
+    }
     for (centre, radius) in [([180.0, 0.0], 200_000.0), ([2.35, 48.85], 10_000.0), ([151.2, -33.87], 1_000.0), ([0.0, 89.0], 1.0e7)] {
         assert_eq!(served(SpatialArea::Near { lon: F64(centre[0]), lat: F64(centre[1]), radius_m: F64(radius) }), ranked(&near(centre, radius)));
     }
@@ -5680,7 +5689,7 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     let region = |geometry: &Geometry, distance_m: Option<f64>, limit: u32| Query {
         shape: Shape::Spatial {
             index: "by_shape".into(),
-            area: SpatialArea::Intersects { wkb: geometry.wkb(), distance_m: distance_m.map(F64) },
+            area: SpatialArea::Intersects { relation: Default::default(), wkb: geometry.wkb(), distance_m: distance_m.map(F64) },
             project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit, after: None,
         },
         ..text()
@@ -5736,6 +5745,11 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
     };
     assert_eq!(ids(&db, near(10.0, 10.0, 600_000.0)).0, vec![3, 1]);
 
+    let mut knn = region(&inside_hole, None, 10);
+    let Shape::Spatial { area, .. } = &mut knn.shape else { unreachable!() };
+    *area = SpatialArea::NearGeometry { wkb: inside_hole.wkb(), radius_m: None };
+    assert_eq!(ids(&db, knn), (vec![3, 1, 2], None));
+
     let mut ranked = near(10.0, 10.0, 600_000.0);
     let Shape::Spatial { limit, .. } = &mut ranked.shape else { unreachable!() };
     *limit = 1;
@@ -5773,9 +5787,108 @@ fn stored_lines_and_polygons_are_read_once_through_their_cover_and_follow_update
 }
 
 #[test]
+fn spatial_relations_test_stored_points_and_shapes_against_the_region_including_in_joins() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_typed::{model::F64, query::{JoinRight, SpatialArea, SpatialRelation::*}};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes.clear();
+    for (name, ty) in [("point", ColumnType::Point), ("shape", ColumnType::Geometry)] {
+        def.columns.push(ColumnDef { name: name.into(), ty, nullable: true, backfill: None });
+        def.indexes.push(IndexDef {
+            name: format!("by_{name}"), kind: IndexKind::Spatial { column: name.into(), filter_fields: Vec::new() },
+        });
+    }
+    apply(&mut db, 1, vec![Mutation::Define(def)]);
+    let wkb = |kind, coords| Geometry::new(kind, coords, GeometrySpace::wgs84_xy()).wkb();
+    let polygon = |w, s, e, n| wkb(Kind::Polygon, Coords::Lines(vec![vec![[w, s], [e, s], [e, n], [w, n], [w, s]]]));
+    let line = |a, b| wkb(Kind::LineString, Coords::Points(vec![a, b]));
+    let square = polygon(0.0, 0.0, 4.0, 4.0);
+    let insert = |id, geometry, position: Option<[f64; 2]>| {
+        let Mutation::Put { table, mut row } = put(id, "shape", b"unit/subject") else { unreachable!() };
+        row.columns.insert("shape".into(), Term::Value(Value::Geometry(geometry)));
+        if let Some([lon, lat]) = position {
+            row.columns.insert("point".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(lat) }));
+        }
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![
+        insert(1, square.clone(), None),
+        insert(2, wkb(Kind::Point, Coords::Point([0.0, 2.0])), Some([0.0, 2.0])),
+        insert(3, wkb(Kind::Point, Coords::Point([2.0, 2.0])), Some([2.0, 2.0])),
+        insert(4, line([1.0, 1.0], [2.0, 3.0]), None),
+        insert(5, line([0.0, 1.0], [0.0, 3.0]), None),
+        insert(6, line([-1.0, 2.5], [1.0, 2.5]), None),
+        insert(7, polygon(3.0, 1.0, 6.0, 5.0), None),
+        insert(8, polygon(-1.0, -1.0, 6.0, 6.0), None),
+        insert(9, wkb(Kind::Polygon, Coords::Empty), Some([8.0, 8.0])),
+    ]);
+    let at = db.cut().basis.position();
+    let read = |shape| complete(db.read(
+        &[Query { shape, ..text() }], Some(at), &ScopeFilter::Unrestricted, 1 << 20, Timestamp(3), None,
+    ));
+    let region = |relation| SpatialArea::Intersects { wkb: square.clone(), relation, distance_m: None };
+    let ids = |index: &str, area| {
+        let result = read(Shape::Spatial { index: index.into(), area, project: Projection::All, limit: 32, after: None }).unwrap();
+        let Answer::Ranked(page) = &result.result.answers[0].answer else { panic!("ranked page") };
+        assert!(page.resume.is_none());
+        let mut ids = page.rows.iter().map(|((row, _), score)| {
+            assert_eq!(*score, F64(0.0));
+            row.id[0]
+        }).collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids
+    };
+    let join = |relation, distance_m| Shape::SpatialJoin {
+        index: "by_shape".into(), area: region(Equals), relation, distance_m,
+        right: JoinRight {
+            predicate: text().predicate, index: "by_shape".into(), project: Projection::All, staged: Default::default(),
+        },
+        project: Projection::All, limit: 32, after: None,
+    };
+    for (relation, expected) in [
+        (Intersects, vec![1, 2, 3, 4, 5, 6, 7, 8]),
+        (Within, vec![1, 3, 4]),
+        (CoveredBy, vec![1, 2, 3, 4, 5]),
+        (Contains, vec![1, 8]),
+        (Covers, vec![1, 8]),
+        (Touches, vec![2, 5]),
+        (Crosses, vec![6]),
+        (Overlaps, vec![7]),
+        (Equals, vec![1]),
+    ] {
+        let points = expected.iter().copied().filter(|id| *id == 2 || *id == 3).collect::<Vec<_>>();
+        assert_eq!(ids("by_point", region(relation)), points, "{relation:?}");
+        assert_eq!(ids("by_shape", region(relation)), expected, "{relation:?}");
+        let result = read(join(relation, None)).unwrap();
+        let Answer::Joined { left, right, resume: None, .. } = &result.result.answers[0].answer else { panic!("joined page") };
+        assert_eq!(left.rows.len(), 1);
+        assert_eq!(left.rows[0].0.0.id, [1]);
+        assert_eq!(right.len(), 1);
+        let mut paired = right[0].rows.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>();
+        paired.sort_unstable();
+        assert_eq!(paired, expected, "{relation:?}");
+        if relation != Intersects { assert!(read(join(relation, Some(F64(0.0)))).is_err()); }
+    }
+    let boundary = |relation| SpatialArea::Intersects {
+        wkb: wkb(Kind::Point, Coords::Point([0.0, 2.0])), relation, distance_m: None,
+    };
+    assert_eq!(ids("by_shape", boundary(Contains)), [2, 5, 8]);
+    assert_eq!(ids("by_shape", boundary(Covers)), [1, 2, 5, 8]);
+    assert_eq!(ids("by_point", boundary(Equals)), [2]);
+    assert_eq!(ids("by_shape", SpatialArea::CoveredByBox {
+        west: F64(0.0), south: F64(0.0), east: F64(4.0), north: F64(4.0),
+    }), [2, 3, 4, 5]);
+    assert!(ids("by_shape", SpatialArea::Intersects {
+        wkb: wkb(Kind::Polygon, Coords::Empty), relation: Equals, distance_m: None,
+    }).is_empty());
+}
+
+#[test]
 fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_inside_dense_matches() {
     use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
-    use rtdb_typed::{model::F64, query::{JoinCursor, JoinRight, SpatialArea}};
+    use rtdb_typed::{model::F64, query::{JoinCursor, JoinRight, SpatialArea, SpatialRelation}};
     use rtdb_value::scope::ScopeGrant;
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -5822,7 +5935,7 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
                     project: Projection::Columns(["body".to_owned()].into_iter().collect()),
                     staged: Default::default(),
                 },
-                distance_m: distance_m.map(F64),
+                relation: SpatialRelation::Intersects, distance_m: distance_m.map(F64),
                 project: Projection::Columns(["body".to_owned()].into_iter().collect()),
                 limit, after: None,
             },
@@ -5913,15 +6026,16 @@ fn a_spatial_join_pairs_each_left_fact_with_its_right_matches_once_and_resumes_i
         let Answer::Joined { resume: Some(cursor), .. } = &read.result.answers[0].answer else { panic!("more pairs") };
         let Shape::SpatialJoin { after, .. } = &mut next.shape else { unreachable!() };
         *after = Some(cursor.clone());
-        for change in 0..6 {
+        for change in 0..7 {
             let mut altered = next.clone();
-            let Shape::SpatialJoin { right, after: Some(cursor), distance_m, project, limit, .. } = &mut altered.shape else { unreachable!() };
+            let Shape::SpatialJoin { right, after: Some(cursor), relation, distance_m, project, limit, .. } = &mut altered.shape else { unreachable!() };
             match change {
                 0 => cursor.skip = 3,
                 1 => *distance_m = Some(F64(1.0)),
                 2 => *project = Projection::All,
                 3 => *limit += 1,
                 4 => right.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"two".to_vec(), vec![16])]).unwrap(),
+                5 => *relation = SpatialRelation::Within,
                 _ => altered.staged = rtdb_typed::query::Staged::new(vec![], vec![(b"one".to_vec(), vec![3])]).unwrap(),
             }
             assert!(pairs(&db, &unrestricted, altered).is_err());
@@ -6235,11 +6349,11 @@ fn a_spatial_index_evaluates_any_subset_of_filter_fields_from_postings() {
     assert_eq!(ids, vec![1, 3]);
     let ring = vec![[0.015, -0.01], [0.038, -0.01], [0.038, 0.01], [0.015, 0.01], [0.015, -0.01]];
     let wkb = Geometry::new(Kind::Polygon, Coords::Lines(vec![ring]), GeometrySpace::wgs84_xy()).wkb();
-    let intersects = SpatialArea::Intersects { wkb: wkb.clone(), distance_m: None };
+    let intersects = SpatialArea::Intersects { wkb: wkb.clone(), relation: rtdb_typed::query::SpatialRelation::Intersects, distance_m: None };
     assert_eq!(run(intersects, Some(Filter::And(vec![regions("eu", "us"), open.clone()]))), vec![3]);
-    assert_eq!(run(SpatialArea::NearGeometry { wkb, radius_m: F64(500.0) }, Some(open.clone())), vec![3, 4]);
+    assert_eq!(run(SpatialArea::NearGeometry { wkb, radius_m: Some(F64(500.0)) }, Some(open.clone())), vec![3, 4]);
     let empty = Geometry::new(Kind::Point, Coords::Empty, GeometrySpace::wgs84_xy()).wkb();
-    assert!(run(SpatialArea::NearGeometry { wkb: empty, radius_m: F64(500.0) }, Some(open)).is_empty());
+    assert!(run(SpatialArea::NearGeometry { wkb: empty, radius_m: Some(F64(500.0)) }, Some(open)).is_empty());
 }
 
 fn point_wkb_with_negative_zero() -> Vec<u8> {

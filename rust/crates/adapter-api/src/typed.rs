@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
 use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, scope::ScopeTagColumn};
 use rtdb_wire::status::Status;
 
@@ -1080,13 +1080,10 @@ fn decode_spatial_join_area(area: Option<&proto::query::spatial_join::Area>) -> 
     use proto::query::spatial_join::Area;
     match area.ok_or_else(|| invalid("missing spatial area"))? {
         Area::Within(area) => within(area),
+        Area::CoveredByBox(area) => covered_by_box(area),
         Area::Near(area) => near(area),
-        Area::NearGeometry(area) if step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) => near_geometry(area),
-        Area::NearGeometry(_) => Err(invalid("spatial WKB exceeds 1 MiB")),
-        Area::Intersects(intersects) if step::wkb_within_limit(intersects.wkb.len(), MAX_WKB_BYTES) => Ok(SpatialArea::Intersects {
-            wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
-        }),
-        Area::Intersects(_) => Err(invalid("spatial WKB exceeds 1 MiB")),
+        Area::NearGeometry(area) => near_geometry(area),
+        Area::Intersects(area) => intersects(area),
         Area::Knn(area) => knn(area),
     }
 }
@@ -1095,7 +1092,8 @@ fn decode_spatial_join_shape(join: &proto::query::SpatialJoin) -> Result<Shape, 
     let right = join.right.as_ref().ok_or_else(|| invalid("a spatial join names its right side"))?;
     Ok(Shape::SpatialJoin {
         index: join.index.clone(), area: decode_spatial_join_area(join.area.as_ref())?,
-        right: join_right(right)?, distance_m: join.distance_m.map(F64),
+        right: join_right(right)?, relation: spatial_relation(join.relation, join.distance_m)?,
+        distance_m: join.distance_m.map(F64),
         project: projection(join.project.as_ref()), limit: join.limit,
         after: join.after.as_ref().map(join_cursor).transpose()?,
     })
@@ -1321,13 +1319,10 @@ fn spatial_shape(spatial: &proto::query::Spatial) -> Result<Shape, Status> {
         index: spatial.index.clone(),
         area: match spatial.area.as_ref().ok_or_else(|| invalid("missing spatial area"))? {
             Area::Within(area) => within(area)?,
+            Area::CoveredByBox(area) => covered_by_box(area)?,
             Area::Near(area) => near(area)?,
-            Area::NearGeometry(area) if area.wkb.len() <= MAX_WKB_BYTES => near_geometry(area)?,
-            Area::NearGeometry(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
-            Area::Intersects(intersects) if intersects.wkb.len() <= MAX_WKB_BYTES => SpatialArea::Intersects {
-                wkb: intersects.wkb.to_vec(), distance_m: intersects.distance_m.map(F64),
-            },
-            Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
+            Area::NearGeometry(area) => near_geometry(area)?,
+            Area::Intersects(area) => intersects(area)?,
             Area::Knn(area) => knn(area)?,
         },
         project: projection(spatial.project.as_ref()),
@@ -1348,6 +1343,13 @@ fn within(area: &proto::query::Within) -> Result<SpatialArea, Status> {
     })
 }
 
+fn covered_by_box(area: &proto::query::Within) -> Result<SpatialArea, Status> {
+    Ok(SpatialArea::CoveredByBox {
+        west: said("covered_by_box.west", area.west)?, south: said("covered_by_box.south", area.south)?,
+        east: said("covered_by_box.east", area.east)?, north: said("covered_by_box.north", area.north)?,
+    })
+}
+
 fn near(area: &proto::query::Near) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Near {
         lon: said("near.lon", area.lon)?, lat: said("near.lat", area.lat)?, radius_m: said("near.radius_m", area.radius_m)?,
@@ -1355,8 +1357,32 @@ fn near(area: &proto::query::Near) -> Result<SpatialArea, Status> {
 }
 
 fn near_geometry(area: &proto::query::NearGeometry) -> Result<SpatialArea, Status> {
-    Ok(SpatialArea::NearGeometry {
-        wkb: area.wkb.to_vec(), radius_m: said("near_geometry.radius_m", area.radius_m)?,
+    if !step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) { return Err(invalid("spatial WKB exceeds 1 MiB")); }
+    Ok(SpatialArea::NearGeometry { wkb: area.wkb.to_vec(), radius_m: area.radius_m.map(F64) })
+}
+
+fn spatial_relation(raw: Option<i32>, distance_m: Option<f64>) -> Result<SpatialRelation, Status> {
+    use proto::query::SpatialRelation as Wire;
+    let relation = match Wire::try_from(raw.unwrap_or_default()).map_err(|_| invalid("unknown spatial relation"))? {
+        Wire::Intersects => SpatialRelation::Intersects,
+        Wire::Within => SpatialRelation::Within,
+        Wire::CoveredBy => SpatialRelation::CoveredBy,
+        Wire::Contains => SpatialRelation::Contains,
+        Wire::Covers => SpatialRelation::Covers,
+        Wire::Touches => SpatialRelation::Touches,
+        Wire::Crosses => SpatialRelation::Crosses,
+        Wire::Overlaps => SpatialRelation::Overlaps,
+        Wire::Equals => SpatialRelation::Equals,
+    };
+    relation.check_distance(distance_m.map(F64)).map_err(invalid)?;
+    Ok(relation)
+}
+
+fn intersects(area: &proto::query::Intersects) -> Result<SpatialArea, Status> {
+    if !step::wkb_within_limit(area.wkb.len(), MAX_WKB_BYTES) { return Err(invalid("spatial WKB exceeds 1 MiB")); }
+    Ok(SpatialArea::Intersects {
+        relation: spatial_relation(area.relation, area.distance_m)?,
+        wkb: area.wkb.to_vec(), distance_m: area.distance_m.map(F64),
     })
 }
 

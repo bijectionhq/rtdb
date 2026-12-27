@@ -647,7 +647,7 @@ fn partner_bytes(partner: &JoinedPartnerSpec) -> Result<u64, RefillReason> {
 fn spatial_bytes(leg: &SpatialLegSpec) -> Result<u64, RefillReason> {
     let geometry = match &leg.area {
         SpatialArea::Intersects { wkb, .. } | SpatialArea::NearGeometry { wkb, .. } => wkb.len() as u64,
-        _ => 0,
+        SpatialArea::Within { .. } | SpatialArea::CoveredByBox { .. } | SpatialArea::Near { .. } | SpatialArea::Knn { .. } => 0,
     };
     sum_bytes(&[predicate_bytes(&leg.predicate)?, leg.index.len() as u64, leg.column.len() as u64, geometry])
 }

@@ -147,6 +147,12 @@ impl PreparedGeometry {
             .relation(point, work)
     }
 
+    /// Conservative latitude interval in degrees for a nonempty geographic topology.
+    /// Its prepared bounds include padded arc extrema and any poles enclosed by shells.
+    pub fn latitude_band(&self) -> Option<[f64; 2]> {
+        self.topology.as_ref()?.latitude_band()
+    }
+
     /// Whether a ground position lies in the geometry or on its boundary.
     pub fn holds(&self, point: Pos, work: &mut GeometryWork) -> Result<bool, GeometryRefusal> {
         Ok(self.point(point, work)? != Rel::Outside)

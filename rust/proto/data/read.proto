@@ -381,18 +381,33 @@ message Query {
     optional double lat = 2;
     optional double radius_m = 3;
   }
-  // Hits rank by geodesic distance on the WGS84 ellipsoid from a WGS84 XY geometry's
-  // nearest part, within radius_m metres.
+  // Hits rank by geodesic distance on the WGS84 ellipsoid from a WGS84 XY geometry's nearest part.
+  // Omit radius_m for unbounded nearest neighbours.
   message NearGeometry {
     bytes wkb = 1;
     optional double radius_m = 2;
+  }
+  // The stored geometry is the first operand.
+  // Empty geometries never match.
+  enum SpatialRelation {
+    SPATIAL_RELATION_INTERSECTS = 0;
+    SPATIAL_RELATION_WITHIN = 1;
+    SPATIAL_RELATION_COVERED_BY = 2;
+    SPATIAL_RELATION_CONTAINS = 3;
+    SPATIAL_RELATION_COVERS = 4;
+    SPATIAL_RELATION_TOUCHES = 5;
+    SPATIAL_RELATION_CROSSES = 6;
+    SPATIAL_RELATION_OVERLAPS = 7;
+    SPATIAL_RELATION_EQUALS = 8;
   }
   message Intersects {
     // ISO XY WKB in WGS84 longitude and latitude. Edges are great elliptic arcs,
     // and a polygon's interior lies to the left of its rings.
     bytes wkb = 1;
-    // Also admits points within this geodesic distance of the geometry, in metres.
+    // Only Intersects may admit geometries within a closed geodesic distance in metres.
     optional double distance_m = 2;
+    // Defaults to Intersects.
+    optional SpatialRelation relation = 3;
   }
   // Every point, ranked by geodesic distance on the WGS84 ellipsoid.
   message Knn {
@@ -407,6 +422,8 @@ message Query {
       Intersects intersects = 6;
       Knn knn = 7;
       NearGeometry near_geometry = 9;
+      // The entire stored geometry must lie in the closed box.
+      Within covered_by_box = 10;
     }
     Projection project = 4;
     // At most 128 hits. Zero selects 128.
@@ -414,11 +431,8 @@ message Query {
     // Selects an exact read at this cut, including when ReadRequest.at is omitted.
     RankedCursor after = 8;
   }
-  // Pairs of a left spatial page with the facts of a right spatial index whose
-  // stored geometry meets each left geometry, or lies within distance_m geodesic
-  // metres of it. The enclosing Query's predicate and staged edits select the
-  // left side; the left page reads at most 32 facts in its own order. Each
-  // right read is an Intersects read of one left geometry at the same cut.
+  // The enclosing Query's predicate and staged edits select up to 32 left facts in their own order.
+  // Each left geometry becomes the region of a right spatial read at the same cut.
   // Neither side may name an indexed place set.
   message SpatialJoin {
     message Right {
@@ -438,8 +452,13 @@ message Query {
       Intersects intersects = 4;
       Knn knn = 5;
       NearGeometry near_geometry = 11;
+      // The entire stored geometry must lie in the closed box.
+      Within covered_by_box = 13;
     }
     Right right = 6;
+    // The right geometry is the stored operand and the left geometry is the region.
+    // Defaults to Intersects, the only relation that permits distance_m.
+    optional SpatialRelation relation = 12;
     optional double distance_m = 7;
     // Projects the left facts. Right facts use Right.project.
     Projection project = 8;

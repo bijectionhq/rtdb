@@ -71,11 +71,20 @@ Update, delete and erase need nothing more: the projection derives every posting
 
 | Area | Holds | Hit score | Order |
 | --- | --- | --- | --- |
-| `Within` | A closed longitude and latitude box, with both names of the antimeridian, and a pole it reaches at every longitude | 0 | Leaf cell |
-| `Intersects` | A geometry with great elliptic edges, and every position within its optional geodesic distance | 0 | Leaf cell |
+| `Within` | Any contact with a closed longitude and latitude box | 0 | Leaf cell |
+| `CoveredByBox` | Every stored position lies in the closed box | 0 | Leaf cell |
+| `Intersects` | The requested relation to a WGS84 XY geometry, or a closed geodesic distance for intersection | 0 | Leaf cell |
 | `Near` | Positions within a geodesic radius of a point on the WGS84 ellipsoid | Metres | Distance |
-| `NearGeometry` | Positions within a geodesic radius of a WGS84 XY geometry's nearest part | Metres | Distance |
+| `NearGeometry` | Nearest part of a WGS84 XY geometry, with an optional closed radius | Metres | Distance |
 | `Knn` | Every position | Metres | Distance |
+
+A WKB region uses the same operand order as SQL `spatial_match`, with the stored point or shape first and the query geometry second.
+`SpatialRelation` defaults to `Intersects` and also admits `Within`, `CoveredBy`, `Contains`, `Covers`, `Touches`, `Crosses`, `Overlaps` and `Equals`.
+All nine predicates imply contact for nonempty operands, so they share the `CoverPredicate::Touches` cover and the same posting format.
+`PreparedGeometry` decides the exact relation after nomination, including for the `SpatialRowScorer` used by maintained reads.
+For example, a stored point on a polygon boundary satisfies `Touches` and `CoveredBy` and fails `Within`.
+Only `Intersects` accepts `distance_m`, even when it is zero.
+An empty query geometry returns no hits for every relation, including `Equals`, because empty stored geometries post nothing.
 
 `rtdb_index::spatial::point_leaves` covers the area with the shared cube-face cells, within the same query-cell budget as SQL covers, and returns sorted leaf ranges.
 A box relates each cell through its padded longitude and latitude box, split at the seam; a cell holding a pole spans every longitude.
@@ -108,14 +117,25 @@ A distance read merges overlapping physical seeks within a ring.
 Before fetching a row it discards postings outside the logical ring, secondary postings and shapes reached in earlier rings.
 This also excludes unrelated points at ancestor keys from the candidate budget.
 The admitted row version still decides the exact score, even if it lies beyond the current ring.
-The fetched row decides a shape (`SpatialProbe::row_score`): a region intersects it or lies within its distance, and a distance read scores it by the geodesic distance to its nearest part.
-A box read over a geometry column keeps the shapes a position of which lies in the closed box (`rtdb_geometry::predicates::box_relation`). Meridian sides are great elliptic arcs. A shape edge lies in a plane through the centre, so its part between the box's meridians reaches the latitudes between its ends and the plane's vertex, which settles the parallel sides without densifying them. An area that no edge brings into the box holds the box or misses it, and one corner settles that. Poles and both names of the antimeridian follow the point rule.
+`SpatialProbe::row_score` tests the fetched shape against the region or measures the distance to its nearest part.
+Both box predicates use the same closed boundaries, including both names of the antimeridian and a pole at any longitude.
+`box_intersects` tests for any contact and `box_covers` tests the whole shape, including any arc that bows past its endpoints' latitudes.
+The kernel uses the edge plane's vertex to settle the parallel sides without densifying them.
 
-A distance read seeks rings: the first from the larger of 1 km and its continuation distance, each next four times wider and bounded by the radius, each seeking only leaves no earlier ring sought.
-For a charged point the minimum meridian curvature radius times absolute latitude separation bounds the distance from below.
-Only a strict miss after the numerical safety margin can skip the inverse geodesic against an existing lookahead.
-This shortcut does not apply to a non-point shape or remove any sought range.
-It stops when the page holds its lookahead hit within the current ring, since every point outside ranks after it, or when the ring reaches the radius.
+A distance read starts at the larger of 1 km and its continuation distance, capped by any supplied radius.
+Each ring grows fourfold up to the radius and seeks only leaves no earlier ring sought.
+Omitting `NearGeometry.radius_m` selects unbounded kNN, with infinity used only as the internal radius.
+An explicit radius must be finite and nonnegative, and an empty origin yields no hits.
+The read stops when the current ring holds the lookahead or reaches the radius or maximum WGS84 point distance.
+
+After charging a visible stored point, the read can skip preparing it and measuring its distance.
+The origin's prepared topology already bounds every edge, including its poleward bulge and rounding margin, and extends the interval to any pole enclosed by a shell.
+A point origin has a single latitude.
+The latitude gap is zero inside this interval and otherwise the angular distance to the closer endpoint in radians.
+Every path crosses the intervening parallels, even across the antimeridian or through a pole.
+The read skips only when `MIN_CURVATURE_RADIUS_METRES * gap * (1 - 1e-12)` exceeds the smaller of the radius and lookahead by more than one millimetre.
+Ties still receive an exact score and identity comparison.
+Non-point stored shapes keep their full residual and the shortcut leaves sought ranges unchanged.
 
 A posting must match a visible live row version before accounting or scoring.
 A region spends its 65,536 candidate allowance before filtering and resumes after the last admitted identity even when no hit survives.
@@ -136,7 +156,10 @@ Vector pages have no such bound: a flat posting carries a one-bit code and no di
 Over a geometry column a region first drops, by the payload alone, every posting not where it meets its row (`SpatialProbe::meets_here`): another cell of a shape, or a point a cell seek passes.
 
 A spatial join (`Shape::SpatialJoin`, `crates/typed/src/query/spatial_join.rs`) pairs a left spatial page with a right spatial index at one cut.
-The evaluator reads up to 32 left facts with all columns, then probes the right index with each stored geometry and the requested distance.
+The evaluator reads up to 32 left facts with all columns and uses each geometry as a right probe's region.
+The join relation is independent of the left area's relation and defaults to `Intersects`.
+For `Within`, the right geometry must be within the left geometry.
+Supplying a distance with any relation other than `Intersects` is refused before probing.
 Each side uses its own cover, deduplication, exact predicate, labels, staged overlay and footprint.
 `Answer::Joined` carries the projected left facts, one right page per visited fact, the right table definition and an optional `JoinCursor`.
 Keep the left footprint and every attempted right footprint under the read's custody cover, even when no pair is returned.
@@ -159,12 +182,13 @@ That probe resumes first with all three slots and the same exclusive position.
 A pending probe always names an existing left fact.
 After the final fact the join advances by the left page cursor, including across empty left pages.
 
-The cursor digest binds both selections, indexes, projections and overlays, the area, distance and limit, the timed cut, database incarnation, reader scope, erasure mask and nested positions.
+The cursor digest binds both selections, indexes, projections and overlays, the area, join relation, distance and limit, the timed cut, database incarnation, reader scope, erasure mask and nested positions.
 A within-page position also binds the left fact's place, id, valid interval, origin and score.
 An adapter exposing a continuation to an untrusted caller must authenticate the complete cursor.
 
 ## Remaining adapter requirements
 
-A typed read's adapter supplies a `SpatialArea` (`Within`, `Near`, `NearGeometry`, `Knn` or `Intersects` with XY WKB and an optional distance) and may filter on any subset of declared `filter_fields` (equality, membership or covered predicates).
-A typed spatial index holds points and stored geometries. A box over a geometry column meets shapes exactly. A spatial join names both sides' tables, indexes and selections; a pair's right fact meets the left fact's geometry or lies within the join's distance of it.
+A typed read's adapter supplies a `SpatialArea` and may filter on any subset of declared `filter_fields` (equality, membership or covered predicates).
+The adapter preserves absent and zero radii separately and refuses unknown relation values.
+A spatial join names both sides' tables, indexes and selections.
 Postings a region drops before reading their rows spend no candidate; the section budget bounds them.

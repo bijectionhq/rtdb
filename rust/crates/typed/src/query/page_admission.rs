@@ -183,9 +183,9 @@ impl RankedSelection<'_> {
             Self::Text => (RankedPageOrder::Text, f64::INFINITY),
             Self::Vector(within) => (RankedPageOrder::Vector, within.map_or(2.0, |distance| distance.0)),
             Self::Spatial(area) => (RankedPageOrder::spatial(area), match area {
-                SpatialArea::Within { .. } | SpatialArea::Intersects { .. } => 0.0,
-                SpatialArea::Near { radius_m, .. } | SpatialArea::NearGeometry { radius_m, .. } => radius_m.0,
-                SpatialArea::Knn { .. } => f64::INFINITY,
+                SpatialArea::Within { .. } | SpatialArea::CoveredByBox { .. } | SpatialArea::Intersects { .. } => 0.0,
+                SpatialArea::Near { radius_m, .. } | SpatialArea::NearGeometry { radius_m: Some(radius_m), .. } => radius_m.0,
+                SpatialArea::Knn { .. } | SpatialArea::NearGeometry { radius_m: None, .. } => f64::INFINITY,
             }),
         }
     }
@@ -262,6 +262,10 @@ mod tests {
         assert!(!admits(0.9));
         let near = SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(0.5) };
         assert!(!RankedSelection::Spatial(&near).admits(1, None, [hit].into_iter(), None));
+        for (radius_m, expected) in [(Some(F64(0.5)), false), (Some(F64(1.0)), true), (None, true)] {
+            let area = SpatialArea::NearGeometry { wkb: Vec::new(), radius_m };
+            assert_eq!(RankedSelection::Spatial(&area).admits(1, None, [hit].into_iter(), None), expected);
+        }
     }
 
     #[test]

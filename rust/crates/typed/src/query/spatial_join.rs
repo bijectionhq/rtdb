@@ -1,7 +1,7 @@
 //! Native spatial joins at one cut. A join pairs the facts of a left
 //! spatial index page with the facts of a right spatial index whose stored
-//! geometry meets each left geometry, or lies within a geodesic distance of
-//! it. Both sides are ordinary spatial reads: the left page selects its
+//! geometry satisfies the relation to each left geometry, or lies within a
+//! geodesic distance of it. Both sides are ordinary spatial reads: the left page selects its
 //! facts by its own area, and each left fact's geometry becomes the
 //! `Intersects` area of one right read. Each side therefore keeps its index
 //! cover, canonical deduplication, exact predicate, labels, staged overlay
@@ -152,7 +152,7 @@ fn geometry_origin(wkb: &[u8], radius_m: F64) -> ReadResult<Option<SpatialArea>>
     if shape.is_empty() { return Ok(None); }
     Ok(Some(match shape.coords {
         Coords::Point([lon, lat]) => SpatialArea::Near { lon: F64(lon), lat: F64(lat), radius_m },
-        _ => SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m },
+        _ => SpatialArea::NearGeometry { wkb: wkb.to_vec(), radius_m: Some(radius_m) },
     }))
 }
 
@@ -175,7 +175,8 @@ impl Query {
     /// The right read of one left fact's stored geometry, at most `limit`
     /// matches from `after`. None when the fact holds no geometry there.
     pub fn join_right(&self, row: &Row, column: &str, after: Option<RankedCursor>, limit: u32) -> ReadResult<Option<Query>> {
-        let Shape::SpatialJoin { right, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
+        let Shape::SpatialJoin { right, relation, distance_m, .. } = &self.shape else { return Err(super::other_shape()) };
+        relation.check_distance(*distance_m).map_err(crate::read::invalid_predicate)?;
         let wkb = match row.columns.get(column) {
             Some(Value::Point { lon, lat }) => ground_point([lon.0, lat.0]).wkb(),
             Some(Value::Geometry(wkb)) => {
@@ -184,7 +185,7 @@ impl Query {
             }
             _ => return Ok(None),
         };
-        Ok(Some(right.probe(SpatialArea::Intersects { wkb, distance_m: *distance_m }, limit, after)))
+        Ok(Some(right.probe(SpatialArea::Intersects { wkb, relation: *relation, distance_m: *distance_m }, limit, after)))
     }
 
     /// Every predicate the join reads: its left and right sides.
@@ -281,7 +282,8 @@ impl Query {
 
     /// The join's own bounds and both sides' shapes, against their tables.
     pub fn check_join(&self, left: &TableDef, right_def: &TableDef) -> Result<(), String> {
-        let Shape::SpatialJoin { right, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        let Shape::SpatialJoin { right, relation, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        relation.check_distance(*distance_m)?;
         if let Some(fault) = spatial_join_step::join_fault(
             *limit, MAX_ANSWER_ROWS, distance_m.map(|distance| distance.0.to_bits()), self.join_scope(right),
             after.as_ref().map(|after| after.skip), JOIN_LEFT_ROWS,
@@ -299,7 +301,7 @@ impl Query {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
         self.join_left()?.check(left)?;
-        let area = SpatialArea::Intersects { wkb: ground_point([0.0, 0.0]).wkb(), distance_m: *distance_m };
+        let area = SpatialArea::Intersects { wkb: ground_point([0.0, 0.0]).wkb(), relation: *relation, distance_m: *distance_m };
         right.probe(area, *limit, None).check(right_def)
     }
 }
