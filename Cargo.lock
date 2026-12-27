@@ -4402,7 +4402,6 @@ dependencies = [
  "futures",
  "hmac 0.12.1",
  "http",
- "logkeeper-contract",
  "prost",
  "rtdb-auth",
  "rtdb-budget",

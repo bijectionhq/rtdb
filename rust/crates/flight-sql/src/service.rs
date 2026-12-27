@@ -9,7 +9,6 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{host::SessionHost, node_runtime::Node};
 use rtdb_auth::{AnswerRelease, Right};
 use bijection_effects::WallClock;
-use logkeeper_contract::{DrainGate, GateEntry};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -24,6 +23,7 @@ use rtdb_grpc::admission::{ActorShare, ActorShares, actor_shares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
+use crate::drain_gate::{DrainGate, GateEntry};
 use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
 use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
@@ -69,7 +69,7 @@ pub(crate) struct Inner {
 /// refused, and none begins after the service reported that it stopped.
 pub(crate) struct Calls { gate: Mutex<DrainGate>, status: watch::Sender<ServerStatus> }
 impl Calls {
-    fn new(status: watch::Sender<ServerStatus>) -> Self { Self { gate: Mutex::new(DrainGate::new()), status } }
+    fn new(status: watch::Sender<ServerStatus>) -> Self { Self { gate: Mutex::new(DrainGate::default()), status } }
     /// Every step of the gate is whole, so it goes on after a panic under its lock.
     fn gate(&self) -> MutexGuard<'_, DrainGate> { self.gate.lock().unwrap_or_else(PoisonError::into_inner) }
     /// `None` once the service closes.

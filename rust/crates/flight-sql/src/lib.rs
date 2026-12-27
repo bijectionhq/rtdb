@@ -7,6 +7,7 @@
 
 mod auth;
 mod config;
+mod drain_gate;
 mod execute;
 mod actions;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
