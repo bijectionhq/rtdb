@@ -980,6 +980,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - tidy(verification): reconcile proof targets and census paths after subsystem moves (unverified) — Run `dev/check-static.sh`, `python3 -I verification/rtdb/check_inventory.py` and the in-place verification and mutation suites. Recompute the census, reach, unit totals and coverage together at qualification. The edited path ledgers retain historical measurements and do not certify new coverage.
 
+- tidy(storage): reconcile database roles and retired deadline names (unverified) — Check the roles and member-token wire formats, SQL commit mode serialization and absence of row deadline storage under the hard cutover.
+
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
 - refactor(value): separate behavioral kinds from public refusal codes (unverified)
