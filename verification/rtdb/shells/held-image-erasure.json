@@ -60,7 +60,7 @@
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
-        "a version's stored attachment digest is taken from its attachment cell": "attached\\(first, \\|digest\\| <\\[u8; 32\\]>::try_from\\(digest\\)\\.map\\(KeyId\\)[\\s\\S]*?\\n    attached\\(first, KeyId::of\\)\\.ok_or_else\\(unlisted_units\\)"
+        "a version's stored attachment digest is taken from its attachment cell": "pub fn attachment_digests\\(_columns: &\\[&str\\], first: Option<&Value>\\) -> Result<Vec<KeyId>> \\{\\s*attached\\(first, KeyId::of\\)\\.ok_or_else\\(unlisted_units\\)\\s*\\}"
       }
     },
     {

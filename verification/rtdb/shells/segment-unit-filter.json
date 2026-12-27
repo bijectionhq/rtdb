@@ -41,7 +41,7 @@
         "rust/crates/catalog/src/unit_filter.rs"
       ],
       "require": {
-        "a missing filter cannot rule out a segment": "let Some\\(filter\\) = filter else \\{ return Ok\\(true\\) \\};",
+        "the segment probe answers directly or decodes the supplied filter": "let \\(first, filter\\) = match unit_filter_step::probe\\(units\\.next\\(\\), filter\\) \\{\\s*Probe::Answer\\(hit\\) => return Ok\\(hit\\),\\s*Probe::Check\\(first, filter\\) => \\(first, filter\\),\\s*\\};\\s*let filter = BloomFilter::from_bytes\\(filter\\)\\?;",
         "the filter hashes every binary attachment in each written put": "for row in 0\\.\\.events\\.len\\(\\) \\{\\s*let Some\\(digests\\) = readable\\(crate::encoded_unit_digests\\(&events\\.borrow_event\\(row\\)\\?, self\\.columns, memory\\)\\)\\? else \\{\\s*self\\.evidence = Evidence::Aside;\\s*unread\\.push\\(row\\);\\s*continue;\\s*\\};\\s*for digest in digests \\{\\s*self\\.observe_unit\\(digest, memory\\)\\?;[\\s\\S]*?\\battached\\(first, KeyId::of\\)\\.ok_or_else\\(unlisted_units\\)",
         "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
       }

@@ -1917,12 +1917,20 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             ("R97 binds the raw prefix to the complete closure digest of the same unit",
              "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(unit)))", "Self::from_parts(unit_prefix_number(unit)?, KeyId::of(&unit[..8])))"),
-            ("R97 retained registration uses stored attachments and skips held postings",
-             "if event.header().op != EventOp::Put || is_held_units(table) {", "if event.header().op != EventOp::Put {"),
-            ("R97 retained registration uses stored attachments and skips held postings",
-             "let cell = read_put_column(event, UNITS, memory)?;", "let cell = read_put_column(event, \"image\", memory)?;"),
-            ("R97 retained registration uses stored attachments and skips held postings",
-             "UnitAnchorKey::of).ok_or_else(unlisted_units)?", "UnitAnchorKey::of).unwrap_or_default()"),
+            ("registration reads the units column before the table is available",
+             "encoded_unit_digests(event, &[UNITS], memory)", "encoded_unit_digests(event, &[], memory)"),
+            ("erasure reads the unit columns of the selected table",
+             "encoded_unit_digests(event, unit_columns(table), memory)", "encoded_unit_digests(event, &[], memory)"),
+            ("deletes supply encoded units and puts supply stored attachments",
+             "encoded_units(units).map(KeyId::of).collect()", "Vec::new()"),
+            ("deletes supply encoded units and puts supply stored attachments",
+             "let cell = read_put_column(event, column, memory)?;", "let cell = read_put_column(event, ID, memory)?;"),
+            ("only puts in the units index supply posting digests",
+             "!unit_filter_step::ordinary_posting(is_units(table), event.header().op == EventOp::Put)", "!is_units(table)"),
+            ("a posting names the digest at its key prefix or reports an invalid row",
+             "key.first_chunk().map(|digest| Some(KeyId(*digest)))", "key.last_chunk().map(|digest| Some(KeyId(*digest)))"),
+            ("a posting names the digest at its key prefix or reports an invalid row",
+             "crate::errors::INVALID_ROW, \"A posting", "crate::errors::UNIT_SET, \"A posting"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 

@@ -13,7 +13,7 @@
         "rust/crates/catalog/src/registry.rs"
       ],
       "require": {
-        "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 \u00a72.7.2)": "PlacementClass::PlaceBy \\{ column: rtdb_value::id::KEY_PLACE_COLUMN\\.into\\(\\) \\}\\s*\\}\\);\\s*if is_parent_table\\(table\\) \\{\\s*return &BOUND_PARENT;"
+        "the catalog applies the intrinsic parent placement before reading an ordinary definition (R87 \u00a72.7.2)": "PlacementClass::PlaceBy \\{ column: rtdb_value::id::KEY_PREFIX_COLUMN\\.into\\(\\) \\}\\s*\\}\\);\\s*if is_parent_table\\(table\\) \\{\\s*return &BOUND_PARENT;\\s*\\}\\s*self\\.placements\\.get\\(table\\)\\.unwrap_or\\(&HOME\\)"
       }
     }
   ]
