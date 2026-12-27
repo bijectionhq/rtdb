@@ -64,7 +64,9 @@
     "proof::laws::what_our_issuers_may_name_a_customer_may_name": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_reader_ends_with_its_cut": "verification/verus/w19_c06_steps/laws.rs",
     "proof::laws::a_later_cut_never_ends_its_reader_earlier": "verification/verus/w19_c06_steps/laws.rs",
-    "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs"
+    "proof::laws::a_shorter_period_can_be_counted": "verification/verus/w19_c06_steps/laws.rs",
+    "proof::schema_step::emitted_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+    "proof::schema_step::child_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
     "dependent_scope_omits_input": {
@@ -676,6 +678,40 @@
         {
           "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
           "function": "like_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reverse_binary_children": {
+      "defect": "A binary operator receives its children in reverse order.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "Some(EmittedNode::Binary(left, right))",
+          "replace": "Some(EmittedNode::Binary(right, left))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "emitted_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "right_child_returns_left": {
+      "defect": "The second input selects the left child.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "(EmittedNode::Binary(_, right), 1) => Some(right),",
+          "replace": "(EmittedNode::Binary(left, _), 1) => Some(left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "child_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -34,7 +34,9 @@
     "proof::aggregate_op::AggregateOp::name": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::aggregate_op::AggregateOp::supports_distinct": "rust/crates/plan/src/relation/aggregate_op.rs",
     "proof::scalar_id::ScalarId::compares_in_session_zone": "rust/crates/lang/src/scalar_id.rs",
-    "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs"
+    "proof::scalar_id::ScalarId::is_bitwise": "rust/crates/lang/src/scalar_id.rs",
+    "proof::call_step::temporal_syntax_step": "rust/crates/sql/src/expression/call_step.rs",
+    "proof::call_step::series_step": "rust/crates/sql/src/expression/call_step.rs"
   },
   "controls": {
     "user_ignores_matching_column": {
@@ -209,6 +211,40 @@
         {
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "function": "arity_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "local_time_claims_current_timestamp": {
+      "defect": "Local time receives the current timestamp precision flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "current_timestamp: matches!(name, B::CurrentTimestamp)",
+          "replace": "current_timestamp: matches!(name, B::CurrentTimestamp | B::LocalTime)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "temporal_syntax_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_argument_series_loses_stride": {
+      "defect": "A two-argument series lacks its default unit stride.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "let stride = if count == 2 { Some(1) } else { None };",
+          "replace": "let stride = if count == 3 { Some(1) } else { None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "function": "series_step",
           "category": "postcondition not satisfied"
         }
       ]

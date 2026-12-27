@@ -42,7 +42,8 @@
     "proof::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::cursor_shape": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
+    "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs",
+    "proof::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
     "direct_busy_forgets_the_name": {
@@ -857,6 +858,23 @@
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_current_scope_as_gone": {
+      "defect": "A current scope is reported gone instead of unavailable.",
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "if current_scope { Cause::Unavailable } else { Cause::Gone }\n}",
+          "replace": "Cause::Gone\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "gone",
           "category": "postcondition not satisfied"
         }
       ]

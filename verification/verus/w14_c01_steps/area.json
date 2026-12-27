@@ -126,7 +126,8 @@
     "proof::laws::nearest_request_matches_answer_bounds": "verification/verus/w14_c01_steps/laws.rs",
     "proof::answer_admission::nearest_cursor_clean": "rust/crates/typed-model/src/query/answer_admission.rs",
     "proof::answer_admission::spatial_join_page_bounds": "rust/crates/typed-model/src/query/answer_admission.rs",
-    "proof::answer_step::fused_header": "rust/crates/adapter-api/src/typed/answer_step.rs"
+    "proof::answer_step::fused_header": "rust/crates/adapter-api/src/typed/answer_step.rs",
+    "proof::read_admission_step::witnessed_time": "rust/crates/adapter-api/src/typed/read_admission/step.rs"
   },
   "controls": {
     "w14_c01_read_selector": {
@@ -1638,6 +1639,23 @@
         {
           "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
           "function": "fused_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_a_single_instant": {
+      "defect": "A time window refuses its equal endpoints.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "(Some(start), Some(end)) if start <= end => Ok(()),",
+          "replace": "(Some(start), Some(end)) if start < end => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "function": "witnessed_time",
           "category": "postcondition not satisfied"
         }
       ]

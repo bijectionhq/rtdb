@@ -111,7 +111,9 @@
     "proof::laws::cell_residency_drain_blocks_serving": "verification/verus/w7_db_cell_sql_steps/laws.rs",
     "proof::laws::sql_parser_position_scan_depth_sound": "verification/verus/w7_db_cell_sql_steps/laws.rs",
     "proof::serving_step::needs_answer_witness": "rust/crates/database/src/serving/serving_step.rs",
-    "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs"
+    "proof::serving_step::premise_reached": "rust/crates/database/src/serving/serving_step.rs",
+    "proof::typed_step::place_read": "rust/crates/adapter-api/src/typed_step.rs",
+    "proof::typed_step::place_operand": "rust/crates/adapter-api/src/typed_step.rs"
   },
   "controls": {
     "parser_singleton_separator": {
@@ -1649,6 +1651,40 @@
         {
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "function": "premise_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_read_ignores_signed_cut": {
+      "defect": "A place read accepts a database signed cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "read.record || read.versions || read.signed_cut",
+          "replace": "read.record || read.versions"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "place_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_filter_reads_reserved_fields": {
+      "defect": "A place filter admits underscore-prefixed fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "PlaceOperand::Field(first) => !matches!(first, Some(b'_')),",
+          "replace": "PlaceOperand::Field(first) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "function": "place_operand",
           "category": "postcondition not satisfied"
         }
       ]

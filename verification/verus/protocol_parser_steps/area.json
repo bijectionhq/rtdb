@@ -163,7 +163,8 @@
     "proof::laws::pg_codec_roundtrip_and_bounds_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::laws::flight_sql_ticket_and_slice_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
     "proof::laws::sql_planner_type_and_window_guards_hold": "verification/verus/protocol_parser_steps/laws.rs",
-    "proof::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs"
+    "proof::sql_step::type_name_step": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::widening_step": "rust/crates/sql/src/sql_step.rs"
   },
   "controls": {
     "sql_minimum_off_by_one": {
@@ -2476,6 +2477,23 @@
         {
           "file": "rust/crates/sql/src/sql_step.rs",
           "function": "type_name_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "widen_the_wrong_operand": {
+      "defect": "Mixed arithmetic widens the integer side.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "        (left_real, right_real)\n    } else {",
+          "replace": "        (right_real, left_real)\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "widening_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -80,7 +80,8 @@
     "proof::laws::a_drained_head_never_prefetches": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::every_deletion_has_exactly_one_denial": "verification/verus/w21_c18_steps/laws.rs",
     "proof::laws::a_local_restore_defers_to_history": "verification/verus/w21_c18_steps/laws.rs",
-    "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs"
+    "proof::laws::both_restore_endpoints_still_consult_the_ancestor": "verification/verus/w21_c18_steps/laws.rs",
+    "proof::literals_step::pending_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_ignores_ragged_row": {
@@ -1030,6 +1031,23 @@
         {
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "prepared_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "gathered_column_loses_nulls": {
+      "defect": "A gathered column reports zero nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Some(nulls) => ColumnInput::Gather { nulls },",
+          "replace": "Some(nulls) => ColumnInput::Gather { nulls: 0 },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "pending_step",
           "category": "postcondition not satisfied"
         }
       ]
